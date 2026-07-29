@@ -118,24 +118,25 @@ impl NodeHandle {
 
     /// Looks up an object member, returning an owned handle.
     pub fn get(&self, key: &str) -> Option<NodeHandle> {
-        let Node::Object(entries) = self.arena.node(self.node) else {
+        let Node::Object(slab) = self.arena.node(self.node) else {
             return None;
         };
-        let input = self.arena.input();
-        let child = entries
+        let child = self
+            .arena
+            .entries(slab)
             .iter()
-            .find(|(k, _)| k.matches_str(input, key))
-            .map(|&(_, child)| child)?;
+            .find(|entry| self.arena.key_matches_str(entry.key, key))
+            .map(|entry| entry.child)?;
         let (arena, node) = self.arena.resolve_owner(child);
         Some(NodeHandle { arena, node })
     }
 
     /// Looks up an array element, returning an owned handle.
     pub fn index(&self, index: usize) -> Option<NodeHandle> {
-        let Node::Array(items) = self.arena.node(self.node) else {
+        let Node::Array(slab) = self.arena.node(self.node) else {
             return None;
         };
-        let child = *items.get(index)?;
+        let child = *self.arena.children(slab).get(index)?;
         let (arena, node) = self.arena.resolve_owner(child);
         Some(NodeHandle { arena, node })
     }
@@ -172,7 +173,7 @@ pub struct ValueRef<'a> {
 }
 
 impl<'a> ValueRef<'a> {
-    pub(crate) fn node(&self) -> &'a Node {
+    pub(crate) fn node(&self) -> Node {
         self.arena.node(self.node)
     }
 
@@ -187,8 +188,8 @@ impl<'a> ValueRef<'a> {
             Node::Bool(_) => JsonKind::Bool,
             Node::Number(_) | Node::OwnedNumber(_) => JsonKind::Number,
             Node::String { .. } | Node::OwnedString(_) => JsonKind::String,
-            Node::Array(_) => JsonKind::Array,
-            Node::Object(_) => JsonKind::Object,
+            Node::Array(_) | Node::MutArray(_) => JsonKind::Array,
+            Node::Object(_) | Node::MutObject(_) => JsonKind::Object,
         }
     }
 
@@ -198,7 +199,7 @@ impl<'a> ValueRef<'a> {
 
     pub fn as_bool(&self) -> Option<bool> {
         match self.node() {
-            Node::Bool(b) => Some(*b),
+            Node::Bool(b) => Some(b),
             _ => None,
         }
     }
@@ -219,7 +220,7 @@ impl<'a> ValueRef<'a> {
             } => Some(Cow::Owned(crate::text::unescape(
                 span.slice(self.arena.input()),
             ))),
-            Node::OwnedString(text) => Some(Cow::Borrowed(text)),
+            Node::OwnedString(text) => Some(Cow::Borrowed(self.arena.text_str(text))),
             _ => None,
         }
     }
@@ -230,7 +231,7 @@ impl<'a> ValueRef<'a> {
             Node::Number(span) => Some(
                 std::str::from_utf8(span.slice(self.arena.input())).expect("validated at parse"),
             ),
-            Node::OwnedNumber(text) => Some(text),
+            Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
             _ => None,
         }
     }
@@ -262,8 +263,8 @@ impl<'a> ValueRef<'a> {
     /// Number of elements (arrays) or members (objects).
     pub fn len(&self) -> Option<usize> {
         match self.node() {
-            Node::Array(items) => Some(items.len()),
-            Node::Object(entries) => Some(entries.len()),
+            Node::Array(slab) => Some(slab.len()),
+            Node::Object(slab) => Some(slab.len()),
             _ => None,
         }
     }
@@ -275,37 +276,43 @@ impl<'a> ValueRef<'a> {
 
     /// Looks up an object member by key.
     pub fn get(&self, key: &str) -> Option<ValueRef<'a>> {
-        let Node::Object(entries) = self.node() else {
+        let Node::Object(slab) = self.node() else {
             return None;
         };
-        let input = self.arena.input();
-        entries
+        self.arena
+            .entries(slab)
             .iter()
-            .find(|(k, _)| k.matches_str(input, key))
-            .map(|&(_, child)| self.deref_child(child))
+            .find(|entry| self.arena.key_matches_str(entry.key, key))
+            .map(|entry| self.deref_child(entry.child))
     }
 
     /// Looks up an array element by index.
     pub fn index(&self, index: usize) -> Option<ValueRef<'a>> {
-        let Node::Array(items) = self.node() else {
+        let Node::Array(slab) = self.node() else {
             return None;
         };
-        items.get(index).map(|&child| self.deref_child(child))
+        self.arena
+            .children(slab)
+            .get(index)
+            .map(|&child| self.deref_child(child))
     }
 
     /// The object member at `index`, in insertion order.
     pub fn member_at(&self, index: usize) -> Option<(Cow<'a, str>, ValueRef<'a>)> {
-        let Node::Object(entries) = self.node() else {
+        let Node::Object(slab) = self.node() else {
             return None;
         };
-        let (key, child) = entries.get(index)?;
-        Some((key.unescaped(self.arena.input()), self.deref_child(*child)))
+        let entry = self.arena.entries(slab).get(index)?;
+        Some((
+            self.arena.key_unescaped(entry.key),
+            self.deref_child(entry.child),
+        ))
     }
 
     /// Iterates array elements. Empty for non-arrays.
     pub fn array_iter(&self) -> impl Iterator<Item = ValueRef<'a>> + use<'a> {
         let items: &'a [crate::node::Child] = match self.node() {
-            Node::Array(items) => items,
+            Node::Array(slab) => self.arena.children(slab),
             _ => &[],
         };
         let this = *self;
@@ -315,13 +322,16 @@ impl<'a> ValueRef<'a> {
     /// Iterates object members as (key, value). Empty for non-objects.
     pub fn object_iter(&self) -> impl Iterator<Item = (Cow<'a, str>, ValueRef<'a>)> + use<'a> {
         let entries: &'a [crate::node::Entry] = match self.node() {
-            Node::Object(entries) => entries,
+            Node::Object(slab) => self.arena.entries(slab),
             _ => &[],
         };
         let this = *self;
-        entries
-            .iter()
-            .map(move |(key, child)| (key.unescaped(this.arena.input()), this.deref_child(*child)))
+        entries.iter().map(move |entry| {
+            (
+                this.arena.key_unescaped(entry.key),
+                this.deref_child(entry.child),
+            )
+        })
     }
 
     /// Serializes the subtree to JSON bytes.

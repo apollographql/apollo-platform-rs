@@ -1,13 +1,13 @@
 //! In-arena node representation.
 //!
-//! Leaf scalars keep their original byte span into the arena-owned input, so
-//! serialization can emit them verbatim and numbers/strings decode lazily on
-//! access. Values created by mutation or conversion carry their text inline
-//! as owned strings instead.
-
-use std::borrow::Cow;
+//! Nodes are plain `Copy` data: byte spans into the arena-owned input,
+//! `(chunk, start, len)` references into the arena's slab storage (container
+//! children, object entries, owned text), and indices into the foreign
+//! reference table. Nothing in a node owns heap memory, so dropping an arena
+//! frees whole chunks with no per-node destructor traversal.
 
 use crate::arena::ForeignId;
+use crate::slab::SlabRef;
 
 /// Index of a node within its arena.
 pub(crate) type NodeId = u32;
@@ -53,83 +53,61 @@ impl Child {
 }
 
 /// An object member key. Parsed keys keep their original (possibly escaped)
-/// span; keys introduced by mutation are owned, unescaped text.
-#[derive(Debug)]
-pub(crate) enum Key {
+/// span; keys introduced by mutation or conversion live unescaped in the
+/// arena's owned-text buffer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum KeyRef {
     Span { span: Span, escaped: bool },
-    Owned(Box<str>),
-}
-
-impl Key {
-    /// The key's stored bytes and whether they contain escape sequences.
-    pub(crate) fn raw<'a>(&'a self, input: &'a [u8]) -> (&'a [u8], bool) {
-        match self {
-            Key::Span { span, escaped } => (span.slice(input), *escaped),
-            Key::Owned(text) => (text.as_bytes(), false),
-        }
-    }
-
-    /// The key's logical (unescaped) text.
-    pub(crate) fn unescaped<'a>(&'a self, input: &'a [u8]) -> Cow<'a, str> {
-        match self {
-            Key::Span {
-                span,
-                escaped: false,
-            } => Cow::Borrowed(std::str::from_utf8(span.slice(input)).expect("validated at parse")),
-            Key::Span {
-                span,
-                escaped: true,
-            } => Cow::Owned(crate::text::unescape(span.slice(input))),
-            Key::Owned(text) => Cow::Borrowed(text),
-        }
-    }
-
-    /// Compares the key's logical text to `other`.
-    pub(crate) fn matches_str(&self, input: &[u8], other: &str) -> bool {
-        match self {
-            Key::Span {
-                span,
-                escaped: false,
-            } => span.slice(input) == other.as_bytes(),
-            Key::Span {
-                span,
-                escaped: true,
-            } => crate::text::unescape(span.slice(input)) == other,
-            Key::Owned(text) => &**text == other,
-        }
-    }
-
-    /// Compares two keys by logical text, each resolved against its own
-    /// arena's input.
-    pub(crate) fn matches_key(&self, input: &[u8], other: &Key, other_input: &[u8]) -> bool {
-        match (self.raw(input), other.raw(other_input)) {
-            ((a, false), (b, false)) => a == b,
-            _ => self.unescaped(input) == other.unescaped(other_input),
-        }
-    }
+    Owned(SlabRef),
 }
 
 /// One object member.
-pub(crate) type Entry = (Key, Child);
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entry {
+    pub(crate) key: KeyRef,
+    pub(crate) child: Child,
+}
 
 /// A JSON value in the arena.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Node {
     Null,
     Bool(bool),
-    /// Number kept as its literal input span; parsed lazily on access.
+    /// Number literal span into the input; parsed lazily on access.
     Number(Span),
-    /// Number created by mutation/conversion; the string is the literal text.
-    OwnedNumber(Box<str>),
-    /// String kept as its original content span (escapes intact); unescaped
-    /// lazily on access.
+    /// Number literal in the owned-text buffer (mutation/conversion).
+    OwnedNumber(SlabRef),
+    /// String content span into the input (escapes intact); unescaped lazily
+    /// on access.
     String {
         span: Span,
         escaped: bool,
     },
-    /// String created by mutation/conversion; unescaped text, re-escaped on
-    /// serialize.
-    OwnedString(Box<str>),
-    Array(Vec<Child>),
-    Object(Vec<Entry>),
+    /// Unescaped string in the owned-text buffer (mutation/conversion);
+    /// re-escaped on serialize.
+    OwnedString(SlabRef),
+    /// Children in the arena's child slab.
+    Array(SlabRef),
+    /// Members in the arena's entry slab.
+    Object(SlabRef),
+    /// Builder-only: children live in the builder's mutable overlay until
+    /// `seal()` flattens them into a slab. Never present in a sealed
+    /// document.
+    MutArray(u32),
+    /// Builder-only counterpart of [`Node::MutArray`] for objects.
+    MutObject(u32),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nodes and entries are compact plain data; growing them is a memory
+    /// regression the fixture matrix would surface only indirectly.
+    #[test]
+    fn node_and_entry_stay_compact() {
+        assert_eq!(size_of::<Node>(), 12);
+        assert_eq!(size_of::<Entry>(), 16);
+        assert_eq!(size_of::<Child>(), 4);
+    }
 }

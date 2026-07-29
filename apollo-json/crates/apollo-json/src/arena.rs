@@ -1,23 +1,25 @@
-//! The arena backing a document: the input bytes, the node store, and the
+//! The arena backing a document: the input bytes, the node store, slab
+//! storage for container children / object entries / owned text, and the
 //! foreign-reference table.
 //!
-//! Nodes are appended to fixed-size chunks; when a chunk fills, a new chunk of
-//! the same size is allocated (linear growth — no geometric doubling and no
-//! worst-case pre-allocation). The whole arena carries a single atomic
-//! refcount via `Arc<Arena>`; sharing a subtree bumps that one counter and
-//! dropping the last reference frees whole chunks without any per-node
-//! destructor traversal.
+//! All storage grows by fixed-size chunks (linear growth — no geometric
+//! doubling and no worst-case pre-allocation). The whole arena carries a
+//! single atomic refcount via `Arc<Arena>`; sharing a subtree bumps that one
+//! counter, and because nodes and slabs are plain data, dropping the last
+//! reference frees whole chunks with no per-node destructor traversal.
 
+use std::borrow::Cow;
 use std::mem;
 use std::sync::Arc;
 
-use crate::node::{Child, Node, NodeId};
+use crate::node::{Child, Entry, KeyRef, Node, NodeId};
+use crate::slab::{SlabRef, Slabs};
 
 /// Index into an arena's foreign-reference table.
 pub(crate) type ForeignId = u32;
 
-/// Nodes per full chunk: 2048 × 32-byte nodes = 64 KiB.
-const CHUNK_NODES: usize = 2048;
+/// Nodes per full chunk: 4096 × 12-byte nodes = 48 KiB.
+const CHUNK_NODES: usize = 4096;
 
 /// A reference to a node owned by another arena. Holding the `Arc` keeps the
 /// foreign arena (and everything it pins) alive.
@@ -29,26 +31,31 @@ pub(crate) struct ForeignRef {
 pub(crate) struct Arena {
     input: Box<[u8]>,
     chunks: Vec<Vec<Node>>,
+    children: Slabs<Child>,
+    entries: Slabs<Entry>,
+    text: Slabs<u8>,
     foreign: Vec<ForeignRef>,
-    /// Approximate bytes retained by this arena (input, chunk capacity,
-    /// container storage, owned strings). Maintained incrementally so the
-    /// parser can enforce its size cap with a comparison.
-    bytes: usize,
+    /// Bytes retained outside the slab stores (input, node chunks, foreign
+    /// table), maintained incrementally for the size cap.
+    base_bytes: usize,
 }
 
 impl Arena {
     /// Creates an arena that owns `input`. `estimated_nodes` sizes the first
-    /// chunk (clamped to one full chunk) so small documents do not pay for a
-    /// full 64 KiB chunk.
+    /// node chunk (clamped to one full chunk) so small documents do not pay
+    /// for a full chunk.
     pub(crate) fn new(input: Box<[u8]>, estimated_nodes: usize) -> Self {
         let first = estimated_nodes.clamp(8, CHUNK_NODES);
         let chunk: Vec<Node> = Vec::with_capacity(first);
-        let bytes = input.len() + chunk.capacity() * mem::size_of::<Node>();
+        let base_bytes = input.len() + chunk.capacity() * mem::size_of::<Node>();
         Arena {
             input,
             chunks: vec![chunk],
+            children: Slabs::new(),
+            entries: Slabs::new(),
+            text: Slabs::new(),
             foreign: Vec::new(),
-            bytes,
+            base_bytes,
         }
     }
 
@@ -60,45 +67,44 @@ impl Arena {
     /// while the arena is being built).
     pub(crate) fn set_input(&mut self, input: Box<[u8]>) {
         debug_assert!(self.input.is_empty(), "input attached twice");
-        self.bytes += input.len();
+        self.base_bytes += input.len();
         self.input = input;
     }
 
     /// Approximate bytes retained by this arena.
     pub(crate) fn bytes(&self) -> usize {
-        self.bytes
+        self.base_bytes + self.children.bytes() + self.entries.bytes() + self.text.bytes()
     }
 
     pub(crate) fn node_count(&self) -> usize {
         (self.chunks.len() - 1) * CHUNK_NODES + self.chunks.last().map_or(0, Vec::len)
     }
 
-    pub(crate) fn node(&self, id: NodeId) -> &Node {
+    pub(crate) fn node(&self, id: NodeId) -> Node {
         let id = id as usize;
-        &self.chunks[id / CHUNK_NODES][id % CHUNK_NODES]
+        self.chunks[id / CHUNK_NODES][id % CHUNK_NODES]
     }
 
-    pub(crate) fn node_mut(&mut self, id: NodeId) -> &mut Node {
+    pub(crate) fn set_node(&mut self, id: NodeId, node: Node) {
         let id = id as usize;
-        &mut self.chunks[id / CHUNK_NODES][id % CHUNK_NODES]
+        self.chunks[id / CHUNK_NODES][id % CHUNK_NODES] = node;
     }
 
     /// Appends a node, spilling into a new fixed-size chunk when the current
     /// one is full.
     pub(crate) fn push_node(&mut self, node: Node) -> NodeId {
-        self.bytes += node_payload_bytes(&node);
         let count = self.node_count();
         let chunk = self.chunks.last_mut().expect("arena always has a chunk");
         if chunk.len() == CHUNK_NODES {
             let fresh: Vec<Node> = Vec::with_capacity(CHUNK_NODES);
-            self.bytes += fresh.capacity() * mem::size_of::<Node>();
+            self.base_bytes += fresh.capacity() * mem::size_of::<Node>();
             self.chunks.push(fresh);
         } else if chunk.len() == chunk.capacity() {
             // Ramp the first (estimate-sized) chunk up to the fixed chunk
             // size; the transient waste is bounded by one chunk.
             let grow = chunk.capacity().min(CHUNK_NODES - chunk.capacity());
             chunk.reserve_exact(grow);
-            self.bytes += grow * mem::size_of::<Node>();
+            self.base_bytes += grow * mem::size_of::<Node>();
         }
         self.chunks
             .last_mut()
@@ -107,11 +113,82 @@ impl Arena {
         NodeId::try_from(count).expect("node count within arena cap")
     }
 
+    pub(crate) fn alloc_children(&mut self, items: &[Child]) -> SlabRef {
+        self.children.alloc(items)
+    }
+
+    pub(crate) fn children(&self, slab: SlabRef) -> &[Child] {
+        self.children.get(slab)
+    }
+
+    pub(crate) fn children_mut(&mut self, slab: SlabRef) -> &mut [Child] {
+        self.children.get_mut(slab)
+    }
+
+    pub(crate) fn alloc_entries(&mut self, items: &[Entry]) -> SlabRef {
+        self.entries.alloc(items)
+    }
+
+    pub(crate) fn entries(&self, slab: SlabRef) -> &[Entry] {
+        self.entries.get(slab)
+    }
+
+    pub(crate) fn entries_mut(&mut self, slab: SlabRef) -> &mut [Entry] {
+        self.entries.get_mut(slab)
+    }
+
+    /// Copies `bytes` into the owned-text buffer.
+    pub(crate) fn alloc_text(&mut self, bytes: &[u8]) -> SlabRef {
+        self.text.alloc(bytes)
+    }
+
+    pub(crate) fn text(&self, slab: SlabRef) -> &[u8] {
+        self.text.get(slab)
+    }
+
+    /// Owned text as `&str`; always valid UTF-8 because it is written from
+    /// `&str` values.
+    pub(crate) fn text_str(&self, slab: SlabRef) -> &str {
+        std::str::from_utf8(self.text.get(slab)).expect("owned text is written from str")
+    }
+
+    /// The key's logical (unescaped) text.
+    pub(crate) fn key_unescaped(&self, key: KeyRef) -> Cow<'_, str> {
+        match key {
+            KeyRef::Span {
+                span,
+                escaped: false,
+            } => Cow::Borrowed(
+                std::str::from_utf8(span.slice(&self.input)).expect("validated at parse"),
+            ),
+            KeyRef::Span {
+                span,
+                escaped: true,
+            } => Cow::Owned(crate::text::unescape(span.slice(&self.input))),
+            KeyRef::Owned(text) => Cow::Borrowed(self.text_str(text)),
+        }
+    }
+
+    /// Compares the key's logical text to `other`.
+    pub(crate) fn key_matches_str(&self, key: KeyRef, other: &str) -> bool {
+        match key {
+            KeyRef::Span {
+                span,
+                escaped: false,
+            } => span.slice(&self.input) == other.as_bytes(),
+            KeyRef::Span {
+                span,
+                escaped: true,
+            } => crate::text::unescape(span.slice(&self.input)) == other,
+            KeyRef::Owned(text) => self.text.get(text) == other.as_bytes(),
+        }
+    }
+
     /// Records a reference to a node owned by `arena`, keeping that arena
     /// alive for as long as this one exists.
     pub(crate) fn push_foreign(&mut self, arena: Arc<Arena>, node: NodeId) -> Child {
         let id = ForeignId::try_from(self.foreign.len()).expect("foreign count within arena cap");
-        self.bytes += mem::size_of::<ForeignRef>();
+        self.base_bytes += mem::size_of::<ForeignRef>();
         self.foreign.push(ForeignRef { arena, node });
         Child::foreign(id)
     }
@@ -133,19 +210,10 @@ impl Arena {
     }
 }
 
-/// Heap bytes owned by a node beyond its 32-byte slot.
-fn node_payload_bytes(node: &Node) -> usize {
-    match node {
-        Node::Array(children) => children.capacity() * mem::size_of::<Child>(),
-        Node::Object(entries) => entries.capacity() * mem::size_of::<crate::node::Entry>(),
-        Node::OwnedString(s) | Node::OwnedNumber(s) => s.len(),
-        _ => 0,
-    }
-}
-
 impl Drop for Arena {
     /// Releases foreign references iteratively so chains of cross-document
-    /// references cannot recurse through nested arena drops.
+    /// references cannot recurse through nested arena drops. Node chunks and
+    /// slabs are plain data and free without per-element work.
     fn drop(&mut self) {
         let mut pending = mem::take(&mut self.foreign);
         while let Some(ForeignRef { arena, .. }) = pending.pop() {

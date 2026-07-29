@@ -59,6 +59,7 @@ mod node;
 mod options;
 mod parse;
 mod serialize;
+mod slab;
 mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};

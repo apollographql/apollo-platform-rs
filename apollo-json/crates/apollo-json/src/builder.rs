@@ -7,13 +7,20 @@
 //! builder's arena, and siblings keep referencing the original arenas. This
 //! makes mutation isolation structural — no shared document can ever observe
 //! a builder's changes.
+//!
+//! Container children live in immutable arena slabs. Replacing a child slot
+//! writes the slab in place; a container that grows (new keys, appended
+//! elements) is opened into a mutable overlay ([`Node::MutArray`] /
+//! [`Node::MutObject`]) that [`DocumentBuilder::seal`] flattens back into
+//! slabs, so the sealed document is always in the packed immutable form.
 
 use std::sync::Arc;
 
 use crate::arena::Arena;
 use crate::document::{Document, NodeHandle};
 use crate::error::JsonError;
-use crate::node::{Child, Key, Node, NodeId};
+use crate::node::{Child, Entry, KeyRef, Node, NodeId};
+use crate::slab::SlabRef;
 
 /// One step of a mutation path.
 #[derive(Clone, Copy, Debug)]
@@ -46,10 +53,10 @@ enum Shape {
     Scalar,
 }
 
-fn shape_of(node: &Node) -> Shape {
+fn shape_of(node: Node) -> Shape {
     match node {
-        Node::Object(_) => Shape::Object,
-        Node::Array(_) => Shape::Array,
+        Node::Object(_) | Node::MutObject(_) => Shape::Object,
+        Node::Array(_) | Node::MutArray(_) => Shape::Array,
         _ => Shape::Scalar,
     }
 }
@@ -71,16 +78,21 @@ fn shape_of(node: &Node) -> Shape {
 pub struct DocumentBuilder {
     arena: Arena,
     root: Child,
+    /// Overlays for containers opened for growth, flattened at seal.
+    array_overlays: Vec<(NodeId, Vec<Child>)>,
+    object_overlays: Vec<(NodeId, Vec<Entry>)>,
 }
 
 impl DocumentBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
         let mut arena = Arena::new(Box::default(), 8);
-        let root = arena.push_node(Node::Object(Vec::new()));
+        let root = arena.push_node(Node::Object(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
             root: Child::local(root),
+            array_overlays: Vec::new(),
+            object_overlays: Vec::new(),
         }
     }
 
@@ -96,17 +108,33 @@ impl DocumentBuilder {
             Ok(owned) => DocumentBuilder {
                 arena: owned,
                 root: Child::local(root),
+                array_overlays: Vec::new(),
+                object_overlays: Vec::new(),
             },
             Err(shared) => {
                 let mut arena = Arena::new(Box::default(), 8);
                 let root = arena.push_foreign(shared, root);
-                DocumentBuilder { arena, root }
+                DocumentBuilder {
+                    arena,
+                    root,
+                    array_overlays: Vec::new(),
+                    object_overlays: Vec::new(),
+                }
             }
         }
     }
 
-    /// Freezes the builder into an immutable, shareable document.
-    pub fn seal(self) -> Document {
+    /// Freezes the builder into an immutable, shareable document, flattening
+    /// every mutable overlay into packed arena slabs.
+    pub fn seal(mut self) -> Document {
+        for (id, items) in std::mem::take(&mut self.array_overlays) {
+            let slab = self.arena.alloc_children(&items);
+            self.arena.set_node(id, Node::Array(slab));
+        }
+        for (id, members) in std::mem::take(&mut self.object_overlays) {
+            let slab = self.arena.alloc_entries(&members);
+            self.arena.set_node(id, Node::Object(slab));
+        }
         match self.root.as_local() {
             Some(id) => Document {
                 arena: Arc::new(self.arena),
@@ -153,24 +181,28 @@ impl DocumentBuilder {
             PathSegment::Key(key) => match self.find_member(cur, key) {
                 Some(j) => self.set_object_child(cur, j, child),
                 None => {
-                    let Node::Object(entries) = self.arena.node_mut(cur) else {
+                    if shape_of(self.arena.node(cur)) != Shape::Object {
                         return Err(JsonError::PathNotFound {
                             segment: path.len() - 1,
                         });
-                    };
-                    entries.push((Key::Owned(key.into()), child));
+                    }
+                    let key = KeyRef::Owned(self.arena.alloc_text(key.as_bytes()));
+                    let overlay = self.open_object(cur);
+                    self.object_overlays[overlay].1.push(Entry { key, child });
                 }
             },
             PathSegment::Index(index) => {
-                let Node::Array(items) = self.arena.node_mut(cur) else {
+                if shape_of(self.arena.node(cur)) != Shape::Array {
                     return Err(JsonError::PathNotFound {
                         segment: path.len() - 1,
                     });
-                };
-                if index < items.len() {
-                    items[index] = child;
-                } else if index == items.len() {
-                    items.push(child);
+                }
+                let len = self.array_len(cur);
+                if index < len {
+                    self.set_array_child(cur, index, child);
+                } else if index == len {
+                    let overlay = self.open_array(cur);
+                    self.array_overlays[overlay].1.push(child);
                 } else {
                     return Err(JsonError::PathNotFound {
                         segment: path.len() - 1,
@@ -197,41 +229,38 @@ impl DocumentBuilder {
         let mut stack: Vec<(NodeId, Arc<Arena>, NodeId)> = vec![(root, src, other.root)];
         while let Some((target, src, source)) = stack.pop() {
             match src.node(source) {
-                Node::Object(src_entries) => {
-                    for (key, schild) in src_entries {
-                        let (sowner, snode) = src.resolve_owner(*schild);
-                        let key_text = key.unescaped(src.input());
+                Node::Object(slab) => {
+                    for entry in src.entries(slab) {
+                        let (sowner, snode) = src.resolve_owner(entry.child);
+                        let key_text = src.key_unescaped(entry.key);
                         match self.find_member(target, &key_text) {
                             Some(j) => {
                                 let tchild = self.object_child(target, j);
                                 self.merge_slot(tchild, sowner, snode, &mut stack, |b, c| {
-                                    b.set_object_child(target, j, c)
+                                    b.set_object_child(target, j, c);
                                 });
                             }
                             None => {
-                                let adopted = self.arena.push_foreign(sowner, snode);
-                                let Node::Object(entries) = self.arena.node_mut(target) else {
-                                    unreachable!("merge targets objects with objects");
-                                };
-                                entries.push((Key::Owned(key_text.into()), adopted));
+                                let key = KeyRef::Owned(self.arena.alloc_text(key_text.as_bytes()));
+                                let child = self.arena.push_foreign(sowner, snode);
+                                let overlay = self.open_object(target);
+                                self.object_overlays[overlay].1.push(Entry { key, child });
                             }
                         }
                     }
                 }
-                Node::Array(src_items) => {
-                    for (i, schild) in src_items.iter().enumerate() {
-                        let (sowner, snode) = src.resolve_owner(*schild);
+                Node::Array(slab) => {
+                    for (i, &schild) in src.children(slab).iter().enumerate() {
+                        let (sowner, snode) = src.resolve_owner(schild);
                         if i < self.array_len(target) {
                             let tchild = self.array_child(target, i);
                             self.merge_slot(tchild, sowner, snode, &mut stack, |b, c| {
                                 b.set_array_child(target, i, c);
                             });
                         } else {
-                            let adopted = self.arena.push_foreign(sowner, snode);
-                            let Node::Array(items) = self.arena.node_mut(target) else {
-                                unreachable!("merge targets arrays with arrays");
-                            };
-                            items.push(adopted);
+                            let child = self.arena.push_foreign(sowner, snode);
+                            let overlay = self.open_array(target);
+                            self.array_overlays[overlay].1.push(child);
                         }
                     }
                 }
@@ -271,27 +300,33 @@ impl DocumentBuilder {
         index: usize,
     ) -> Result<NodeId, JsonError> {
         let child = match seg {
-            PathSegment::Key(key) => match self.arena.node(cur) {
-                Node::Object(_) => match self.find_member(cur, key) {
+            PathSegment::Key(key) => {
+                if shape_of(self.arena.node(cur)) != Shape::Object {
+                    return Err(JsonError::PathNotFound { segment: index });
+                }
+                match self.find_member(cur, key) {
                     Some(j) => self.object_child(cur, j),
                     None => {
-                        let id = self.arena.push_node(Node::Object(Vec::new()));
-                        let Node::Object(entries) = self.arena.node_mut(cur) else {
-                            unreachable!("matched an object above");
-                        };
-                        entries.push((Key::Owned((*key).into()), Child::local(id)));
+                        let id = self.arena.push_node(Node::Object(SlabRef::EMPTY));
+                        let key = KeyRef::Owned(self.arena.alloc_text(key.as_bytes()));
+                        let overlay = self.open_object(cur);
+                        self.object_overlays[overlay].1.push(Entry {
+                            key,
+                            child: Child::local(id),
+                        });
                         return Ok(id);
                     }
-                },
-                _ => return Err(JsonError::PathNotFound { segment: index }),
-            },
-            PathSegment::Index(i) => match self.arena.node(cur) {
-                Node::Array(items) => items
-                    .get(*i)
-                    .copied()
-                    .ok_or(JsonError::PathNotFound { segment: index })?,
-                _ => return Err(JsonError::PathNotFound { segment: index }),
-            },
+                }
+            }
+            PathSegment::Index(i) => {
+                if shape_of(self.arena.node(cur)) != Shape::Array {
+                    return Err(JsonError::PathNotFound { segment: index });
+                }
+                if *i >= self.array_len(cur) {
+                    return Err(JsonError::PathNotFound { segment: index });
+                }
+                self.array_child(cur, *i)
+            }
         };
         let local = self.localize_child(child);
         match seg {
@@ -314,6 +349,7 @@ impl DocumentBuilder {
     /// Ensures a child is a node in the builder's arena, shallow-copying a
     /// foreign node: its own structure is copied, its children become
     /// references into the source arena (path copying, one level at a time).
+    /// Foreign containers open directly into a mutable overlay.
     fn localize_child(&mut self, child: Child) -> NodeId {
         if let Some(id) = child.as_local() {
             return id;
@@ -324,106 +360,168 @@ impl DocumentBuilder {
         let (src, node) = (Arc::clone(&fref.arena), fref.node);
         let copied = match src.node(node) {
             Node::Null => Node::Null,
-            Node::Bool(b) => Node::Bool(*b),
-            Node::Number(span) => Node::OwnedNumber(raw_str(&src, *span).into()),
-            Node::OwnedNumber(text) => Node::OwnedNumber(text.clone()),
+            Node::Bool(b) => Node::Bool(b),
+            Node::Number(span) => Node::OwnedNumber(self.arena.alloc_text(span.slice(src.input()))),
+            Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(src.text(text))),
             Node::String {
                 span,
                 escaped: false,
-            } => Node::OwnedString(raw_str(&src, *span).into()),
+            } => Node::OwnedString(self.arena.alloc_text(span.slice(src.input()))),
             Node::String {
                 span,
                 escaped: true,
-            } => Node::OwnedString(crate::text::unescape(span.slice(src.input())).into()),
-            Node::OwnedString(text) => Node::OwnedString(text.clone()),
-            Node::Array(items) => {
-                let imported = items
+            } => Node::OwnedString(
+                self.arena
+                    .alloc_text(crate::text::unescape(span.slice(src.input())).as_bytes()),
+            ),
+            Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(src.text(text))),
+            Node::Array(slab) => {
+                let imported: Vec<Child> = src
+                    .children(slab)
                     .iter()
                     .map(|&c| {
                         let (owner, id) = src.resolve_owner(c);
                         self.arena.push_foreign(owner, id)
                     })
                     .collect();
-                Node::Array(imported)
+                let id = self
+                    .arena
+                    .push_node(Node::MutArray(overlay_index(self.array_overlays.len())));
+                self.array_overlays.push((id, imported));
+                return id;
             }
-            Node::Object(entries) => {
-                let imported = entries
+            Node::Object(slab) => {
+                let imported: Vec<Entry> = src
+                    .entries(slab)
                     .iter()
-                    .map(|(key, c)| {
-                        let (owner, id) = src.resolve_owner(*c);
-                        let key = Key::Owned(key.unescaped(src.input()).into());
-                        (key, self.arena.push_foreign(owner, id))
+                    .map(|entry| {
+                        let (owner, id) = src.resolve_owner(entry.child);
+                        let key = KeyRef::Owned(
+                            self.arena
+                                .alloc_text(src.key_unescaped(entry.key).as_bytes()),
+                        );
+                        Entry {
+                            key,
+                            child: self.arena.push_foreign(owner, id),
+                        }
                     })
                     .collect();
-                Node::Object(imported)
+                let id = self
+                    .arena
+                    .push_node(Node::MutObject(overlay_index(self.object_overlays.len())));
+                self.object_overlays.push((id, imported));
+                return id;
+            }
+            Node::MutArray(_) | Node::MutObject(_) => {
+                unreachable!("sealed documents contain no overlays")
             }
         };
         self.arena.push_node(copied)
+    }
+
+    /// Opens a local container for growth, copying its slab into a mutable
+    /// overlay once; further growth appends to the overlay.
+    fn open_object(&mut self, id: NodeId) -> usize {
+        match self.arena.node(id) {
+            Node::MutObject(i) => i as usize,
+            Node::Object(slab) => {
+                let members = self.arena.entries(slab).to_vec();
+                let index = self.object_overlays.len();
+                self.arena
+                    .set_node(id, Node::MutObject(overlay_index(index)));
+                self.object_overlays.push((id, members));
+                index
+            }
+            _ => unreachable!("caller checked the node is an object"),
+        }
+    }
+
+    fn open_array(&mut self, id: NodeId) -> usize {
+        match self.arena.node(id) {
+            Node::MutArray(i) => i as usize,
+            Node::Array(slab) => {
+                let items = self.arena.children(slab).to_vec();
+                let index = self.array_overlays.len();
+                self.arena
+                    .set_node(id, Node::MutArray(overlay_index(index)));
+                self.array_overlays.push((id, items));
+                index
+            }
+            _ => unreachable!("caller checked the node is an array"),
+        }
     }
 
     fn new_child(&mut self, value: NewValue) -> Child {
         match value {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
-            NewValue::Int(i) => Child::local(
-                self.arena
-                    .push_node(Node::OwnedNumber(i.to_string().into())),
-            ),
+            NewValue::Int(i) => {
+                let text = self.arena.alloc_text(i.to_string().as_bytes());
+                Child::local(self.arena.push_node(Node::OwnedNumber(text)))
+            }
             NewValue::Float(f) => {
                 let number = serde_json::Number::from_f64(f).expect("float values must be finite");
-                Child::local(
-                    self.arena
-                        .push_node(Node::OwnedNumber(number.to_string().into())),
-                )
+                let text = self.arena.alloc_text(number.to_string().as_bytes());
+                Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
             NewValue::String(s) => {
-                Child::local(self.arena.push_node(Node::OwnedString(s.into_boxed_str())))
+                let text = self.arena.alloc_text(s.as_bytes());
+                Child::local(self.arena.push_node(Node::OwnedString(text)))
             }
             NewValue::Node(handle) => self.arena.push_foreign(handle.arena, handle.node),
         }
     }
 
     fn find_member(&self, obj: NodeId, key: &str) -> Option<usize> {
-        let Node::Object(entries) = self.arena.node(obj) else {
-            return None;
-        };
-        let input = self.arena.input();
-        entries.iter().position(|(k, _)| k.matches_str(input, key))
+        let members = self.object_members(obj)?;
+        members
+            .iter()
+            .position(|entry| self.arena.key_matches_str(entry.key, key))
+    }
+
+    /// The members of a local object, reading through any overlay.
+    fn object_members(&self, obj: NodeId) -> Option<&[Entry]> {
+        match self.arena.node(obj) {
+            Node::Object(slab) => Some(self.arena.entries(slab)),
+            Node::MutObject(i) => Some(&self.object_overlays[i as usize].1),
+            _ => None,
+        }
     }
 
     fn object_child(&self, obj: NodeId, index: usize) -> Child {
-        let Node::Object(entries) = self.arena.node(obj) else {
-            unreachable!("caller checked the node is an object");
-        };
-        entries[index].1
+        self.object_members(obj).expect("node is an object")[index].child
     }
 
     fn set_object_child(&mut self, obj: NodeId, index: usize, child: Child) {
-        let Node::Object(entries) = self.arena.node_mut(obj) else {
-            unreachable!("caller checked the node is an object");
-        };
-        entries[index].1 = child;
+        match self.arena.node(obj) {
+            Node::Object(slab) => self.arena.entries_mut(slab)[index].child = child,
+            Node::MutObject(i) => self.object_overlays[i as usize].1[index].child = child,
+            _ => unreachable!("caller checked the node is an object"),
+        }
     }
 
     fn array_len(&self, arr: NodeId) -> usize {
-        let Node::Array(items) = self.arena.node(arr) else {
-            unreachable!("caller checked the node is an array");
-        };
-        items.len()
+        match self.arena.node(arr) {
+            Node::Array(slab) => slab.len(),
+            Node::MutArray(i) => self.array_overlays[i as usize].1.len(),
+            _ => unreachable!("caller checked the node is an array"),
+        }
     }
 
     fn array_child(&self, arr: NodeId, index: usize) -> Child {
-        let Node::Array(items) = self.arena.node(arr) else {
-            unreachable!("caller checked the node is an array");
-        };
-        items[index]
+        match self.arena.node(arr) {
+            Node::Array(slab) => self.arena.children(slab)[index],
+            Node::MutArray(i) => self.array_overlays[i as usize].1[index],
+            _ => unreachable!("caller checked the node is an array"),
+        }
     }
 
     fn set_array_child(&mut self, arr: NodeId, index: usize, child: Child) {
-        let Node::Array(items) = self.arena.node_mut(arr) else {
-            unreachable!("caller checked the node is an array");
-        };
-        items[index] = child;
+        match self.arena.node(arr) {
+            Node::Array(slab) => self.arena.children_mut(slab)[index] = child,
+            Node::MutArray(i) => self.array_overlays[i as usize].1[index] = child,
+            _ => unreachable!("caller checked the node is an array"),
+        }
     }
 
     /// The shape of a child, resolving foreign references.
@@ -439,6 +537,6 @@ impl Default for DocumentBuilder {
     }
 }
 
-fn raw_str(arena: &Arena, span: crate::node::Span) -> &str {
-    std::str::from_utf8(span.slice(arena.input())).expect("validated at parse")
+fn overlay_index(index: usize) -> u32 {
+    u32::try_from(index).expect("overlay count within range")
 }

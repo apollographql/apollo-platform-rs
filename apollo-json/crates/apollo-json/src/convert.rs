@@ -14,7 +14,7 @@ use serde_json_bytes::{ByteString, Map, Value};
 
 use crate::arena::Arena;
 use crate::document::{Document, ValueRef};
-use crate::node::{Child, Entry, Key, Node};
+use crate::node::{Child, Entry, KeyRef, Node};
 
 /// Converts a subtree to the legacy value type.
 pub(crate) fn to_legacy(root: ValueRef<'_>) -> Value {
@@ -28,7 +28,7 @@ pub(crate) fn to_legacy(root: ValueRef<'_>) -> Value {
         match task {
             Task::Enter(value) => match value.node() {
                 Node::Null => done.push(Value::Null),
-                Node::Bool(b) => done.push(Value::Bool(*b)),
+                Node::Bool(b) => done.push(Value::Bool(b)),
                 Node::Number(_) | Node::OwnedNumber(_) => {
                     let raw = value.raw_number().expect("node is a number");
                     done.push(Value::Number(parse_number(raw)));
@@ -37,27 +37,30 @@ pub(crate) fn to_legacy(root: ValueRef<'_>) -> Value {
                     let text = value.as_str().expect("node is a string");
                     done.push(Value::String(ByteString::from(text.into_owned())));
                 }
-                Node::Array(items) => {
-                    tasks.push(Task::Exit(value, items.len()));
-                    for &child in items.iter().rev() {
+                Node::Array(slab) => {
+                    tasks.push(Task::Exit(value, done.len()));
+                    for &child in value.arena.children(slab).iter().rev() {
                         tasks.push(Task::Enter(value.deref_child(child)));
                     }
                 }
-                Node::Object(entries) => {
-                    tasks.push(Task::Exit(value, entries.len()));
-                    for (_, child) in entries.iter().rev() {
-                        tasks.push(Task::Enter(value.deref_child(*child)));
+                Node::Object(slab) => {
+                    tasks.push(Task::Exit(value, done.len()));
+                    for entry in value.arena.entries(slab).iter().rev() {
+                        tasks.push(Task::Enter(value.deref_child(entry.child)));
                     }
                 }
+                Node::MutArray(_) | Node::MutObject(_) => {
+                    unreachable!("builder overlays are flattened at seal")
+                }
             },
-            Task::Exit(value, len) => {
-                let children = done.split_off(done.len() - len);
+            Task::Exit(value, start) => {
+                let children: Vec<Value> = done.split_off(start);
                 match value.node() {
                     Node::Array(_) => done.push(Value::Array(children)),
-                    Node::Object(entries) => {
-                        let mut map = Map::with_capacity(len);
-                        for ((key, _), child) in entries.iter().zip(children) {
-                            let key = key.unescaped(value.arena.input());
+                    Node::Object(slab) => {
+                        let mut map = Map::with_capacity(children.len());
+                        for (entry, child) in value.arena.entries(slab).iter().zip(children) {
+                            let key = value.arena.key_unescaped(entry.key);
                             map.insert(ByteString::from(key.into_owned()), child);
                         }
                         done.push(Value::Object(map));
@@ -84,39 +87,44 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
             Task::Enter(value) => match value {
                 Value::Null => done.push(Child::local(arena.push_node(Node::Null))),
                 Value::Bool(b) => done.push(Child::local(arena.push_node(Node::Bool(*b)))),
-                Value::Number(n) => done.push(Child::local(
-                    arena.push_node(Node::OwnedNumber(n.to_string().into())),
-                )),
-                Value::String(s) => done.push(Child::local(
-                    arena.push_node(Node::OwnedString(s.as_str().into())),
-                )),
+                Value::Number(n) => {
+                    let text = arena.alloc_text(n.to_string().as_bytes());
+                    done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
+                }
+                Value::String(s) => {
+                    let text = arena.alloc_text(s.as_str().as_bytes());
+                    done.push(Child::local(arena.push_node(Node::OwnedString(text))));
+                }
                 Value::Array(items) => {
-                    tasks.push(Task::Exit(value, items.len()));
+                    tasks.push(Task::Exit(value, done.len()));
                     for child in items.iter().rev() {
                         tasks.push(Task::Enter(child));
                     }
                 }
                 Value::Object(map) => {
-                    tasks.push(Task::Exit(value, map.len()));
+                    tasks.push(Task::Exit(value, done.len()));
                     for (_, child) in map.iter().rev() {
                         tasks.push(Task::Enter(child));
                     }
                 }
             },
-            Task::Exit(value, len) => {
-                let children = done.split_off(done.len() - len);
+            Task::Exit(value, start) => {
                 let node = match value {
-                    Value::Array(_) => Node::Array(children),
+                    Value::Array(_) => Node::Array(arena.alloc_children(&done[start..])),
                     Value::Object(map) => {
-                        let entries: Vec<Entry> = map
+                        let members: Vec<Entry> = map
                             .iter()
-                            .zip(children)
-                            .map(|((key, _), child)| (Key::Owned(key.as_str().into()), child))
+                            .zip(&done[start..])
+                            .map(|((key, _), &child)| Entry {
+                                key: KeyRef::Owned(arena.alloc_text(key.as_str().as_bytes())),
+                                child,
+                            })
                             .collect();
-                        Node::Object(entries)
+                        Node::Object(arena.alloc_entries(&members))
                     }
                     _ => unreachable!("only containers exit"),
                 };
+                done.truncate(start);
                 done.push(Child::local(arena.push_node(node)));
             }
         }

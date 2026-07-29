@@ -4,13 +4,19 @@
 //! recursive, so nesting depth is bounded by [`ParseOptions`], not the thread
 //! stack. Leaf scalars are recorded as spans into the input; strings and
 //! escapes are validated here so lazy access cannot fail later.
+//!
+//! Container children accumulate in reusable scratch stacks (one for array
+//! children, one for object entries); when a container closes, its tail range
+//! is copied into an arena slab and the scratch truncates. A parse therefore
+//! performs no per-container heap allocation — heap traffic is the arena's
+//! fixed-size chunks plus the handful of scratch buffers.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::arena::{Arena, estimate_nodes};
 use crate::error::JsonError;
-use crate::node::{Child, Entry, Key, Node, NodeId, Span};
+use crate::node::{Child, Entry, KeyRef, Node, NodeId, Span};
 use crate::options::ParseOptions;
 
 pub(crate) struct Parsed {
@@ -44,6 +50,9 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
         pos: 0,
         arena: Arena::new(Box::default(), estimate_nodes(input.len())),
         stack: Vec::new(),
+        child_scratch: Vec::new(),
+        entry_scratch: Vec::new(),
+        hash_scratch: Vec::new(),
         max_depth: options.max_depth,
         max_bytes: effective_cap,
     };
@@ -59,17 +68,18 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
 const INDEX_THRESHOLD: usize = 32;
 
 enum Frame<'a> {
-    Array(Vec<Child>),
+    /// An open array; children from `start` in the child scratch belong to
+    /// it.
+    Array { start: usize },
+    /// An open object; entries (and their key hashes) from `start` in the
+    /// entry scratch belong to it.
     Object {
-        entries: Vec<Entry>,
-        /// Hashes of the unescaped keys in `entries`, for duplicate-key
-        /// detection without re-unescaping on every insert.
-        hashes: Vec<u64>,
-        /// Unescaped key text to entry index, built once the object grows
-        /// past [`INDEX_THRESHOLD`].
+        start: usize,
+        /// Unescaped key text to entry offset (relative to `start`), built
+        /// once the object grows past [`INDEX_THRESHOLD`].
         index: Option<HashMap<Cow<'a, [u8]>, u32>>,
         /// The key parsed for the value currently being read.
-        pending: Option<Key>,
+        pending: Option<KeyRef>,
     },
 }
 
@@ -78,6 +88,12 @@ struct Parser<'a> {
     pos: usize,
     arena: Arena,
     stack: Vec<Frame<'a>>,
+    /// Children of every open array, contiguous per frame.
+    child_scratch: Vec<Child>,
+    /// Entries of every open object, contiguous per frame.
+    entry_scratch: Vec<Entry>,
+    /// Unescaped-key hashes parallel to `entry_scratch`.
+    hash_scratch: Vec<u64>,
     max_depth: usize,
     max_bytes: usize,
 }
@@ -104,12 +120,11 @@ impl Parser<'_> {
                     self.skip_ws();
                     if self.peek()? == b'}' {
                         self.pos += 1;
-                        self.push(Node::Object(Vec::new()))?
+                        self.push(Node::Object(crate::slab::SlabRef::EMPTY))?
                     } else {
                         let pending = Some(self.parse_key()?);
                         self.stack.push(Frame::Object {
-                            entries: Vec::new(),
-                            hashes: Vec::new(),
+                            start: self.entry_scratch.len(),
                             index: None,
                             pending,
                         });
@@ -122,9 +137,11 @@ impl Parser<'_> {
                     self.skip_ws();
                     if self.peek()? == b']' {
                         self.pos += 1;
-                        self.push(Node::Array(Vec::new()))?
+                        self.push(Node::Array(crate::slab::SlabRef::EMPTY))?
                     } else {
-                        self.stack.push(Frame::Array(Vec::new()));
+                        self.stack.push(Frame::Array {
+                            start: self.child_scratch.len(),
+                        });
                         continue 'value;
                     }
                 }
@@ -158,18 +175,25 @@ impl Parser<'_> {
                 let in_object = {
                     let input = self.input;
                     match self.stack.last_mut().expect("stack checked non-empty") {
-                        Frame::Array(items) => {
-                            items.push(completed);
+                        Frame::Array { .. } => {
+                            self.child_scratch.push(completed);
                             false
                         }
                         Frame::Object {
-                            entries,
-                            hashes,
+                            start,
                             index,
                             pending,
                         } => {
                             let key = pending.take().expect("a value always follows a key");
-                            insert_entry(input, entries, hashes, index, key, completed);
+                            insert_entry(
+                                input,
+                                &mut self.entry_scratch,
+                                &mut self.hash_scratch,
+                                *start,
+                                index,
+                                key,
+                                completed,
+                            );
                             true
                         }
                     }
@@ -187,18 +211,21 @@ impl Parser<'_> {
                         continue 'value;
                     }
                     (b']', false) => {
-                        let Some(Frame::Array(mut items)) = self.stack.pop() else {
+                        let Some(Frame::Array { start }) = self.stack.pop() else {
                             unreachable!("top frame is an array");
                         };
-                        items.shrink_to_fit();
-                        completed = self.push(Node::Array(items))?;
+                        let slab = self.arena.alloc_children(&self.child_scratch[start..]);
+                        self.child_scratch.truncate(start);
+                        completed = self.push(Node::Array(slab))?;
                     }
                     (b'}', true) => {
-                        let Some(Frame::Object { mut entries, .. }) = self.stack.pop() else {
+                        let Some(Frame::Object { start, .. }) = self.stack.pop() else {
                             unreachable!("top frame is an object");
                         };
-                        entries.shrink_to_fit();
-                        completed = self.push(Node::Object(entries))?;
+                        let slab = self.arena.alloc_entries(&self.entry_scratch[start..]);
+                        self.entry_scratch.truncate(start);
+                        self.hash_scratch.truncate(start);
+                        completed = self.push(Node::Object(slab))?;
                     }
                     (_, false) => return Err(self.syntax_before("expected ',' or ']'")),
                     (_, true) => return Err(self.syntax_before("expected ',' or '}'")),
@@ -208,7 +235,7 @@ impl Parser<'_> {
     }
 
     /// Parses `"key" ws :` with the cursor on the opening quote.
-    fn parse_key(&mut self) -> Result<Key, JsonError> {
+    fn parse_key(&mut self) -> Result<KeyRef, JsonError> {
         if self.peek()? != b'"' {
             return Err(self.syntax("expected an object key"));
         }
@@ -217,7 +244,7 @@ impl Parser<'_> {
         if self.next()? != b':' {
             return Err(self.syntax_before("expected ':' after object key"));
         }
-        Ok(Key::Span { span, escaped })
+        Ok(KeyRef::Span { span, escaped })
     }
 
     /// Scans a string with the cursor on the opening quote, returning the
@@ -464,46 +491,49 @@ impl Parser<'_> {
     }
 }
 
-/// Appends an object entry, giving duplicate keys `serde_json`
-/// `preserve_order` semantics: the first occurrence keeps its position and
-/// spelling, the last value wins.
+/// Appends an object entry to the scratch tail beginning at `start`, giving
+/// duplicate keys `serde_json` `preserve_order` semantics: the first
+/// occurrence keeps its position and spelling, the last value wins.
 fn insert_entry<'a>(
     input: &'a [u8],
     entries: &mut Vec<Entry>,
     hashes: &mut Vec<u64>,
+    start: usize,
     index: &mut Option<HashMap<Cow<'a, [u8]>, u32>>,
-    key: Key,
+    key: KeyRef,
     child: Child,
 ) {
     if let Some(map) = index {
-        match map.entry(key_bytes(input, &key)) {
+        match map.entry(key_bytes(input, key)) {
             std::collections::hash_map::Entry::Occupied(slot) => {
-                entries[*slot.get() as usize].1 = child;
+                entries[start + *slot.get() as usize].child = child;
             }
             std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(u32::try_from(entries.len()).expect("entry count within range"));
-                entries.push((key, child));
+                let offset = entries.len() - start;
+                slot.insert(u32::try_from(offset).expect("entry count within range"));
+                entries.push(Entry { key, child });
+                hashes.push(0);
             }
         }
         return;
     }
-    let hash = key_hash(input, &key);
-    for (i, &existing) in hashes.iter().enumerate() {
-        if existing == hash && entries[i].0.matches_key(input, &key, input) {
-            entries[i].1 = child;
+    let hash = key_hash(input, key);
+    for (i, &existing) in hashes[start..].iter().enumerate() {
+        if existing == hash && keys_equal(input, entries[start + i].key, key) {
+            entries[start + i].child = child;
             return;
         }
     }
     hashes.push(hash);
-    entries.push((key, child));
-    if entries.len() >= INDEX_THRESHOLD {
+    entries.push(Entry { key, child });
+    if entries.len() - start >= INDEX_THRESHOLD {
         *index = Some(
-            entries
+            entries[start..]
                 .iter()
                 .enumerate()
-                .map(|(i, (k, _))| {
+                .map(|(i, entry)| {
                     (
-                        key_bytes(input, k),
+                        key_bytes(input, entry.key),
                         u32::try_from(i).expect("entry count within range"),
                     )
                 })
@@ -512,26 +542,40 @@ fn insert_entry<'a>(
     }
 }
 
-/// The key's unescaped text, borrowing the input where possible. Span keys
-/// borrow independently of the `Key` value so the map can outlive it.
-fn key_bytes<'a>(input: &'a [u8], key: &Key) -> Cow<'a, [u8]> {
+/// The key's unescaped text, borrowing the input where possible. Parse-time
+/// keys are always spans into the input.
+fn key_bytes<'a>(input: &'a [u8], key: KeyRef) -> Cow<'a, [u8]> {
     match key {
-        Key::Span {
+        KeyRef::Span {
             span,
             escaped: false,
         } => Cow::Borrowed(span.slice(input)),
-        Key::Span {
+        KeyRef::Span {
             span,
             escaped: true,
         } => Cow::Owned(crate::text::unescape(span.slice(input)).into_bytes()),
-        Key::Owned(text) => Cow::Owned(text.as_bytes().to_vec()),
+        KeyRef::Owned(_) => unreachable!("parse only creates span keys"),
     }
 }
 
-fn key_hash(input: &[u8], key: &Key) -> u64 {
-    let (raw, escaped) = key.raw(input);
+fn keys_equal(input: &[u8], a: KeyRef, b: KeyRef) -> bool {
+    match (key_raw(input, a), key_raw(input, b)) {
+        ((a, false), (b, false)) => a == b,
+        _ => key_bytes(input, a) == key_bytes(input, b),
+    }
+}
+
+fn key_raw(input: &[u8], key: KeyRef) -> (&[u8], bool) {
+    match key {
+        KeyRef::Span { span, escaped } => (span.slice(input), escaped),
+        KeyRef::Owned(_) => unreachable!("parse only creates span keys"),
+    }
+}
+
+fn key_hash(input: &[u8], key: KeyRef) -> u64 {
+    let (raw, escaped) = key_raw(input, key);
     if escaped {
-        fnv(key.unescaped(input).as_bytes())
+        fnv(&key_bytes(input, key))
     } else {
         fnv(raw)
     }

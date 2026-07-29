@@ -7,7 +7,7 @@
 //! reference; the walk uses an explicit stack, never recursion.
 
 use crate::document::ValueRef;
-use crate::node::Node;
+use crate::node::{KeyRef, Node};
 use crate::text::escape_into;
 
 struct Frame<'a> {
@@ -27,7 +27,7 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                 Node::Bool(true) => out.extend_from_slice(b"true"),
                 Node::Bool(false) => out.extend_from_slice(b"false"),
                 Node::Number(span) => out.extend_from_slice(span.slice(value.arena.input())),
-                Node::OwnedNumber(text) => out.extend_from_slice(text.as_bytes()),
+                Node::OwnedNumber(text) => out.extend_from_slice(value.arena.text(text)),
                 Node::String { span, .. } => {
                     out.push(b'"');
                     out.extend_from_slice(span.slice(value.arena.input()));
@@ -35,24 +35,27 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                 }
                 Node::OwnedString(text) => {
                     out.push(b'"');
-                    escape_into(text, &mut out);
+                    escape_into(value.arena.text_str(text), &mut out);
                     out.push(b'"');
                 }
-                Node::Array(items) => {
+                Node::Array(slab) => {
                     out.push(b'[');
-                    if items.is_empty() {
+                    if slab.len() == 0 {
                         out.push(b']');
                     } else {
                         stack.push(Frame { value, next: 0 });
                     }
                 }
-                Node::Object(entries) => {
+                Node::Object(slab) => {
                     out.push(b'{');
-                    if entries.is_empty() {
+                    if slab.len() == 0 {
                         out.push(b'}');
                     } else {
                         stack.push(Frame { value, next: 0 });
                     }
+                }
+                Node::MutArray(_) | Node::MutObject(_) => {
+                    unreachable!("builder overlays are flattened at seal")
                 }
             }
             continue;
@@ -62,7 +65,8 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
             return out;
         };
         match frame.value.node() {
-            Node::Array(items) => {
+            Node::Array(slab) => {
+                let items = frame.value.arena.children(slab);
                 if frame.next == items.len() {
                     out.push(b']');
                     stack.pop();
@@ -75,7 +79,9 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                 frame.next += 1;
                 pending = Some(frame.value.deref_child(child));
             }
-            Node::Object(entries) => {
+            Node::Object(slab) => {
+                let value = frame.value;
+                let entries = value.arena.entries(slab);
                 if frame.next == entries.len() {
                     out.push(b'}');
                     stack.pop();
@@ -84,18 +90,17 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                 if frame.next > 0 {
                     out.push(b',');
                 }
-                let value = frame.value;
-                let (key, child) = &entries[frame.next];
+                let entry = entries[frame.next];
                 frame.next += 1;
                 out.push(b'"');
-                match key {
-                    crate::node::Key::Span { span, .. } => {
+                match entry.key {
+                    KeyRef::Span { span, .. } => {
                         out.extend_from_slice(span.slice(value.arena.input()));
                     }
-                    crate::node::Key::Owned(text) => escape_into(text, &mut out),
+                    KeyRef::Owned(text) => escape_into(value.arena.text_str(text), &mut out),
                 }
                 out.extend_from_slice(b"\":");
-                pending = Some(value.deref_child(*child));
+                pending = Some(value.deref_child(entry.child));
             }
             _ => unreachable!("only containers are stacked"),
         }
