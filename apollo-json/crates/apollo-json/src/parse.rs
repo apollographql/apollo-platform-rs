@@ -5,6 +5,9 @@
 //! stack. Leaf scalars are recorded as spans into the input; strings and
 //! escapes are validated here so lazy access cannot fail later.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use crate::arena::{Arena, estimate_nodes};
 use crate::error::JsonError;
 use crate::node::{Child, Entry, Key, Node, NodeId, Span};
@@ -38,13 +41,20 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
     Ok(Parsed { arena, root })
 }
 
-enum Frame {
+/// Object width at which duplicate-key detection switches from a linear
+/// hash scan to a hashed index; the scan is quadratic in object width.
+const INDEX_THRESHOLD: usize = 32;
+
+enum Frame<'a> {
     Array(Vec<Child>),
     Object {
         entries: Vec<Entry>,
         /// Hashes of the unescaped keys in `entries`, for duplicate-key
         /// detection without re-unescaping on every insert.
         hashes: Vec<u64>,
+        /// Unescaped key text to entry index, built once the object grows
+        /// past [`INDEX_THRESHOLD`].
+        index: Option<HashMap<Cow<'a, [u8]>, u32>>,
         /// The key parsed for the value currently being read.
         pending: Option<Key>,
     },
@@ -54,7 +64,7 @@ struct Parser<'a> {
     input: &'a [u8],
     pos: usize,
     arena: Arena,
-    stack: Vec<Frame>,
+    stack: Vec<Frame<'a>>,
     max_depth: usize,
     max_bytes: usize,
 }
@@ -87,6 +97,7 @@ impl Parser<'_> {
                         self.stack.push(Frame::Object {
                             entries: Vec::new(),
                             hashes: Vec::new(),
+                            index: None,
                             pending,
                         });
                         continue 'value;
@@ -141,10 +152,11 @@ impl Parser<'_> {
                         Frame::Object {
                             entries,
                             hashes,
+                            index,
                             pending,
                         } => {
                             let key = pending.take().expect("a value always follows a key");
-                            insert_entry(input, entries, hashes, key, completed);
+                            insert_entry(input, entries, hashes, index, key, completed);
                             true
                         }
                     }
@@ -374,13 +386,26 @@ impl Parser<'_> {
 /// Appends an object entry, giving duplicate keys `serde_json`
 /// `preserve_order` semantics: the first occurrence keeps its position and
 /// spelling, the last value wins.
-fn insert_entry(
-    input: &[u8],
+fn insert_entry<'a>(
+    input: &'a [u8],
     entries: &mut Vec<Entry>,
     hashes: &mut Vec<u64>,
+    index: &mut Option<HashMap<Cow<'a, [u8]>, u32>>,
     key: Key,
     child: Child,
 ) {
+    if let Some(map) = index {
+        match map.entry(key_bytes(input, &key)) {
+            std::collections::hash_map::Entry::Occupied(slot) => {
+                entries[*slot.get() as usize].1 = child;
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(u32::try_from(entries.len()).expect("entry count within range"));
+                entries.push((key, child));
+            }
+        }
+        return;
+    }
     let hash = key_hash(input, &key);
     for (i, &existing) in hashes.iter().enumerate() {
         if existing == hash && entries[i].0.matches_key(input, &key, input) {
@@ -390,6 +415,36 @@ fn insert_entry(
     }
     hashes.push(hash);
     entries.push((key, child));
+    if entries.len() >= INDEX_THRESHOLD {
+        *index = Some(
+            entries
+                .iter()
+                .enumerate()
+                .map(|(i, (k, _))| {
+                    (
+                        key_bytes(input, k),
+                        u32::try_from(i).expect("entry count within range"),
+                    )
+                })
+                .collect(),
+        );
+    }
+}
+
+/// The key's unescaped text, borrowing the input where possible. Span keys
+/// borrow independently of the `Key` value so the map can outlive it.
+fn key_bytes<'a>(input: &'a [u8], key: &Key) -> Cow<'a, [u8]> {
+    match key {
+        Key::Span {
+            span,
+            escaped: false,
+        } => Cow::Borrowed(span.slice(input)),
+        Key::Span {
+            span,
+            escaped: true,
+        } => Cow::Owned(crate::text::unescape(span.slice(input)).into_bytes()),
+        Key::Owned(text) => Cow::Owned(text.as_bytes().to_vec()),
+    }
 }
 
 fn key_hash(input: &[u8], key: &Key) -> u64 {
