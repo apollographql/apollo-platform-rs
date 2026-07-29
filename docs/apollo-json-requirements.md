@@ -1,6 +1,7 @@
 # apollo-json — Requirements & Design Notes
 
-Status: DRAFT — pre-spike requirements capture. Not yet reviewed.
+Status: ACTIVE — spike questions resolved and decisions recorded inline; the
+benchmark-gate decision is [GO](./apollo-json-go-no-go.md).
 
 ## Context
 
@@ -191,9 +192,11 @@ Object nodes are **flat key-value vectors**, not persistent maps
 - **Q4 — DECIDED: lazy leaves.** Raw-span numbers make number-heavy
   pass-through 2.2–2.4x faster and win sparse access below a ~10%-of-leaves
   access rate; router traffic sits far below the crossover. Same doc as Q2.
-- **Q5.** COW mutation API shape for wasm: mutating WIT methods return new
-  handles vs a builder resource. (Feeds the apollo-wasm WIT design; the Q3
-  outcome points at a builder resource.)
+- **Q5 — DECIDED: builder resource.** Mutating WIT methods returning new
+  handles would hand guests the measured ~3x degraded copy-on-write path by
+  default; a builder resource makes in-place mutation structural. Handed to
+  the apollo-wasm WIT design:
+  [apollo-json-q5-wasm-mutation-api.md](./apollo-json-q5-wasm-mutation-api.md).
 
 ## Benchmark gate (go/no-go before router changes)
 
