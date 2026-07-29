@@ -129,6 +129,22 @@ fn valid_documents_are_accepted() {
     }
 }
 
+/// Long whitespace and digit runs exercise the word-at-a-time skip loops,
+/// including stop positions at every lane of an eight-byte word.
+#[test]
+fn long_runs_of_whitespace_and_digits_parse() {
+    for ws in [1usize, 7, 8, 9, 23, 40] {
+        for digits in [1usize, 7, 8, 9, 17, 33] {
+            let number = "9".repeat(digits);
+            let pad = " \t\n\r ".repeat(ws);
+            let json = format!("{pad}[{pad}{number}{pad},{pad}1{pad}]{pad}");
+            let doc = Document::parse(json.into_bytes())
+                .unwrap_or_else(|e| panic!("ws={ws} digits={digits}: {e}"));
+            assert_eq!(doc.to_vec(), format!("[{number},1]").as_bytes());
+        }
+    }
+}
+
 /// Duplicate keys collapse the way `serde_json`'s `preserve_order` map does:
 /// first position, first spelling, last value.
 #[test]

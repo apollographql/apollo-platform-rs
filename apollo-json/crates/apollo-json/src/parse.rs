@@ -325,7 +325,43 @@ impl Parser<'_> {
         })
     }
 
+    /// Advances past a digit run. The scalar loop handles the short runs
+    /// that dominate real documents; a run reaching eight digits falls
+    /// through to the word-at-a-time loop.
+    #[inline]
     fn skip_digits(&mut self) {
+        let start = self.pos;
+        while matches!(self.input.get(self.pos), Some(b'0'..=b'9')) {
+            self.pos += 1;
+            if self.pos - start == 8 {
+                self.skip_digits_run();
+                return;
+            }
+        }
+    }
+
+    /// SWAR continuation for long digit runs; the scalar tail re-checks from
+    /// the first flagged byte, so the conservative carry behavior of the
+    /// word trick cannot skip a non-digit.
+    #[inline(never)]
+    fn skip_digits_run(&mut self) {
+        while self.pos + 8 <= self.input.len() {
+            let chunk = u64::from_le_bytes(
+                self.input[self.pos..self.pos + 8]
+                    .try_into()
+                    .expect("slice is eight bytes"),
+            );
+            // Digits become 0x00..=0x09; adding 0x76 sets a byte's high bit
+            // for values above 9 (carries between bytes only over-flag).
+            let x = chunk ^ 0x3030_3030_3030_3030;
+            let non_digit = (x.wrapping_add(0x7676_7676_7676_7676) | x) & 0x8080_8080_8080_8080;
+            if non_digit == 0 {
+                self.pos += 8;
+                continue;
+            }
+            self.pos += (non_digit.trailing_zeros() / 8) as usize;
+            break;
+        }
         while matches!(self.input.get(self.pos), Some(b'0'..=b'9')) {
             self.pos += 1;
         }
@@ -360,7 +396,40 @@ impl Parser<'_> {
         Ok(Child::local(id))
     }
 
+    /// Advances past whitespace. Minified traffic almost never has any, so
+    /// the check stays small enough to inline; runs are handled by the
+    /// word-at-a-time slow path.
+    #[inline]
     fn skip_ws(&mut self) {
+        if matches!(self.input.get(self.pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.skip_ws_run();
+        }
+    }
+
+    /// Skips a whitespace run eight bytes at a time (SWAR), with a scalar
+    /// tail. The per-byte flags of `zero_bytes` are exact, so the computed
+    /// stop position needs no re-check.
+    #[inline(never)]
+    fn skip_ws_run(&mut self) {
+        self.pos += 1;
+        const HIGH: u64 = 0x8080_8080_8080_8080;
+        while self.pos + 8 <= self.input.len() {
+            let chunk = u64::from_le_bytes(
+                self.input[self.pos..self.pos + 8]
+                    .try_into()
+                    .expect("slice is eight bytes"),
+            );
+            let ws = zero_bytes(chunk ^ 0x2020_2020_2020_2020)
+                | zero_bytes(chunk ^ 0x0909_0909_0909_0909)
+                | zero_bytes(chunk ^ 0x0A0A_0A0A_0A0A_0A0A)
+                | zero_bytes(chunk ^ 0x0D0D_0D0D_0D0D_0D0D);
+            if ws == HIGH {
+                self.pos += 8;
+                continue;
+            }
+            self.pos += ((ws ^ HIGH).trailing_zeros() / 8) as usize;
+            return;
+        }
         while matches!(self.input.get(self.pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.pos += 1;
         }
@@ -466,6 +535,14 @@ fn key_hash(input: &[u8], key: &Key) -> u64 {
     } else {
         fnv(raw)
     }
+}
+
+/// 0x80 in each byte of `v` that is zero, 0x00 elsewhere. Exact per byte:
+/// `(v & 0x7F) + 0x7F` cannot carry across byte lanes.
+#[inline]
+fn zero_bytes(v: u64) -> u64 {
+    const LOW7: u64 = 0x7F7F_7F7F_7F7F_7F7F;
+    !(((v & LOW7) + LOW7) | v | LOW7)
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
