@@ -26,6 +26,10 @@ name = "b1_pass_through"
 harness = false
 
 [[bench]]
+name = "b1_split"
+harness = false
+
+[[bench]]
 name = "b2_merge"
 harness = false
 
