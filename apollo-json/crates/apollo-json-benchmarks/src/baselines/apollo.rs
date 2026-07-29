@@ -1,9 +1,9 @@
 //! `apollo-json` baseline — the crate under evaluation.
 //!
-//! Mutation goes through the builder/sealed cycle: the fold in B2 hands the
-//! accumulator over by value, so after the first merge the arena is uniquely
-//! owned and every merge mutates in place; the first merge (whose input is
-//! still shared with the bench setup) takes the copy-on-write path.
+//! Mutation goes through the builder/sealed cycle. The merge runs as one
+//! builder session over all chunks: the first chunk's arena is still shared
+//! with the bench setup, so assembly starts on the copy-on-write path, and
+//! everything after mutates builder-owned state in place.
 
 use apollo_json::{Document, DocumentBuilder, JsonKind, NewValue, PathSegment, ValueRef};
 
@@ -45,11 +45,17 @@ impl Baseline for ApolloJson {
         *doc = builder.seal();
     }
 
-    fn merge(target: &mut Document, chunk: Document) {
-        let taken = std::mem::replace(target, Document::null());
-        let mut builder = DocumentBuilder::from_document(taken);
-        builder.merge(&chunk);
-        *target = builder.seal();
+    fn merge(chunks: Vec<Document>) -> Document {
+        // One builder session for the whole fold — the execution-merge shape
+        // the builder API is designed for: mutable overlays stay open across
+        // chunks and flatten to packed slabs once, at seal.
+        let mut chunks = chunks.into_iter();
+        let first = chunks.next().expect("at least one chunk");
+        let mut builder = DocumentBuilder::from_document(first);
+        for chunk in chunks {
+            builder.merge(&chunk);
+        }
+        builder.seal()
     }
 
     fn to_legacy(doc: &Document) -> serde_json_bytes::Value {

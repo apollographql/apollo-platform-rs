@@ -232,8 +232,8 @@ impl DocumentBuilder {
                 Node::Object(slab) => {
                     for entry in src.entries(slab) {
                         let (sowner, snode) = src.resolve_owner(entry.child);
-                        let key_text = src.key_unescaped(entry.key);
-                        match self.find_member(target, &key_text) {
+                        let key_bytes = src.key_bytes(entry.key);
+                        match self.find_member_bytes(target, &key_bytes) {
                             Some(j) => {
                                 let tchild = self.object_child(target, j);
                                 self.merge_slot(tchild, sowner, snode, &mut stack, |b, c| {
@@ -241,7 +241,7 @@ impl DocumentBuilder {
                                 });
                             }
                             None => {
-                                let key = KeyRef::Owned(self.arena.alloc_text(key_text.as_bytes()));
+                                let key = KeyRef::Owned(self.arena.alloc_text(&key_bytes));
                                 let child = self.arena.push_foreign(sowner, snode);
                                 let overlay = self.open_object(target);
                                 self.object_overlays[overlay].1.push(Entry { key, child });
@@ -425,7 +425,11 @@ impl DocumentBuilder {
         match self.arena.node(id) {
             Node::MutObject(i) => i as usize,
             Node::Object(slab) => {
-                let members = self.arena.entries(slab).to_vec();
+                // Opened containers usually grow; leave headroom so the
+                // first appends do not immediately reallocate.
+                let entries = self.arena.entries(slab);
+                let mut members = Vec::with_capacity(entries.len() * 2 + 8);
+                members.extend_from_slice(entries);
                 let index = self.object_overlays.len();
                 self.arena
                     .set_node(id, Node::MutObject(overlay_index(index)));
@@ -440,7 +444,9 @@ impl DocumentBuilder {
         match self.arena.node(id) {
             Node::MutArray(i) => i as usize,
             Node::Array(slab) => {
-                let items = self.arena.children(slab).to_vec();
+                let children = self.arena.children(slab);
+                let mut items = Vec::with_capacity(children.len() * 2 + 8);
+                items.extend_from_slice(children);
                 let index = self.array_overlays.len();
                 self.arena
                     .set_node(id, Node::MutArray(overlay_index(index)));
@@ -473,10 +479,14 @@ impl DocumentBuilder {
     }
 
     fn find_member(&self, obj: NodeId, key: &str) -> Option<usize> {
+        self.find_member_bytes(obj, key.as_bytes())
+    }
+
+    fn find_member_bytes(&self, obj: NodeId, key: &[u8]) -> Option<usize> {
         let members = self.object_members(obj)?;
         members
             .iter()
-            .position(|entry| self.arena.key_matches_str(entry.key, key))
+            .position(|entry| self.arena.key_matches_bytes(entry.key, key))
     }
 
     /// The members of a local object, reading through any overlay.

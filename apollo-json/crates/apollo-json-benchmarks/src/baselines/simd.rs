@@ -7,6 +7,31 @@ use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SimdJson;
 
+fn merge_value(target: &mut OwnedValue, chunk: OwnedValue) {
+    match (target, chunk) {
+        (OwnedValue::Object(t), OwnedValue::Object(c)) => {
+            for (k, v) in *c {
+                match t.get_mut(k.as_str()) {
+                    Some(tv) => merge_value(tv, v),
+                    None => {
+                        t.insert(k, v);
+                    }
+                }
+            }
+        }
+        (OwnedValue::Array(t), OwnedValue::Array(c)) => {
+            for (i, v) in c.into_iter().enumerate() {
+                if i < t.len() {
+                    merge_value(&mut t[i], v);
+                } else {
+                    t.push(v);
+                }
+            }
+        }
+        (t, c) => *t = c,
+    }
+}
+
 impl Baseline for SimdJson {
     const NAME: &'static str = "simd_json";
 
@@ -46,29 +71,13 @@ impl Baseline for SimdJson {
         }
     }
 
-    fn merge(target: &mut OwnedValue, chunk: OwnedValue) {
-        match (target, chunk) {
-            (OwnedValue::Object(t), OwnedValue::Object(c)) => {
-                for (k, v) in *c {
-                    match t.get_mut(k.as_str()) {
-                        Some(tv) => Self::merge(tv, v),
-                        None => {
-                            t.insert(k, v);
-                        }
-                    }
-                }
-            }
-            (OwnedValue::Array(t), OwnedValue::Array(c)) => {
-                for (i, v) in c.into_iter().enumerate() {
-                    if i < t.len() {
-                        Self::merge(&mut t[i], v);
-                    } else {
-                        t.push(v);
-                    }
-                }
-            }
-            (t, c) => *t = c,
+    fn merge(chunks: Vec<OwnedValue>) -> OwnedValue {
+        let mut chunks = chunks.into_iter();
+        let mut acc = chunks.next().expect("at least one chunk");
+        for chunk in chunks {
+            merge_value(&mut acc, chunk);
         }
+        acc
     }
 
     fn to_legacy(doc: &OwnedValue) -> serde_json_bytes::Value {

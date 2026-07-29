@@ -26,14 +26,7 @@ fn register<B: Baseline>(group: &mut BenchmarkGroup<'_, WallTime>, size: Size, c
     group.bench_with_input(BenchmarkId::new(B::NAME, size.label()), &docs, |b, docs| {
         b.iter_batched(
             || docs.clone(),
-            |docs| {
-                let mut docs = docs.into_iter();
-                let mut acc = docs.next().expect("at least one chunk");
-                for doc in docs {
-                    B::merge(&mut acc, doc);
-                }
-                black_box(acc)
-            },
+            |docs| black_box(B::merge(docs)),
             BatchSize::LargeInput,
         );
     });

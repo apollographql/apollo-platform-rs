@@ -169,18 +169,54 @@ impl Arena {
         }
     }
 
-    /// Compares the key's logical text to `other`.
+    /// The key's logical (unescaped) bytes, without UTF-8 re-validation —
+    /// spans were validated at parse and owned text is written from `str`.
+    pub(crate) fn key_bytes(&self, key: KeyRef) -> Cow<'_, [u8]> {
+        match key {
+            KeyRef::Span {
+                span,
+                escaped: false,
+            } => Cow::Borrowed(span.slice(&self.input)),
+            KeyRef::Span {
+                span,
+                escaped: true,
+            } => Cow::Owned(crate::text::unescape(span.slice(&self.input)).into_bytes()),
+            KeyRef::Owned(text) => Cow::Borrowed(self.text.get(text)),
+        }
+    }
+
+    /// Compares the key's logical bytes to `other`, skipping the byte fetch
+    /// when lengths differ (lengths live in the key reference itself).
+    pub(crate) fn key_matches_bytes(&self, key: KeyRef, other: &[u8]) -> bool {
+        match key {
+            KeyRef::Span {
+                span,
+                escaped: false,
+            } => span.len as usize == other.len() && span.slice(&self.input) == other,
+            KeyRef::Span {
+                span,
+                escaped: true,
+            } => crate::text::unescape(span.slice(&self.input)).as_bytes() == other,
+            KeyRef::Owned(text) => text.len() == other.len() && self.text.get(text) == other,
+        }
+    }
+
+    /// Compares the key's logical text to `other`. Lengths live in the key
+    /// reference itself, so mismatched lengths skip the byte fetch entirely
+    /// (this runs in every linear member scan).
     pub(crate) fn key_matches_str(&self, key: KeyRef, other: &str) -> bool {
         match key {
             KeyRef::Span {
                 span,
                 escaped: false,
-            } => span.slice(&self.input) == other.as_bytes(),
+            } => span.len as usize == other.len() && span.slice(&self.input) == other.as_bytes(),
             KeyRef::Span {
                 span,
                 escaped: true,
             } => crate::text::unescape(span.slice(&self.input)) == other,
-            KeyRef::Owned(text) => self.text.get(text) == other.as_bytes(),
+            KeyRef::Owned(text) => {
+                text.len() == other.len() && self.text.get(text) == other.as_bytes()
+            }
         }
     }
 

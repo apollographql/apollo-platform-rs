@@ -7,6 +7,31 @@ use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SerdeJsonBytes;
 
+fn merge_value(target: &mut Value, chunk: Value) {
+    match (target, chunk) {
+        (Value::Object(t), Value::Object(c)) => {
+            for (k, v) in c {
+                match t.get_mut(k.as_str()) {
+                    Some(tv) => merge_value(tv, v),
+                    None => {
+                        t.insert(k, v);
+                    }
+                }
+            }
+        }
+        (Value::Array(t), Value::Array(c)) => {
+            for (i, v) in c.into_iter().enumerate() {
+                if i < t.len() {
+                    merge_value(&mut t[i], v);
+                } else {
+                    t.push(v);
+                }
+            }
+        }
+        (t, c) => *t = c,
+    }
+}
+
 impl Baseline for SerdeJsonBytes {
     const NAME: &'static str = "serde_json_bytes";
 
@@ -44,29 +69,13 @@ impl Baseline for SerdeJsonBytes {
         }
     }
 
-    fn merge(target: &mut Value, chunk: Value) {
-        match (target, chunk) {
-            (Value::Object(t), Value::Object(c)) => {
-                for (k, v) in c {
-                    match t.get_mut(k.as_str()) {
-                        Some(tv) => Self::merge(tv, v),
-                        None => {
-                            t.insert(k, v);
-                        }
-                    }
-                }
-            }
-            (Value::Array(t), Value::Array(c)) => {
-                for (i, v) in c.into_iter().enumerate() {
-                    if i < t.len() {
-                        Self::merge(&mut t[i], v);
-                    } else {
-                        t.push(v);
-                    }
-                }
-            }
-            (t, c) => *t = c,
+    fn merge(chunks: Vec<Value>) -> Value {
+        let mut chunks = chunks.into_iter();
+        let mut acc = chunks.next().expect("at least one chunk");
+        for chunk in chunks {
+            merge_value(&mut acc, chunk);
         }
+        acc
     }
 
     fn to_legacy(doc: &Value) -> Value {

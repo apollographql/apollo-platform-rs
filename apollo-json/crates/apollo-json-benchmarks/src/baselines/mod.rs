@@ -48,9 +48,10 @@ pub trait Baseline {
     /// the first [`SPARSE_MUTATION_COUNT`] string leaves in traversal order.
     fn sparse_mutate(doc: &mut Self::Doc);
 
-    /// Execution-style deep merge: object keys union recursively, array
-    /// elements merge index-wise (extras appended), scalars replace.
-    fn merge(target: &mut Self::Doc, chunk: Self::Doc);
+    /// Execution-style deep merge of response chunks, in order, into one
+    /// document: object keys union recursively, array elements merge
+    /// index-wise (extras appended), scalars replace.
+    fn merge(chunks: Vec<Self::Doc>) -> Self::Doc;
 
     /// Converts to the router's legacy `serde_json_bytes::Value`. For the
     /// `serde_json_bytes` baseline this is a deep clone — the cost of handing
@@ -111,14 +112,11 @@ mod tests {
 
     fn merge_agrees_with_reference<B: Baseline>(variant: MergeVariant) {
         let chunks = fixtures::merge_chunks(variant, Size::Kb10);
-        let mut docs = chunks
+        let docs = chunks
             .iter()
             .map(|c| B::parse(c.clone().into_bytes()))
             .collect::<Vec<_>>();
-        let mut acc = docs.remove(0);
-        for doc in docs {
-            B::merge(&mut acc, doc);
-        }
+        let acc = B::merge(docs);
         let mut reference = normalized(chunks[0].as_bytes());
         for chunk in &chunks[1..] {
             reference_merge(&mut reference, normalized(chunk.as_bytes()));
