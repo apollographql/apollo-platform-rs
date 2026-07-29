@@ -29,8 +29,8 @@ extends the cache key automatically. **Custom extractors do not have this guaran
 if you write one, every new field must be added to the extractor as well, or the cache
 will return stale responses.
 
-The `Cache` trait models a key-value backend; a concrete Redis implementation ships in a
-follow-up. Response types must implement `Serialize + DeserializeOwned`.
+The `Cache` trait models a key-value backend; implement it for any Redis-shaped store.
+Response types must implement `Serialize + DeserializeOwned`.
 
 Every lookup records the `apollo.platform.cache.lookup.duration` histogram and emits an
 `apollo.platform.cache.lookup` span, both tagged with `cache.type`, `cache.name`, and

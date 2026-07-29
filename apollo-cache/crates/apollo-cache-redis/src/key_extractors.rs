@@ -26,7 +26,7 @@ use sha3::{Digest, Sha3_256};
 
 /// Serialize the request with `serde_json`, then hash the bytes with SHA3-256.
 ///
-/// The returned key is a hex-encoded 64-byte string (readable in `redis-cli`).
+/// Returns the 32-byte digest hex-encoded as 64 ASCII characters.
 pub fn serialize_sha3<T: Serialize>(request: &T) -> Vec<u8> {
     let bytes = serde_json::to_vec(request).expect("cache key: request serialization failed");
     let digest = Sha3_256::digest(&bytes);

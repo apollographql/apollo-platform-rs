@@ -12,8 +12,8 @@ const ATTR_CACHE_TYPE: &str = "cache.type";
 const ATTR_CACHE_NAME: &str = "cache.name";
 const ATTR_CACHE_STATUS: &str = "cache.status";
 
-pub(crate) const STATUS_HIT: &str = "hit";
-pub(crate) const STATUS_MISS: &str = "miss";
+const STATUS_HIT: &str = "hit";
+const STATUS_MISS: &str = "miss";
 
 /// Cached tracer + histogram shared across every request going through a cache layer.
 pub(crate) struct LookupInstruments {

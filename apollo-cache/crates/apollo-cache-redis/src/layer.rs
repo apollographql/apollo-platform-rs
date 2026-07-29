@@ -135,6 +135,7 @@ where
                 return Ok(cached);
             }
             lookup.miss();
+            // Drop the guard now so the lookup duration excludes the inner service call.
             drop(lookup);
 
             let response = inner.oneshot(req).await?;
@@ -272,7 +273,6 @@ mod tests {
 
         svc.ready().await.unwrap().call(1u32).await.unwrap();
         svc.ready().await.unwrap().call(2u32).await.unwrap();
-        assert_eq!(inner.call_count(), 2);
         assert_eq!(
             inner.call_count(),
             2,
