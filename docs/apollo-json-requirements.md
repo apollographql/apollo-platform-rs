@@ -37,6 +37,13 @@ structural sharing across documents.
 - Parse from bytes into a bump-style arena allocated in **chunks**.
 - A configurable **maximum arena size** per parse; exceeding it is a hard
   parse abort (DoS posture, consistent with the router's body-limit handling).
+- **Bounded growth policy: fixed-size chunks, no geometric doubling, no
+  worst-case pre-allocation.** Peak heap during parse must track document
+  need with a small constant. Measured motivation: sonic-rs pre-allocates a
+  temporary node buffer of 8x the input size per parse (and its bumpalo
+  arena doubles chunk sizes), so parsing a 10 MB document transiently
+  allocates ~13x the input — ~9x above what the parsed document actually
+  retains. See the benchmark crate's `MEMORY.md`.
 - **Hardware-accelerated** (SIMD) parsing. Do not hand-roll the SIMD layer:
   the spike must first evaluate extending or forking `sonic-rs` (whose
   arena/tape document model is closest to this design) and `simd-json` before
@@ -220,6 +227,7 @@ differential-testing corpus in the correctness gate below.
 | B3 | Sparse field access (plugin-style: read/modify a handful of fields) | COW cost model; feeds the wasm handle-vs-bulk crossover |
 | B4 | Convert to/from `serde_json_bytes::Value` | R9 — the lazy-conversion boundary tax |
 | B5 | Pinning/memory profile: retain 1% of parsed data, measure resident amplification with and without `detach()` | R2's accepted consequence |
+| B6 | Parse memory profile: peak and resident heap vs input size across the matrix (counting allocator) | R1's bounded growth policy — no worst-case pre-allocation, no chunk doubling |
 
 Baselines: `serde_json_bytes` (router today), raw `sonic-rs` and `simd-json`
 (what the sharing machinery costs vs a plain fast parser).

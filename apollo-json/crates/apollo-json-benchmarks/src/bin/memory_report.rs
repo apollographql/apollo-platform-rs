@@ -1,0 +1,112 @@
+//! Memory profile of the baseline stacks: peak heap during parse and
+//! resident heap after parse, per fixture, via a counting global allocator.
+//!
+//! Peak-vs-resident exposes allocator growth policy: an arena that doubles
+//! its chunk size on exhaustion shows peak and resident far above document
+//! need on large documents, where a per-node allocator tracks it closely.
+//!
+//! ```sh
+//! cargo run -p apollo-json-benchmarks --release --bin memory_report
+//! ```
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+use apollo_json_benchmarks::baselines::{Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::fixtures::{Shape, Size, generate};
+
+struct CountingAllocator;
+
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+static PEAK: AtomicIsize = AtomicIsize::new(0);
+
+fn on_alloc(size: usize) {
+    let live = LIVE.fetch_add(size as isize, Ordering::Relaxed) + size as isize;
+    PEAK.fetch_max(live, Ordering::Relaxed);
+}
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            on_alloc(layout.size());
+        }
+        ptr
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) };
+        LIVE.fetch_sub(layout.size() as isize, Ordering::Relaxed);
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
+        if !new_ptr.is_null() {
+            LIVE.fetch_sub(layout.size() as isize, Ordering::Relaxed);
+            on_alloc(new_size);
+        }
+        new_ptr
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// Peak and resident heap deltas for parsing `json`, in bytes.
+struct Profile {
+    peak: isize,
+    resident: isize,
+}
+
+fn profile<B: Baseline>(json: &str) -> Profile {
+    // Warm up thread-local scratch buffers so they don't count against the
+    // measured parse.
+    drop(B::parse(json.as_bytes().to_vec()));
+
+    let baseline = LIVE.load(Ordering::Relaxed);
+    PEAK.store(baseline, Ordering::Relaxed);
+    let doc = B::parse(json.as_bytes().to_vec());
+    let resident = LIVE.load(Ordering::Relaxed) - baseline;
+    let peak = PEAK.load(Ordering::Relaxed) - baseline;
+    drop(doc);
+    Profile { peak, resident }
+}
+
+fn ratio(bytes: isize, input: usize) -> String {
+    format!("{:.2}x", bytes as f64 / input as f64)
+}
+
+fn main() {
+    println!(
+        "| fixture | input | {} |",
+        ["serde_json_bytes", "sonic_rs", "simd_json"]
+            .map(|n| format!("{n} resident / peak"))
+            .join(" | ")
+    );
+    println!("|---|---|---|---|---|");
+    for shape in Shape::ALL {
+        for size in Size::ALL {
+            let json = generate(shape, size);
+            let profiles = [
+                profile::<SerdeJsonBytes>(&json),
+                profile::<SonicRs>(&json),
+                profile::<SimdJson>(&json),
+            ];
+            println!(
+                "| {}/{} | {} | {} |",
+                shape.label(),
+                size.label(),
+                json.len(),
+                profiles
+                    .iter()
+                    .map(|p| format!(
+                        "{} / {}",
+                        ratio(p.resident, json.len()),
+                        ratio(p.peak, json.len())
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            );
+        }
+    }
+}

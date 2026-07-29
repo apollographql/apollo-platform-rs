@@ -61,12 +61,20 @@ Concrete list, in order of invasiveness:
    (`src/stage2.rs`) is the reference: a flat loop over structural indexes
    with an explicit `Vec<StackState>` stack. Serialize/equality/conversion in
    the new node layer must be iterative from the start.
-3. **Impose the arena size cap (R1).** `Shared` is created with
-   `Bump::default()` and no limit. bumpalo 3.19 supports
-   `set_allocation_limit`; wire a configurable cap through parse config and
-   turn limit-exceeded into a hard parse error. The cap must also count the
-   padded input copy (`Vec<u8>` of input length + 64) that `Shared.json`
-   holds.
+3. **Impose the arena size cap and a bounded growth policy (R1).** `Shared`
+   is created with `Bump::default()` and no limit; bumpalo doubles its chunk
+   size on exhaustion, and the DOM parse pre-allocates a temporary node
+   buffer sized for the worst case — `json_len / 2 + 2` nodes of 16 bytes,
+   i.e. **8x the input** (`src/value/node.rs`, `DocumentVisitor::new`),
+   heap-allocated fresh per parse once the input exceeds the ~400 KB
+   thread-local reuse threshold (`src/value/tls_buffer.rs`). Measured: peak
+   heap sits ~9x above resident for every document from 1 MB up (see the
+   benchmark crate's `MEMORY.md`); parse of a 100 MB document would
+   transiently allocate ~800 MB of scratch alone. The fork must replace both
+   with fixed-size chunk growth (nodes spill into a new chunk instead of a
+   bigger one; the temporary structure grows incrementally) and wire a
+   configurable cap — counting the padded input copy `Shared.json` holds —
+   that turns limit-exceeded into a hard parse error.
 4. **Default leaf storage to raw spans (R6, R10).** Numbers already stay as
    raw spans under `use_rawnumber()`; make that the only mode. Strings parse
    zero-copy today when unescaped, but escape-bearing strings are unescaped at

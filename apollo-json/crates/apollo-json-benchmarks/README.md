@@ -38,6 +38,18 @@ cargo bench -p apollo-json-benchmarks --bench b2_merge -- overlapping
 On x86-64 runners set `RUSTFLAGS="-C target-cpu=native"` so sonic-rs and
 simd-json use the full SIMD width; on aarch64 (NEON) no flag is needed.
 
+## Memory testing
+
+Criterion measures time only. `memory_report` measures heap: peak during
+parse and resident after parse for every baseline across the full fixture
+matrix, via a counting global allocator. Peak-vs-resident exposes allocator
+growth policy — worst-case pre-allocation and chunk doubling show up as peak
+far above both resident and input size. See `MEMORY.md` for a recorded run.
+
+```sh
+cargo run -p apollo-json-benchmarks --release --bin memory_report
+```
+
 `cargo test --benches` (part of `just ci`) executes each benchmark once in
 Criterion's test mode without measuring, so CI stays fast.
 
