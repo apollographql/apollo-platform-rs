@@ -108,8 +108,27 @@ mod tests {
 
     use apollo_opentelemetry_test::TelemetryContext;
     use opentelemetry::global;
+    use opentelemetry::metrics::Gauge;
 
     use crate::metrics::GaugeExt;
+
+    use super::{GaugeObserver, PollGuard};
+
+    /// Calls `gauge.poll(...)` and reports the call site via the same
+    /// `#[track_caller]` propagation `PollGuard` itself uses, so the two always
+    /// agree regardless of how the surrounding test code gets reformatted.
+    #[track_caller]
+    fn poll_at_call_site<T: Send + 'static>(
+        gauge: &Gauge<T>,
+        interval: Duration,
+        callback: impl Fn(&GaugeObserver<T>) + Send + 'static,
+    ) -> (PollGuard, String)
+    where
+        Gauge<T>: Clone + Send + 'static,
+    {
+        let call_site = std::panic::Location::caller().to_string();
+        (gauge.poll(interval, callback), call_site)
+    }
 
     #[tokio::test]
     async fn callback_fires_at_interval() {
@@ -244,13 +263,14 @@ mod tests {
 
         let ticks = Arc::new(AtomicUsize::new(0));
         let ticks_clone = ticks.clone();
-        let guard = gauge.poll(Duration::from_millis(10), move |observer| {
+        let callback = move |observer: &GaugeObserver<i64>| {
             let n = ticks_clone.fetch_add(1, Ordering::SeqCst);
             if n == 0 {
                 panic!("boom");
             }
             observer.observe(1, &[]);
-        });
+        };
+        let (guard, call_site) = poll_at_call_site(&gauge, Duration::from_millis(10), callback);
 
         // The first tick panics; wait for a later, successful tick to prove the
         // task survived rather than dying silently with the panicking task.
@@ -262,11 +282,7 @@ mod tests {
             ticks.load(Ordering::SeqCst) >= 2,
             "expected ticking to continue after the callback panicked"
         );
-        apollo_opentelemetry_test::assert_log_contains!(
-            ctx,
-            "gauge poll callback panicked",
-            level = log::Level::Error
-        );
+        apollo_opentelemetry_test::assert_log_contains!(ctx, &call_site, level = log::Level::Error);
         apollo_opentelemetry_test::assert_log_contains!(ctx, "boom", level = log::Level::Error);
     }
 }
