@@ -1,17 +1,26 @@
-//! Common interface over the three baseline JSON stacks.
+//! Common interface over the four JSON stacks the gate compares.
 //!
 //! The benches are written once against [`Baseline`] and instantiated for
-//! `serde_json_bytes` (what the router uses today), raw `sonic-rs`, and raw
+//! `serde_json_bytes` (what the router uses today), raw `sonic-rs` and raw
 //! `simd-json` (what a plain fast parser costs without any sharing
-//! machinery).
+//! machinery), and `apollo-json` (the crate under evaluation).
 
+mod apollo;
 mod simd;
 mod sjb;
 mod sonic;
 
+pub use apollo::ApolloJson;
 pub use simd::SimdJson;
 pub use sjb::SerdeJsonBytes;
 pub use sonic::SonicRs;
+
+/// One step of an owned, precomputed path to a value.
+#[derive(Clone, Debug)]
+pub enum PathSeg {
+    Key(String),
+    Index(usize),
+}
 
 /// Root key inserted by [`Baseline::sparse_mutate`].
 pub(crate) const TRACE_KEY: &str = "_apolloTrace";
@@ -184,5 +193,10 @@ mod tests {
     #[test]
     fn simd_json_baseline() {
         check_all::<SimdJson>();
+    }
+
+    #[test]
+    fn apollo_json_baseline() {
+        check_all::<ApolloJson>();
     }
 }

@@ -1,0 +1,119 @@
+//! `apollo-json` baseline — the crate under evaluation.
+//!
+//! Mutation goes through the builder/sealed cycle: the fold in B2 hands the
+//! accumulator over by value, so after the first merge the arena is uniquely
+//! owned and every merge mutates in place; the first merge (whose input is
+//! still shared with the bench setup) takes the copy-on-write path.
+
+use apollo_json::{Document, DocumentBuilder, JsonKind, NewValue, PathSegment, ValueRef};
+
+use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
+
+pub struct ApolloJson;
+
+impl Baseline for ApolloJson {
+    const NAME: &'static str = "apollo_json";
+
+    type Doc = Document;
+
+    fn parse(input: Vec<u8>) -> Document {
+        Document::parse(input).expect("fixture must parse")
+    }
+
+    fn serialize(doc: &Document) -> Vec<u8> {
+        doc.to_vec()
+    }
+
+    fn sparse_mutate(doc: &mut Document) {
+        let paths = collect_string_leaf_paths(doc.root(), SPARSE_MUTATION_COUNT);
+        let is_object = matches!(doc.root().kind(), JsonKind::Object);
+        let taken = std::mem::replace(doc, Document::null());
+        let mut builder = DocumentBuilder::from_document(taken);
+        if is_object {
+            builder
+                .set(
+                    &[PathSegment::Key(TRACE_KEY)],
+                    NewValue::String(MUTATED.into()),
+                )
+                .expect("root is an object");
+        }
+        for path in &paths {
+            builder
+                .set(&to_segments(path), NewValue::String(MUTATED.into()))
+                .expect("collected path exists");
+        }
+        *doc = builder.seal();
+    }
+
+    fn merge(target: &mut Document, chunk: Document) {
+        let taken = std::mem::replace(target, Document::null());
+        let mut builder = DocumentBuilder::from_document(taken);
+        builder.merge(&chunk);
+        *target = builder.seal();
+    }
+
+    fn to_legacy(doc: &Document) -> serde_json_bytes::Value {
+        doc.to_legacy()
+    }
+
+    fn from_legacy(legacy: &serde_json_bytes::Value) -> Document {
+        Document::from_legacy(legacy)
+    }
+}
+
+pub(super) fn to_segments(path: &[PathSeg]) -> Vec<PathSegment<'_>> {
+    path.iter()
+        .map(|seg| match seg {
+            PathSeg::Key(key) => PathSegment::Key(key),
+            PathSeg::Index(index) => PathSegment::Index(*index),
+        })
+        .collect()
+}
+
+/// Paths of the first `limit` string leaves in document order, skipping
+/// leaves already holding [`MUTATED`]. Iterative DFS; path segments are only
+/// materialized while descending.
+fn collect_string_leaf_paths(root: ValueRef<'_>, limit: usize) -> Vec<Vec<PathSeg>> {
+    let mut found = Vec::new();
+    if !matches!(root.kind(), JsonKind::Object | JsonKind::Array) {
+        return found;
+    }
+    let mut stack: Vec<(ValueRef<'_>, usize)> = vec![(root, 0)];
+    let mut path: Vec<PathSeg> = Vec::new();
+    while let Some((container, next)) = stack.last_mut() {
+        if found.len() == limit {
+            break;
+        }
+        let index = *next;
+        *next += 1;
+        let step = match container.kind() {
+            JsonKind::Object => container
+                .member_at(index)
+                .map(|(key, value)| (PathSeg::Key(key.into_owned()), value)),
+            JsonKind::Array => container
+                .index(index)
+                .map(|value| (PathSeg::Index(index), value)),
+            _ => unreachable!("only containers are stacked"),
+        };
+        let Some((seg, value)) = step else {
+            stack.pop();
+            path.pop();
+            continue;
+        };
+        match value.kind() {
+            JsonKind::String => {
+                if value.as_str().as_deref() != Some(MUTATED) {
+                    let mut leaf = path.clone();
+                    leaf.push(seg);
+                    found.push(leaf);
+                }
+            }
+            JsonKind::Object | JsonKind::Array => {
+                path.push(seg);
+                stack.push((value, 0));
+            }
+            _ => {}
+        }
+    }
+    found
+}

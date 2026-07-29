@@ -7,6 +7,7 @@ description = "Benchmark harness, fixture matrix, and differential corpus for th
 publish = false
 
 [dependencies]
+apollo-json = { path = "../apollo-json" }
 bytes = { workspace = true }
 rand = { version = "0.10", default-features = false }
 rand_chacha = { version = "0.10", default-features = false }

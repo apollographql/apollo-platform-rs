@@ -293,6 +293,15 @@ impl<'a> ValueRef<'a> {
         items.get(index).map(|&child| self.deref_child(child))
     }
 
+    /// The object member at `index`, in insertion order.
+    pub fn member_at(&self, index: usize) -> Option<(Cow<'a, str>, ValueRef<'a>)> {
+        let Node::Object(entries) = self.node() else {
+            return None;
+        };
+        let (key, child) = entries.get(index)?;
+        Some((key.unescaped(self.arena.input()), self.deref_child(*child)))
+    }
+
     /// Iterates array elements. Empty for non-arrays.
     pub fn array_iter(&self) -> impl Iterator<Item = ValueRef<'a>> + use<'a> {
         let items: &'a [crate::node::Child] = match self.node() {

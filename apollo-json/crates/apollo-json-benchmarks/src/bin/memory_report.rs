@@ -12,7 +12,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use apollo_json_benchmarks::baselines::{Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, SerdeJsonBytes, SimdJson, SonicRs};
 use apollo_json_benchmarks::fixtures::{Shape, Size, generate};
 
 struct CountingAllocator;
@@ -79,11 +79,11 @@ fn ratio(bytes: isize, input: usize) -> String {
 fn main() {
     println!(
         "| fixture | input | {} |",
-        ["serde_json_bytes", "sonic_rs", "simd_json"]
+        ["serde_json_bytes", "sonic_rs", "simd_json", "apollo_json"]
             .map(|n| format!("{n} resident / peak"))
             .join(" | ")
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|");
     for shape in Shape::ALL {
         for size in Size::ALL {
             let json = generate(shape, size);
@@ -91,6 +91,7 @@ fn main() {
                 profile::<SerdeJsonBytes>(&json),
                 profile::<SonicRs>(&json),
                 profile::<SimdJson>(&json),
+                profile::<ApolloJson>(&json),
             ];
             println!(
                 "| {}/{} | {} | {} |",

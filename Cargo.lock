@@ -418,6 +418,7 @@ dependencies = [
 name = "apollo-json-benchmarks"
 version = "0.1.0"
 dependencies = [
+ "apollo-json",
  "bytes",
  "criterion",
  "rand 0.10.1",
