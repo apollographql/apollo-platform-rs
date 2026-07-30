@@ -25,6 +25,7 @@ The harness measures four stacks:
 | `b3_sparse_access` | plugin-style read + modify of the first five scalar leaves on a shared parsed document (the COW cost model) |
 | `b4_convert` | conversion to/from `serde_json_bytes::Value` (`to_legacy` / `from_legacy`) |
 | `b5_pinning` | resident amplification after retaining 1% of an entity-heavy parse, with and without `detach()` (memory report, not a timing benchmark; see `MEMORY.md`) |
+| `b6_cache_compose` | one cache-composition request: fragments pulled from a long-lived cache of parsed documents, composed into a fresh output, five field writes, serialize — `entity_fragments` and `list_fragments` granularities; the memory side is in `MEMORY.md` |
 
 Bench IDs follow `<benchmark>/<variant>/<baseline>/<shape>/<size>`.
 
@@ -47,9 +48,10 @@ simd-json use the full SIMD width; on aarch64 (NEON) no flag is needed.
 
 ## Memory testing
 
-Criterion measures time only. `memory_report` measures heap: peak during
-parse and resident after parse for every stack across the full fixture
-matrix, via a counting global allocator. Peak-vs-resident exposes allocator
+Criterion measures time only. `memory_report` measures heap via a counting global allocator: peak,
+resident, and allocation count for every parse across the fixture matrix,
+plus operation tables for isolated mutation on a shared document, the B2
+merge composition, and the B6 cache-composition request. Peak-vs-resident exposes allocator
 growth policy — worst-case pre-allocation and chunk doubling show up as peak
 far above both resident and input size. See `MEMORY.md` for a recorded run.
 
