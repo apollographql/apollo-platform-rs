@@ -61,9 +61,11 @@ mod parse;
 mod serialize;
 mod simd;
 mod slab;
+mod stream;
 mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use document::{Document, JsonKind, NodeHandle, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;
+pub use stream::Chunks;

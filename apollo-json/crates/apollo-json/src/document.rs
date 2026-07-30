@@ -3,10 +3,16 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use bytes::Bytes;
+
 use crate::arena::{Arena, resolve};
 use crate::error::JsonError;
 use crate::node::{Node, NodeId};
 use crate::options::ParseOptions;
+use crate::stream::Chunks;
+
+/// Chunk size used by `write_to`.
+const WRITE_CHUNK_SIZE: usize = 16 * 1024;
 
 /// An immutable, shareable JSON document.
 ///
@@ -43,7 +49,7 @@ impl Document {
 
     /// A document holding a single `null` value.
     pub fn null() -> Self {
-        let mut arena = Arena::new(Box::default(), 1);
+        let mut arena = Arena::new(bytes::Bytes::new(), 1);
         let root = arena.push_node(Node::Null);
         Document {
             arena: Arc::new(arena),
@@ -74,6 +80,44 @@ impl Document {
         // assembled from other arenas grow the buffer as needed.
         let hint = self.arena.input().len().max(64);
         crate::serialize::serialize(self.root(), hint)
+    }
+
+    /// Serializes the document to a JSON string.
+    ///
+    /// The output is UTF-8 by construction — string spans were validated at
+    /// parse, owned text is written from `str`, and everything the
+    /// serializer adds is ASCII — so this only checks the bytes, it never
+    /// copies or re-encodes them.
+    // `Display` would route the serialized output through the formatter and
+    // copy it a second time; serialization output warrants the direct path.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the document to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
+    }
+
+    /// Writes the serialized document to `writer` in chunks, without
+    /// materializing one contiguous buffer.
+    ///
+    /// # Errors
+    /// Returns any error from the writer.
+    pub fn write_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
+        for chunk in self.clone().into_chunks(WRITE_CHUNK_SIZE) {
+            writer.write_all(&chunk)?;
+        }
+        Ok(())
+    }
+
+    /// Streams the serialized document as [`Bytes`] chunks of roughly
+    /// `target_chunk_size` bytes, suitable as an HTTP response body. Large
+    /// untouched input spans are yielded as zero-copy slices sharing the
+    /// arena's buffer, so a held chunk can keep that buffer alive.
+    pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
+        Chunks::new(self.arena, self.root, target_chunk_size)
     }
 
     /// Deep-copies the document into a fresh, minimal arena, releasing every
@@ -144,6 +188,35 @@ impl NodeHandle {
     /// Serializes the subtree to JSON bytes.
     pub fn to_vec(&self) -> Vec<u8> {
         crate::serialize::serialize(self.value(), 256)
+    }
+
+    /// Serializes the subtree to a JSON string; UTF-8 by construction, so
+    /// this only checks the bytes.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the subtree to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
+    }
+
+    /// Writes the serialized subtree to `writer` in chunks.
+    ///
+    /// # Errors
+    /// Returns any error from the writer.
+    pub fn write_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
+        for chunk in self.clone().into_chunks(WRITE_CHUNK_SIZE) {
+            writer.write_all(&chunk)?;
+        }
+        Ok(())
+    }
+
+    /// Streams the serialized subtree as [`Bytes`] chunks; see
+    /// [`Document::into_chunks`].
+    pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
+        Chunks::new(self.arena, self.node, target_chunk_size)
     }
 
     /// Deep-copies the subtree into a fresh, minimal arena, severing the pin
@@ -337,5 +410,17 @@ impl<'a> ValueRef<'a> {
     /// Serializes the subtree to JSON bytes.
     pub fn to_vec(&self) -> Vec<u8> {
         crate::serialize::serialize(*self, 256)
+    }
+
+    /// Serializes the subtree to a JSON string; UTF-8 by construction, so
+    /// this only checks the bytes.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the subtree to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
     }
 }

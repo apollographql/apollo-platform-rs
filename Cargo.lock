@@ -411,6 +411,7 @@ version = "0.1.0"
 dependencies = [
  "ahash",
  "apollo-errors",
+ "bytes",
  "memchr",
  "serde_json",
  "serde_json_bytes",

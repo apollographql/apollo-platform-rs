@@ -86,7 +86,7 @@ pub struct DocumentBuilder {
 impl DocumentBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
-        let mut arena = Arena::new(Box::default(), 8);
+        let mut arena = Arena::new(bytes::Bytes::new(), 8);
         let root = arena.push_node(Node::Object(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
@@ -112,7 +112,7 @@ impl DocumentBuilder {
                 object_overlays: Vec::new(),
             },
             Err(shared) => {
-                let mut arena = Arena::new(Box::default(), 8);
+                let mut arena = Arena::new(bytes::Bytes::new(), 8);
                 let root = arena.push_foreign(shared, root);
                 DocumentBuilder {
                     arena,

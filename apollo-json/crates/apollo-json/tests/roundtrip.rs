@@ -81,3 +81,59 @@ fn legacy_conversions_preserve_key_order() {
     let legacy = doc.to_legacy();
     assert_eq!(Document::from_legacy(&legacy).to_vec(), input);
 }
+
+/// Every serialization form emits the same bytes as `to_vec`, at chunk
+/// sizes that force flushes at awkward places, on parsed documents,
+/// compositions (foreign spans), and mutated documents (owned text).
+#[test]
+fn serialization_forms_agree_with_to_vec() {
+    use apollo_json::{DocumentBuilder, NewValue, PathSegment};
+
+    let parsed = parse(r#"{"n":1e2,"s":"passé","long":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deep":{"list":[1,2,{"k":"v"}]}}"#.as_bytes());
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            &[PathSegment::Key("adopted")],
+            NewValue::Node(parsed.root_handle().get("long").unwrap()),
+        )
+        .unwrap();
+    builder
+        .set(&[PathSegment::Key("own")], NewValue::String("plain".into()))
+        .unwrap();
+    let composed = builder.seal();
+
+    for doc in [parsed, composed] {
+        let expected = doc.to_vec();
+        assert_eq!(doc.to_string().as_bytes(), expected);
+        assert_eq!(doc.to_bytes(), expected);
+
+        let mut written = Vec::new();
+        doc.write_to(&mut written).unwrap();
+        assert_eq!(written, expected);
+
+        for chunk_size in [1, 7, 64, 4096] {
+            let streamed: Vec<u8> = doc
+                .clone()
+                .into_chunks(chunk_size)
+                .flat_map(|chunk| chunk.to_vec())
+                .collect();
+            assert_eq!(streamed, expected, "chunk size {chunk_size}");
+        }
+    }
+}
+
+/// Large clean spans stream as zero-copy slices of the arena input.
+#[test]
+fn streaming_yields_zero_copy_slices_for_large_spans() {
+    let long = "x".repeat(5000);
+    let json = format!(r#"{{"blob":"{long}","n":1}}"#);
+    let doc = parse(json.as_bytes());
+    let chunks: Vec<bytes::Bytes> = doc.clone().into_chunks(1024).collect();
+    let flattened: Vec<u8> = chunks.iter().flat_map(|c| c.to_vec()).collect();
+    assert_eq!(flattened, doc.to_vec());
+    assert!(
+        chunks.iter().any(|c| c.len() == 5000),
+        "the blob span should surface as one zero-copy chunk"
+    );
+}

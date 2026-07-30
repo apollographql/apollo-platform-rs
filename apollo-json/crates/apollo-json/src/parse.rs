@@ -49,7 +49,7 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
     let mut parser = Parser {
         input: &input,
         pos: 0,
-        arena: Arena::new(Box::default(), estimate_nodes(input.len())),
+        arena: Arena::new(bytes::Bytes::new(), estimate_nodes(input.len())),
         stack: Vec::new(),
         child_scratch: Vec::new(),
         entry_scratch: Vec::new(),
@@ -59,7 +59,7 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
     let root = parser.parse_document()?;
     let root = root.as_local().expect("parse only creates local nodes");
     let mut arena = parser.arena;
-    arena.set_input(input.into_boxed_slice());
+    arena.set_input(bytes::Bytes::from(input));
     Ok(Parsed { arena, root })
 }
 

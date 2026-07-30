@@ -12,6 +12,8 @@ use std::borrow::Cow;
 use std::mem;
 use std::sync::Arc;
 
+use bytes::Bytes;
+
 use crate::node::{Child, Entry, KeyRef, Node, NodeId};
 use crate::slab::{SlabRef, Slabs};
 
@@ -29,7 +31,9 @@ pub(crate) struct ForeignRef {
 }
 
 pub(crate) struct Arena {
-    input: Box<[u8]>,
+    /// The document bytes. Held as `Bytes` so streaming serialization can
+    /// yield untouched spans as zero-copy slices sharing this buffer.
+    input: Bytes,
     chunks: Vec<Vec<Node>>,
     /// Total nodes across chunks, kept so pushes do not recompute it.
     node_count: u32,
@@ -46,7 +50,7 @@ impl Arena {
     /// Creates an arena that owns `input`. `estimated_nodes` sizes the first
     /// node chunk (clamped to one full chunk) so small documents do not pay
     /// for a full chunk.
-    pub(crate) fn new(input: Box<[u8]>, estimated_nodes: usize) -> Self {
+    pub(crate) fn new(input: Bytes, estimated_nodes: usize) -> Self {
         let first = estimated_nodes.clamp(8, CHUNK_NODES);
         let chunk: Vec<Node> = Vec::with_capacity(first);
         let base_bytes = input.len() + chunk.capacity() * mem::size_of::<Node>();
@@ -66,9 +70,14 @@ impl Arena {
         &self.input
     }
 
+    /// The input as a shareable buffer, for zero-copy chunk slices.
+    pub(crate) fn input_bytes(&self) -> &Bytes {
+        &self.input
+    }
+
     /// Attaches the input bytes after parsing (the parser reads the buffer
     /// while the arena is being built).
-    pub(crate) fn set_input(&mut self, input: Box<[u8]>) {
+    pub(crate) fn set_input(&mut self, input: Bytes) {
         debug_assert!(self.input.is_empty(), "input attached twice");
         self.base_bytes += input.len();
         self.input = input;

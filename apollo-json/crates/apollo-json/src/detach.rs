@@ -22,7 +22,7 @@ enum Task<'a> {
 
 pub(crate) fn detach(root: ValueRef<'_>) -> Document {
     let mut input: Vec<u8> = Vec::new();
-    let mut arena = Arena::new(Box::default(), 8);
+    let mut arena = Arena::new(bytes::Bytes::new(), 8);
     let mut tasks: Vec<Task<'_>> = vec![Task::Enter(root)];
     let mut done: Vec<Child> = Vec::new();
 
@@ -100,7 +100,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
         .pop()
         .and_then(Child::as_local)
         .expect("detach copies exactly one root node");
-    arena.set_input(input.into_boxed_slice());
+    arena.set_input(bytes::Bytes::from(input));
     Document {
         arena: Arc::new(arena),
         root,
