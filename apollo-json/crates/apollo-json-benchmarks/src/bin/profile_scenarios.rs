@@ -1,0 +1,104 @@
+//! Tight-loop driver for sampling profilers (see the README's "Profiling"
+//! section for the recipe).
+//!
+//! Each scenario runs one hot routine repeatedly so a sampling profiler
+//! attributes self time to the routine rather than to setup. Fixture
+//! generation happens before the loop; the per-iteration input clone is the
+//! unavoidable cost of parse consuming its buffer and shows up in profiles
+//! as `memcpy`.
+//!
+//! ```sh
+//! cargo build --profile profiling -p apollo-json-benchmarks --bin profile_scenarios
+//! samply record --save-only -o /tmp/parse.json.gz -- \
+//!     target/profiling/profile_scenarios parse_entity 5000
+//! ```
+
+use std::hint::black_box;
+
+use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, PathSeg};
+use apollo_json_benchmarks::compose;
+use apollo_json_benchmarks::fixtures::{self, MergeVariant, Shape, Size};
+
+fn usage() -> ! {
+    eprintln!(
+        "usage: profile_scenarios <scenario> [iters]\n\
+         scenarios: parse_entity, parse_strings, serialize_entity, \
+         serialize_strings, merge, compose"
+    );
+    std::process::exit(2);
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let scenario = args.next().unwrap_or_else(|| usage());
+    let iters: usize = args
+        .next()
+        .map(|s| s.parse().expect("iters must be a number"))
+        .unwrap_or(2000);
+
+    let mut sink = 0usize;
+    match scenario.as_str() {
+        "parse_entity" => sink = parse_loop(Shape::EntityHeavy, iters),
+        "parse_strings" => sink = parse_loop(Shape::StringEscapeFree, iters),
+        "serialize_entity" => sink = serialize_loop(Shape::EntityHeavy, iters),
+        "serialize_strings" => sink = serialize_loop(Shape::StringEscapeFree, iters),
+        "merge" => {
+            let chunks = fixtures::merge_chunks(MergeVariant::OverlappingEntities, Size::Mb1);
+            let docs: Vec<_> = chunks
+                .iter()
+                .map(|c| ApolloJson::parse(c.clone().into_bytes()))
+                .collect();
+            for _ in 0..iters {
+                sink += ApolloJson::serialize(&black_box(ApolloJson::merge(docs.clone()))).len();
+            }
+        }
+        "compose" => {
+            let cached_json = compose::cached_documents(Size::Mb1);
+            let fragments = compose::fragments(&cached_json, compose::Fragments::Entities);
+            let writes = compose::write_paths(compose::Fragments::Entities);
+            let cached: Vec<_> = cached_json
+                .iter()
+                .map(|json| ApolloJson::parse(json.clone().into_bytes()))
+                .collect();
+            for _ in 0..iters {
+                sink += request(&cached, &fragments, &writes);
+            }
+        }
+        _ => usage(),
+    }
+    // Keep the results observable so the loops cannot be optimized away.
+    println!("{scenario}: {iters} iterations, sink {sink}");
+}
+
+fn parse_loop(shape: Shape, iters: usize) -> usize {
+    let json = fixtures::generate(shape, Size::Mb1).into_bytes();
+    let mut sink = 0usize;
+    for _ in 0..iters {
+        let doc = ApolloJson::parse(black_box(json.clone()));
+        sink += black_box(doc).root().len().unwrap_or(0);
+    }
+    sink
+}
+
+fn serialize_loop(shape: Shape, iters: usize) -> usize {
+    let json = fixtures::generate(shape, Size::Mb1).into_bytes();
+    let doc = ApolloJson::parse(json);
+    let mut sink = 0usize;
+    for _ in 0..iters {
+        sink += black_box(ApolloJson::serialize(black_box(&doc))).len();
+    }
+    sink
+}
+
+/// One cache-composition request: compose, write, serialize.
+fn request(
+    cached: &[apollo_json::Document],
+    fragments: &[(usize, Vec<PathSeg>)],
+    writes: &[Vec<PathSeg>],
+) -> usize {
+    let mut output = ApolloJson::compose(cached, fragments);
+    for path in writes {
+        ApolloJson::write_field(&mut output, path, "profile-write");
+    }
+    ApolloJson::serialize(&output).len()
+}
