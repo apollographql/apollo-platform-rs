@@ -5,7 +5,8 @@
 //! bytes — closing quote, escape backslash, or unescaped control character —
 //! one hardware vector at a time. On aarch64 it uses NEON (baseline for the
 //! architecture, so there is no runtime feature detection); everywhere else
-//! it falls back to the portable scanner built on `memchr`.
+//! it falls back to the portable scanner built on `memchr`. Miri cannot
+//! interpret vector intrinsics, so Miri runs use the portable scanner too.
 //!
 //! Hardening obligations before production use: cargo-fuzz coverage of the
 //! parser over raw bytes and Miri/ASan runs of this module's tests in CI.
@@ -26,11 +27,11 @@ pub(crate) enum StringScan {
 /// Finds the first quote, backslash, or control character in `bytes`.
 #[inline]
 pub(crate) fn scan_string_content(bytes: &[u8]) -> StringScan {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
     {
         neon::scan(bytes)
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(any(not(target_arch = "aarch64"), miri))]
     {
         fallback::scan(bytes)
     }
@@ -58,7 +59,7 @@ fn scan_tail(bytes: &[u8], mut offset: usize) -> StringScan {
     StringScan::End
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", not(miri)))]
 mod neon {
     use std::arch::aarch64::{
         uint8x16_t, vceqq_u8, vcltq_u8, vdupq_n_u8, vget_lane_u64, vld1q_u8, vmaxvq_u8, vorrq_u8,
@@ -160,7 +161,7 @@ mod neon {
     }
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(any(not(target_arch = "aarch64"), miri))]
 mod fallback {
     use super::{StringScan, classify, scan_tail};
 

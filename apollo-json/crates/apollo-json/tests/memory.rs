@@ -2,6 +2,12 @@
 //! sharing pins whole arenas, dropping the last handle frees them, and
 //! `detach()` severs the pin.
 
+// The assertions here are deltas of global live-heap counts. Miri's
+// allocation behavior (its own base allocations, no real `realloc` growth
+// pattern) makes those deltas meaningless, so this suite is native-only;
+// Miri covers the same code paths through the other suites.
+#![cfg(not(miri))]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
