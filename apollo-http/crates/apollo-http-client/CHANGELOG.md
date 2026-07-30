@@ -5,6 +5,77 @@ All notable changes to **apollo-http-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### 💥 Breaking Changes
+
+#### replace system resolver with hickory-dns; add dns.resolution_strategy config ([#483](https://github.com/apollographql/apollo-platform-rs/pull/483)) by @DMallare
+
+DNS resolution now uses `hickory-resolver` instead of the system `getaddrinfo` call.
+
+**Breaking change:** `hickory-resolver` does not consult `/etc/hosts`. Hostnames that were previously resolved via `/etc/hosts` entries (including entries injected by Docker or Kubernetes into containers) will no longer resolve unless they are present in DNS. Ensure any hostnames your service connects to are resolvable via DNS, or configure a local DNS server that covers them.
+
+A new `dns.resolution_strategy` field in `HttpClientConfig` controls which IP address families are used for connection attempts:
+
+- `auto` (default): queries both A and AAAA records in parallel; addresses tried IPv4-first
+- `ipv4_only`: A records only
+- `ipv6_only`: AAAA records only
+- `ipv4_then_ipv6`: A records only; AAAA queried only when no A records exist
+- `ipv6_then_ipv4`: AAAA records only; A queried only when no AAAA records exist
+
+Use `ipv4_only` or `ipv6_only` in environments where one address family is non-functional to eliminate unnecessary connection attempts.
+
+
+### ✨ Features
+
+#### evict connections when DNS address set changes after TTL expiry ([#486](https://github.com/apollographql/apollo-platform-rs/pull/486)) by @DMallare
+
+HTTP/1.1 and HTTP/2 connections are automatically evicted and re-established
+when the DNS address set for a host changes after the TTL expires.
+
+An optional `dns.ttl_override` field overrides the re-resolution schedule:
+
+```yaml
+dns:
+  ttl_override: 5m
+```
+
+Use this if your DNS TTL is unusually short (causing excessive re-resolution)
+or unusually long (causing slow detection of IP changes).
+
+#### emit dns.lookup.duration metric on every DNS resolution ([#484](https://github.com/apollographql/apollo-platform-rs/pull/484)) by @DMallare
+
+`apollo-http-client` now records a `dns.lookup.duration` histogram on every DNS
+resolution attempt. Every data point carries `dns.question.name`; failed lookups
+additionally set `error.type` (`host_not_found`, `timed_out`, or `_OTHER`).
+
+Bucket boundaries follow the OTel DNS semantic conventions advisory boundaries.
+
+
+### 🐛 Bug Fixes
+
+#### H1 connection pool reconnects after the server closes the connection ([#519](https://github.com/apollographql/apollo-platform-rs/pull/519)) by @BrynCooke
+
+When the server closed the TCP connection (e.g. by sending `Connection: close`
+while the connection was held in the pool), the next request returned an error
+from `poll_ready` instead of transparently reconnecting.
+
+The pool now detects the stale connection before dispatching the request and
+establishes a fresh one automatically. Callers see no change in behaviour for
+healthy connections.
+
+#### H2 connection pool reconnects after the remote closes the connection ([#513](https://github.com/apollographql/apollo-platform-rs/pull/513)) by @BrynCooke
+
+When the remote sent GOAWAY or closed the TCP connection while an H2
+connection was held in the pool, the next request returned a
+`ChannelClosed` error instead of transparently reconnecting.
+
+The pool now detects the stale connection before dispatching the request
+and establishes a fresh one automatically. Callers see no change in
+behaviour for healthy connections.
+
+
+
 ## [0.3.0]
 
 ### 💥 Breaking Changes
