@@ -31,14 +31,14 @@
 //!
 //! The key extractor's coverage of the request is the cache's correctness guarantee. The
 //! [`key_extractors`] built-ins serialize the request via `serde` and cover every
-//! `Serialize` field automatically. Custom extractors must be updated whenever a field is
-//! added to the request struct, or the cache will return stale responses.
+//! `Serialize` field automatically. When a field is added to the request struct, consider
+//! whether a custom extractor should be updated to include it — a field that affects the
+//! response but is missing from the extractor causes stale cache hits.
 
 mod builder;
 mod cache;
 pub mod key_extractors;
 mod layer;
-mod metrics;
 
 pub use builder::ServiceBuilderExt;
 pub use cache::{Cache, Error};

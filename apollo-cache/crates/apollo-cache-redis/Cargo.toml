@@ -10,17 +10,14 @@ keywords = ["apollo-platform", "cache", "redis", "tower"]
 
 [dependencies]
 apollo-errors = { workspace = true }
-apollo-opentelemetry = { workspace = true }
 hex = { workspace = true }
 http = { workspace = true }
 miette = { workspace = true }
-opentelemetry = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha3 = "0.12"
 tower = { workspace = true }
 
 [dev-dependencies]
-apollo-opentelemetry-test = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
