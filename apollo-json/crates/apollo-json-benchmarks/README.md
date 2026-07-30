@@ -1,13 +1,13 @@
 # apollo-json-benchmarks
 
 Benchmark harness, fixture matrix, and differential corpus for the apollo-json
-benchmark gate (B1–B5) defined in
+benchmark gate defined in
 [`docs/apollo-json-requirements.md`](../../../docs/apollo-json-requirements.md).
 The harness measures four stacks:
 
 - `apollo-json` — the crate under evaluation (arena documents, structural
-  sharing, verbatim pass-through serialization). The current parser is pure
-  Rust without SIMD, so its raw parse throughput trails the SIMD stacks.
+  sharing, verbatim pass-through serialization). The parser is pure Rust with
+  NEON string scanning on aarch64 and a portable fallback elsewhere.
 - `serde_json_bytes` — the router's JSON stack today. Parses with
   `Value::from_bytes` (string leaves borrow the input `Bytes`), `preserve_order`
   enabled, matching router usage.
@@ -50,12 +50,13 @@ simd-json use the full SIMD width; on aarch64 (NEON) no flag is needed.
 
 ## Memory testing
 
-Criterion measures time only. `memory_report` measures heap via a counting global allocator: peak,
-resident, and allocation count for every parse across the fixture matrix,
-plus operation tables for isolated mutation on a shared document, the B2
-merge composition, and the B6 cache-composition request. Peak-vs-resident exposes allocator
-growth policy — worst-case pre-allocation and chunk doubling show up as peak
-far above both resident and input size. See `MEMORY.md` for a recorded run.
+Criterion measures time only. `memory_report` measures heap via a counting
+global allocator: peak, resident, and allocation count for every parse across
+the fixture matrix, plus operation tables for isolated mutation on a shared
+document, the `b2_merge` composition, and the `b6_cache_compose` request.
+Peak-vs-resident exposes allocator growth policy — worst-case pre-allocation
+and chunk doubling show up as peak far above both resident and input size.
+See `MEMORY.md` for a recorded run.
 
 ```sh
 cargo run -p apollo-json-benchmarks --release --bin memory_report

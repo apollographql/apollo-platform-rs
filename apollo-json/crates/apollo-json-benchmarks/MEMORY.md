@@ -36,9 +36,6 @@ must outlive cache eviction. serde_json_bytes shows the same effect in
 miniature: its cloned fragments share the input `Bytes`, pinning the
 referenced documents' input buffers.
 
-   Compiling apollo-json-benchmarks v0.1.0 (/Users/bryn/git/apollo-platform-rs/.worktrees/RR-1055/apollo-json/crates/apollo-json-benchmarks)
-    Finished `release` profile [optimized] target(s) in 0.82s
-     Running `target/release/memory_report`
 ## Parse profile (resident / peak / allocations vs input)
 
 | fixture | input | serde_json_bytes resident / peak / allocs | sonic_rs resident / peak / allocs | simd_json resident / peak / allocs | apollo_json resident / peak / allocs |
