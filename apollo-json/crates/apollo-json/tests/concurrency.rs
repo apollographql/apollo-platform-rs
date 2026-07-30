@@ -72,10 +72,7 @@ fn shared_documents_survive_concurrent_use() {
                     // Copy-on-write mutation of a shared source is isolated.
                     let mut editor = sources[probe].clone().edit();
                     editor
-                        .set_path(
-                            &["meta".into(), "touched_by".into()],
-                            thread as i64,
-                        )
+                        .set_path(&["meta".into(), "touched_by".into()], thread as i64)
                         .expect("path resolves");
                     let edited = editor.seal();
                     assert_ne!(edited.to_vec(), expected[probe]);

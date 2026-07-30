@@ -58,7 +58,10 @@ fn arb_container() -> impl Strategy<Value = Value> {
 type OpSeed = (u8, u16, u16, Value);
 
 fn arb_ops() -> impl Strategy<Value = Vec<OpSeed>> {
-    prop::collection::vec((any::<u8>(), any::<u16>(), any::<u16>(), arb_scalar()), 1..10)
+    prop::collection::vec(
+        (any::<u8>(), any::<u16>(), any::<u16>(), arb_scalar()),
+        1..10,
+    )
 }
 
 // --- model helpers --------------------------------------------------------
