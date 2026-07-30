@@ -113,7 +113,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "apollo-blocking"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-healthcheck"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-server-telemetry"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "apollo-configuration",
  "apollo-http-shared",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-shared"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-sigv4"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redis-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
