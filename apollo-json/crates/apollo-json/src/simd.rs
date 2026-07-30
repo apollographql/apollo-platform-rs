@@ -46,7 +46,9 @@ fn classify(byte: u8, offset: usize) -> StringScan {
     }
 }
 
-/// Scalar tail shared by both implementations.
+/// Scalar tail for the vector path, and the reference the tests cross-check
+/// against.
+#[cfg(any(all(target_arch = "aarch64", not(miri)), test))]
 #[inline]
 fn scan_tail(bytes: &[u8], mut offset: usize) -> StringScan {
     while offset < bytes.len() {
@@ -163,7 +165,7 @@ mod neon {
 
 #[cfg(any(not(target_arch = "aarch64"), miri))]
 mod fallback {
-    use super::{StringScan, classify, scan_tail};
+    use super::{StringScan, classify};
 
     /// Portable scan: `memchr2` finds the quote/backslash frontier and the
     /// skipped segment gets one vectorizable control-character sweep.
@@ -175,7 +177,6 @@ mod fallback {
         if frontier == bytes.len() {
             return StringScan::End;
         }
-        let _ = scan_tail;
         classify(bytes[frontier], frontier)
     }
 }

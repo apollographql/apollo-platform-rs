@@ -48,7 +48,7 @@
 mod arena;
 mod builder;
 mod convert;
-pub(crate) mod cursor;
+mod cursor;
 mod detach;
 mod document;
 mod error;
