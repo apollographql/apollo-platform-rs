@@ -26,6 +26,7 @@ The harness measures four stacks:
 | `b4_convert` | conversion to/from `serde_json_bytes::Value` (`to_legacy` / `from_legacy`) |
 | `b5_pinning` | resident amplification after retaining 1% of an entity-heavy parse, with and without `detach()` (memory report, not a timing benchmark; see `MEMORY.md`) |
 | `b6_cache_compose` | one cache-composition request: fragments pulled from a long-lived cache of parsed documents, composed into a fresh output, five field writes, serialize — `entity_fragments` and `list_fragments` granularities; the memory side is in `MEMORY.md` |
+| `b7_serialize_forms` | apollo-json serialization forms on a parsed document: `to_vec`, `to_bytes`, `write_to`, and 16 KiB chunk streaming (no baseline equivalents) |
 
 Bench IDs follow `<benchmark>/<variant>/<baseline>/<shape>/<size>`.
 
