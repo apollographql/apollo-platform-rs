@@ -26,6 +26,26 @@ each granularity. Selected rows (bytes pinned, amplification vs retained):
 | number_heavy/10MB | 21.6 MB | 21.6 MB (205x) | 7.4 MB (71x) | 19.7 MB (187x) | 19.9 MB (190x) |
 | wide_object/10MB | 35.0 MB | 35.0 MB (319x) | 1.0 MB (9x) | 2.9 MB (26x) | 10.5 MB (96x) |
 
+Amplification by granularity for the two contrasting cases — spread
+retention (entity-heavy) barely improves at any chunk size; clustered
+retention (wide-object) is the only shape finer counting helps:
+
+```mermaid
+xychart-beta
+    title "Pinned amplification by refcount granularity, entity_heavy/10MB (x retained)"
+    x-axis ["whole-arena", "16K chunks", "64K chunks", "256K chunks"]
+    y-axis "amplification, x retained bytes" 0 --> 330
+    bar [270, 139, 266, 268]
+```
+
+```mermaid
+xychart-beta
+    title "Pinned amplification by refcount granularity, wide_object/10MB (x retained)"
+    x-axis ["whole-arena", "16K chunks", "64K chunks", "256K chunks"]
+    y-axis "amplification, x retained bytes" 0 --> 330
+    bar [319, 9, 26, 96]
+```
+
 Reading:
 
 - When retention is *spread* across the document — the realistic shape of
@@ -62,6 +82,14 @@ prevent. Median times and copy-on-write clones per full merge:
 | disjoint_siblings/1MB | 0.5 µs / 1 copy | 0.5 µs / 1 copy | 2.6 µs / 15 copies |
 | repeated_subtree/1MB | 3.6 µs / 18 copies | 3.5 µs / 18 copies | 11.8 µs / 134 copies |
 
+```mermaid
+xychart-beta
+    title "8-chunk merge by mutation API, overlapping_entities/1MB (ms, lower is better)"
+    x-axis ["builder+seal", "make_mut (unique)", "make_mut (clone retained)"]
+    y-axis "median ms" 0 --> 5
+    bar [1.65, 1.62, 4.74]
+```
+
 Reading:
 
 - The builder costs nothing: it is the same code path as `make_mut` on a
@@ -94,12 +122,31 @@ spans, emitted verbatim), pass-through and sparse access:
 | string_escape_free/1MB | 220 µs | 209 µs |
 | string_escape_dense/1MB | 2.24 ms | 2.27 ms |
 
+```mermaid
+xychart-beta
+    title "Lazy-leaf speedup over eager, B1 pass-through (x, higher is better; from the table)"
+    x-axis ["number/100KB", "number/1MB", "entity/1MB", "escape_free/1MB", "escape_dense/1MB"]
+    y-axis "eager time / lazy time" 0 --> 2.5
+    bar [2.20, 2.37, 1.07, 1.05, 0.99]
+```
+
 | B3 sparse access (number_heavy/1MB) | eager | lazy |
 |---|---|---|
 | parse + access 0% of numbers | 1.98 ms | 1.57 ms |
 | parse + access 1% | 1.98 ms | 1.60 ms |
 | parse + access 10% | 2.03 ms | 1.82 ms |
 | parse + access 100% | 2.17 ms | 3.50 ms |
+
+The crossover, as the lazy/eager time ratio per access rate (below 1.0 the
+lazy representation wins; computed from the table):
+
+```mermaid
+xychart-beta
+    title "Sparse access, number_heavy/1MB: lazy time / eager time by access rate"
+    x-axis ["0%", "1%", "10%", "100%"]
+    y-axis "lazy / eager (below 1.0 = lazy wins)" 0 --> 2
+    bar [0.79, 0.81, 0.90, 1.61]
+```
 
 Reading:
 

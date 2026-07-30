@@ -35,6 +35,14 @@ zero-copy or sharing wins — beats today's stack on the pass-through path
 | string_escape_free/10MB | 8.87 ms | 3.40 ms (2.6x) |
 | number_heavy/1MB | 3.82 ms | 2.90 ms (1.3x) |
 
+```mermaid
+xychart-beta
+    title "Raw sonic-rs speedup over serde_json_bytes, B1 zero-mutation (x, higher is better)"
+    x-axis ["entity_heavy/1MB", "entity_heavy/10MB", "escape_free/10MB", "number_heavy/1MB"]
+    y-axis "speedup, x" 0 --> 3
+    bar [2.7, 2.6, 2.6, 1.3]
+```
+
 With lazy raw-span numbers (the Q4 decision, measured on sonic-rs) the
 number-heavy rows improve a further ~2.2–2.4x.
 
