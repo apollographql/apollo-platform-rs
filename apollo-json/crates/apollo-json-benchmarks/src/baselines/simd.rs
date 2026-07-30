@@ -102,6 +102,26 @@ impl Baseline for SimdJson {
         }
     }
 
+    fn compose(cached: &[OwnedValue], fragments: &[(usize, Vec<PathSeg>)]) -> OwnedValue {
+        let mut data = simd_json::owned::Object::with_capacity(fragments.len());
+        for (k, (doc, path)) in fragments.iter().enumerate() {
+            let fragment = path
+                .iter()
+                .fold(&cached[*doc], |value, seg| match (value, seg) {
+                    (OwnedValue::Object(map), PathSeg::Key(key)) => {
+                        map.get(key.as_str()).expect("path resolves")
+                    }
+                    (OwnedValue::Array(items), PathSeg::Index(index)) => &items[*index],
+                    _ => panic!("path traverses a scalar"),
+                });
+            // Deep copy: the by-value stack's isolation mechanism.
+            data.insert(format!("f{k}"), fragment.clone());
+        }
+        let mut root = simd_json::owned::Object::with_capacity(1);
+        root.insert("data".into(), OwnedValue::Object(Box::new(data)));
+        OwnedValue::Object(Box::new(root))
+    }
+
     fn write_field(doc: &mut OwnedValue, path: &[PathSeg], new: &str) {
         let value = path.iter().fold(doc, |value, seg| match (value, seg) {
             (OwnedValue::Object(map), PathSeg::Key(key)) => {

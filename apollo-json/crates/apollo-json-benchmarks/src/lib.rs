@@ -8,5 +8,6 @@
 //! results.
 
 pub mod baselines;
+pub mod compose;
 pub mod corpus;
 pub mod fixtures;

@@ -100,6 +100,15 @@ pub trait Baseline {
     /// Overwrites the value at `path` with a string (plugin-style field
     /// modification).
     fn write_field(doc: &mut Self::Doc, path: &[PathSeg], value: &str);
+
+    /// Cache-composition: builds a fresh output document of the shape
+    /// `{"data":{"f0":<fragment>,"f1":...}}` from fragments of long-lived
+    /// cached documents, addressed as (cached-document index, path). The
+    /// cached documents must remain unmodified afterwards — each stack uses
+    /// its natural isolation-preserving mechanism (deep-copying the
+    /// fragments for the by-value stacks, adoption by reference for
+    /// apollo-json).
+    fn compose(cached: &[Self::Doc], fragments: &[(usize, Vec<PathSeg>)]) -> Self::Doc;
 }
 
 #[cfg(test)]
@@ -240,6 +249,67 @@ mod tests {
         assert_eq!(B::read_field(&doc, &path), MUTATED, "{}", B::NAME);
     }
 
+    /// Cache-composition scenario: the output matches a reference built with
+    /// serde_json, and — the isolation obligation — every cached document
+    /// serializes byte-identically to its pre-composition form even after
+    /// the output was mutated.
+    fn cache_composition_preserves_cached_documents<B: Baseline>(
+        granularity: crate::compose::Fragments,
+    ) {
+        let cached_json = crate::compose::cached_documents(Size::Kb100);
+        let fragments = crate::compose::fragments(&cached_json, granularity);
+        let writes = crate::compose::write_paths(granularity);
+
+        let cached: Vec<B::Doc> = cached_json
+            .iter()
+            .map(|json| B::parse(json.clone().into_bytes()))
+            .collect();
+        let before: Vec<Vec<u8>> = cached.iter().map(|doc| B::serialize(doc)).collect();
+
+        let mut output = B::compose(&cached, &fragments);
+        for path in &writes {
+            B::write_field(&mut output, path, MUTATED);
+        }
+
+        // Reference output built independently.
+        let mut data = serde_json::Map::new();
+        for (k, (doc, path)) in fragments.iter().enumerate() {
+            let fragment = path.iter().fold(
+                cached_json[*doc]
+                    .parse::<serde_json::Value>()
+                    .expect("cached doc parses"),
+                |value, seg| match seg {
+                    PathSeg::Key(key) => value[key.as_str()].clone(),
+                    PathSeg::Index(index) => value[index].clone(),
+                },
+            );
+            data.insert(format!("f{k}"), fragment);
+        }
+        let mut reference = serde_json::json!({ "data": data });
+        for path in &writes {
+            let slot = path.iter().fold(&mut reference, |value, seg| match seg {
+                PathSeg::Key(key) => &mut value[key.as_str()],
+                PathSeg::Index(index) => &mut value[*index],
+            });
+            *slot = serde_json::json!(MUTATED);
+        }
+        assert_eq!(
+            normalized(&B::serialize(&output)),
+            reference,
+            "{} {granularity:?}",
+            B::NAME
+        );
+
+        for (doc, before) in cached.iter().zip(before) {
+            assert_eq!(
+                B::serialize(doc),
+                before,
+                "{} {granularity:?}: cached documents must remain untouched",
+                B::NAME
+            );
+        }
+    }
+
     fn check_all<B: Baseline>() {
         round_trip_preserves_document::<B>();
         sparse_mutation_rewrites_leaves::<B>();
@@ -248,6 +318,9 @@ mod tests {
         }
         legacy_conversion_round_trips::<B>();
         field_access_agrees_with_reference::<B>();
+        for granularity in crate::compose::Fragments::ALL {
+            cache_composition_preserves_cached_documents::<B>(granularity);
+        }
     }
 
     #[test]

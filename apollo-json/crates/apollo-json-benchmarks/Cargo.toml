@@ -44,3 +44,7 @@ harness = false
 [[bench]]
 name = "b5_pinning"
 harness = false
+
+[[bench]]
+name = "b6_cache_compose"
+harness = false

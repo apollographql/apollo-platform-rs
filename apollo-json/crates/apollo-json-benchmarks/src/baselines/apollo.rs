@@ -84,6 +84,27 @@ impl Baseline for ApolloJson {
         }
     }
 
+    fn compose(cached: &[Document], fragments: &[(usize, Vec<PathSeg>)]) -> Document {
+        let mut builder = DocumentBuilder::new();
+        for (k, (doc, path)) in fragments.iter().enumerate() {
+            let handle = path
+                .iter()
+                .try_fold(cached[*doc].root_handle(), |handle, seg| match seg {
+                    PathSeg::Key(key) => handle.get(key),
+                    PathSeg::Index(index) => handle.index(*index),
+                })
+                .expect("path resolves");
+            let key = format!("f{k}");
+            builder
+                .set(
+                    &[PathSegment::Key("data"), PathSegment::Key(&key)],
+                    NewValue::Node(handle),
+                )
+                .expect("output path resolves");
+        }
+        builder.seal()
+    }
+
     fn write_field(doc: &mut Document, path: &[PathSeg], new: &str) {
         let taken = std::mem::replace(doc, Document::null());
         let mut builder = DocumentBuilder::from_document(taken);

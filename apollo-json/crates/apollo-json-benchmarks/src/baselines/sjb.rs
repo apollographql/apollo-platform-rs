@@ -7,6 +7,14 @@ use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
 pub struct SerdeJsonBytes;
 
+fn navigate<'a>(doc: &'a Value, path: &[PathSeg]) -> &'a Value {
+    path.iter().fold(doc, |value, seg| match (value, seg) {
+        (Value::Object(map), PathSeg::Key(key)) => map.get(key.as_str()).expect("path resolves"),
+        (Value::Array(items), PathSeg::Index(index)) => &items[*index],
+        _ => panic!("path traverses a scalar"),
+    })
+}
+
 fn merge_value(target: &mut Value, chunk: Value) {
     match (target, chunk) {
         (Value::Object(t), Value::Object(c)) => {
@@ -87,17 +95,22 @@ impl Baseline for SerdeJsonBytes {
     }
 
     fn read_field(doc: &Value, path: &[PathSeg]) -> String {
-        let value = path.iter().fold(doc, |value, seg| match (value, seg) {
-            (Value::Object(map), PathSeg::Key(key)) => {
-                map.get(key.as_str()).expect("path resolves")
-            }
-            (Value::Array(items), PathSeg::Index(index)) => &items[*index],
-            _ => panic!("path traverses a scalar"),
-        });
+        let value = navigate(doc, path);
         match value {
             Value::String(s) => s.as_str().to_owned(),
             other => serde_json::to_string(other).expect("scalar serializes"),
         }
+    }
+
+    fn compose(cached: &[Value], fragments: &[(usize, Vec<PathSeg>)]) -> Value {
+        let mut data = serde_json_bytes::Map::with_capacity(fragments.len());
+        for (k, (doc, path)) in fragments.iter().enumerate() {
+            // Deep copy: the by-value stack's isolation mechanism.
+            data.insert(format!("f{k}"), navigate(&cached[*doc], path).clone());
+        }
+        let mut root = serde_json_bytes::Map::with_capacity(1);
+        root.insert("data", Value::Object(data));
+        Value::Object(root)
     }
 
     fn write_field(doc: &mut Value, path: &[PathSeg], new: &str) {

@@ -109,6 +109,25 @@ impl Baseline for SonicRs {
         }
     }
 
+    fn compose(cached: &[Value], fragments: &[(usize, Vec<PathSeg>)]) -> Value {
+        let mut data = sonic_rs::Object::with_capacity(fragments.len());
+        for (k, (doc, path)) in fragments.iter().enumerate() {
+            let fragment = path
+                .iter()
+                .try_fold(&cached[*doc], |value, seg| match seg {
+                    PathSeg::Key(key) => value.get(key.as_str()),
+                    PathSeg::Index(index) => value.get(*index),
+                })
+                .expect("path resolves");
+            // Cloning an arena node is a reference-counted handle — sonic's
+            // own sharing mechanism; its copy costs surface on mutation.
+            data.insert(&format!("f{k}"), fragment.clone());
+        }
+        let mut root = sonic_rs::Object::with_capacity(1);
+        root.insert(&"data", Value::from(data));
+        Value::from(root)
+    }
+
     fn write_field(doc: &mut Value, path: &[PathSeg], new: &str) {
         let value = path.iter().fold(doc, |value, seg| {
             match seg {
