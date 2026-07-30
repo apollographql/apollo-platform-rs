@@ -490,7 +490,7 @@ impl DocumentBuilder {
         let src_shape = shape_of(src.node(other.root));
         let root_shape = self.child_shape(self.root);
         if src_shape == Shape::Scalar || src_shape != root_shape {
-            self.root = self.arena.push_foreign(src, other.root);
+            self.root = self.import_child(src, other.root);
             return;
         }
         let root = self.localize_root();
@@ -510,7 +510,7 @@ impl DocumentBuilder {
                             }
                             None => {
                                 let key = KeyRef::Owned(self.arena.alloc_text(&key_bytes));
-                                let child = self.arena.push_foreign(sowner, snode);
+                                let child = self.import_child(sowner, snode);
                                 let overlay = self.open_object(target);
                                 self.object_overlays[overlay].1.push(Entry { key, child });
                             }
@@ -526,7 +526,7 @@ impl DocumentBuilder {
                                 b.set_array_child(target, i, c);
                             });
                         } else {
-                            let child = self.arena.push_foreign(sowner, snode);
+                            let child = self.import_child(sowner, snode);
                             let overlay = self.open_array(target);
                             self.array_overlays[overlay].1.push(child);
                         }
@@ -553,9 +553,36 @@ impl DocumentBuilder {
             write(self, Child::local(tlocal));
             stack.push((tlocal, sowner, snode));
         } else {
+            // Replaced slots stay by reference: a later chunk may overwrite
+            // them again, and copied text would pile up dead in the arena.
             let adopted = self.arena.push_foreign(sowner, snode);
             write(self, adopted);
         }
+    }
+
+    /// Brings one merge-source value into this document. Containers are
+    /// adopted by reference — that is where sharing pays — and so are
+    /// escaped strings, whose original spelling only survives as a span
+    /// into the source input. Other scalars are copied into the local
+    /// arena: a few bytes of text cost less than a foreign-table entry
+    /// plus its refcount traffic on every clone, drop, and resolve.
+    fn import_child(&mut self, owner: Arc<Arena>, node: NodeId) -> Child {
+        let copied = match owner.node(node) {
+            Node::Null => Node::Null,
+            Node::Bool(b) => Node::Bool(b),
+            Node::Number(span) => {
+                Node::OwnedNumber(self.arena.alloc_text(span.slice(owner.input())))
+            }
+            Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(owner.text(text))),
+            // Escape-free string content re-escapes to itself.
+            Node::String {
+                span,
+                escaped: false,
+            } => Node::OwnedString(self.arena.alloc_text(span.slice(owner.input()))),
+            Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(owner.text(text))),
+            _ => return self.arena.push_foreign(owner, node),
+        };
+        Child::local(self.arena.push_node(copied))
     }
 
     /// Resolves an intermediate path segment, localizing the child so the
