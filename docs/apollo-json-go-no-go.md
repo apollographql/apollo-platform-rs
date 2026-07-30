@@ -6,6 +6,14 @@ benchmark run, the memory profile, and the spike prototypes; the crate-level
 gates (below) re-run against the real implementation before any router
 integration.
 
+> **Implementation outcome** (recorded after the crate was built): the crate
+> ended up as a from-scratch pure-Rust implementation with NEON string
+> scanning on aarch64 (portable fallback elsewhere) rather than a sonic-rs
+> fork. The arena/sharing/mutation model followed the decisions below; the
+> from-scratch parser met the gate envelope on the recorded runs
+> (`RESULTS.md`, `MEMORY.md`), so forking sonic-rs has not been necessary.
+> sonic-rs remains a measured baseline in the harness.
+
 Evidence documents:
 [requirements](./apollo-json-requirements.md) ·
 [Q1 foundation](./apollo-json-q1-parser-foundation.md) ·
