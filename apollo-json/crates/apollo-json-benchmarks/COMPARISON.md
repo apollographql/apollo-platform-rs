@@ -47,6 +47,22 @@ Median wall-clock (throughput). Bench IDs:
 | number_heavy/1MB | 3.62 ms (277 MiB/s) | 4.01 ms (249 MiB/s) | 2.93 ms (341 MiB/s) | 3.82 ms (262 MiB/s) | 2.79 ms (359 MiB/s) |
 | number_heavy/10MB | 38.28 ms (261 MiB/s) | 45.97 ms (218 MiB/s) | 31.24 ms (320 MiB/s) | 41.47 ms (241 MiB/s) | 28.29 ms (354 MiB/s) |
 
+```mermaid
+xychart-beta
+    title "B1 parse+serialize, entity_heavy/10MB (median ms, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "median ms" 0 --> 60
+    bar [55.30, 52.76, 44.32, 20.82, 21.80]
+```
+
+```mermaid
+xychart-beta
+    title "B1 parse+serialize, string_escape_dense/1MB (median ms, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "median ms" 0 --> 4
+    bar [3.68, 3.55, 2.29, 2.43, 1.18]
+```
+
 ## Parse memory (resident ×input / peak ×input / allocations)
 
 From the memory report's counting allocator; same rows.
@@ -64,6 +80,22 @@ From the memory report's counting allocator; same rows.
 | number_heavy/1MB | 3.08x / 4.08x / 8841 | 9.45x / 9.45x / 8842 | 3.00x / 12.00x / 16 | 1.63x / 10.35x / 3845 | 2.11x / 2.12x / 54 |
 | number_heavy/10MB | 3.10x / 4.10x / 87789 | 9.54x / 9.54x / 87790 | 2.60x / 11.60x / 19 | 1.63x / 10.33x / 38017 | 2.06x / 2.08x / 254 |
 
+```mermaid
+xychart-beta
+    title "Resident memory after parse, entity_heavy/1MB (x input, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "resident, x input" 0 --> 11
+    bar [6.40, 10.30, 3.42, 3.00, 2.41]
+```
+
+```mermaid
+xychart-beta
+    title "Allocations per parse, entity_heavy/1MB (log10; counts in table)"
+    x-axis ["serde_json", "serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "log10(allocations)" 0 --> 5
+    bar [4.90, 4.51, 4.97, 1.23, 1.86]
+```
+
 **Over-allocation** (peak minus resident, as a multiple of input) is the
 transient heap a parse touches beyond what the document keeps:
 
@@ -74,6 +106,14 @@ transient heap a parse touches beyond what the document keeps:
 | string_escape_free/10MB | 1.00x | 0.00x | 9.00x | 3.06x | 0.05x |
 | string_escape_dense/10MB | 1.00x | 0.00x | 9.00x | 2.95x | 0.01x |
 | number_heavy/10MB | 1.00x | 0.00x | 9.00x | 8.70x | 0.02x |
+
+```mermaid
+xychart-beta
+    title "Parse over-allocation, entity_heavy/10MB (x input, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "peak minus resident, x input" 0 --> 10
+    bar [1.00, 0.00, 9.74, 9.00, 0.01]
+```
 
 serde_json's 1.00x is exactly the transient input buffer (it does not retain
 the input); serde_json_bytes retains the input `Bytes`, so nothing is
