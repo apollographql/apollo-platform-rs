@@ -22,6 +22,38 @@ pub enum PathSeg {
     Index(usize),
 }
 
+/// Paths of the first `limit` scalar leaves of `json` in document order,
+/// computed independently of the measured stacks (used by the sparse-access
+/// benchmark and the mutation memory report).
+pub fn scalar_leaf_paths(json: &str, limit: usize) -> Vec<Vec<PathSeg>> {
+    let root: serde_json::Value = serde_json::from_str(json).expect("fixture parses");
+    let mut found = Vec::new();
+    let mut stack: Vec<(&serde_json::Value, Vec<PathSeg>)> = vec![(&root, Vec::new())];
+    while let Some((value, path)) = stack.pop() {
+        if found.len() == limit {
+            break;
+        }
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, child) in map.iter().rev() {
+                    let mut path = path.clone();
+                    path.push(PathSeg::Key(key.clone()));
+                    stack.push((child, path));
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (index, child) in items.iter().enumerate().rev() {
+                    let mut path = path.clone();
+                    path.push(PathSeg::Index(index));
+                    stack.push((child, path));
+                }
+            }
+            _ => found.push(path),
+        }
+    }
+    found
+}
+
 /// Root key inserted by [`Baseline::sparse_mutate`].
 pub(crate) const TRACE_KEY: &str = "_apolloTrace";
 /// Value written by every sparse mutation.

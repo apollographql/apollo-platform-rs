@@ -14,7 +14,7 @@ mod support;
 use std::hint::black_box;
 
 use apollo_json_benchmarks::baselines::{
-    ApolloJson, Baseline, PathSeg, SerdeJsonBytes, SimdJson, SonicRs,
+    ApolloJson, Baseline, PathSeg, SerdeJsonBytes, SimdJson, SonicRs, scalar_leaf_paths,
 };
 use apollo_json_benchmarks::fixtures::{self, Fixture};
 use criterion::measurement::WallTime;
@@ -25,37 +25,6 @@ use criterion::{
 /// Fields read and modified per iteration (fewer when the document has
 /// fewer scalar leaves, e.g. the smallest deeply-nested fixture).
 const FIELD_COUNT: usize = 5;
-
-/// Paths of the first [`FIELD_COUNT`] scalar leaves in document order,
-/// computed independently of the measured stacks.
-fn scalar_leaf_paths(json: &str) -> Vec<Vec<PathSeg>> {
-    let root: serde_json::Value = serde_json::from_str(json).expect("fixture parses");
-    let mut found = Vec::new();
-    let mut stack: Vec<(&serde_json::Value, Vec<PathSeg>)> = vec![(&root, Vec::new())];
-    while let Some((value, path)) = stack.pop() {
-        if found.len() == FIELD_COUNT {
-            break;
-        }
-        match value {
-            serde_json::Value::Object(map) => {
-                for (key, child) in map.iter().rev() {
-                    let mut path = path.clone();
-                    path.push(PathSeg::Key(key.clone()));
-                    stack.push((child, path));
-                }
-            }
-            serde_json::Value::Array(items) => {
-                for (index, child) in items.iter().enumerate().rev() {
-                    let mut path = path.clone();
-                    path.push(PathSeg::Index(index));
-                    stack.push((child, path));
-                }
-            }
-            _ => found.push(path),
-        }
-    }
-    found
-}
 
 fn register<B: Baseline>(
     group: &mut BenchmarkGroup<'_, WallTime>,
@@ -86,7 +55,7 @@ fn benches(c: &mut Criterion) {
     let fixtures = fixtures::matrix();
     let mut group = c.benchmark_group("b3_sparse_access/read_modify");
     for fixture in &fixtures {
-        let paths = scalar_leaf_paths(&fixture.json);
+        let paths = scalar_leaf_paths(&fixture.json, FIELD_COUNT);
         assert!(!paths.is_empty(), "{} has scalar leaves", fixture.id());
         register::<SerdeJsonBytes>(&mut group, fixture, &paths);
         register::<SonicRs>(&mut group, fixture, &paths);
