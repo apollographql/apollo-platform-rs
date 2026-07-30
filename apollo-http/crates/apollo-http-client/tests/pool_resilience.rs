@@ -308,10 +308,11 @@ async fn spawn_h1_server_drop_mid_second_request(conn_count: Arc<AtomicUsize>) -
     addr
 }
 
-/// The server drops the TCP socket after receiving the second request's headers.
-/// `poll_ready` returns ready (connection alive at that point), then `call` fails.
-/// The pool evicts the stale slot on the following `poll_ready`, so two errors
-/// precede the reconnect.
+/// When the server drops the TCP socket after receiving request headers, the
+/// in-flight call fails and the error is propagated to the caller (the
+/// connection appeared healthy at `poll_ready` time). On the following request,
+/// `poll_ready` detects the now-broken connection and the pool reconnects
+/// transparently.
 #[tokio::test]
 async fn h1_connection_drop_mid_request_propagates_error() {
     let conn_count = Arc::new(AtomicUsize::new(0));
@@ -329,26 +330,21 @@ async fn h1_connection_drop_mid_request_propagates_error() {
     resp.into_body().collect().await.unwrap();
 
     // Request #2: poll_ready passes (connection alive at this point), then call fails
-    // when the server drops the socket after receiving the headers.
+    // when the server drops the socket after receiving the headers. The error is
+    // propagated because the failure occurs after poll_ready already returned Ok.
     client
         .clone()
         .oneshot(get_request(addr))
         .await
         .expect_err("server drop after headers must fail the call");
 
-    // Request #3: the stale slot is still in the pool; poll_ready evicts it.
-    client
-        .clone()
-        .oneshot(get_request(addr))
-        .await
-        .expect_err("stale slot from call failure must fail on poll_ready");
-
-    // Request #4: pool clean, fresh connection established, must succeed.
+    // Request #3: poll_ready detects the broken connection and the pool reconnects
+    // transparently. The request succeeds on the new connection.
     let resp = client
         .clone()
         .oneshot(get_request(addr))
         .await
-        .expect("H1 pool must reconnect after eviction");
+        .expect("pool must reconnect transparently after poll_ready detects broken connection");
     resp.into_body().collect().await.unwrap();
 
     assert_eq!(
