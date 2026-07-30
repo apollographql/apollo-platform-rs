@@ -35,7 +35,7 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                 }
                 Node::OwnedString(text) => {
                     out.push(b'"');
-                    escape_into(value.arena.text_str(text), &mut out);
+                    escape_into(value.arena.text(text), &mut out);
                     out.push(b'"');
                 }
                 Node::Array(slab) => {
@@ -97,7 +97,7 @@ pub(crate) fn serialize(root: ValueRef<'_>, capacity_hint: usize) -> Vec<u8> {
                     KeyRef::Span { span, .. } => {
                         out.extend_from_slice(span.slice(value.arena.input()));
                     }
-                    KeyRef::Owned(text) => escape_into(value.arena.text_str(text), &mut out),
+                    KeyRef::Owned(text) => escape_into(value.arena.text(text), &mut out),
                 }
                 out.extend_from_slice(b"\":");
                 pending = Some(value.deref_child(entry.child));

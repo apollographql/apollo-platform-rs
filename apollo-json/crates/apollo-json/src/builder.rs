@@ -664,10 +664,7 @@ impl DocumentBuilder {
                     .iter()
                     .map(|entry| {
                         let (owner, id) = src.resolve_owner(entry.child);
-                        let key = KeyRef::Owned(
-                            self.arena
-                                .alloc_text(src.key_unescaped(entry.key).as_bytes()),
-                        );
+                        let key = KeyRef::Owned(self.arena.alloc_text(&src.key_bytes(entry.key)));
                         Entry {
                             key,
                             child: self.arena.push_foreign(owner, id),

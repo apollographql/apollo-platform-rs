@@ -117,7 +117,7 @@ impl Chunks {
                 }
                 Node::OwnedString(text) => {
                     self.accum.push(b'"');
-                    escape_into(arena.text_str(text), &mut self.accum);
+                    escape_into(arena.text(text), &mut self.accum);
                     self.accum.push(b'"');
                 }
                 Node::Array(slab) => {
@@ -188,7 +188,7 @@ impl Chunks {
                     KeyRef::Span { span, .. } => {
                         self.accum.extend_from_slice(span.slice(arena.input()));
                     }
-                    KeyRef::Owned(text) => escape_into(arena.text_str(text), &mut self.accum),
+                    KeyRef::Owned(text) => escape_into(arena.text(text), &mut self.accum),
                 }
                 self.accum.extend_from_slice(b"\":");
                 self.pending = Some(arena.resolve_owner(entry.child));

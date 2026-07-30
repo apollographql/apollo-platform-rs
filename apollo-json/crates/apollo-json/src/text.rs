@@ -53,11 +53,11 @@ fn hex4(digits: &[u8]) -> u32 {
     })
 }
 
-/// Appends `text` as JSON string content (no surrounding quotes), escaping as
+/// Appends string content (no surrounding quotes) as JSON, escaping as
 /// `serde_json` does: `"`, `\`, and control characters; everything else
-/// passes through.
-pub(crate) fn escape_into(text: &str, out: &mut Vec<u8>) {
-    let bytes = text.as_bytes();
+/// passes through. `bytes` must be UTF-8 — arena-owned text always is,
+/// having been written from `str` — so no re-validation happens here.
+pub(crate) fn escape_into(bytes: &[u8], out: &mut Vec<u8>) {
     let mut start = 0;
     for (i, &b) in bytes.iter().enumerate() {
         let escape: &[u8] = match b {
@@ -109,7 +109,7 @@ mod tests {
             "héllo中文😀",
         ] {
             let mut out = Vec::new();
-            escape_into(text, &mut out);
+            escape_into(text.as_bytes(), &mut out);
             let expected = serde_json::to_string(text).unwrap();
             assert_eq!(
                 String::from_utf8(out).unwrap(),
