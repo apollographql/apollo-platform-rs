@@ -17,6 +17,12 @@ of its parser is scalar Rust. `b1_split` separates the parse and serialize
 sides. B2 measures each stack's native fold of all eight chunks into one
 document. B5 reports memory rather than time and is recorded in `MEMORY.md`.
 
+Recorded before merge started copying inserted scalars (2026-07-30): the
+`b2_merge/overlapping_entities/apollo_json` rows measure ~15-20% higher
+after that change — the copies moved into the fold the bench times, while
+the full merge-serialize-drop cycle got ~5% faster (see the README's
+"Profiling" section); the other b2 variants are unchanged.
+
 ## Headline charts
 
 Hand-picked from the recorded rows below (same run and host as the header).

@@ -8,7 +8,10 @@ cargo bench -p apollo-json-benchmarks --bench b5_pinning
 ```
 
 Host: Apple M3 Max, 36 GiB, macOS 26.5.2, rustc 1.94.1. All values come
-from a counting global allocator. In the parse profile, resident and peak
+from a counting global allocator. The apollo_json merge-composition cells
+(and their charts) were refreshed on 2026-07-30 after merge started copying
+inserted scalars instead of adopting them by reference; allocator counts
+are deterministic, so the rest of the recorded run remains comparable. In the parse profile, resident and peak
 are heap deltas relative to input size and allocs is the number of heap
 allocations the parse performs (including the input buffer handed to it).
 The operation tables report bytes allocated during the operation, the
@@ -156,15 +159,15 @@ xychart-beta
 
 | fixture | serde_json_bytes allocated / allocs / resident growth | sonic_rs allocated / allocs / resident growth | simd_json allocated / allocs / resident growth | apollo_json allocated / allocs / resident growth |
 |---|---|---|---|---|
-| overlapping_entities/1MB | 19650.6 KiB / 34439 / 6277.7 KiB | 10000.2 KiB / 59025 / 2662.3 KiB | 7977.5 KiB / 103259 / 2869.9 KiB | 5066.6 KiB / 6706 / 1948.1 KiB |
-| overlapping_entities/10MB | 196487.4 KiB / 344105 / 62784.8 KiB | 99973.9 KiB / 589881 / 26624.6 KiB | 79777.9 KiB / 1032257 / 28704.2 KiB | 44444.8 KiB / 65847 / 16789.0 KiB |
+| overlapping_entities/1MB | 19650.6 KiB / 34439 / 6277.7 KiB | 10000.2 KiB / 59025 / 2662.3 KiB | 7977.5 KiB / 103259 / 2869.9 KiB | 4554.9 KiB / 6717 / 1924.3 KiB |
+| overlapping_entities/10MB | 196487.4 KiB / 344105 / 62784.8 KiB | 99973.9 KiB / 589881 / 26624.6 KiB | 79777.9 KiB / 1032257 / 28704.2 KiB | 40898.4 KiB / 65940 / 17335.8 KiB |
 
 ```mermaid
 xychart-beta
     title "8-chunk merge: bytes allocated, overlapping_entities/1MB (KiB, lower is better)"
     x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
     y-axis "KiB allocated" 0 --> 20000
-    bar [19650.6, 7977.5, 10000.2, 5066.6]
+    bar [19650.6, 7977.5, 10000.2, 4554.9]
 ```
 
 ```mermaid
@@ -172,7 +175,7 @@ xychart-beta
     title "8-chunk merge: resident growth, overlapping_entities/1MB (KiB, lower is better)"
     x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
     y-axis "KiB kept" 0 --> 7000
-    bar [6277.7, 2869.9, 2662.3, 1948.1]
+    bar [6277.7, 2869.9, 2662.3, 1924.3]
 ```
 
 ## Cache composition per request (entity_fragments)
