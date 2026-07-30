@@ -157,8 +157,11 @@ name = "apollo-cache-memory"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "insta",
  "moka",
+ "opentelemetry",
  "schemars 1.2.1",
  "serde",
  "serde_json",

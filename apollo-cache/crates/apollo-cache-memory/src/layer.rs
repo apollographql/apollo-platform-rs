@@ -3,9 +3,20 @@ use std::hash::Hash;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
+use apollo_opentelemetry::metrics::{GaugeExt as _, HistogramExt as _, PollGuard};
+use apollo_opentelemetry::{default_instrumentation_scope, span, span_attr};
 use moka::sync::Cache;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Histogram;
 use tower::{Layer, Service, ServiceExt as _};
+
+const CACHE_TYPE: &str = "memory";
+const LOOKUP_SPAN: &str = "apollo.platform.cache.lookup";
+const LOOKUP_DURATION: &str = "apollo.platform.cache.lookup.duration";
+const SIZE: &str = "apollo.platform.cache.memory.size";
+const SIZE_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Tower [`Layer`] that wraps a service with an in-memory cache.
 ///
@@ -22,6 +33,9 @@ use tower::{Layer, Service, ServiceExt as _};
 /// checked first; a miss falls through to the next layer or the inner service.
 pub struct InMemoryCacheLayer<Req, Res> {
     cache: Arc<Cache<Req, Res>>,
+    name: String,
+    duration: Histogram<f64>,
+    _size_guard: Arc<PollGuard>,
 }
 
 impl<Req, Res> InMemoryCacheLayer<Req, Res>
@@ -31,17 +45,51 @@ where
 {
     /// Creates a new `InMemoryCacheLayer` from the given configuration.
     pub fn new<const DEFAULT_LIMIT: u64>(config: crate::InMemoryConfig<DEFAULT_LIMIT>) -> Self {
-        Self::with_cache(Arc::new(Cache::new(config.resolved_limit())))
+        let limit = config.resolved_limit();
+        Self::build(config.name, Arc::new(Cache::new(limit)))
     }
 }
 
-impl<Req, Res> InMemoryCacheLayer<Req, Res> {
+impl<Req, Res> InMemoryCacheLayer<Req, Res>
+where
+    Req: Send + Sync + 'static,
+    Res: Send + Sync + 'static,
+{
     /// Creates a new `InMemoryCacheLayer` backed by the given pre-built cache.
     ///
     /// Use this to share a cache across multiple layers, or to supply an already-populated
     /// cache when creating a replacement service.
-    pub fn with_cache(cache: Arc<Cache<Req, Res>>) -> Self {
-        Self { cache }
+    pub fn with_cache(name: String, cache: Arc<Cache<Req, Res>>) -> Self {
+        Self::build(name, cache)
+    }
+
+    fn build(name: String, cache: Arc<Cache<Req, Res>>) -> Self {
+        let meter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
+
+        let duration = meter.f64_histogram(LOOKUP_DURATION).with_unit("s").build();
+
+        let cache_for_gauge = cache.clone();
+        let name_for_gauge = name.clone();
+        let size_guard = Arc::new(meter.u64_gauge(SIZE).build().poll(
+            SIZE_POLL_INTERVAL,
+            move |observer| {
+                observer.observe(
+                    cache_for_gauge.entry_count(),
+                    &[
+                        KeyValue::new("cache.type", CACHE_TYPE),
+                        KeyValue::new("cache.name", name_for_gauge.clone()),
+                    ],
+                );
+            },
+        ));
+
+        Self {
+            cache,
+            name,
+            duration,
+            _size_guard: size_guard,
+        }
     }
 }
 
@@ -49,6 +97,9 @@ impl<Req, Res> Clone for InMemoryCacheLayer<Req, Res> {
     fn clone(&self) -> Self {
         Self {
             cache: Arc::clone(&self.cache),
+            name: self.name.clone(),
+            duration: self.duration.clone(),
+            _size_guard: Arc::clone(&self._size_guard),
         }
     }
 }
@@ -63,6 +114,9 @@ where
     fn layer(&self, inner: S) -> Self::Service {
         InMemoryCacheService {
             cache: Arc::clone(&self.cache),
+            name: self.name.clone(),
+            duration: self.duration.clone(),
+            _size_guard: Arc::clone(&self._size_guard),
             inner,
         }
     }
@@ -71,6 +125,9 @@ where
 /// Tower [`Service`] produced by [`InMemoryCacheLayer`].
 pub struct InMemoryCacheService<S, Req, Res> {
     cache: Arc<Cache<Req, Res>>,
+    name: String,
+    duration: Histogram<f64>,
+    _size_guard: Arc<PollGuard>,
     inner: S,
 }
 
@@ -78,6 +135,9 @@ impl<S: Clone, Req, Res> Clone for InMemoryCacheService<S, Req, Res> {
     fn clone(&self) -> Self {
         Self {
             cache: Arc::clone(&self.cache),
+            name: self.name.clone(),
+            duration: self.duration.clone(),
+            _size_guard: Arc::clone(&self._size_guard),
             inner: self.inner.clone(),
         }
     }
@@ -101,15 +161,41 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let cache = self.cache.clone();
+        let name = self.name.clone();
+        let duration = self.duration.clone();
         // Clone the inner service so it can be moved into the async block. poll_ready was
         // already called on self.inner; oneshot calls poll_ready again on the clone before
         // dispatching.
         let inner = self.inner.clone();
 
         Box::pin(async move {
-            if let Some(cached) = cache.get(&req) {
-                return Ok(cached);
+            // The span and histogram cover only the cache lookup, not the inner service call.
+            let cached = span!(
+                LOOKUP_SPAN,
+                "cache.type" = CACHE_TYPE,
+                "cache.name" = &name,
+                async {
+                    let mut timer = duration.record_duration_on_drop([
+                        KeyValue::new("cache.type", CACHE_TYPE),
+                        KeyValue::new("cache.name", name.clone()),
+                    ]);
+                    if let Some(value) = cache.get(&req) {
+                        span_attr!("cache.status" = "hit");
+                        timer.set(KeyValue::new("cache.status", "hit"));
+                        Some(value)
+                    } else {
+                        span_attr!("cache.status" = "miss");
+                        timer.set(KeyValue::new("cache.status", "miss"));
+                        None
+                    }
+                }
+            )
+            .await;
+
+            if let Some(value) = cached {
+                return Ok(value);
             }
+
             // Clone req as the cache key before moving it into oneshot.
             let key = req.clone();
             let response = inner.oneshot(req).await?;
@@ -311,10 +397,16 @@ mod tests {
         let cache: Arc<Cache<u32, String>> = Arc::new(Cache::new(512));
 
         let mut svc1 = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::with_cache(Arc::clone(&cache)))
+            .layer(InMemoryCacheLayer::with_cache(
+                "test".to_string(),
+                Arc::clone(&cache),
+            ))
             .service(inner.clone());
         let mut svc2 = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::with_cache(Arc::clone(&cache)))
+            .layer(InMemoryCacheLayer::with_cache(
+                "test".to_string(),
+                Arc::clone(&cache),
+            ))
             .service(inner.clone());
 
         svc1.ready().await.unwrap().call(1u32).await.unwrap();
@@ -407,6 +499,56 @@ mod tests {
             svc.entry_count() <= LIMIT,
             "cache must not exceed its limit after eviction: entry_count={}, limit={LIMIT}",
             svc.entry_count(),
+        );
+    }
+
+    #[tokio::test]
+    async fn lookup_records_miss_then_hit_telemetry() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
+        let mut svc = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
+                name: "my_cache".to_string(),
+                limit: None,
+            }))
+            .service(CountingService::new());
+
+        // First call misses.
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        assert_span!(
+            ctx,
+            "apollo.platform.cache.lookup",
+            "cache.type" = "memory",
+            "cache.name" = "my_cache",
+            "cache.status" = "miss",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.platform.cache.lookup.duration",
+            count: 1,
+            "cache.type" = "memory",
+            "cache.name" = "my_cache",
+            "cache.status" = "miss",
+        );
+
+        // Second call hits.
+        svc.ready().await.unwrap().call(1u32).await.unwrap();
+        assert_span!(
+            ctx,
+            "apollo.platform.cache.lookup",
+            "cache.type" = "memory",
+            "cache.name" = "my_cache",
+            "cache.status" = "hit",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.platform.cache.lookup.duration",
+            count: 1,
+            "cache.type" = "memory",
+            "cache.name" = "my_cache",
+            "cache.status" = "hit",
         );
     }
 }

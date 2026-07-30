@@ -3,6 +3,7 @@
 //! Add a cache to a service stack with [`ServiceBuilderExt::cache_in_memory`]:
 //!
 //! ```rust
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
 //! use apollo_cache_memory::{InMemoryConfig, InMemoryCacheService, ServiceBuilderExt as _};
 //! use std::convert::Infallible;
 //! use tower::ServiceBuilder;
@@ -17,6 +18,27 @@
 //!     .service(tower::service_fn(|req: u32| async move {
 //!         Ok::<String, Infallible>(req.to_string())
 //!     }));
+//! # });
+//! ```
+//!
+//! To share a pre-built cache between two service stacks, use [`InMemoryCacheLayer::with_cache`]:
+//!
+//! ```rust
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+//! use apollo_cache_memory::{InMemoryCacheLayer, InMemoryCacheService};
+//! use std::sync::Arc;
+//! use moka::sync::Cache;
+//! use tower::ServiceBuilder;
+//! use std::convert::Infallible;
+//!
+//! let cache: Arc<Cache<u32, String>> = Arc::new(Cache::new(256));
+//!
+//! let _svc1: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
+//!     .layer(InMemoryCacheLayer::with_cache("my_cache".to_string(), Arc::clone(&cache)))
+//!     .service(tower::service_fn(|req: u32| async move {
+//!         Ok::<String, Infallible>(req.to_string())
+//!     }));
+//! # });
 //! ```
 //!
 //! # Cache key correctness

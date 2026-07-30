@@ -31,6 +31,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # Example
     ///
     /// ```rust
+    /// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
     /// use apollo_cache_memory::{InMemoryConfig, InMemoryCacheService, ServiceBuilderExt as _};
     /// use std::convert::Infallible;
     /// use tower::ServiceBuilder;
@@ -45,6 +46,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     ///     .service(tower::service_fn(|req: u32| async move {
     ///         Ok::<String, Infallible>(req.to_string())
     ///     }));
+    /// # });
     /// ```
     fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
