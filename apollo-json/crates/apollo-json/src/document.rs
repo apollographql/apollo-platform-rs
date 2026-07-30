@@ -165,6 +165,12 @@ impl Document {
     }
 }
 
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Document({})", self.to_string())
+    }
+}
+
 /// An owned handle to a value inside a document.
 ///
 /// The handle keeps the value's arena (and every arena it references) alive;
@@ -251,6 +257,12 @@ impl NodeHandle {
     /// document's lifecycle.
     pub fn detach(&self) -> Document {
         crate::detach::detach(self.value())
+    }
+}
+
+impl std::fmt::Debug for NodeHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NodeHandle({})", self.to_string())
     }
 }
 
@@ -452,5 +464,11 @@ impl<'a> ValueRef<'a> {
     /// Serializes the subtree to a shareable byte buffer.
     pub fn to_bytes(&self) -> Bytes {
         Bytes::from(self.to_vec())
+    }
+}
+
+impl std::fmt::Debug for ValueRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ValueRef({})", self.to_string())
     }
 }

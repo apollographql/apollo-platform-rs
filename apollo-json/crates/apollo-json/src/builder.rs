@@ -90,6 +90,19 @@ impl From<NodeHandle> for NewValue {
     }
 }
 
+impl std::fmt::Debug for NewValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NewValue::Null => f.write_str("Null"),
+            NewValue::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+            NewValue::Int(i) => f.debug_tuple("Int").field(i).finish(),
+            NewValue::Float(x) => f.debug_tuple("Float").field(x).finish(),
+            NewValue::String(s) => f.debug_tuple("String").field(s).finish(),
+            NewValue::Node(handle) => f.debug_tuple("Node").field(handle).finish(),
+        }
+    }
+}
+
 impl<'a> From<&'a str> for PathSegment<'a> {
     fn from(key: &'a str) -> Self {
         PathSegment::Key(key)
@@ -799,6 +812,12 @@ impl DocumentBuilder {
 impl Default for DocumentBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl std::fmt::Debug for DocumentBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentBuilder").finish_non_exhaustive()
     }
 }
 

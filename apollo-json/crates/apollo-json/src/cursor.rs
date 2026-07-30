@@ -40,6 +40,12 @@ pub(crate) fn cursor(builder: &mut DocumentBuilder, node: NodeId) -> ValueMut<'_
     ValueMut { builder, node }
 }
 
+impl std::fmt::Debug for ValueMut<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ValueMut").finish_non_exhaustive()
+    }
+}
+
 impl<'b> ValueMut<'b> {
     /// Writes `value` at `segment` of this value: replace-or-append for
     /// object keys, replace for in-range indexes, append for an index equal

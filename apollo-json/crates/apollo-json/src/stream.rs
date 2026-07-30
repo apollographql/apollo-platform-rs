@@ -199,6 +199,12 @@ impl Chunks {
     }
 }
 
+impl std::fmt::Debug for Chunks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chunks").finish_non_exhaustive()
+    }
+}
+
 impl Iterator for Chunks {
     type Item = Bytes;
 

@@ -28,6 +28,16 @@ fn untouched_documents_round_trip_byte_identically() {
     }
 }
 
+/// `Debug` renders the serialized JSON, so documents and handles are
+/// inspectable in logs and test failures.
+#[test]
+fn debug_output_renders_the_json() {
+    let doc = parse(br#"{"a":1}"#);
+    assert_eq!(format!("{doc:?}"), r#"Document({"a":1})"#);
+    assert_eq!(format!("{:?}", doc.root_handle()), r#"NodeHandle({"a":1})"#);
+    assert_eq!(format!("{:?}", doc.root().get("a").unwrap()), "ValueRef(1)");
+}
+
 /// Lazy leaf decoding: numbers parse and strings unescape on access.
 #[test]
 fn leaves_decode_lazily_on_access() {
