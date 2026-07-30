@@ -75,16 +75,19 @@ Criterion's test mode without measuring, so CI stays fast.
 
 ## Recording results
 
-`RESULTS.md` is regenerated, never hand-edited:
+`RESULTS.md`'s results table is regenerated, never hand-edited:
 
 ```sh
 cargo bench -p apollo-json-benchmarks
 cargo run -p apollo-json-benchmarks --bin bench_report
 ```
 
-Paste the table into `RESULTS.md` together with the host/toolchain header
-describing the machine the run was captured on. Criterion's raw estimates stay
-under `target/criterion/` for A/B comparison (`--save-baseline`).
+Paste the table into `RESULTS.md` below the marker comment under "Full
+results", replacing everything after it. The header (host/toolchain of the
+recorded run) and the "Headline charts" section above the marker are
+maintained by hand — refresh the chart values from the new rows when
+re-recording. Criterion's raw estimates stay under `target/criterion/` for
+A/B comparison (`--save-baseline`).
 
 `COMPARISON.md` is a separate dated capture: representative pass-through
 rows and the memory profile across all five stacks, with the reading of the
