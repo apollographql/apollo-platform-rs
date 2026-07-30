@@ -86,6 +86,10 @@ Paste the table into `RESULTS.md` together with the host/toolchain header
 describing the machine the run was captured on. Criterion's raw estimates stay
 under `target/criterion/` for A/B comparison (`--save-baseline`).
 
+`COMPARISON.md` is a separate dated capture: representative pass-through
+rows and the memory profile across all five stacks, with the reading of the
+numbers. `RESULTS.md` and `MEMORY.md` remain the full-matrix recorded runs.
+
 ## Fixture matrix
 
 `src/fixtures` generates the size × shape matrix from the requirements doc:
@@ -179,4 +183,8 @@ machine):
   `aarch64-unknown-linux-gnu`); LeakSanitizer is unsupported on macOS, and
   leaks are otherwise invisible because arenas have no per-node destructors;
 - **x86-64 (SSE2) string-scanner parity** — the portable fallback is what
-  x86 currently runs — plus recording the benchmark matrix on an x86 host.
+  x86 currently runs — plus recording the benchmark matrix on an x86 host;
+- **full five-stack matrix re-record**: `RESULTS.md` and `MEMORY.md` record
+  the four-stack run; the plain `serde_json` column is captured for
+  representative rows in `COMPARISON.md` (a full clean re-run takes hours
+  on a workstation).
