@@ -1,7 +1,7 @@
 [package]
 name = "apollo-errors"
 edition = { workspace = true }
-license = { workspace = true }
+license = "MIT"
 repository = { workspace = true }
 description = "Structured error handling with automatic format conversion"
 categories = ["rust-patterns", "web-programming"]
