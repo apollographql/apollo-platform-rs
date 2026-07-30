@@ -52,3 +52,7 @@ harness = false
 [[bench]]
 name = "b7_serialize_forms"
 harness = false
+
+[[bench]]
+name = "b8_cursor_writes"
+harness = false

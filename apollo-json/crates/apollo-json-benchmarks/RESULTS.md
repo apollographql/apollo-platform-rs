@@ -1091,3 +1091,7 @@ document. B5 reports memory rather than time and is recorded in `MEMORY.md`.
 | b7_serialize_forms/write_to_sink/apollo_json/entity_heavy/1MB | 1.04 ms | 966 MiB/s |
 | b7_serialize_forms/write_to_sink/apollo_json/string_escape_free/10MB | 1.75 ms | 5709 MiB/s |
 | b7_serialize_forms/write_to_sink/apollo_json/string_escape_free/1MB | 158.19 µs | 6322 MiB/s |
+| b8_cursor_writes/cursor/apollo_json/entity_heavy/10MB | 76.33 µs | - |
+| b8_cursor_writes/cursor/apollo_json/entity_heavy/1MB | 9.50 µs | - |
+| b8_cursor_writes/set_path/apollo_json/entity_heavy/10MB | 73.71 µs | - |
+| b8_cursor_writes/set_path/apollo_json/entity_heavy/1MB | 9.45 µs | - |
