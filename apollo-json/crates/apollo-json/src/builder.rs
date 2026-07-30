@@ -68,12 +68,19 @@ fn shape_of(node: Node) -> Shape {
 /// ```
 /// use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 ///
-/// let doc = Document::parse(br#"{"a":1}"#.to_vec()).unwrap();
+/// let doc = Document::parse(br#"{"a":1,"tags":["x"],"tmp":true}"#.to_vec()).unwrap();
 /// let mut builder = DocumentBuilder::from_document(doc);
 /// builder
 ///     .set(&[PathSegment::Key("b")], NewValue::Int(2))
 ///     .unwrap();
-/// assert_eq!(builder.seal().to_vec(), br#"{"a":1,"b":2}"#);
+/// builder
+///     .push(&[PathSegment::Key("tags")], NewValue::String("y".into()))
+///     .unwrap();
+/// builder.remove(&[PathSegment::Key("tmp")]).unwrap();
+/// assert_eq!(
+///     builder.seal().to_vec(),
+///     br#"{"a":1,"tags":["x","y"],"b":2}"#
+/// );
 /// ```
 pub struct DocumentBuilder {
     arena: Arena,
@@ -163,20 +170,18 @@ impl DocumentBuilder {
     /// # Errors
     /// [`JsonError::PathNotFound`] when a segment traverses a scalar, an
     /// intermediate index is out of range, or the final segment indexes past
-    /// the end of an array.
-    ///
-    /// # Panics
-    /// Panics when given a non-finite [`NewValue::Float`].
+    /// the end of an array; [`JsonError::NonFiniteNumber`] for a non-finite
+    /// [`NewValue::Float`].
     pub fn set(&mut self, path: &[PathSegment<'_>], value: NewValue) -> Result<(), JsonError> {
         let Some((last, parents)) = path.split_last() else {
-            self.root = self.new_child(value);
+            self.root = self.new_child(value)?;
             return Ok(());
         };
         let mut cur = self.localize_root();
         for (i, seg) in parents.iter().enumerate() {
             cur = self.descend(cur, seg, i)?;
         }
-        let child = self.new_child(value);
+        let child = self.new_child(value)?;
         match *last {
             PathSegment::Key(key) => match self.find_member(cur, key) {
                 Some(j) => self.set_object_child(cur, j, child),
@@ -211,6 +216,98 @@ impl DocumentBuilder {
             }
         }
         Ok(())
+    }
+
+    /// Removes the value at `path`: an object member (by key) or an array
+    /// element (by index, shifting later elements left). Returns whether
+    /// anything was removed — a path that does not resolve removes nothing.
+    /// Shared nodes along the path are copied on write, exactly as for
+    /// [`DocumentBuilder::set`].
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] for an empty path (the root cannot be
+    /// removed).
+    pub fn remove(&mut self, path: &[PathSegment<'_>]) -> Result<bool, JsonError> {
+        let Some((last, parents)) = path.split_last() else {
+            return Err(JsonError::PathNotFound { segment: 0 });
+        };
+        let Some(cur) = self.walk_localizing(parents) else {
+            return Ok(false);
+        };
+        match *last {
+            PathSegment::Key(key) => match self.find_member(cur, key) {
+                Some(j) => {
+                    let overlay = self.open_object(cur);
+                    self.object_overlays[overlay].1.remove(j);
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            PathSegment::Index(index) => {
+                if shape_of(self.arena.node(cur)) == Shape::Array && index < self.array_len(cur) {
+                    let overlay = self.open_array(cur);
+                    self.array_overlays[overlay].1.remove(index);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+    }
+
+    /// Appends `value` to the array at `path` (the empty path addresses the
+    /// root).
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] when the path does not resolve to an
+    /// existing array; [`JsonError::NonFiniteNumber`] for a non-finite
+    /// [`NewValue::Float`].
+    pub fn push(&mut self, path: &[PathSegment<'_>], value: NewValue) -> Result<(), JsonError> {
+        let target = self
+            .walk_localizing(path)
+            .filter(|&node| shape_of(self.arena.node(node)) == Shape::Array)
+            .ok_or(JsonError::PathNotFound {
+                segment: path.len().saturating_sub(1),
+            })?;
+        let child = self.new_child(value)?;
+        let overlay = self.open_array(target);
+        self.array_overlays[overlay].1.push(child);
+        Ok(())
+    }
+
+    /// Walks `path` from the root, localizing each node so the destination
+    /// can be mutated; `None` when the path does not resolve (nothing is
+    /// created).
+    fn walk_localizing(&mut self, path: &[PathSegment<'_>]) -> Option<NodeId> {
+        let mut cur = self.localize_root();
+        for seg in path {
+            let child = match seg {
+                PathSegment::Key(key) => {
+                    let j = self.find_member(cur, key)?;
+                    self.object_child(cur, j)
+                }
+                PathSegment::Index(index) => {
+                    if shape_of(self.arena.node(cur)) != Shape::Array
+                        || *index >= self.array_len(cur)
+                    {
+                        return None;
+                    }
+                    self.array_child(cur, *index)
+                }
+            };
+            let local = self.localize_child(child);
+            match seg {
+                PathSegment::Key(key) => {
+                    let j = self.find_member(cur, key).expect("member found above");
+                    self.set_object_child(cur, j, Child::local(local));
+                }
+                PathSegment::Index(index) => {
+                    self.set_array_child(cur, *index, Child::local(local));
+                }
+            }
+            cur = local;
+        }
+        Some(cur)
     }
 
     /// Deep-merges `other` into this document: object keys union recursively,
@@ -457,8 +554,8 @@ impl DocumentBuilder {
         }
     }
 
-    fn new_child(&mut self, value: NewValue) -> Child {
-        match value {
+    fn new_child(&mut self, value: NewValue) -> Result<Child, JsonError> {
+        Ok(match value {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
             NewValue::Int(i) => {
@@ -466,7 +563,7 @@ impl DocumentBuilder {
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
             NewValue::Float(f) => {
-                let number = serde_json::Number::from_f64(f).expect("float values must be finite");
+                let number = serde_json::Number::from_f64(f).ok_or(JsonError::NonFiniteNumber)?;
                 let text = self.arena.alloc_text(number.to_string().as_bytes());
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
@@ -475,7 +572,7 @@ impl DocumentBuilder {
                 Child::local(self.arena.push_node(Node::OwnedString(text)))
             }
             NewValue::Node(handle) => self.arena.push_foreign(handle.arena, handle.node),
-        }
+        })
     }
 
     fn find_member(&self, obj: NodeId, key: &str) -> Option<usize> {

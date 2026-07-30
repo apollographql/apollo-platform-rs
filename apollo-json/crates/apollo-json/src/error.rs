@@ -34,6 +34,12 @@ pub enum JsonError {
         limit: usize,
     },
 
+    /// A non-finite float cannot be represented in JSON.
+    #[error("non-finite numbers cannot be represented in JSON")]
+    #[diagnostic(code(apollo_json::non_finite_number))]
+    #[http_status(400)]
+    NonFiniteNumber,
+
     /// A mutation path does not resolve to an existing location.
     #[error("path segment {segment} does not resolve in the document")]
     #[diagnostic(code(apollo_json::path_not_found))]
