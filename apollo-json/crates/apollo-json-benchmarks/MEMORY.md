@@ -76,12 +76,81 @@ referenced documents' input buffers.
 | number_heavy/1MB | 1048621 | 9.45x / 9.45x / 8842 | 3.00x / 12.00x / 16 | 1.63x / 10.35x / 3845 | 2.11x / 2.12x / 54 |
 | number_heavy/10MB | 10485904 | 9.54x / 9.54x / 87790 | 2.60x / 11.60x / 19 | 1.63x / 10.33x / 38017 | 2.06x / 2.08x / 254 |
 
+Charted from the rows above (stack order is the same in every chart):
+
+```mermaid
+xychart-beta
+    title "Resident after parse, entity_heavy/1MB (x input, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "resident, x input" 0 --> 11
+    bar [10.30, 3.42, 3.00, 2.41]
+```
+
+```mermaid
+xychart-beta
+    title "Peak during parse, entity_heavy/1MB (x input, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "peak, x input" 0 --> 14
+    bar [10.30, 13.17, 12.00, 2.42]
+```
+
+```mermaid
+xychart-beta
+    title "Resident after parse, entity_heavy/10MB (x input, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "resident, x input" 0 --> 11
+    bar [10.21, 3.42, 4.20, 2.37]
+```
+
+```mermaid
+xychart-beta
+    title "Peak during parse, entity_heavy/10MB (x input, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "peak, x input" 0 --> 14
+    bar [10.21, 13.16, 13.20, 2.38]
+```
+
+```mermaid
+xychart-beta
+    title "Resident after parse, deeply_nested/1MB (x input, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "resident, x input" 0 --> 100
+    bar [97.42, 16.93, 17.00, 6.56]
+```
+
+```mermaid
+xychart-beta
+    title "Allocations per parse, entity_heavy/1MB (log10; counts in table)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "log10(allocations)" 0 --> 5
+    bar [4.51, 4.97, 1.23, 1.86]
+```
+
 ## Isolated sparse mutation on a shared document
 
 | fixture | serde_json_bytes allocated / allocs / resident growth | sonic_rs allocated / allocs / resident growth | simd_json allocated / allocs / resident growth | apollo_json allocated / allocs / resident growth |
 |---|---|---|---|---|
 | entity_heavy/1MB | 8530.6 KiB / 21278 / 8530.6 KiB | 45.3 KiB / 16 / 45.2 KiB | 3504.2 KiB / 93315 / 3504.1 KiB | 154.8 KiB / 64 / 76.0 KiB |
 | entity_heavy/10MB | 85188.0 KiB / 212291 / 85188.0 KiB | 434.3 KiB / 16 / 434.1 KiB | 35002.6 KiB / 931712 / 35002.6 KiB | 1245.3 KiB / 67 / 621.3 KiB |
+
+The stacks span two orders of magnitude, so the charts plot log10 of the
+KiB values (exact figures in the table above):
+
+```mermaid
+xychart-beta
+    title "Isolated 5-write mutation: bytes allocated, entity_heavy/1MB (log10 KiB)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "log10(KiB allocated)" 0 --> 4
+    bar [3.93, 3.54, 1.66, 2.19]
+```
+
+```mermaid
+xychart-beta
+    title "Isolated 5-write mutation: resident growth, entity_heavy/1MB (log10 KiB)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "log10(KiB kept)" 0 --> 4
+    bar [3.93, 3.54, 1.66, 1.88]
+```
 
 ## Merge composition overhead (chunks stay alive)
 
@@ -90,12 +159,56 @@ referenced documents' input buffers.
 | overlapping_entities/1MB | 19650.6 KiB / 34439 / 6277.7 KiB | 10000.2 KiB / 59025 / 2662.3 KiB | 7977.5 KiB / 103259 / 2869.9 KiB | 5066.6 KiB / 6706 / 1948.1 KiB |
 | overlapping_entities/10MB | 196487.4 KiB / 344105 / 62784.8 KiB | 99973.9 KiB / 589881 / 26624.6 KiB | 79777.9 KiB / 1032257 / 28704.2 KiB | 44444.8 KiB / 65847 / 16789.0 KiB |
 
+```mermaid
+xychart-beta
+    title "8-chunk merge: bytes allocated, overlapping_entities/1MB (KiB, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "KiB allocated" 0 --> 20000
+    bar [19650.6, 7977.5, 10000.2, 5066.6]
+```
+
+```mermaid
+xychart-beta
+    title "8-chunk merge: resident growth, overlapping_entities/1MB (KiB, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "KiB kept" 0 --> 7000
+    bar [6277.7, 2869.9, 2662.3, 1948.1]
+```
+
 ## Cache composition per request (entity_fragments)
 
 | cache | serde_json_bytes allocated / allocs / output resident / pins if evicted | sonic_rs allocated / allocs / output resident / pins if evicted | simd_json allocated / allocs / output resident / pins if evicted | apollo_json allocated / allocs / output resident / pins if evicted |
 |---|---|---|---|---|
 | entity_cache/1MB | 32.6 KiB / 108 / 24.7 KiB / 922.9 KiB (9%) | 12.9 KiB / 64 / 4.4 KiB / 2966.6 KiB (100%) | 13.9 KiB / 289 / 9.6 KiB / 0.0 KiB (0%) | 18.5 KiB / 96 / 3.2 KiB / 2744.3 KiB (100%) |
 | entity_cache/10MB | 32.6 KiB / 108 / 24.7 KiB / 9227.7 KiB (9%) | 12.9 KiB / 64 / 4.4 KiB / 41990.9 KiB (100%) | 13.9 KiB / 289 / 9.6 KiB / 0.0 KiB (0%) | 18.5 KiB / 96 / 3.2 KiB / 25497.9 KiB (100%) |
+
+Per-request cost and pinning at entity granularity, 1MB cache (the table's
+column order is serde_json_bytes / sonic_rs / simd_json / apollo_json; the
+charts keep the same stack order as every other chart):
+
+```mermaid
+xychart-beta
+    title "Cache request: bytes allocated, entity_fragments/1MB (KiB, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "KiB allocated" 0 --> 35
+    bar [32.6, 13.9, 12.9, 18.5]
+```
+
+```mermaid
+xychart-beta
+    title "Cache request: output resident, entity_fragments/1MB (KiB, lower is better)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "KiB kept by the output" 0 --> 25
+    bar [24.7, 9.6, 4.4, 3.2]
+```
+
+```mermaid
+xychart-beta
+    title "Cache request: bytes pinned if the cache is evicted, entity_fragments/1MB (KiB)"
+    x-axis ["serde_json_bytes", "simd_json", "sonic_rs", "apollo_json"]
+    y-axis "KiB pinned" 0 --> 3000
+    bar [922.9, 0.0, 2966.6, 2744.3]
+```
 
 ## Cache composition per request (list_fragments)
 
@@ -130,3 +243,13 @@ deep copies and pin nothing.
 | b5_pinning/retain/simd_json/entity_heavy/10MB | 10485869 | 103345 (277 entities) | 354708 | 3.4x |
 | b5_pinning/retain/apollo_json/entity_heavy/10MB | 10485869 | 103408 (277 entities) | 24831889 | 240.1x |
 | b5_pinning/retain_detach/apollo_json/entity_heavy/10MB | 10485869 | 103408 (277 entities) | 382579 | 3.7x |
+
+The retain-vs-detach story for apollo-json, from the rows above:
+
+```mermaid
+xychart-beta
+    title "apollo-json pinned amplification: retain vs retain+detach (x retained bytes)"
+    x-axis ["retain 100KB", "retain 1MB", "retain 10MB", "detach 100KB", "detach 1MB", "detach 10MB"]
+    y-axis "resident / retained bytes" 0 --> 330
+    bar [321.7, 236.9, 240.1, 3.7, 3.6, 3.7]
+```
