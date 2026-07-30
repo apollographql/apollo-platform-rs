@@ -10,11 +10,13 @@ use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 struct CountingAllocator;
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
+static ALLOCS: AtomicIsize = AtomicIsize::new(0);
 
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
+            ALLOCS.fetch_add(1, Ordering::Relaxed);
             LIVE.fetch_add(layout.size() as isize, Ordering::Relaxed);
         }
         ptr
@@ -184,5 +186,54 @@ fn composition_pins_and_releases_all_source_arenas() {
     assert!(
         live() - baseline < per_arena / 2,
         "dropping the composition must release every source arena"
+    );
+}
+
+/// The retention boundary: already-self-contained documents pass through
+/// without a single allocation; compositions compact into an arena that
+/// pins nothing, releasing every source arena.
+#[test]
+fn into_self_contained_is_the_retention_boundary() {
+    let _guard = HEAP_MEASUREMENT.lock().unwrap();
+    let json = large_doc_json();
+    let baseline = live();
+
+    // A parsed document owns everything it references: identity, for free.
+    let doc = parse(&json);
+    assert!(doc.is_self_contained());
+    let allocs_before = ALLOCS.load(Ordering::Relaxed);
+    let doc = doc.into_self_contained();
+    assert_eq!(
+        ALLOCS.load(Ordering::Relaxed) - allocs_before,
+        0,
+        "the no-op path must not allocate"
+    );
+
+    // A composition pins its sources until it crosses the boundary.
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            &[PathSegment::Key("kept")],
+            NewValue::Node(
+                doc.root_handle()
+                    .get("items")
+                    .and_then(|items| items.index(2500))
+                    .expect("entity exists"),
+            ),
+        )
+        .expect("path resolves");
+    let composed = builder.seal();
+    assert!(!composed.is_self_contained());
+    let expected = composed.to_vec();
+
+    let retained = composed.into_self_contained();
+    drop(doc);
+
+    assert!(retained.is_self_contained());
+    assert_eq!(retained.to_vec(), expected, "compaction preserves bytes");
+    let after = live() - baseline;
+    assert!(
+        after < 50_000,
+        "the source arena must be released once the boundary is crossed: {after} bytes live"
     );
 }

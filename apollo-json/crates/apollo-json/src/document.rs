@@ -120,8 +120,29 @@ impl Document {
         Chunks::new(self.arena, self.root, target_chunk_size)
     }
 
-    /// Deep-copies the document into a fresh, minimal arena, releasing every
-    /// arena the original pinned.
+    /// Whether the document owns everything it references: `true` when it
+    /// pins no other document's arena.
+    pub fn is_self_contained(&self) -> bool {
+        !self.arena.has_foreign()
+    }
+
+    /// The retention boundary: returns the document unchanged — and
+    /// allocation-free — when it is already self-contained, and otherwise
+    /// deep-copies it into a fresh minimal arena that pins nothing
+    /// external. Call this (or accept only self-contained documents) before
+    /// storing a document beyond the request that produced it: caches,
+    /// subscriptions, deduplication state.
+    pub fn into_self_contained(self) -> Document {
+        if self.is_self_contained() {
+            self
+        } else {
+            self.compact()
+        }
+    }
+
+    /// Unconditionally deep-copies the document into a fresh, minimal
+    /// arena. Prefer [`Document::into_self_contained`], which is free when
+    /// there is nothing external to release.
     pub fn compact(&self) -> Document {
         crate::detach::detach(self.root())
     }

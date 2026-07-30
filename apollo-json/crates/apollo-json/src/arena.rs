@@ -238,6 +238,12 @@ impl Arena {
         Child::foreign(id)
     }
 
+    /// Whether this arena references nodes owned by other arenas (and
+    /// therefore pins them).
+    pub(crate) fn has_foreign(&self) -> bool {
+        !self.foreign.is_empty()
+    }
+
     pub(crate) fn foreign_ref(&self, id: ForeignId) -> &ForeignRef {
         &self.foreign[id as usize]
     }

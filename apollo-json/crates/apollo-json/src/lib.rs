@@ -45,9 +45,11 @@
 //! ```
 //!
 //! Sharing pins whole arenas: retaining one handle keeps everything parsed
-//! alongside it resident. Call [`NodeHandle::detach`] (or
-//! [`Document::compact`]) before retaining data beyond the source document's
-//! lifecycle.
+//! alongside it resident. The retention boundary is
+//! [`Document::into_self_contained`] — free for documents that already own
+//! everything they reference — which anything storing documents beyond the
+//! request lifecycle (caches, subscriptions) must call or require. Use
+//! [`NodeHandle::detach`] to extract a single fragment the same way.
 
 mod arena;
 mod builder;
