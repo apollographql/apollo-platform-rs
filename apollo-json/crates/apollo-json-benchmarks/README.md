@@ -121,3 +121,56 @@ The corpus for the correctness gate's byte-identical serialization check
 The benchmark and correctness gates deliberately share these documents: the
 inputs that produce the performance numbers are the same ones that must
 round-trip byte-identically through `serde_json_bytes` and apollo-json.
+
+## Correctness gate status
+
+Where each correctness requirement (C1–C8 in the requirements doc) is
+implemented and how it runs:
+
+| Gate | Where | How it runs |
+|---|---|---|
+| C1 parser + structure-aware fuzzing | `apollo-json/fuzz` targets `parse_bytes`, `differential`, `op_sequence` | on demand / CI (below); local smoke runs recorded clean |
+| C2 differential corpus | `tests/differential.rs` (this crate) | normal test suite |
+| C3 sharing-algebra properties | `apollo-json/tests/properties.rs` (proptest) | normal test suite |
+| C4 Miri and ASan/LSan | whole `apollo-json` suite | `cargo +nightly miri test -p apollo-json` is clean; ASan below |
+| C5 concurrency | audit + threaded stress in `apollo-json/tests/concurrency.rs` | normal test suite (also under Miri) |
+| C6 adversarial inputs | `apollo-json/tests/limits.rs` | normal test suite |
+| C7 handle lifecycle | `apollo-json/tests/memory.rs`, `sharing.rs` | normal test suite (allocator-counting parts are native-only) |
+| C8 detach/compact fidelity | `apollo-json/tests/memory.rs`, `roundtrip.rs`, `properties.rs` | normal test suite |
+
+The C5 audit conclusion: the crate contains no hand-rolled atomics, locks, or
+`unsafe` cross-thread state — every shared lifetime is `std::sync::Arc` and
+the only `unsafe` module is the stateless NEON scanner — so there is nothing
+for a loom model to check; the threaded stress test covers the interleavings
+instead.
+
+Fuzzing (nightly; targets run under ASan by default):
+
+```sh
+cd apollo-json/crates/apollo-json
+# Seed the byte-level targets from the vendored corpus (optional but useful).
+mkdir -p fuzz/corpus/parse_bytes fuzz/corpus/differential
+cp ../apollo-json-benchmarks/corpus/JSONTestSuite/test_parsing/*.json fuzz/corpus/parse_bytes/
+cp ../apollo-json-benchmarks/corpus/JSONTestSuite/test_parsing/*.json fuzz/corpus/differential/
+cargo +nightly fuzz run parse_bytes  -- -max_total_time=600 -max_len=8192
+cargo +nightly fuzz run differential -- -max_total_time=600 -max_len=8192
+cargo +nightly fuzz run op_sequence  -- -max_total_time=600 -max_len=4096
+```
+
+Miri and ASan:
+
+```sh
+cargo +nightly miri test -p apollo-json
+# ASan; doctests cannot link under sanitizers, hence --tests.
+RUSTFLAGS="-Zsanitizer=address" cargo +nightly test -p apollo-json --tests --target aarch64-apple-darwin
+```
+
+Still CI-only (not runnable or not meaningful on a local aarch64 macOS
+machine):
+
+- **continuous fuzzing** of the three targets with persisted corpora;
+- **ASan + LSan on Linux** (`x86_64-unknown-linux-gnu` /
+  `aarch64-unknown-linux-gnu`); LeakSanitizer is unsupported on macOS, and
+  leaks are otherwise invisible because arenas have no per-node destructors;
+- **x86-64 (SSE2) string-scanner parity** — the portable fallback is what
+  x86 currently runs — plus recording the benchmark matrix on an x86 host.

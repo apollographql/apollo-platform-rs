@@ -69,3 +69,21 @@ scoped, the full gate re-runs against the real implementation:
 - B5 pinning with `detach()`, and B6 peak-vs-resident (bounded growth).
 - The correctness gate C1–C8, including the C3 sharing-algebra scenarios
   (N≥3 composition, mutation-after-share in both directions).
+
+### Correctness-gate standing
+
+C1–C8 are implemented and running locally against the real crate — fuzz
+targets (raw-byte, differential vs serde_json, structure-aware op
+sequences), the JSONTestSuite differential corpus, proptest sharing-algebra
+properties, a Miri-clean suite with a local ASan run, a concurrency audit
+(no hand-rolled synchronization; loom out of scope) backed by a threaded
+stress test, and the adversarial input suite. See the benchmarks crate
+README ("Correctness gate status") for the run commands and per-gate map.
+
+Remaining before integration is scoped, all CI-side:
+
+- continuous fuzzing of the three targets with persisted corpora;
+- ASan + LSan on Linux (LeakSanitizer does not run on macOS, and arena
+  leaks are invisible without it);
+- x86-64 (SSE2) string-scanner parity and an x86 recording of the
+  benchmark matrix — all local numbers are Apple-silicon (NEON).
