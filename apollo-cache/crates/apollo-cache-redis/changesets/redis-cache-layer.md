@@ -32,6 +32,6 @@ will return stale responses.
 The `Cache` trait models a key-value backend; implement it for any Redis-shaped store.
 Response types must implement `Serialize + DeserializeOwned`.
 
-Every lookup records the `apollo.platform.cache.lookup.duration` histogram and emits an
-`apollo.platform.cache.lookup` span, both tagged with `cache.type`, `cache.name`, and
-`cache.status` (`hit` or `miss`).
+Every lookup emits an `apollo.platform.cache.lookup` span and records to the
+`apollo.platform.cache.lookup.duration` histogram, both tagged with `cache.type=redis`,
+`cache.name`, and `cache.status=hit|miss`.
