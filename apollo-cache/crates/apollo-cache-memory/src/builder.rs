@@ -1,3 +1,5 @@
+use std::hash::Hash;
+
 use tower::ServiceBuilder;
 use tower::layer::util::Stack;
 
@@ -47,14 +49,21 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
         config: InMemoryConfig<DEFAULT_LIMIT>,
-    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>;
+    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>
+    where
+        Req: Hash + Eq + Send + Sync + 'static,
+        Res: Clone + Send + Sync + 'static;
 }
 
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
     fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
         config: InMemoryConfig<DEFAULT_LIMIT>,
-    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>> {
+    ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>
+    where
+        Req: Hash + Eq + Send + Sync + 'static,
+        Res: Clone + Send + Sync + 'static,
+    {
         self.layer(InMemoryCacheLayer::new(config))
     }
 }

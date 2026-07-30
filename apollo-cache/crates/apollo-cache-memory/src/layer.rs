@@ -1,6 +1,5 @@
 use std::future::Future;
 use std::hash::Hash;
-use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -13,30 +12,43 @@ use tower::{Layer, Service, ServiceExt as _};
 /// Prefer [`ServiceBuilderExt::cache_in_memory`](crate::ServiceBuilderExt::cache_in_memory)
 /// for normal use.
 ///
+/// The cache is created when the layer is constructed and shared across every service the
+/// layer produces. Use [`with_cache`](Self::with_cache) to supply a pre-built cache — for
+/// example, to hand an already-populated cache to a freshly-created service.
+///
 /// # Multi-tier caches
 ///
 /// Stack multiple cache layers to build a multi-tier cache. The outermost layer is
 /// checked first; a miss falls through to the next layer or the inner service.
 pub struct InMemoryCacheLayer<Req, Res> {
-    limit: u64,
-    _phantom: PhantomData<fn(Req) -> Res>,
+    cache: Arc<Cache<Req, Res>>,
+}
+
+impl<Req, Res> InMemoryCacheLayer<Req, Res>
+where
+    Req: Hash + Eq + Send + Sync + 'static,
+    Res: Clone + Send + Sync + 'static,
+{
+    /// Creates a new `InMemoryCacheLayer` from the given configuration.
+    pub fn new<const DEFAULT_LIMIT: u64>(config: crate::InMemoryConfig<DEFAULT_LIMIT>) -> Self {
+        Self::with_cache(Arc::new(Cache::new(config.resolved_limit())))
+    }
 }
 
 impl<Req, Res> InMemoryCacheLayer<Req, Res> {
-    /// Creates a new `InMemoryCacheLayer` from the given configuration.
-    pub fn new<const DEFAULT_LIMIT: u64>(config: crate::InMemoryConfig<DEFAULT_LIMIT>) -> Self {
-        Self {
-            limit: config.resolved_limit(),
-            _phantom: PhantomData,
-        }
+    /// Creates a new `InMemoryCacheLayer` backed by the given pre-built cache.
+    ///
+    /// Use this to share a cache across multiple layers, or to supply an already-populated
+    /// cache when creating a replacement service.
+    pub fn with_cache(cache: Arc<Cache<Req, Res>>) -> Self {
+        Self { cache }
     }
 }
 
 impl<Req, Res> Clone for InMemoryCacheLayer<Req, Res> {
     fn clone(&self) -> Self {
         Self {
-            limit: self.limit,
-            _phantom: PhantomData,
+            cache: Arc::clone(&self.cache),
         }
     }
 }
@@ -50,7 +62,7 @@ where
 
     fn layer(&self, inner: S) -> Self::Service {
         InMemoryCacheService {
-            cache: Arc::new(Cache::new(self.limit)),
+            cache: Arc::clone(&self.cache),
             inner,
         }
     }
@@ -271,6 +283,48 @@ mod tests {
             inner.call_count(),
             1,
             "cloned services share the same cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn services_from_same_layer_share_cache() {
+        let inner = CountingService::new();
+        let layer: InMemoryCacheLayer<u32, String> = InMemoryCacheLayer::new(test_config());
+
+        let mut svc1 = layer.layer(inner.clone());
+        let mut svc2 = layer.layer(inner.clone());
+
+        svc1.ready().await.unwrap().call(1u32).await.unwrap();
+        // svc2 must see the entry svc1 populated.
+        svc2.ready().await.unwrap().call(1u32).await.unwrap();
+
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "services from the same layer share the same cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn with_cache_shares_pre_existing_cache() {
+        let inner = CountingService::new();
+        let cache: Arc<Cache<u32, String>> = Arc::new(Cache::new(512));
+
+        let mut svc1 = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::with_cache(Arc::clone(&cache)))
+            .service(inner.clone());
+        let mut svc2 = ServiceBuilder::new()
+            .layer(InMemoryCacheLayer::with_cache(Arc::clone(&cache)))
+            .service(inner.clone());
+
+        svc1.ready().await.unwrap().call(1u32).await.unwrap();
+        // svc2 shares the same Arc<Cache> so it must hit.
+        svc2.ready().await.unwrap().call(1u32).await.unwrap();
+
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "services backed by the same Arc<Cache> share state"
         );
     }
 
