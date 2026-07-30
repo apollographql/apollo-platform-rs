@@ -91,32 +91,54 @@ The `Node` variants: `Null`, `Bool`, `Number(Span)` /
 variants hold values introduced by mutation or conversion in the arena's
 owned-text slab; everything parsed stays a span into the input.
 
-Memory layout of `{"a":1,"tags":["x","y"]}` after parse:
+### Worked example
+
+Parse `{"user":{"id":7,"tags":["a","b"]}}` and this is the entire resident
+state — one arena, no pointers, every reference an index or a byte span.
+The input ruler below is what every `Span{start,len}` points into; nodes are
+pushed in completion order (leaves before their containers, the root last),
+so the root is always the highest `NodeId`:
+
+```
+offset:  0         1         2         3
+         0123456789012345678901234567890123
+input:   {"user":{"id":7,"tags":["a","b"]}}
+```
 
 ```mermaid
-flowchart TB
-    subgraph input["input bytes"]
-        direction LR
-        b["{&quot;a&quot;:1,&quot;tags&quot;:[&quot;x&quot;,&quot;y&quot;]}"]
+flowchart LR
+    subgraph nodes["node chunk 0 (NodeId = index)"]
+        n5["5: Object(SlabRef{chunk:0,start:2,len:1}) = root"]
+        n4["4: Object(SlabRef{chunk:0,start:0,len:2})"]
+        n3["3: Array(SlabRef{chunk:0,start:0,len:2})"]
+        n2["2: String{span:Span{29,1}, escaped:false} = b"]
+        n1["1: String{span:Span{25,1}, escaped:false} = a"]
+        n0["0: Number(Span{14,1}) = 7"]
     end
-    subgraph nodes["node chunk"]
-        n0["0: Number span(5,1) → 1"]
-        n1["1: String span(16,1) → x"]
-        n2["2: String span(20,1) → y"]
-        n3["3: Array → child slab [1,2]"]
-        n4["4: Object → entry slab"]
+    subgraph entries["entries slab, chunk 0"]
+        e0["[0] Entry{key: Span{10,2} = id, child: local(0)}"]
+        e1["[1] Entry{key: Span{17,4} = tags, child: local(3)}"]
+        e2["[2] Entry{key: Span{2,4} = user, child: local(4)}"]
     end
-    subgraph entryslab["entry slab"]
-        e0["key span(2,1)=a, child 0"]
-        e1["key span(8,4)=tags, child 3"]
+    subgraph children["children slab, chunk 0"]
+        c0["[0] Child::local(1)"]
+        c1["[1] Child::local(2)"]
     end
-    subgraph childslab["child slab"]
-        c0["Child(1)"]
-        c1["Child(2)"]
-    end
-    n4 --> entryslab
-    n3 --> childslab
+    n5 --> e2
+    n4 --> e0
+    n4 --> e1
+    n3 --> c0
+    n3 --> c1
+    e2 --> n4
+    e1 --> n3
+    e0 --> n0
+    c0 --> n1
+    c1 --> n2
 ```
+
+The text slab and the foreign table are empty: nothing was mutated and
+nothing is shared. Every scalar is a span into the input — `7` is decoded
+only if someone calls `as_i64()`.
 
 Containers finish parsing *after* their children, so a container's children
 always occupy one contiguous slab run — iteration is a linear scan over a
@@ -155,6 +177,21 @@ flowchart LR
 
 Dropping `Document A` and `Document B` leaves both arenas alive — arena C's
 foreign table pins them. Dropping `Document C` then releases all three.
+Teardown is a loop over foreign tables, never a recursive walk over nodes —
+watch how the doomed arena's own references migrate into the work list
+instead of dropping inside its destructor:
+
+```mermaid
+flowchart TD
+    d0["last Document(C) drops: Arc strong count hits 0"]
+    d0 --> d1["Arena::drop(C): pending = take(C.foreign)"]
+    d1 --> d2{"pop ForeignRef{arena, ..} from pending"}
+    d2 -- "Arc::try_unwrap succeeds (last reference)" --> d3["append that arena's foreign table to pending, then free its chunks wholesale"]
+    d2 -- "still shared elsewhere" --> d4["just decrement the count"]
+    d3 --> d2
+    d4 --> d2
+    d2 -- "pending empty" --> d5["done: no per-node work (Node is Copy), stack depth constant"]
+```
 
 **Why cycles are structurally impossible.** An arena's foreign table only
 grows while a `DocumentBuilder` owns the arena *mutably*, and builders can
@@ -173,6 +210,31 @@ index into the foreign table, whose entry holds `Arc<Arena>` + `NodeId` of
 the owning arena. Traversal resolves transparently (`arena::resolve` for
 borrowed reads, `resolve_owner` when an owned handle is needed), so readers
 never notice arena boundaries.
+
+After `builder.set("tags", a.root_handle().get("user").unwrap().get("tags").unwrap())`
+on a fresh builder, the sealed composition B looks like this. Note what is
+*in* B: one node, one entry whose key text B owns, one foreign-table entry —
+and nothing of the array itself, which stayed in A:
+
+```mermaid
+flowchart LR
+    subgraph B["Arena B — the composition (input empty)"]
+        bn0["node 0: Object(SlabRef{0,0,1}) = root"]
+        be0["entries[0]: Entry{key: Owned(text 0..4), child: Child::foreign(0)}"]
+        btext["text slab: tags"]
+        bf0["foreign[0]: ForeignRef{arena: Arc, node: 3}"]
+    end
+    subgraph A["Arena A — the parsed source (strong count now 2)"]
+        an3["node 3: Array(SlabRef{0,0,2}) = the tags array"]
+        ainput["input: ...tags:[a,b]..."]
+    end
+    bn0 --> be0
+    be0 --> btext
+    be0 -- "high bit set = foreign index 0" --> bf0
+    bf0 -- "Arc&lt;Arena&gt;" --> A
+    bf0 --> an3
+    an3 --> ainput
+```
 
 Sharing has **DAG semantics**: the same `NodeHandle` adopted twice produces
 two references to one subtree, and serialization expands it at every
@@ -208,6 +270,51 @@ flowchart TD
     Q -- "no (foreign child)" --> PC["localize: shallow-copy N into\nbuilder arena; children become\nforeign refs to source"] --> IP
 ```
 
+The two lifecycles end at the same `seal()` but do very different work.
+Shared document — every step that touches a shared node copies exactly that
+node into the builder's arena, one level at a time:
+
+```mermaid
+sequenceDiagram
+    participant U as caller
+    participant B as DocumentBuilder
+    participant N as builder Arena (fresh)
+    participant S as source Arena (shared)
+    U->>B: doc.edit()
+    B->>S: Arc::try_unwrap
+    S-->>B: fails - another reference is alive
+    B->>N: root = push_foreign(source root)
+    U->>B: get_mut("user")
+    B->>N: localize root: shallow-copy the object into an overlay
+    Note over N,S: the copy's children are foreign refs back into S - siblings stay shared
+    B->>N: localize the "user" child the same way
+    B-->>U: ValueMut at the local copy
+    U->>B: set("id", 8)
+    B->>N: write the member slot: a local OwnedNumber
+    U->>B: seal()
+    B->>N: flatten overlays into packed entry slabs
+    B-->>U: Document - S never observed anything
+```
+
+Uniquely owned document — the builder steals the arena and the same calls
+become in-place writes:
+
+```mermaid
+sequenceDiagram
+    participant U as caller
+    participant B as DocumentBuilder
+    participant A as Arena (taken over)
+    U->>B: doc.edit()
+    B->>A: Arc::try_unwrap
+    A-->>B: succeeds - the arena moves into the builder
+    U->>B: get_mut("user")
+    B-->>U: ValueMut - the node is already local, nothing is copied
+    U->>B: set("id", 8)
+    B->>A: overwrite the slab slot in place (an overlay only if the object grows)
+    U->>B: seal()
+    B-->>U: Document - same arena, one Arc::new
+```
+
 **Overlays.** Container slabs are written once, so replacing a child is an
 in-place slab write, but *growth* (new key, append) opens the container into
 a mutable overlay (`Node::MutArray` / `MutObject` pointing into the
@@ -224,9 +331,15 @@ plus cursors are the primary API.
 
 **Merge** (`builder.merge(&other)`) is the execution-merge workload: object
 keys union recursively, array elements merge index-wise (extras appended),
-scalars and mismatched shapes replace. Subtrees taken from `other` are
-adopted **by reference**. The fold runs with an explicit stack; descending
-localizes the target spine exactly like any other mutation.
+scalars and mismatched shapes replace. Containers taken from `other` are
+adopted **by reference**; scalars a merge *inserts* (new keys, appended
+elements) are **copied** into the local arena — a few bytes of text cost
+less than a foreign-table entry plus its refcount traffic — while replaced
+slots and escaped strings stay by reference (a later chunk may overwrite a
+replaced slot again, and an escaped string's original spelling only
+survives as a span into its source input). The fold runs with an explicit
+stack; descending localizes the target spine exactly like any other
+mutation.
 
 ## Serialization
 
@@ -256,11 +369,86 @@ span contains an escape (escape-free strings borrow the input). Router
 traffic reads a handful of fields per document, so pass-through never pays
 for decoding it doesn't use.
 
+## Walkthrough: a cache-composition request
+
+The pieces above compose into the driving workload: pull fragments from a
+long-lived cache of parsed documents, write a few fields, stream the
+response, drop everything. Watch the two zero-copy moments — adoption (an
+`Arc` bump instead of copying the fragment) and streaming (a `Bytes` slice
+of the cache arena's input instead of copying a large span) — and the drop
+order at the end:
+
+```mermaid
+sequenceDiagram
+    participant R as request handler
+    participant B as DocumentBuilder
+    participant O as output Arena
+    participant C as cache Arena(s)
+    R->>B: DocumentBuilder::new()
+    R->>B: set("f0", cached.root_handle().get(...))
+    B->>O: push_foreign(fragment) - one Arc bump, zero copies
+    R->>B: get_mut(...).set(...) for each field write
+    B->>O: local writes (path copies only along written paths)
+    R->>B: seal()
+    B-->>R: output Document
+    R->>R: output.into_chunks(16 KiB)
+    loop walk the output
+        alt untouched input span of at least max(target/2, 64) bytes
+            R->>C: input_bytes().slice(span) - zero-copy Bytes chunk
+        else small span or owned text
+            R->>R: append to the accumulator, flush near the target size
+        end
+    end
+    R->>R: drop(output)
+    Note over O,C: the output arena's ForeignRefs decrement the cache arenas' counts - the cache's own Arcs keep them alive
+```
+
+A held chunk can outlive the response: a zero-copy chunk shares the cache
+arena's input buffer, which is exactly the pinning trade the
+[Retention](#retention) section is about.
+
 ## Parsing
 
 `parse::parse` is a single pass with an explicit frame stack — never
 recursive, so nesting depth is bounded by `ParseOptions::max_depth`
-(default 128), not the thread stack.
+(default 128), not the thread stack. The shape of a parse, including where
+each error class fires:
+
+```mermaid
+sequenceDiagram
+    participant C as caller
+    participant D as Document::parse
+    participant P as Parser
+    participant V as vector scanner
+    participant A as Arena
+    C->>D: parse(input, options)
+    D->>D: input longer than the arena cap?
+    Note over D: Err(ArenaLimitExceeded) before any work
+    D->>D: simdutf8 whole-input validation
+    Note over D: Err(Syntax) at the first invalid byte
+    D->>P: parse_document()
+    loop one value at a time
+        P->>P: skip_ws (word-at-a-time), dispatch on the next byte
+        alt opens a container
+            P->>P: depth check, push Frame
+            Note over P: Err(DepthLimitExceeded) past max_depth
+        else string
+            P->>V: scan_string_content (NEON, memchr elsewhere)
+            V-->>P: first quote / escape / control offset
+            P->>A: push_node(String{span, escaped})
+        else number or literal
+            P->>A: push_node(Number(span) / Bool / Null)
+        end
+        Note over P,A: every push re-checks arena bytes + input against the cap
+        opt a container closes
+            P->>A: alloc_children / alloc_entries from the scratch tail
+            P->>A: push_node(Array/Object(SlabRef))
+        end
+    end
+    P-->>D: root NodeId
+    D->>A: set_input(Bytes::from(input))
+    D-->>C: Document{Arc(Arena), root}
+```
 
 - **Scratch stacks.** Children of every open array and entries of every open
   object accumulate in two reusable scratch vectors, contiguous per frame;
@@ -284,10 +472,33 @@ recursive, so nesting depth is bounded by `ParseOptions::max_depth`
   carries a cleared arena (chunk capacity kept, oversized dedicated slab
   chunks dropped) plus the parser's scratch vectors between
   `Document::parse_with_buffers` calls, and `Document::recycle` reclaims a
-  document's arena into it — only when it holds the last reference, so
-  shared documents are simply dropped. Steady state allocates roughly the
-  document's `Arc` and the parser stack. Caps apply unchanged: recycled
-  storage that would exceed the arena cap is discarded, never an error.
+  document's arena into it. Steady state allocates roughly the document's
+  `Arc` and the parser stack.
+
+The recycling cycle, including both refusal paths — a still-shared arena
+(some clone or handle is alive) and recycled storage too big for the
+current cap:
+
+```mermaid
+flowchart TD
+    p["Document::parse_with_buffers(input, options, buffers)"] --> t{"recycled arena present
+and within the arena cap?"}
+    t -- "yes" --> reuse["take it: chunks, slabs, and
+scratch already allocated"]
+    t -- "no" --> fresh["Arena::new — fresh chunks"]
+    reuse --> doc["Document"]
+    fresh --> doc
+    doc --> use["read, edit, serialize, respond"]
+    use --> r{"doc.recycle(&mut buffers):
+Arc::try_unwrap"}
+    r -- "last reference" --> reset["arena.reset(): clear nodes, slabs,
+foreign refs; keep chunk capacity"]
+    reset --> back["buffers.arena = Some(arena)"]
+    back --> p
+    r -- "still shared" --> dropped["returns false: the document
+drops normally"]
+    dropped --> p
+```
 
 ## Retention
 
