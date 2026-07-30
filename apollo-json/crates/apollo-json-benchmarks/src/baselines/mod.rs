@@ -1,16 +1,19 @@
-//! Common interface over the four JSON stacks the gate compares.
+//! Common interface over the JSON stacks the gate compares.
 //!
 //! The benches are written once against [`Baseline`] and instantiated for
-//! `serde_json_bytes` (what the router uses today), raw `sonic-rs` and raw
-//! `simd-json` (what a plain fast parser costs without any sharing
-//! machinery), and `apollo-json` (the crate under evaluation).
+//! plain `serde_json` (the reference owned DOM), `serde_json_bytes` (what
+//! the router uses today), raw `sonic-rs` and raw `simd-json` (what a plain
+//! fast parser costs without any sharing machinery), and `apollo-json` (the
+//! crate under evaluation).
 
 mod apollo;
+mod serde;
 mod simd;
 mod sjb;
 mod sonic;
 
 pub use apollo::ApolloJson;
+pub use serde::SerdeJson;
 pub use simd::SimdJson;
 pub use sjb::SerdeJsonBytes;
 pub use sonic::SonicRs;
@@ -321,6 +324,11 @@ mod tests {
         for granularity in crate::compose::Fragments::ALL {
             cache_composition_preserves_cached_documents::<B>(granularity);
         }
+    }
+
+    #[test]
+    fn serde_json_baseline() {
+        check_all::<SerdeJson>();
     }
 
     #[test]

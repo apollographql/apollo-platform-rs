@@ -3,11 +3,16 @@
 Benchmark harness, fixture matrix, and differential corpus for the apollo-json
 benchmark gate defined in
 [`docs/apollo-json-requirements.md`](../../../docs/apollo-json-requirements.md).
-The harness measures four stacks:
+The harness measures five stacks:
 
 - `apollo-json` — the crate under evaluation (arena documents, structural
   sharing, verbatim pass-through serialization). The parser is pure Rust with
   NEON string scanning on aarch64 and a portable fallback elsewhere.
+- `serde_json` — the reference owned-DOM stack. Runs without
+  `preserve_order` (workspace feature unification would flip
+  `serde_json::Map` for every crate in the repo), so keys serialize
+  alphabetically; a speed and memory baseline that cannot meet the
+  byte-identical bar as-is.
 - `serde_json_bytes` — the router's JSON stack today. Parses with
   `Value::from_bytes` (string leaves borrow the input `Bytes`), `preserve_order`
   enabled, matching router usage.

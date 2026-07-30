@@ -11,6 +11,11 @@ apollo-json = { path = "../apollo-json" }
 bytes = { workspace = true }
 rand = { version = "0.10", default-features = false }
 rand_chacha = { version = "0.10", default-features = false }
+# The plain serde_json baseline runs without `preserve_order`: cargo feature
+# unification would flip `serde_json::Map` to insertion order for every
+# crate in a workspace-wide build and change their serialized output (it
+# breaks apollo-configuration's schema snapshots). The baseline therefore
+# serializes keys alphabetically — a documented caveat, like simd-json's.
 serde_json = { workspace = true }
 # `preserve_order` matches how the router consumes the crate; key order is
 # load-bearing for the byte-identical serialization bar.

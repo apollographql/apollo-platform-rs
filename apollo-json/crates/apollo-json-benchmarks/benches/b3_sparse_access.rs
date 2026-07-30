@@ -14,7 +14,7 @@ mod support;
 use std::hint::black_box;
 
 use apollo_json_benchmarks::baselines::{
-    ApolloJson, Baseline, PathSeg, SerdeJsonBytes, SimdJson, SonicRs, scalar_leaf_paths,
+    ApolloJson, Baseline, PathSeg, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs, scalar_leaf_paths,
 };
 use apollo_json_benchmarks::fixtures::{self, Fixture};
 use criterion::measurement::WallTime;
@@ -57,6 +57,7 @@ fn benches(c: &mut Criterion) {
     for fixture in &fixtures {
         let paths = scalar_leaf_paths(&fixture.json, FIELD_COUNT);
         assert!(!paths.is_empty(), "{} has scalar leaves", fixture.id());
+        register::<SerdeJson>(&mut group, fixture, &paths);
         register::<SerdeJsonBytes>(&mut group, fixture, &paths);
         register::<SonicRs>(&mut group, fixture, &paths);
         register::<SimdJson>(&mut group, fixture, &paths);

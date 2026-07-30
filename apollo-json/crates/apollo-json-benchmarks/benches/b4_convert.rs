@@ -10,7 +10,9 @@ mod support;
 
 use std::hint::black_box;
 
-use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::baselines::{
+    ApolloJson, Baseline, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs,
+};
 use apollo_json_benchmarks::fixtures::{self, Fixture};
 use criterion::measurement::WallTime;
 use criterion::{
@@ -50,6 +52,7 @@ fn benches(c: &mut Criterion) {
     let fixtures = fixtures::matrix();
 
     let mut group = c.benchmark_group("b4_convert/to_legacy");
+    register_to_legacy::<SerdeJson>(&mut group, &fixtures);
     register_to_legacy::<SerdeJsonBytes>(&mut group, &fixtures);
     register_to_legacy::<SonicRs>(&mut group, &fixtures);
     register_to_legacy::<SimdJson>(&mut group, &fixtures);
@@ -57,6 +60,7 @@ fn benches(c: &mut Criterion) {
     group.finish();
 
     let mut group = c.benchmark_group("b4_convert/from_legacy");
+    register_from_legacy::<SerdeJson>(&mut group, &fixtures);
     register_from_legacy::<SerdeJsonBytes>(&mut group, &fixtures);
     register_from_legacy::<SonicRs>(&mut group, &fixtures);
     register_from_legacy::<SimdJson>(&mut group, &fixtures);

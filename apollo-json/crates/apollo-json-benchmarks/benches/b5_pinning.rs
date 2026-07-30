@@ -16,7 +16,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::baselines::{
+    ApolloJson, Baseline, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs,
+};
 use apollo_json_benchmarks::fixtures::{Shape, Size, generate};
 
 struct CountingAllocator;
@@ -135,6 +137,16 @@ fn main() {
     for size in [Size::Kb100, Size::Mb1, Size::Mb10] {
         let json = generate(Shape::EntityHeavy, size);
         let count = entity_count(&json);
+
+        scenario::<SerdeJson, _>(
+            "retain",
+            size,
+            &json,
+            count,
+            |doc, i| doc["data"]["_entities"][i].clone(),
+            |v| serde_json::to_vec(v).expect("serializes").len(),
+        )
+        .print();
 
         scenario::<SerdeJsonBytes, _>(
             "retain",

@@ -8,7 +8,9 @@ mod support;
 
 use std::hint::black_box;
 
-use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::baselines::{
+    ApolloJson, Baseline, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs,
+};
 use apollo_json_benchmarks::fixtures::{self, Fixture};
 use criterion::measurement::WallTime;
 use criterion::{
@@ -48,6 +50,7 @@ fn benches(c: &mut Criterion) {
     let fixtures = fixtures::matrix();
     for (variant, mutate) in [("zero_mutation", false), ("sparse_mutation", true)] {
         let mut group = c.benchmark_group(format!("b1_pass_through/{variant}"));
+        register::<SerdeJson>(&mut group, &fixtures, mutate);
         register::<SerdeJsonBytes>(&mut group, &fixtures, mutate);
         register::<SonicRs>(&mut group, &fixtures, mutate);
         register::<SimdJson>(&mut group, &fixtures, mutate);

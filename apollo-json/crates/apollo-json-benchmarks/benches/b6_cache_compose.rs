@@ -20,7 +20,7 @@ mod support;
 use std::hint::black_box;
 
 use apollo_json_benchmarks::baselines::{
-    ApolloJson, Baseline, PathSeg, SerdeJsonBytes, SimdJson, SonicRs,
+    ApolloJson, Baseline, PathSeg, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs,
 };
 use apollo_json_benchmarks::compose;
 use apollo_json_benchmarks::fixtures::Size;
@@ -75,6 +75,7 @@ fn benches(c: &mut Criterion) {
                 writes: compose::write_paths(granularity),
                 cached_json,
             };
+            register::<SerdeJson>(&mut group, &scenario);
             register::<SerdeJsonBytes>(&mut group, &scenario);
             register::<SonicRs>(&mut group, &scenario);
             register::<SimdJson>(&mut group, &scenario);

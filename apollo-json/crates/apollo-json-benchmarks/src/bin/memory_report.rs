@@ -23,7 +23,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use apollo_json_benchmarks::baselines::{
-    ApolloJson, Baseline, PathSeg, SerdeJsonBytes, SimdJson, SonicRs, scalar_leaf_paths,
+    ApolloJson, Baseline, PathSeg, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs, scalar_leaf_paths,
 };
 use apollo_json_benchmarks::compose;
 use apollo_json_benchmarks::fixtures::{MergeVariant, Shape, Size, generate, merge_chunks};
@@ -231,7 +231,13 @@ fn kib(bytes: isize) -> String {
     format!("{:.1} KiB", bytes as f64 / 1024.0)
 }
 
-const STACK_NAMES: [&str; 4] = ["serde_json_bytes", "sonic_rs", "simd_json", "apollo_json"];
+const STACK_NAMES: [&str; 5] = [
+    "serde_json",
+    "serde_json_bytes",
+    "sonic_rs",
+    "simd_json",
+    "apollo_json",
+];
 
 fn print_parse_table() {
     println!("## Parse profile (resident / peak / allocations vs input)");
@@ -242,11 +248,12 @@ fn print_parse_table() {
             .map(|n| format!("{n} resident / peak / allocs"))
             .join(" | ")
     );
-    println!("|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|");
     for shape in Shape::ALL {
         for size in Size::ALL {
             let json = generate(shape, size);
             let profiles = [
+                parse_profile::<SerdeJson>(&json),
                 parse_profile::<SerdeJsonBytes>(&json),
                 parse_profile::<SonicRs>(&json),
                 parse_profile::<SimdJson>(&json),
@@ -272,7 +279,7 @@ fn print_parse_table() {
     }
 }
 
-fn print_op_row(fixture: &str, profiles: &[OpProfile; 4]) {
+fn print_op_row(fixture: &str, profiles: &[OpProfile; 5]) {
     println!(
         "| {fixture} | {} |",
         profiles
@@ -292,11 +299,12 @@ fn print_mutation_table() {
             .map(|n| format!("{n} allocated / allocs / resident growth"))
             .join(" | ")
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|");
     for size in [Size::Mb1, Size::Mb10] {
         let json = generate(Shape::EntityHeavy, size);
         let paths = scalar_leaf_paths(&json, 5);
         let profiles = [
+            isolated_mutation::<SerdeJson>(&json, &paths),
             isolated_mutation::<SerdeJsonBytes>(&json, &paths),
             isolated_mutation::<SonicRs>(&json, &paths),
             isolated_mutation::<SimdJson>(&json, &paths),
@@ -315,10 +323,11 @@ fn print_merge_table() {
             .map(|n| format!("{n} allocated / allocs / resident growth"))
             .join(" | ")
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|");
     for size in [Size::Mb1, Size::Mb10] {
         let chunks = merge_chunks(MergeVariant::OverlappingEntities, size);
         let profiles = [
+            merge_composition::<SerdeJson>(&chunks),
             merge_composition::<SerdeJsonBytes>(&chunks),
             merge_composition::<SonicRs>(&chunks),
             merge_composition::<SimdJson>(&chunks),
@@ -338,12 +347,13 @@ fn print_cache_table() {
                 .map(|n| format!("{n} allocated / allocs / output resident / pins if evicted"))
                 .join(" | ")
         );
-        println!("|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|");
         for size in [Size::Mb1, Size::Mb10] {
             let cached_json = compose::cached_documents(size);
             let fragments = compose::fragments(&cached_json, granularity);
             let writes = compose::write_paths(granularity);
             let profiles = [
+                cache_request::<SerdeJson>(&cached_json, &fragments, &writes),
                 cache_request::<SerdeJsonBytes>(&cached_json, &fragments, &writes),
                 cache_request::<SonicRs>(&cached_json, &fragments, &writes),
                 cache_request::<SimdJson>(&cached_json, &fragments, &writes),

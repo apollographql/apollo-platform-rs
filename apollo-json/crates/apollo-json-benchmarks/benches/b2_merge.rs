@@ -8,7 +8,9 @@ mod support;
 
 use std::hint::black_box;
 
-use apollo_json_benchmarks::baselines::{ApolloJson, Baseline, SerdeJsonBytes, SimdJson, SonicRs};
+use apollo_json_benchmarks::baselines::{
+    ApolloJson, Baseline, SerdeJson, SerdeJsonBytes, SimdJson, SonicRs,
+};
 use apollo_json_benchmarks::fixtures::{self, MergeVariant, Size};
 use criterion::measurement::WallTime;
 use criterion::{
@@ -37,6 +39,7 @@ fn benches(c: &mut Criterion) {
         let mut group = c.benchmark_group(format!("b2_merge/{}", variant.label()));
         for size in Size::ALL {
             let chunks = fixtures::merge_chunks(variant, size);
+            register::<SerdeJson>(&mut group, size, &chunks);
             register::<SerdeJsonBytes>(&mut group, size, &chunks);
             register::<SonicRs>(&mut group, size, &chunks);
             register::<SimdJson>(&mut group, size, &chunks);
