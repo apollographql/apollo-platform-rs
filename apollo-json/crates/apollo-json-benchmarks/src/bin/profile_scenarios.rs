@@ -22,8 +22,8 @@ use apollo_json_benchmarks::fixtures::{self, MergeVariant, Shape, Size};
 fn usage() -> ! {
     eprintln!(
         "usage: profile_scenarios <scenario> [iters]\n\
-         scenarios: parse_entity, parse_strings, serialize_entity, \
-         serialize_strings, merge, compose"
+         scenarios: parse_entity, parse_entity_recycled, parse_strings, \
+         serialize_entity, serialize_strings, merge, compose"
     );
     std::process::exit(2);
 }
@@ -39,6 +39,21 @@ fn main() {
     let mut sink = 0usize;
     match scenario.as_str() {
         "parse_entity" => sink = parse_loop(Shape::EntityHeavy, iters),
+        "parse_entity_recycled" => {
+            let json = fixtures::generate(Shape::EntityHeavy, Size::Mb1).into_bytes();
+            let options = apollo_json::ParseOptions::default();
+            let mut buffers = apollo_json::ParseBuffers::new();
+            for _ in 0..iters {
+                let doc = apollo_json::Document::parse_with_buffers(
+                    black_box(json.clone()),
+                    &options,
+                    &mut buffers,
+                )
+                .expect("fixture parses");
+                sink += doc.root().len().unwrap_or(0);
+                doc.recycle(&mut buffers);
+            }
+        }
         "parse_strings" => sink = parse_loop(Shape::StringEscapeFree, iters),
         "serialize_entity" => sink = serialize_loop(Shape::EntityHeavy, iters),
         "serialize_strings" => sink = serialize_loop(Shape::StringEscapeFree, iters),
