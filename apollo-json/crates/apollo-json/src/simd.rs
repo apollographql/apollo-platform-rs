@@ -7,9 +7,6 @@
 //! architecture, so there is no runtime feature detection); everywhere else
 //! it falls back to the portable scanner built on `memchr`. Miri cannot
 //! interpret vector intrinsics, so Miri runs use the portable scanner too.
-//!
-//! Hardening obligations before production use: cargo-fuzz coverage of the
-//! parser over raw bytes and Miri/ASan runs of this module's tests in CI.
 
 /// First special byte in string content, as an offset from the scan start.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -64,7 +64,7 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
 }
 
 /// Object width at which duplicate-key detection switches from a linear
-/// hash scan to a hashed index; the scan is quadratic in object width.
+/// scan to a hashed index; the scan is quadratic in object width.
 const INDEX_THRESHOLD: usize = 32;
 
 enum Frame<'a> {

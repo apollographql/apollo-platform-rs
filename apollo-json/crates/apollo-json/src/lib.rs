@@ -14,9 +14,6 @@
 //! explicit stacks, and parsing enforces configurable depth and arena-size
 //! limits ([`ParseOptions`]).
 //!
-//! This crate currently parses with a portable pure-Rust scanner; it has no
-//! SIMD acceleration, so raw parse throughput trails SIMD parsers.
-//!
 //! # Example
 //! ```
 //! use apollo_json::{Document, DocumentBuilder};
@@ -31,9 +28,12 @@
 //! let composed = builder.seal();
 //! drop((a, b)); // the composition keeps both arenas alive
 //!
+//! // Edit through cursors, then seal back into an immutable document.
+//! let mut builder = composed.edit();
+//! builder.get_mut("user")?.set("id", 2)?;
 //! assert_eq!(
-//!     composed.to_vec(),
-//!     br#"{"user":{"id":1,"name":"ada"},"labels":["x","y"]}"#
+//!     builder.seal().to_vec(),
+//!     br#"{"user":{"id":2,"name":"ada"},"labels":["x","y"]}"#
 //! );
 //! # Ok::<(), apollo_json::JsonError>(())
 //! ```

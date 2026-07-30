@@ -282,6 +282,7 @@ impl<'a> ValueRef<'a> {
         ValueRef { arena, node }
     }
 
+    /// The JSON type of the value.
     pub fn kind(&self) -> JsonKind {
         match self.node() {
             Node::Null => JsonKind::Null,
@@ -293,10 +294,12 @@ impl<'a> ValueRef<'a> {
         }
     }
 
+    /// Whether the value is `null`.
     pub fn is_null(&self) -> bool {
         matches!(self.node(), Node::Null)
     }
 
+    /// The boolean value.
     pub fn as_bool(&self) -> Option<bool> {
         match self.node() {
             Node::Bool(b) => Some(b),
