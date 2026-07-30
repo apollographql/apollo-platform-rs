@@ -93,13 +93,13 @@ fn serialization_forms_agree_with_to_vec() {
 
     let mut builder = DocumentBuilder::new();
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("adopted")],
             NewValue::Node(parsed.root_handle().get("long").unwrap()),
         )
         .unwrap();
     builder
-        .set(&[PathSegment::Key("own")], NewValue::String("plain".into()))
+        .set_path(&[PathSegment::Key("own")], NewValue::String("plain".into()))
         .unwrap();
     let composed = builder.seal();
 

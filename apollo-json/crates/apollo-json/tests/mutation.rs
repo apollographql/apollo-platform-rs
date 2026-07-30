@@ -17,23 +17,23 @@ fn remove_object_members_and_array_elements() {
     let doc = parse(r#"{"a":1,"b":[10,20,30],"c":{"x":true}}"#);
     let mut builder = DocumentBuilder::from_document(doc);
 
-    assert!(builder.remove(&[PathSegment::Key("a")]).unwrap());
+    assert!(builder.remove_path(&[PathSegment::Key("a")]).unwrap());
     // Array removal shifts later elements left.
     assert!(
         builder
-            .remove(&[PathSegment::Key("b"), PathSegment::Index(1)])
+            .remove_path(&[PathSegment::Key("b"), PathSegment::Index(1)])
             .unwrap()
     );
     // Absent targets remove nothing.
-    assert!(!builder.remove(&[PathSegment::Key("missing")]).unwrap());
+    assert!(!builder.remove_path(&[PathSegment::Key("missing")]).unwrap());
     assert!(
         !builder
-            .remove(&[PathSegment::Key("b"), PathSegment::Index(9)])
+            .remove_path(&[PathSegment::Key("b"), PathSegment::Index(9)])
             .unwrap()
     );
     assert!(
         !builder
-            .remove(&[PathSegment::Key("a"), PathSegment::Key("nested")])
+            .remove_path(&[PathSegment::Key("a"), PathSegment::Key("nested")])
             .unwrap(),
         "paths through removed or scalar values resolve to nothing"
     );
@@ -45,7 +45,7 @@ fn remove_object_members_and_array_elements() {
 fn remove_of_the_root_is_an_error() {
     let mut builder = DocumentBuilder::from_document(parse(r#"{"a":1}"#));
     assert!(matches!(
-        builder.remove(&[]),
+        builder.remove_path(&[]),
         Err(JsonError::PathNotFound { segment: 0 })
     ));
 }
@@ -54,17 +54,17 @@ fn remove_of_the_root_is_an_error() {
 fn push_appends_to_arrays_only() {
     let mut builder = DocumentBuilder::from_document(parse(r#"{"tags":["x"],"n":1}"#));
     builder
-        .push(&[PathSegment::Key("tags")], NewValue::String("y".into()))
+        .push_path(&[PathSegment::Key("tags")], NewValue::String("y".into()))
         .unwrap();
     builder
-        .push(&[PathSegment::Key("tags")], NewValue::Null)
+        .push_path(&[PathSegment::Key("tags")], NewValue::Null)
         .unwrap();
     assert!(matches!(
-        builder.push(&[PathSegment::Key("n")], NewValue::Null),
+        builder.push_path(&[PathSegment::Key("n")], NewValue::Null),
         Err(JsonError::PathNotFound { .. })
     ));
     assert!(matches!(
-        builder.push(&[PathSegment::Key("missing")], NewValue::Null),
+        builder.push_path(&[PathSegment::Key("missing")], NewValue::Null),
         Err(JsonError::PathNotFound { .. })
     ));
     assert_eq!(text(&builder.seal()), r#"{"tags":["x","y",null],"n":1}"#);
@@ -75,13 +75,13 @@ fn push_appends_to_arrays_only() {
 fn set_beyond_array_length_is_an_error() {
     let mut builder = DocumentBuilder::from_document(parse(r#"{"items":[1]}"#));
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("items"), PathSegment::Index(1)],
             NewValue::Int(2),
         )
         .unwrap();
     assert!(matches!(
-        builder.set(
+        builder.set_path(
             &[PathSegment::Key("items"), PathSegment::Index(5)],
             NewValue::Int(9),
         ),
@@ -95,17 +95,17 @@ fn non_finite_floats_are_rejected() {
     let mut builder = DocumentBuilder::new();
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(matches!(
-            builder.set(&[PathSegment::Key("x")], NewValue::Float(bad)),
+            builder.set_path(&[PathSegment::Key("x")], NewValue::Float(bad)),
             Err(JsonError::NonFiniteNumber)
         ));
         // Path errors take precedence: the array must exist first.
         assert!(matches!(
-            builder.push(&[PathSegment::Key("missing")], NewValue::Float(bad)),
+            builder.push_path(&[PathSegment::Key("missing")], NewValue::Float(bad)),
             Err(JsonError::PathNotFound { .. })
         ));
     }
     builder
-        .set(&[PathSegment::Key("x")], NewValue::Float(1.5))
+        .set_path(&[PathSegment::Key("x")], NewValue::Float(1.5))
         .unwrap();
     assert_eq!(text(&builder.seal()), r#"{"x":1.5}"#);
 }
@@ -119,13 +119,13 @@ fn remove_and_push_isolate_from_shared_documents() {
 
     let mut builder = DocumentBuilder::from_document(original.clone());
     builder
-        .remove(&[PathSegment::Key("keep"), PathSegment::Key("a")])
+        .remove_path(&[PathSegment::Key("keep"), PathSegment::Key("a")])
         .unwrap();
     builder
-        .remove(&[PathSegment::Key("list"), PathSegment::Index(0)])
+        .remove_path(&[PathSegment::Key("list"), PathSegment::Index(0)])
         .unwrap();
     builder
-        .push(&[PathSegment::Key("list")], NewValue::Int(4))
+        .push_path(&[PathSegment::Key("list")], NewValue::Int(4))
         .unwrap();
     let mutated = builder.seal();
 
@@ -145,7 +145,7 @@ fn remove_after_merge_leaves_the_source_untouched() {
     builder.merge(&patch);
     assert!(
         builder
-            .remove(&[
+            .remove_path(&[
                 PathSegment::Key("data"),
                 PathSegment::Key("b"),
                 PathSegment::Key("x"),

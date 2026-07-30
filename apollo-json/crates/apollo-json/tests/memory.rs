@@ -161,7 +161,7 @@ fn composition_pins_and_releases_all_source_arenas() {
             .and_then(|items| items.index(i * 100))
             .expect("entity exists");
         builder
-            .set(
+            .set_path(
                 &[PathSegment::Key(&format!("subgraph{i}"))],
                 NewValue::Node(entity),
             )
@@ -212,7 +212,7 @@ fn into_self_contained_is_the_retention_boundary() {
     // A composition pins its sources until it crosses the boundary.
     let mut builder = DocumentBuilder::new();
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("kept")],
             NewValue::Node(
                 doc.root_handle()

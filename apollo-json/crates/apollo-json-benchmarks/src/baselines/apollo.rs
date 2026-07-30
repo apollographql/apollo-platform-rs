@@ -31,7 +31,7 @@ impl Baseline for ApolloJson {
         let mut builder = DocumentBuilder::from_document(taken);
         if is_object {
             builder
-                .set(
+                .set_path(
                     &[PathSegment::Key(TRACE_KEY)],
                     NewValue::String(MUTATED.into()),
                 )
@@ -39,7 +39,7 @@ impl Baseline for ApolloJson {
         }
         for path in &paths {
             builder
-                .set(&to_segments(path), NewValue::String(MUTATED.into()))
+                .set_path(&to_segments(path), NewValue::String(MUTATED.into()))
                 .expect("collected path exists");
         }
         *doc = builder.seal();
@@ -96,7 +96,7 @@ impl Baseline for ApolloJson {
                 .expect("path resolves");
             let key = format!("f{k}");
             builder
-                .set(
+                .set_path(
                     &[PathSegment::Key("data"), PathSegment::Key(&key)],
                     NewValue::Node(handle),
                 )
@@ -109,7 +109,7 @@ impl Baseline for ApolloJson {
         let taken = std::mem::replace(doc, Document::null());
         let mut builder = DocumentBuilder::from_document(taken);
         builder
-            .set(&to_segments(path), NewValue::String(new.into()))
+            .set_path(&to_segments(path), NewValue::String(new.into()))
             .expect("path resolves");
         *doc = builder.seal();
     }

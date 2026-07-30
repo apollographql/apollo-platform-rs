@@ -19,21 +19,15 @@
 //!
 //! # Example
 //! ```
-//! use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+//! use apollo_json::{Document, DocumentBuilder};
 //!
 //! let a = Document::parse(br#"{"user":{"id":1,"name":"ada"}}"#.to_vec())?;
 //! let b = Document::parse(br#"{"labels":["x","y"]}"#.to_vec())?;
 //!
 //! // Compose a response that references subtrees of both documents.
 //! let mut builder = DocumentBuilder::new();
-//! builder.set(
-//!     &[PathSegment::Key("user")],
-//!     NewValue::Node(a.root_handle().get("user").unwrap()),
-//! )?;
-//! builder.set(
-//!     &[PathSegment::Key("labels")],
-//!     NewValue::Node(b.root_handle().get("labels").unwrap()),
-//! )?;
+//! builder.set("user", a.root_handle().get("user").unwrap())?;
+//! builder.set("labels", b.root_handle().get("labels").unwrap())?;
 //! let composed = builder.seal();
 //! drop((a, b)); // the composition keeps both arenas alive
 //!
@@ -54,6 +48,7 @@
 mod arena;
 mod builder;
 mod convert;
+pub(crate) mod cursor;
 mod detach;
 mod document;
 mod error;
@@ -67,6 +62,7 @@ mod stream;
 mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
+pub use cursor::ValueMut;
 pub use document::{Document, JsonKind, NodeHandle, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;

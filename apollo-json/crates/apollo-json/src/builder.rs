@@ -32,6 +32,10 @@ pub enum PathSegment<'a> {
 }
 
 /// A value to write into a document under construction.
+///
+/// Everything the mutation methods accept converts into this type, so plain
+/// strings, numbers, booleans, `()` (null), and [`NodeHandle`]s can be
+/// passed directly.
 pub enum NewValue {
     Null,
     Bool(bool),
@@ -42,6 +46,60 @@ pub enum NewValue {
     /// A subtree from another document, adopted by reference — the other
     /// document's arena stays alive, nothing is copied.
     Node(NodeHandle),
+}
+
+impl From<&str> for NewValue {
+    fn from(value: &str) -> Self {
+        NewValue::String(value.to_owned())
+    }
+}
+
+impl From<String> for NewValue {
+    fn from(value: String) -> Self {
+        NewValue::String(value)
+    }
+}
+
+impl From<i64> for NewValue {
+    fn from(value: i64) -> Self {
+        NewValue::Int(value)
+    }
+}
+
+impl From<f64> for NewValue {
+    fn from(value: f64) -> Self {
+        NewValue::Float(value)
+    }
+}
+
+impl From<bool> for NewValue {
+    fn from(value: bool) -> Self {
+        NewValue::Bool(value)
+    }
+}
+
+impl From<()> for NewValue {
+    fn from((): ()) -> Self {
+        NewValue::Null
+    }
+}
+
+impl From<NodeHandle> for NewValue {
+    fn from(handle: NodeHandle) -> Self {
+        NewValue::Node(handle)
+    }
+}
+
+impl<'a> From<&'a str> for PathSegment<'a> {
+    fn from(key: &'a str) -> Self {
+        PathSegment::Key(key)
+    }
+}
+
+impl From<usize> for PathSegment<'_> {
+    fn from(index: usize) -> Self {
+        PathSegment::Index(index)
+    }
 }
 
 /// Container shape used by the merge to decide between descending and
@@ -66,21 +124,19 @@ fn shape_of(node: Node) -> Shape {
 ///
 /// # Example
 /// ```
-/// use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+/// use apollo_json::Document;
 ///
 /// let doc = Document::parse(br#"{"a":1,"tags":["x"],"tmp":true}"#.to_vec()).unwrap();
-/// let mut builder = DocumentBuilder::from_document(doc);
-/// builder
-///     .set(&[PathSegment::Key("b")], NewValue::Int(2))
-///     .unwrap();
-/// builder
-///     .push(&[PathSegment::Key("tags")], NewValue::String("y".into()))
-///     .unwrap();
-/// builder.remove(&[PathSegment::Key("tmp")]).unwrap();
+/// let mut builder = doc.edit();
+/// builder.set("b", 2)?;
+/// builder.remove("tmp");
+/// let mut tags = builder.get_mut("tags")?;
+/// tags.push("y")?;
 /// assert_eq!(
 ///     builder.seal().to_vec(),
 ///     br#"{"a":1,"tags":["x","y"],"b":2}"#
 /// );
+/// # Ok::<(), apollo_json::JsonError>(())
 /// ```
 pub struct DocumentBuilder {
     arena: Arena,
@@ -160,8 +216,73 @@ impl DocumentBuilder {
         }
     }
 
-    /// Writes `value` at `path`, copying shared nodes along the path into the
-    /// builder's arena (path copying) and mutating owned nodes in place.
+    /// Writes `value` at `segment` of the root: replace-or-append for object
+    /// keys, replace for in-range indexes, append for an index equal to the
+    /// length. Accepts anything convertible to [`NewValue`], so
+    /// `builder.set("name", "bob")` just works.
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] when the segment does not apply to the
+    /// root (key on a non-object, index out of range);
+    /// [`JsonError::NonFiniteNumber`] for a non-finite float.
+    pub fn set<'s>(
+        &mut self,
+        segment: impl Into<PathSegment<'s>>,
+        value: impl Into<NewValue>,
+    ) -> Result<(), JsonError> {
+        let root = self.localize_root();
+        self.set_at(root, &segment.into(), value.into())
+    }
+
+    /// Removes `segment` of the root (an object member, or an array element
+    /// shifting later elements left), returning whether anything was
+    /// removed.
+    pub fn remove<'s>(&mut self, segment: impl Into<PathSegment<'s>>) -> bool {
+        let root = self.localize_root();
+        self.remove_at(root, &segment.into())
+    }
+
+    /// Appends `value` to the root array.
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] when the root is not an array;
+    /// [`JsonError::NonFiniteNumber`] for a non-finite float.
+    pub fn push(&mut self, value: impl Into<NewValue>) -> Result<(), JsonError> {
+        let root = self.localize_root();
+        self.push_at(root, value.into())
+    }
+
+    /// A mutable cursor at `segment` of the root; see
+    /// [`ValueMut`](crate::ValueMut). Navigation localizes the copy-on-write
+    /// spine once, so edits at the cursor are local operations. A missing
+    /// object key is created as an empty object.
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] when the segment does not resolve (key on
+    /// a non-object, index out of range).
+    pub fn get_mut<'s>(
+        &mut self,
+        segment: impl Into<PathSegment<'s>>,
+    ) -> Result<crate::ValueMut<'_>, JsonError> {
+        let root = self.localize_root();
+        let node = self.navigate_mut(root, &segment.into())?;
+        Ok(crate::cursor::cursor(self, node))
+    }
+
+    /// Localized navigation one segment down from the local node `at`,
+    /// creating missing object keys as empty objects.
+    pub(crate) fn navigate_mut(
+        &mut self,
+        at: NodeId,
+        segment: &PathSegment<'_>,
+    ) -> Result<NodeId, JsonError> {
+        self.descend(at, segment, 0)
+    }
+
+    /// Writes `value` at a computed `path`, copying shared nodes along the
+    /// path into the builder's arena (path copying) and mutating owned nodes
+    /// in place. For hand-written edits prefer [`DocumentBuilder::set`] and
+    /// the [`ValueMut`](crate::ValueMut) cursor.
     ///
     /// An empty path replaces the root. Missing intermediate object keys are
     /// created as empty objects; a missing final key is appended; a final
@@ -172,105 +293,142 @@ impl DocumentBuilder {
     /// intermediate index is out of range, or the final segment indexes past
     /// the end of an array; [`JsonError::NonFiniteNumber`] for a non-finite
     /// [`NewValue::Float`].
-    pub fn set(&mut self, path: &[PathSegment<'_>], value: NewValue) -> Result<(), JsonError> {
+    pub fn set_path(
+        &mut self,
+        path: &[PathSegment<'_>],
+        value: impl Into<NewValue>,
+    ) -> Result<(), JsonError> {
         let Some((last, parents)) = path.split_last() else {
-            self.root = self.new_child(value)?;
+            self.root = self.new_child(value.into())?;
             return Ok(());
         };
         let mut cur = self.localize_root();
         for (i, seg) in parents.iter().enumerate() {
             cur = self.descend(cur, seg, i)?;
         }
+        self.set_at(cur, last, value.into())
+            .map_err(|error| match error {
+                JsonError::PathNotFound { .. } => JsonError::PathNotFound {
+                    segment: path.len() - 1,
+                },
+                other => other,
+            })
+    }
+
+    /// Writes `value` at `segment` of the local node `at`: replace-or-append
+    /// for object keys, replace for in-range indexes, append for an index
+    /// equal to the length.
+    pub(crate) fn set_at(
+        &mut self,
+        at: NodeId,
+        segment: &PathSegment<'_>,
+        value: NewValue,
+    ) -> Result<(), JsonError> {
         let child = self.new_child(value)?;
-        match *last {
-            PathSegment::Key(key) => match self.find_member(cur, key) {
-                Some(j) => self.set_object_child(cur, j, child),
+        match *segment {
+            PathSegment::Key(key) => match self.find_member(at, key) {
+                Some(j) => self.set_object_child(at, j, child),
                 None => {
-                    if shape_of(self.arena.node(cur)) != Shape::Object {
-                        return Err(JsonError::PathNotFound {
-                            segment: path.len() - 1,
-                        });
+                    if shape_of(self.arena.node(at)) != Shape::Object {
+                        return Err(JsonError::PathNotFound { segment: 0 });
                     }
                     let key = KeyRef::Owned(self.arena.alloc_text(key.as_bytes()));
-                    let overlay = self.open_object(cur);
+                    let overlay = self.open_object(at);
                     self.object_overlays[overlay].1.push(Entry { key, child });
                 }
             },
             PathSegment::Index(index) => {
-                if shape_of(self.arena.node(cur)) != Shape::Array {
-                    return Err(JsonError::PathNotFound {
-                        segment: path.len() - 1,
-                    });
+                if shape_of(self.arena.node(at)) != Shape::Array {
+                    return Err(JsonError::PathNotFound { segment: 0 });
                 }
-                let len = self.array_len(cur);
+                let len = self.array_len(at);
                 if index < len {
-                    self.set_array_child(cur, index, child);
+                    self.set_array_child(at, index, child);
                 } else if index == len {
-                    let overlay = self.open_array(cur);
+                    let overlay = self.open_array(at);
                     self.array_overlays[overlay].1.push(child);
                 } else {
-                    return Err(JsonError::PathNotFound {
-                        segment: path.len() - 1,
-                    });
+                    return Err(JsonError::PathNotFound { segment: 0 });
                 }
             }
         }
         Ok(())
     }
 
-    /// Removes the value at `path`: an object member (by key) or an array
-    /// element (by index, shifting later elements left). Returns whether
-    /// anything was removed — a path that does not resolve removes nothing.
-    /// Shared nodes along the path are copied on write, exactly as for
-    /// [`DocumentBuilder::set`].
+    /// Removes the value at a computed `path`: an object member (by key) or
+    /// an array element (by index, shifting later elements left). Returns
+    /// whether anything was removed — a path that does not resolve removes
+    /// nothing. Shared nodes along the path are copied on write, exactly as
+    /// for [`DocumentBuilder::set_path`].
     ///
     /// # Errors
     /// [`JsonError::PathNotFound`] for an empty path (the root cannot be
     /// removed).
-    pub fn remove(&mut self, path: &[PathSegment<'_>]) -> Result<bool, JsonError> {
+    pub fn remove_path(&mut self, path: &[PathSegment<'_>]) -> Result<bool, JsonError> {
         let Some((last, parents)) = path.split_last() else {
             return Err(JsonError::PathNotFound { segment: 0 });
         };
         let Some(cur) = self.walk_localizing(parents) else {
             return Ok(false);
         };
-        match *last {
-            PathSegment::Key(key) => match self.find_member(cur, key) {
+        Ok(self.remove_at(cur, last))
+    }
+
+    /// Removes `segment` of the local node `at`; `false` when it does not
+    /// resolve.
+    pub(crate) fn remove_at(&mut self, at: NodeId, segment: &PathSegment<'_>) -> bool {
+        match *segment {
+            PathSegment::Key(key) => match self.find_member(at, key) {
                 Some(j) => {
-                    let overlay = self.open_object(cur);
+                    let overlay = self.open_object(at);
                     self.object_overlays[overlay].1.remove(j);
-                    Ok(true)
+                    true
                 }
-                None => Ok(false),
+                None => false,
             },
             PathSegment::Index(index) => {
-                if shape_of(self.arena.node(cur)) == Shape::Array && index < self.array_len(cur) {
-                    let overlay = self.open_array(cur);
+                if shape_of(self.arena.node(at)) == Shape::Array && index < self.array_len(at) {
+                    let overlay = self.open_array(at);
                     self.array_overlays[overlay].1.remove(index);
-                    Ok(true)
+                    true
                 } else {
-                    Ok(false)
+                    false
                 }
             }
         }
     }
 
-    /// Appends `value` to the array at `path` (the empty path addresses the
-    /// root).
+    /// Appends `value` to the array at a computed `path` (the empty path
+    /// addresses the root).
     ///
     /// # Errors
     /// [`JsonError::PathNotFound`] when the path does not resolve to an
     /// existing array; [`JsonError::NonFiniteNumber`] for a non-finite
     /// [`NewValue::Float`].
-    pub fn push(&mut self, path: &[PathSegment<'_>], value: NewValue) -> Result<(), JsonError> {
-        let target = self
-            .walk_localizing(path)
-            .filter(|&node| shape_of(self.arena.node(node)) == Shape::Array)
-            .ok_or(JsonError::PathNotFound {
-                segment: path.len().saturating_sub(1),
-            })?;
+    pub fn push_path(
+        &mut self,
+        path: &[PathSegment<'_>],
+        value: impl Into<NewValue>,
+    ) -> Result<(), JsonError> {
+        let target = self.walk_localizing(path).ok_or(JsonError::PathNotFound {
+            segment: path.len().saturating_sub(1),
+        })?;
+        self.push_at(target, value.into())
+            .map_err(|error| match error {
+                JsonError::PathNotFound { .. } => JsonError::PathNotFound {
+                    segment: path.len().saturating_sub(1),
+                },
+                other => other,
+            })
+    }
+
+    /// Appends `value` to the local array node `at`.
+    pub(crate) fn push_at(&mut self, at: NodeId, value: NewValue) -> Result<(), JsonError> {
+        if shape_of(self.arena.node(at)) != Shape::Array {
+            return Err(JsonError::PathNotFound { segment: 0 });
+        }
         let child = self.new_child(value)?;
-        let overlay = self.open_array(target);
+        let overlay = self.open_array(at);
         self.array_overlays[overlay].1.push(child);
         Ok(())
     }

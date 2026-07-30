@@ -31,7 +31,7 @@ fn three_documents_compose_into_one() {
             .and_then(|d| d.get(&format!("payload{i}")))
             .expect("payload exists");
         builder
-            .set(
+            .set_path(
                 &[
                     PathSegment::Key("data"),
                     PathSegment::Key(&format!("sub{i}")),
@@ -60,10 +60,10 @@ fn shared_subtree_expands_on_serialize() {
 
     let mut builder = DocumentBuilder::new();
     builder
-        .set(&[PathSegment::Key("first")], NewValue::Node(sub.clone()))
+        .set_path(&[PathSegment::Key("first")], NewValue::Node(sub.clone()))
         .unwrap();
     builder
-        .set(&[PathSegment::Key("second")], NewValue::Node(sub))
+        .set_path(&[PathSegment::Key("second")], NewValue::Node(sub))
         .unwrap();
     drop(source);
 
@@ -96,13 +96,13 @@ fn mutation_in_composition_does_not_leak_into_source() {
 
     let mut builder = DocumentBuilder::new();
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("adopted")],
             NewValue::Node(source.root_handle().get("shared").unwrap()),
         )
         .unwrap();
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("adopted"), PathSegment::Key("x")],
             NewValue::Int(99),
         )
@@ -131,7 +131,7 @@ fn mutating_source_does_not_leak_into_composition() {
 
     let mut builder = DocumentBuilder::new();
     builder
-        .set(
+        .set_path(
             &[PathSegment::Key("adopted")],
             NewValue::Node(source.root_handle().get("shared").unwrap()),
         )
@@ -142,7 +142,7 @@ fn mutating_source_does_not_leak_into_composition() {
     // the copy-on-write path.
     let mut mutator = DocumentBuilder::from_document(source);
     mutator
-        .set(
+        .set_path(
             &[PathSegment::Key("shared"), PathSegment::Key("x")],
             NewValue::Int(42),
         )

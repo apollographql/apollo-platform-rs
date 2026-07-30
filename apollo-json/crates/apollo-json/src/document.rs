@@ -57,6 +57,12 @@ impl Document {
         }
     }
 
+    /// Opens the document for mutation; sugar for
+    /// [`DocumentBuilder::from_document`](crate::DocumentBuilder::from_document).
+    pub fn edit(self) -> crate::DocumentBuilder {
+        crate::DocumentBuilder::from_document(self)
+    }
+
     /// A borrowed view of the root value.
     pub fn root(&self) -> ValueRef<'_> {
         ValueRef {
