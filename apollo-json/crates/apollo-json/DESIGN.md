@@ -280,6 +280,14 @@ recursive, so nesting depth is bounded by `ParseOptions::max_depth`
 - **Limits are hard parse errors**, not degradation: depth →
   `DepthLimitExceeded`, arena size (checked as nodes are pushed) →
   `ArenaLimitExceeded`, malformed input → `Syntax { offset, reason }`.
+- **Recycling.** A parse-and-drop loop can reuse storage: `ParseBuffers`
+  carries a cleared arena (chunk capacity kept, oversized dedicated slab
+  chunks dropped) plus the parser's scratch vectors between
+  `Document::parse_with_buffers` calls, and `Document::recycle` reclaims a
+  document's arena into it — only when it holds the last reference, so
+  shared documents are simply dropped. Steady state allocates roughly the
+  document's `Arc` and the parser stack. Caps apply unchanged: recycled
+  storage that would exceed the arena cap is discarded, never an error.
 
 ## Retention
 
