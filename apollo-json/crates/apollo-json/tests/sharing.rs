@@ -7,7 +7,7 @@ fn parse(json: &str) -> Document {
 }
 
 fn text(doc: &Document) -> String {
-    String::from_utf8(doc.to_vec()).expect("serialized JSON is UTF-8")
+    doc.to_string()
 }
 
 /// Subtrees from three separately parsed documents composed into one
