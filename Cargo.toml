@@ -1,5 +1,8 @@
 [workspace]
 resolver = "2"
+# cargo-fuzz packages build only through `cargo fuzz` on nightly, so they
+# stay outside the workspace as usual.
+exclude = ["apollo-json/crates/apollo-json/fuzz"]
 members = [
     "apollo-blocking/crates/*",
     "apollo-configuration/crates/*",
