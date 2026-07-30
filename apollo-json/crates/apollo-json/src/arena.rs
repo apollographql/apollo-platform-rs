@@ -88,6 +88,23 @@ impl Arena {
         self.base_bytes + self.children.bytes() + self.entries.bytes() + self.text.bytes()
     }
 
+    /// Clears the arena for reuse: releases the input and every foreign
+    /// reference (and whatever they pinned), empties nodes and slabs, and
+    /// keeps the chunk storage capacity for the next parse.
+    pub(crate) fn reset(&mut self) {
+        self.input = Bytes::new();
+        for chunk in &mut self.chunks {
+            chunk.clear();
+        }
+        self.node_count = 0;
+        self.children.reset();
+        self.entries.reset();
+        self.text.reset();
+        self.foreign.clear();
+        self.base_bytes =
+            self.chunks.iter().map(Vec::capacity).sum::<usize>() * mem::size_of::<Node>();
+    }
+
     pub(crate) fn node(&self, id: NodeId) -> Node {
         let id = id as usize;
         self.chunks[id / CHUNK_NODES][id % CHUNK_NODES]
@@ -98,26 +115,26 @@ impl Arena {
         self.chunks[id / CHUNK_NODES][id % CHUNK_NODES] = node;
     }
 
-    /// Appends a node, spilling into a new fixed-size chunk when the current
-    /// one is full.
+    /// Appends a node, spilling into the next fixed-size chunk when the
+    /// current one is full. Chunks are addressed by node index, so cleared
+    /// chunks retained by a recycled arena refill in order.
     pub(crate) fn push_node(&mut self, node: Node) -> NodeId {
         let count = self.node_count;
-        let chunk = self.chunks.last_mut().expect("arena always has a chunk");
-        if chunk.len() == CHUNK_NODES {
+        let index = count as usize / CHUNK_NODES;
+        if index == self.chunks.len() {
             let fresh: Vec<Node> = Vec::with_capacity(CHUNK_NODES);
             self.base_bytes += fresh.capacity() * mem::size_of::<Node>();
             self.chunks.push(fresh);
-        } else if chunk.len() == chunk.capacity() {
+        }
+        let chunk = &mut self.chunks[index];
+        if chunk.len() == chunk.capacity() && chunk.capacity() < CHUNK_NODES {
             // Ramp the first (estimate-sized) chunk up to the fixed chunk
             // size; the transient waste is bounded by one chunk.
             let grow = chunk.capacity().min(CHUNK_NODES - chunk.capacity());
             chunk.reserve_exact(grow);
             self.base_bytes += grow * mem::size_of::<Node>();
         }
-        self.chunks
-            .last_mut()
-            .expect("arena always has a chunk")
-            .push(node);
+        chunk.push(node);
         self.node_count = count.checked_add(1).expect("node count within arena cap");
         count
     }

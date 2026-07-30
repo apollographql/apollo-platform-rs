@@ -37,6 +37,10 @@ impl SlabRef {
 
 pub(crate) struct Slabs<T> {
     chunks: Vec<Vec<T>>,
+    /// The chunk currently being filled. Chunks after it are cleared
+    /// leftovers from a recycled store, reused before anything new is
+    /// allocated.
+    current: usize,
     /// Elements per full chunk.
     chunk_elems: usize,
     /// Bytes of chunk storage (by capacity), maintained incrementally for
@@ -48,6 +52,7 @@ impl<T: Copy> Slabs<T> {
     pub(crate) fn new() -> Self {
         Slabs {
             chunks: Vec::new(),
+            current: 0,
             chunk_elems: CHUNK_BYTES / size_of::<T>(),
             bytes: 0,
         }
@@ -57,15 +62,28 @@ impl<T: Copy> Slabs<T> {
         self.bytes
     }
 
+    /// Clears the store for reuse, keeping standard chunks (and their
+    /// capacity) and dropping oversized dedicated ones, whose reuse could
+    /// place run offsets beyond `SlabRef`'s `u16` range.
+    pub(crate) fn reset(&mut self) {
+        self.chunks
+            .retain(|chunk| chunk.capacity() <= self.chunk_elems);
+        for chunk in &mut self.chunks {
+            chunk.clear();
+        }
+        self.current = 0;
+        self.bytes = self.chunks.iter().map(Vec::capacity).sum::<usize>() * size_of::<T>();
+    }
+
     /// Copies `items` into slab storage as one contiguous run.
     pub(crate) fn alloc(&mut self, items: &[T]) -> SlabRef {
         if items.is_empty() {
             return SlabRef::EMPTY;
         }
-        if !self.fits_in_last(items.len()) {
+        if !self.fits_in_current(items.len()) {
             self.provision(items.len());
         }
-        let chunk_index = self.chunks.len() - 1;
+        let chunk_index = self.current;
         let chunk = &mut self.chunks[chunk_index];
         let start = chunk.len();
         chunk.extend_from_slice(items);
@@ -92,23 +110,30 @@ impl<T: Copy> Slabs<T> {
         &mut self.chunks[slab.chunk as usize][start..start + slab.len as usize]
     }
 
-    fn fits_in_last(&self, need: usize) -> bool {
+    fn fits_in_current(&self, need: usize) -> bool {
         self.chunks
-            .last()
+            .get(self.current)
             .is_some_and(|chunk| chunk.len() + need <= chunk.capacity())
     }
 
     /// Makes room for `need` more elements. Growing a chunk in place is safe
     /// because slabs are addressed by index, not pointer.
     fn provision(&mut self, need: usize) {
-        if let Some(last) = self.chunks.last_mut() {
-            let target = last.len() + need;
-            if target <= self.chunk_elems && last.capacity() < self.chunk_elems {
+        if let Some(chunk) = self.chunks.get_mut(self.current) {
+            let target = chunk.len() + need;
+            if target <= self.chunk_elems && chunk.capacity() < self.chunk_elems {
                 // Ramp the (estimate-sized) chunk toward the fixed size; the
                 // transient waste is bounded by one chunk.
-                let goal = (last.capacity() * 2).max(target).min(self.chunk_elems);
-                self.bytes += (goal - last.capacity()) * size_of::<T>();
-                last.reserve_exact(goal - last.len());
+                let goal = (chunk.capacity() * 2).max(target).min(self.chunk_elems);
+                self.bytes += (goal - chunk.capacity()) * size_of::<T>();
+                chunk.reserve_exact(goal - chunk.len());
+                return;
+            }
+        }
+        // Reuse the next cleared leftover chunk that can hold the run.
+        for next in self.current + 1..self.chunks.len() {
+            if need <= self.chunks[next].capacity() {
+                self.current = next;
                 return;
             }
         }
@@ -123,6 +148,7 @@ impl<T: Copy> Slabs<T> {
         };
         self.bytes += capacity * size_of::<T>();
         self.chunks.push(Vec::with_capacity(capacity));
+        self.current = self.chunks.len() - 1;
     }
 }
 

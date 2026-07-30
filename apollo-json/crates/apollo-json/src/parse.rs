@@ -25,7 +25,63 @@ pub(crate) struct Parsed {
     pub(crate) root: NodeId,
 }
 
+/// Reusable parse storage for a parse-and-drop loop.
+///
+/// A parse allocates arena chunks and scratch buffers; recycling them
+/// through a `ParseBuffers` makes steady-state parses nearly allocation-
+/// free. Pass the buffers to [`Document::parse_with_buffers`] and hand a
+/// finished document's storage back with [`Document::recycle`]:
+///
+/// ```
+/// use apollo_json::{Document, ParseBuffers, ParseOptions};
+///
+/// let options = ParseOptions::default();
+/// let mut buffers = ParseBuffers::new();
+/// for _ in 0..3 {
+///     let input = br#"{"user":{"id":1}}"#.to_vec();
+///     let doc = Document::parse_with_buffers(input, &options, &mut buffers)?;
+///     let response = doc.to_vec();
+///     doc.recycle(&mut buffers); // storage backs the next iteration
+///     assert_eq!(response, br#"{"user":{"id":1}}"#);
+/// }
+/// # Ok::<(), apollo_json::JsonError>(())
+/// ```
+///
+/// The retained storage keeps its high-water capacity, bounded by the
+/// arena-size cap of the parses that filled it; drop the buffers to release
+/// it.
+///
+/// [`Document::parse_with_buffers`]: crate::Document::parse_with_buffers
+/// [`Document::recycle`]: crate::Document::recycle
+#[derive(Default)]
+pub struct ParseBuffers {
+    pub(crate) arena: Option<Arena>,
+    child_scratch: Vec<Child>,
+    entry_scratch: Vec<Entry>,
+}
+
+impl ParseBuffers {
+    /// Empty buffers; the first parse allocates and later ones reuse.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for ParseBuffers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParseBuffers").finish_non_exhaustive()
+    }
+}
+
 pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, JsonError> {
+    parse_with(input, options, &mut ParseBuffers::new())
+}
+
+pub(crate) fn parse_with(
+    input: Vec<u8>,
+    options: &ParseOptions,
+    buffers: &mut ParseBuffers,
+) -> Result<Parsed, JsonError> {
     // Spans are u32 offsets; the arena cap keeps inputs within range.
     let effective_cap = options.max_arena_bytes.min(u32::MAX as usize);
     if input.len() > effective_cap {
@@ -46,18 +102,29 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
             reason: "invalid UTF-8",
         });
     }
+    // A recycled arena's retained capacity counts against the cap; discard
+    // it rather than fail a parse a fresh arena would accept.
+    let arena = match buffers.arena.take() {
+        Some(arena) if arena.bytes() + input.len() <= effective_cap => arena,
+        _ => Arena::new(bytes::Bytes::new(), estimate_nodes(input.len())),
+    };
     let mut parser = Parser {
         input: &input,
         pos: 0,
-        arena: Arena::new(bytes::Bytes::new(), estimate_nodes(input.len())),
+        arena,
         stack: Vec::new(),
-        child_scratch: Vec::new(),
-        entry_scratch: Vec::new(),
+        child_scratch: std::mem::take(&mut buffers.child_scratch),
+        entry_scratch: std::mem::take(&mut buffers.entry_scratch),
         max_depth: options.max_depth,
         max_bytes: effective_cap,
     };
-    let root = parser.parse_document()?;
-    let root = root.as_local().expect("parse only creates local nodes");
+    let root = parser.parse_document();
+    // Scratch goes back to the caller whether or not the parse succeeded.
+    parser.child_scratch.clear();
+    parser.entry_scratch.clear();
+    buffers.child_scratch = std::mem::take(&mut parser.child_scratch);
+    buffers.entry_scratch = std::mem::take(&mut parser.entry_scratch);
+    let root = root?.as_local().expect("parse only creates local nodes");
     let mut arena = parser.arena;
     arena.set_input(bytes::Bytes::from(input));
     Ok(Parsed { arena, root })

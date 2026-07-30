@@ -66,4 +66,5 @@ pub use cursor::ValueMut;
 pub use document::{Document, JsonKind, NodeHandle, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;
+pub use parse::ParseBuffers;
 pub use stream::Chunks;

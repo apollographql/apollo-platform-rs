@@ -15,7 +15,8 @@
 #![no_main]
 
 use apollo_json::{
-    Document, DocumentBuilder, NewValue, NodeHandle, ParseOptions, PathSegment, ValueMut,
+    Document, DocumentBuilder, NewValue, NodeHandle, ParseBuffers, ParseOptions, PathSegment,
+    ValueMut,
 };
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
@@ -38,6 +39,7 @@ const SEEDS: [&[u8]; 6] = [
 #[derive(Arbitrary, Debug)]
 enum Op {
     Parse { slot: u8, seed: u8 },
+    Recycle { slot: u8 },
     Share { src: u8, path_sel: u16, dst: u8 },
     Edit { src: u8, dst: u8, edits: Vec<Edit> },
     Merge { target: u8, source: u8, dst: u8 },
@@ -169,13 +171,22 @@ fn check_pool(pool: &[Option<Entry>]) {
 
 fuzz_target!(|ops: Vec<Op>| {
     let mut pool: Vec<Option<Entry>> = (0..SLOTS).map(|_| None).collect();
+    let mut buffers = ParseBuffers::new();
 
     for op in ops {
         match op {
             Op::Parse { slot, seed } => {
                 let json = SEEDS[seed as usize % SEEDS.len()].to_vec();
-                let doc = Document::parse_with_options(json, &options()).expect("seeds parse");
+                let doc = Document::parse_with_buffers(json, &options(), &mut buffers)
+                    .expect("seeds parse");
                 store(&mut pool, slot, doc);
+            }
+            // Recycling must never disturb other documents: the arena is
+            // reclaimed only when the slot held the last reference.
+            Op::Recycle { slot } => {
+                if let Some((doc, _)) = pool[slot as usize % SLOTS].take() {
+                    doc.recycle(&mut buffers);
+                }
             }
             Op::Share { src, path_sel, dst } => {
                 let Some((doc, _)) = get(&pool, src) else {

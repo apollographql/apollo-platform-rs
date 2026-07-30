@@ -195,6 +195,52 @@ fn composition_pins_and_releases_all_source_arenas() {
     );
 }
 
+/// Steady-state recycled parses allocate almost nothing: after a warm-up
+/// cycle, a parse costs the document's `Arc` plus the parser stack, while
+/// a fresh parse allocates dozens of chunks and scratch buffers.
+#[test]
+fn recycled_parses_reach_allocation_steady_state() {
+    use apollo_json::{ParseBuffers, ParseOptions};
+
+    let _guard = HEAP_MEASUREMENT.lock().unwrap();
+    let json = large_doc_json();
+    let options = ParseOptions::default();
+    const ROUNDS: isize = 5;
+
+    // Inputs are pre-cloned so the measurement sees only the parses.
+    let mut inputs: Vec<Vec<u8>> = (0..ROUNDS).map(|_| json.clone().into_bytes()).collect();
+
+    let before = ALLOCS.load(Ordering::Relaxed);
+    for input in inputs.drain(..) {
+        drop(Document::parse(input).expect("fixture parses"));
+    }
+    let fresh_per_parse = (ALLOCS.load(Ordering::Relaxed) - before) / ROUNDS;
+
+    let mut buffers = ParseBuffers::new();
+    let mut inputs: Vec<Vec<u8>> = (0..ROUNDS + 1).map(|_| json.clone().into_bytes()).collect();
+    // Warm-up parse fills the buffers.
+    Document::parse_with_buffers(inputs.pop().expect("warm-up input"), &options, &mut buffers)
+        .expect("fixture parses")
+        .recycle(&mut buffers);
+
+    let before = ALLOCS.load(Ordering::Relaxed);
+    for input in inputs.drain(..) {
+        let doc = Document::parse_with_buffers(input, &options, &mut buffers).expect("parses");
+        assert!(doc.recycle(&mut buffers));
+    }
+    let recycled_per_parse = (ALLOCS.load(Ordering::Relaxed) - before) / ROUNDS;
+
+    assert!(
+        fresh_per_parse >= 20,
+        "expected a fresh parse to allocate chunks and scratch, got {fresh_per_parse}"
+    );
+    assert!(
+        recycled_per_parse <= 8,
+        "steady-state recycled parses should be nearly allocation-free, \
+         got {recycled_per_parse} (fresh: {fresh_per_parse})"
+    );
+}
+
 /// The retention boundary: already-self-contained documents pass through
 /// without a single allocation; compositions compact into an arena that
 /// pins nothing, releasing every source arena.

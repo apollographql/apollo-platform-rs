@@ -47,6 +47,42 @@ impl Document {
         })
     }
 
+    /// Parses a document, reusing storage recycled into `buffers`; see
+    /// [`ParseBuffers`](crate::ParseBuffers).
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse_with_buffers(
+        input: Vec<u8>,
+        options: &ParseOptions,
+        buffers: &mut crate::ParseBuffers,
+    ) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse_with(input, options, buffers)?;
+        Ok(Document {
+            arena: Arc::new(parsed.arena),
+            root: parsed.root,
+        })
+    }
+
+    /// Reclaims the document's storage into `buffers` for the next
+    /// [`Document::parse_with_buffers`] call, returning whether anything was
+    /// reclaimed. Recycling succeeds only when this is the last reference to
+    /// the document's arena — clones, subtree handles, and compositions
+    /// referencing it all keep it un-recyclable, so a shared document is
+    /// simply dropped. Everything the document pinned is released either
+    /// way.
+    pub fn recycle(self, buffers: &mut crate::ParseBuffers) -> bool {
+        match Arc::try_unwrap(self.arena) {
+            Ok(mut arena) => {
+                arena.reset();
+                buffers.arena = Some(arena);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     /// A document holding a single `null` value.
     pub fn null() -> Self {
         let mut arena = Arena::new(bytes::Bytes::new(), 1);
