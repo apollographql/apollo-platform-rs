@@ -73,6 +73,44 @@ Both tables are recorded in `MEMORY.md`.
 `cargo test --benches` (part of `just ci`) executes each benchmark once in
 Criterion's test mode without measuring, so CI stays fast.
 
+## Profiling
+
+`profile_scenarios` runs one hot routine in a tight loop so a sampling
+profiler attributes self time cleanly. Build with the workspace `profiling`
+profile (release + debug symbols) and record with
+[samply](https://github.com/mstange/samply):
+
+```sh
+cargo build --profile profiling -p apollo-json-benchmarks --bin profile_scenarios
+samply record -- target/profiling/profile_scenarios parse_entity 4000
+```
+
+Scenarios: `parse_entity`, `parse_strings`, `serialize_entity`,
+`serialize_strings`, `merge`, `compose`; the second argument is the
+iteration count (aim for a few seconds of runtime). `samply record` opens
+the Firefox Profiler UI; add `--save-only -o profile.json.gz` to keep the
+profile instead.
+
+Headline attribution from a recorded run (2026-07-30, Apple M3 Max, top
+self-time functions):
+
+- **parse, entity_heavy/1MB** — the parser loop 58% (dispatch, whitespace
+  and number scanning, duplicate-key checks, all inlined), string scanning
+  24%, `Arena::push_node` 9%, input-copy `memmove` 4%, slab writes 2%,
+  up-front UTF-8 validation 0.6%.
+- **parse, string_escape_free/1MB** — string scanning 64%, parser loop 12%,
+  `memmove` 9%, `push_node` 8%, UTF-8 validation 6%.
+- **serialize (both shapes)** — the serializer walk 51–62% and `memmove`
+  35–46%: span copying into the pre-sized output buffer is the whole cost.
+- **merge (8 chunks + serialize), overlapping_entities/1MB** — arena drop
+  18% (releasing per-request foreign references), linear member scans
+  (`key_matches_bytes` + `memcmp`) 21%, key/string escaping 11%, the merge
+  walk 10%, UTF-8 re-validation of owned text 8%, serializing the result
+  15%.
+- **cache-compose request, 1MB cache** — serializing the output 24%
+  (including `memmove`), arena drop 8%, owned-text re-validation 6%,
+  escaping 6%, member scans 10%.
+
 ## Recording results
 
 `RESULTS.md`'s results table is regenerated, never hand-edited:
