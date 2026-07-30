@@ -93,20 +93,39 @@ pub enum BuildError {
         #[source]
         source: apollo_redis_client::PoolError,
     },
+
+    /// The configured TTL is less than one second.
+    ///
+    /// Redis `SET … EX` and `EXPIRE` require a whole-second argument of at least 1.
+    /// A sub-second value would truncate to 0 and cause a Redis protocol error on the
+    /// first cache write.
+    #[error("ttl must be at least 1 second, got {ttl_millis}ms")]
+    #[diagnostic(code(apollo::cache::redis::ttl))]
+    TtlTooShort {
+        /// The configured TTL in milliseconds.
+        ttl_millis: u128,
+    },
 }
 
 impl RedisCacheConfig {
     /// Build a [`RedisCache`] from this configuration.
     ///
-    /// When `required_to_start` is `true`, this method also acquires a test connection
-    /// from the pool. It returns [`BuildError::Unreachable`] if Redis cannot be reached.
-    ///
     /// # Errors
     ///
-    /// Returns [`BuildError::Client`] if the Redis client configuration is invalid, or
+    /// Returns [`BuildError::TtlTooShort`] if `ttl` is less than one second,
+    /// [`BuildError::Client`] if the Redis client configuration is invalid, or
     /// [`BuildError::Unreachable`] when `required_to_start` is `true` and Redis is
     /// unreachable.
     pub async fn build(self) -> Result<RedisCache, BuildError> {
+        // Redis SET … EX and EXPIRE only accept whole-second TTLs of at least 1.
+        // Catch sub-second values here so the failure is immediate and actionable
+        // rather than surfacing as a Redis protocol error on the first cache write.
+        if self.ttl.as_secs() == 0 {
+            return Err(BuildError::TtlTooShort {
+                ttl_millis: self.ttl.as_millis(),
+            });
+        }
+
         let client =
             RedisClient::new(self.redis).map_err(|source| BuildError::Client { source })?;
 
@@ -187,5 +206,27 @@ mod tests {
         assert_eq!(config.key_prefix.as_deref(), Some("v2"));
         assert!(!config.reset_ttl_on_get);
         assert!(config.required_to_start);
+    }
+
+    #[tokio::test]
+    async fn build_rejects_sub_second_ttl() {
+        let config = parse_yaml::<RedisCacheConfig>(
+            indoc! {r#"
+                name: my_cache
+                ttl: 500ms
+                redis:
+                  url: redis://localhost:6379
+            "#},
+            &Default::default(),
+        )
+        .expect("should parse");
+
+        assert!(
+            matches!(
+                config.build().await,
+                Err(BuildError::TtlTooShort { ttl_millis: 500 })
+            ),
+            "expected TtlTooShort(500ms)"
+        );
     }
 }
