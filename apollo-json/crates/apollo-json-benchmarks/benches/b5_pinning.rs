@@ -1,4 +1,4 @@
-//! B5 — pinning/memory amplification: retain 1% of a parsed entity-heavy
+//! Pinning/memory amplification: retain 1% of a parsed entity-heavy
 //! document (every 100th entity), drop the document, and measure the heap
 //! that stays resident, via a counting global allocator.
 //!

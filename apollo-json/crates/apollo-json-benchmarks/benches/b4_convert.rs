@@ -1,5 +1,5 @@
-//! B4 — conversion to/from the router's legacy `serde_json_bytes::Value`
-//! (the lazy-conversion boundary tax, R9).
+//! Conversion to/from the router's legacy `serde_json_bytes::Value` — the
+//! lazy-conversion boundary tax.
 //!
 //! For sonic-rs and simd-json the conversion goes through their serde
 //! bridges (a single walk, no intermediate bytes). For the

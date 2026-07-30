@@ -1,4 +1,4 @@
-//! B1 — parse + serialize pass-through (the zero-copy claim, R1/R6).
+//! Parse + serialize pass-through — the zero-copy claim.
 //!
 //! Variants: `zero_mutation` (best case: untouched spans could be emitted
 //! verbatim) and `sparse_mutation` (worst case for span invalidation: a

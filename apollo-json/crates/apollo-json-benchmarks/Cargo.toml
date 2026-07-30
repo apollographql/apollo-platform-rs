@@ -13,7 +13,7 @@ rand = { version = "0.10", default-features = false }
 rand_chacha = { version = "0.10", default-features = false }
 serde_json = { workspace = true }
 # `preserve_order` matches how the router consumes the crate; key order is
-# load-bearing for the byte-identical serialization bar (R10).
+# load-bearing for the byte-identical serialization bar.
 serde_json_bytes = { version = "0.2.5", features = ["preserve_order"] }
 simd-json = "0.17"
 sonic-rs = "0.5"

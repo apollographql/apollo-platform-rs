@@ -1,8 +1,7 @@
-//! B1 split — parse and serialize measured separately, so the pass-through
-//! numbers in `b1_pass_through` can be attributed to one side or the other
-//! (in particular: the parse gap between apollo-json's portable scanner and
-//! the SIMD stacks vs the serialize side, where verbatim span emission is
-//! expected to win).
+//! Parse and serialize measured separately, so the pass-through numbers in
+//! `b1_pass_through` can be attributed to one side or the other — the parse
+//! gap against the raw SIMD parsers vs the serialize side, where verbatim
+//! span emission is expected to win.
 
 mod support;
 

@@ -1,5 +1,5 @@
-//! B2 — execution-style merge of N entity responses into one document
-//! (sharing + in-place-when-unique, R3/R4).
+//! Execution-style merge of N entity responses into one document
+//! (structural sharing, in place once the accumulator is uniquely owned).
 //!
 //! Chunks are parsed in the setup phase; the measured routine is the fold
 //! that deep-merges them into the first chunk.

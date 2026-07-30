@@ -1,4 +1,4 @@
-//! Multi-chunk inputs for the execution-style merge benchmark (B2).
+//! Multi-chunk inputs for the execution-style merge benchmark (`b2_merge`).
 //!
 //! Each variant produces [`CHUNK_COUNT`] subgraph-response-shaped documents
 //! whose combined size hits the requested [`Size`] target.
@@ -10,7 +10,7 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{Size, rng_for};
 
-/// Number of subgraph responses merged per B2 iteration.
+/// Number of subgraph responses merged per iteration.
 pub const CHUNK_COUNT: usize = 8;
 
 /// Merge scenario variants from the benchmark-gate matrix.

@@ -8,11 +8,12 @@
 //! - **Isolated mutation**: heap cost of five field writes on a shared
 //!   document such that the original view stays unmodified — the by-value
 //!   stacks deep-clone (their isolation mechanism), apollo-json path-copies.
-//! - **Merge composition**: heap the eight-chunk B2 merge result owns while
+//! - **Merge composition**: heap the eight-chunk merge result owns while
 //!   the source chunks stay alive.
-//! - **Cache composition**: heap per request of the B6 scenario (fragments
-//!   from a long-lived cache composed into an output document), plus the
-//!   cache bytes the output would pin if the cache were dropped.
+//! - **Cache composition**: heap per request of the cache-composition
+//!   scenario (fragments from a long-lived cache composed into an output
+//!   document), plus the cache bytes the output would pin if the cache were
+//!   dropped.
 //!
 //! ```sh
 //! cargo run -p apollo-json-benchmarks --release --bin memory_report
@@ -148,7 +149,7 @@ fn isolated_mutation<B: Baseline>(json: &str, paths: &[Vec<PathSeg>]) -> OpProfi
     }
 }
 
-/// The eight-chunk B2 merge while the source chunk documents stay alive:
+/// The eight-chunk merge while the source chunk documents stay alive:
 /// what the composed response owns beyond references to them. The by-value
 /// stacks clone the chunks into the fold (their merge consumes documents);
 /// apollo-json's clones are refcount bumps and the fold shares subtrees.
@@ -171,8 +172,8 @@ fn merge_composition<B: Baseline>(chunks: &[String]) -> OpProfile {
     }
 }
 
-/// One B6 cache-composition request, plus the cache bytes the output pins
-/// if the cache is dropped while the output lives on.
+/// One cache-composition request, plus the cache bytes the output pins if
+/// the cache is dropped while the output lives on.
 struct RequestProfile {
     op: OpProfile,
     pinned: isize,

@@ -1,4 +1,4 @@
-//! B6 — cache composition, the driving router workload: a long-lived cache
+//! Cache composition — the driving router workload: a long-lived cache
 //! of parsed documents; per request, pull fragments from several cached
 //! documents, compose them into a fresh output document, apply a few small
 //! field writes, and serialize the output. The cached documents live on

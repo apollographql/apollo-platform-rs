@@ -1,4 +1,4 @@
-//! B7 — apollo-json serialization forms on an already-parsed document:
+//! apollo-json serialization forms on an already-parsed document:
 //! one contiguous buffer (`to_vec`), a shareable buffer (`to_bytes`), a
 //! chunked writer (`write_to` into a pre-allocated sink), and chunk-stream
 //! consumption at a 16 KiB target (`chunks_16k`). The interesting question

@@ -1,4 +1,4 @@
-//! B8 — cursor writes vs root-path writes (apollo-json only): five field
+//! Cursor writes vs root-path writes (apollo-json only): five field
 //! writes into one entity of a shared parsed document, either as five
 //! set_path calls that each re-descend from the root, or through one
 //! ValueMut cursor that localizes the copy-on-write spine once and then

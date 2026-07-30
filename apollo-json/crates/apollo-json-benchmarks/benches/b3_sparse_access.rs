@@ -1,6 +1,6 @@
-//! B3 — sparse field access (plugin-style: read then modify a handful of
-//! fields on an already-parsed document), the COW cost model that feeds the
-//! wasm handle-vs-bulk crossover.
+//! Sparse field access (plugin-style: read then modify a handful of fields
+//! on an already-parsed document), the COW cost model that feeds the wasm
+//! handle-vs-bulk crossover.
 //!
 //! The measured routine starts from a clone of the parsed document (the
 //! setup retains the original, so the clone is shared): it reads

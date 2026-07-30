@@ -5,7 +5,7 @@
 //!
 //! - the vendored JSONTestSuite cases exposed by this module, and
 //! - the synthetic fixture matrix from [`crate::fixtures`] (write it to disk
-//!   with the `generate-fixtures` binary).
+//!   with the `generate_fixtures` binary).
 
 use std::fs;
 use std::path::PathBuf;
@@ -98,7 +98,7 @@ mod tests {
     }
 
     /// The `y_` half of the corpus must be parseable by the legacy stack the
-    /// differential check (C2) diffs against.
+    /// differential check diffs against.
     #[test]
     fn legacy_stack_accepts_all_must_accept_cases() {
         for case in parsing_cases() {

@@ -1,6 +1,6 @@
-//! Differential corpus check (the C2 seed): every fixture-matrix document
-//! and every JSONTestSuite case through apollo-json, diffed against the
-//! input bytes and against the legacy `serde_json_bytes` stack.
+//! Differential corpus check: every fixture-matrix document and every
+//! JSONTestSuite case through apollo-json, diffed against the input bytes
+//! and against the legacy `serde_json_bytes` stack.
 //!
 //! Byte-identity bar: apollo-json emits untouched spans verbatim, so for any
 //! accepted input its output is byte-identical to the input minus
@@ -58,7 +58,7 @@ fn semantic(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("output must be valid JSON")
 }
 
-/// The synthetic fixture matrix (and the B2 chunk sets) round-trips
+/// The synthetic fixture matrix (and the merge chunk sets) round-trips
 /// byte-identically — the inputs are minified and duplicate-free.
 #[test]
 fn fixture_matrix_round_trips_byte_identically() {
