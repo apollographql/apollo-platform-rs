@@ -9,8 +9,10 @@ categories = ["caching", "asynchronous"]
 keywords = ["apollo-platform", "cache", "redis", "tower"]
 
 [dependencies]
+apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-opentelemetry = { workspace = true }
+apollo-redis-client = { workspace = true }
 hex = { workspace = true }
 http = { workspace = true }
 miette = { workspace = true }
@@ -22,5 +24,6 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
+indoc = "2"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
