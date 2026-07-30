@@ -7,10 +7,6 @@ use apollo_errors::miette;
 /// (network errors, timeouts, etc.). The tower layer treats both as misses when serving
 /// requests, so implementations do not need to convert errors into misses themselves.
 ///
-/// Configuration such as time-to-live, namespacing, and whether reads should refresh the
-/// entry's TTL belongs to the implementation, not the trait. `get` and `set` operate on
-/// raw bytes and apply whatever policy the backend was constructed with.
-///
 /// # Example
 ///
 /// The example below wraps an async backend client, converting client errors into
@@ -33,14 +29,14 @@ use apollo_errors::miette;
 ///         self.client
 ///             .get(key)
 ///             .await
-///             .map_err(|e| Error::Backend { message: e.to_string() })
+///             .map_err(|e| Error::Backend { source: Box::new(e) })
 ///     }
 ///
 ///     async fn set(&self, key: &[u8], value: Vec<u8>) -> Result<(), Error> {
 ///         self.client
 ///             .set(key, value)
 ///             .await
-///             .map_err(|e| Error::Backend { message: e.to_string() })
+///             .map_err(|e| Error::Backend { source: Box::new(e) })
 ///     }
 /// }
 /// # struct MyClient;
@@ -50,7 +46,7 @@ use apollo_errors::miette;
 /// # }
 /// ```
 pub trait Cache: Send + Sync + 'static {
-    /// The cache name reported in telemetry (as the `cache.name` attribute).
+    /// The cache name reported in telemetry as the `cache.name` attribute.
     fn name(&self) -> &str;
 
     /// Fetch the value for `key`, or `None` if it is not present.
@@ -64,11 +60,12 @@ pub trait Cache: Send + Sync + 'static {
 #[derive(Debug, ApolloError, miette::Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
-    /// The cache backend failed. The wrapped message describes the underlying cause.
-    #[error("cache backend error: {message}")]
+    /// The cache backend failed.
+    #[error("cache backend error")]
     #[diagnostic(code(apollo::cache::backend))]
     Backend {
-        /// Human-readable description of the backend failure.
-        message: String,
+        /// The underlying error from the backend client.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 }

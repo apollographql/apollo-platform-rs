@@ -175,12 +175,9 @@ name = "apollo-cache-redis"
 version = "0.1.0"
 dependencies = [
  "apollo-errors",
- "apollo-opentelemetry",
- "apollo-opentelemetry-test",
  "hex",
  "http 1.4.0",
  "miette",
- "opentelemetry",
  "serde",
  "serde_json",
  "sha3",

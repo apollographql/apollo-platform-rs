@@ -5,19 +5,18 @@
 //!
 //! The extractors in this module derive the key from a serde `Serialize` impl, so every
 //! `#[derive(Serialize)]` field of the request contributes to the key automatically. Adding
-//! a new field to the request struct extends the cache key without further changes; this
-//! is the property that makes these extractors a safe default.
+//! a new field to the request struct extends the cache key without further changes.
 //!
 //! Callers can supply a custom `Fn(&Req) -> Vec<u8>` instead. When you do, remember that
 //! **the extractor's coverage of the request is the cache's correctness guarantee.** If
 //! your custom extractor misses a field that affects the response, the cache will return
-//! stale data. Every time a new field is added to the request struct, the extractor must
-//! be updated to include it.
+//! stale data. Every time a new field is added to the request struct, you must consider
+//! if the extractor should be updated to include it.
 //!
 //! # Panics
 //!
 //! Both extractors panic if `serde_json` fails to serialize the request. Types with a
-//! `#[derive(Serialize)]` impl cannot fail; only manual `Serialize` impls that return
+//! `#[derive(Serialize)]` impl cannot fail, only manual `Serialize` impls that return
 //! errors can trigger this. Prefer types that serialize infallibly, or write a custom
 //! extractor.
 
