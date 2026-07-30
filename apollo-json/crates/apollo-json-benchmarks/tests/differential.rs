@@ -84,6 +84,15 @@ fn fixture_matrix_round_trips_byte_identically() {
             json.as_bytes(),
             "{id} must serialize byte-identically"
         );
+        let streamed: Vec<u8> = doc
+            .into_chunks(4096)
+            .flat_map(|chunk| chunk.to_vec())
+            .collect();
+        assert_eq!(
+            streamed,
+            json.as_bytes(),
+            "{id} must stream byte-identically"
+        );
     }
 }
 
@@ -122,6 +131,12 @@ fn jsontestsuite_output_diffs_against_input_and_legacy() {
         }
         let doc = Document::parse(case.bytes.clone()).expect("accepted above");
         let ours = doc.to_vec();
+        let streamed: Vec<u8> = doc
+            .clone()
+            .into_chunks(64)
+            .flat_map(|chunk| chunk.to_vec())
+            .collect();
+        assert_eq!(streamed, ours, "{}: streaming must match to_vec", case.name);
         let reference = semantic(&case.bytes);
         assert_eq!(
             semantic(&ours),

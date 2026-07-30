@@ -48,3 +48,7 @@ harness = false
 [[bench]]
 name = "b6_cache_compose"
 harness = false
+
+[[bench]]
+name = "b7_serialize_forms"
+harness = false
