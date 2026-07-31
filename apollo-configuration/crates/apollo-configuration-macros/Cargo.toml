@@ -3,7 +3,7 @@ name = "apollo-configuration-macros"
 description = "Supporting macros for apollo-configuration (internal, do not use directly)"
 version = "0.1.1"
 edition = { workspace = true }
-license = { workspace = true }
+license = "MIT"
 repository = { workspace = true }
 
 [lib]

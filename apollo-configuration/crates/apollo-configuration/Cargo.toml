@@ -5,7 +5,7 @@ categories = ["config"]
 keywords = ["apollo-platform", "config", "configuration", "yaml"]
 version = "0.4.0"
 edition = { workspace = true }
-license = { workspace = true }
+license = "MIT"
 repository = { workspace = true }
 
 [dependencies]
