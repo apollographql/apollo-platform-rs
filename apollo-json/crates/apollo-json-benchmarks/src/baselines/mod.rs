@@ -80,7 +80,7 @@ pub trait Baseline {
     fn serialize(doc: &Self::Doc) -> Vec<u8>;
 
     /// Plugin-style sparse mutation: inserts one key at the root and rewrites
-    /// the first [`SPARSE_MUTATION_COUNT`] string leaves in traversal order.
+    /// the first `SPARSE_MUTATION_COUNT` string leaves in traversal order.
     fn sparse_mutate(doc: &mut Self::Doc);
 
     /// Execution-style deep merge of response chunks, in order, into one

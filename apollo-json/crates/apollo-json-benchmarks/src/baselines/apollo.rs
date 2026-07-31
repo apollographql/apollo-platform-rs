@@ -125,7 +125,7 @@ pub(super) fn to_segments(path: &[PathSeg]) -> Vec<PathSegment<'_>> {
 }
 
 /// Paths of the first `limit` string leaves in document order, skipping
-/// leaves already holding [`MUTATED`]. Iterative DFS; path segments are only
+/// leaves already holding `MUTATED`. Iterative DFS; path segments are only
 /// materialized while descending.
 fn collect_string_leaf_paths(root: ValueRef<'_>, limit: usize) -> Vec<Vec<PathSeg>> {
     let mut found = Vec::new();
