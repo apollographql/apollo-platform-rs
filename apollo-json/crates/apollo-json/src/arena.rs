@@ -2,6 +2,11 @@
 //! storage for container children / object entries / owned text, and the
 //! foreign-reference table.
 //!
+//! "Arena" means the lifetime model (one region per document, freed
+//! wholesale), not a bump-pointer allocator: storage is plain `Vec`-backed
+//! chunks addressed by `u32` indices, which keeps it safe Rust, byte-cap
+//! accountable, and resettable for recycling.
+//!
 //! All storage grows by fixed-size chunks (linear growth — no geometric
 //! doubling and no worst-case pre-allocation). The whole arena carries a
 //! single atomic refcount via `Arc<Arena>`; sharing a subtree bumps that one

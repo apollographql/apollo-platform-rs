@@ -32,6 +32,16 @@ parse ──▶ Document (immutable, shareable)
 
 ## The arena
 
+**"Arena" here is not a bump-pointer allocator.** Nothing in the crate
+bumps a pointer and nothing resembles `bumpalo`: the arena is a chunked,
+index-addressed document store — plain `Vec`-backed fixed-size chunks
+addressed by `u32` indices (`NodeId`, `SlabRef`, `ForeignId`), which is why
+everything outside the string scanner is safe Rust, why the byte cap can be
+accounted exactly, and why the whole thing can be cleared and recycled
+(`ParseBuffers`). What it shares with a classic arena — and why the word
+stays — is the lifetime model: everything a document references lives in
+one region that is freed wholesale, with no per-node bookkeeping.
+
 `arena::Arena` owns everything a document refers to:
 
 ```mermaid
