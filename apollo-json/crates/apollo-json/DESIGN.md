@@ -543,6 +543,183 @@ literals saturate) — the legacy type simply cannot represent more. This
 boundary is meant to be paid only where a legacy consumer is actually
 registered.
 
+## Trade-offs and alternatives
+
+What this design gives up and what it buys, against the stacks it was
+measured against and against the roads not taken. Numbers live in the
+benchmark crate — the five-stack capture in
+[`COMPARISON.md`](../apollo-json-benchmarks/COMPARISON.md), the full matrix
+in [`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md), memory in
+[`MEMORY.md`](../apollo-json-benchmarks/MEMORY.md) — and in the dated
+decision records under
+[`docs/`](../../../docs/apollo-json-requirements.md); this section states
+the reasons.
+
+### Versus the alternative stacks
+
+#### serde_json
+
+The reference owned DOM: every value is a heap object, objects are maps.
+It beats us on ubiquity — the entire serde ecosystem, typed
+deserialization, zero integration risk. Architecturally it pays one
+allocation per value (~80k for a 1 MB entity document, against our ~72),
+keeps 6–7x the input resident, cannot share structure, and (without
+`preserve_order`) loses key order. *Choose it for tooling and typed
+configs; choose this crate when documents are the hot path.*
+
+#### serde_json_bytes
+
+The router's stack today: serde_json's model with string leaves borrowing
+the input `Bytes` and insertion-ordered maps. That borrowing is the one
+architectural idea we kept and generalized — our arena owns the input for
+the same reason. It beats us on maturity and on drop-in serde interop.
+It still allocates per value, keeps 10–18x resident (97x on deeply nested
+shapes), and its only isolation mechanism is a deep clone — five isolated
+field writes on a shared 1 MB document cost it ~8.5 MiB and 21k
+allocations against our ~155 KiB and 64
+([`COMPARISON.md`](../apollo-json-benchmarks/COMPARISON.md)). *Choose it
+for compatibility today; choose this crate for pass-through, sharing, and
+memory.*
+
+#### sonic-rs
+
+SIMD parser over a bump-arena tape behind an `Arc` — the closest relative,
+and the stack this crate was nearly built on (see the
+[foundation evaluation](../../../docs/apollo-json-q1-parser-foundation.md)).
+Where it wins, honestly: raw parse on container-dense shapes — 1.6–1.7x
+faster on entity documents, 2.5x on wide objects
+([`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md) headline charts) —
+and its per-node-`Arc` copy-on-write is cheaper at micro scale (five
+isolated writes: ~45 KiB / 16 allocations against our ~155 KiB / 64).
+Where the architecture loses: mutation converts nodes into `Arc`'d hash
+maps, so key order — and with it byte-identical serialization — does not
+survive the first write, and neither does arena sharing (the recorded
+eight-chunk merge: 5.20 ms against our 1.98 ms, worse than
+serde_json_bytes' 2.11 ms); parse pre-allocates ~8x-input scratch and its
+bumpalo chunks double, a flat 9x over-allocation at every size; retention
+has no remedy (retaining 1% pins ~300–430x with no `detach`); and the
+unsafe surface is pervasive where ours is one module. We also serialize
+large entity documents faster (verbatim spans: 8.58 ms vs 10.24 ms at
+10 MB). *Choose it to parse and read transient documents at maximum speed;
+choose this crate the moment documents are mutated, merged, shared, or
+retained.*
+
+#### simd-json
+
+The two-stage parser: a SIMD pass finds structural indexes, an iterative
+second stage builds the tape — the reference for this crate's iterative
+parse, and the parked option for closing the parse gap (below). As a
+document model it is disqualified rather than outscored: the tape borrows
+the input (`'input` lifetimes, so no owned handles), unescapes strings
+destructively in place (the verbatim spans we serialize from no longer
+exist after its parse), and its mutable DOM is a per-node boxed tree with
+hash-map objects — never byte-identical. It also carries 3–15x parse
+over-allocation. *Choose it to validate or scan bytes you will drop;
+choose this crate for anything that outlives its input buffer.*
+
+### Design decisions and the roads not taken
+
+#### Whole-arena refcounting — not per-node, not per-chunk
+
+Per-node `Arc`s buy fine-grained liveness at the price of an atomic per
+node on every share and a destructor walk on every drop — the exact costs
+this crate exists to avoid, and visible in sonic-rs's owned mode. The
+middle road, per-chunk counting, was simulated before building
+([ownership-model record](../../../docs/apollo-json-q2-q4-ownership-model.md)):
+under realistically *spread* retention even 16 KiB chunks only cut pinned
+amplification from ~245x to ~119x — still two orders of magnitude — and
+only *clustered* retention (one wide object: 319x → 9x) actually pays,
+while every share would touch one atomic per chunk spanned. `detach()`
+brings retention to ~3.6x regardless, so the bookkeeping never earns its
+place. **Reconsider if** a real workload shows clustered retention where
+callers cannot be made to call `detach()`.
+
+#### A chunked, index-addressed store — not a bump-pointer arena
+
+Indices are half the size of pointers, keep the whole store in safe Rust,
+make the byte cap exact, and make `reset()` — and therefore `ParseBuffers`
+recycling — trivial. The measured consequence is peak ≈ resident
+(0.01–0.05x over-allocation against sonic-rs's flat 9x;
+[`COMPARISON.md`](../apollo-json-benchmarks/COMPARISON.md)). The price is
+bounds checks on hot lookups, folded into the parse gap discussed below.
+
+#### No slot reuse, no free lists
+
+A replaced slot in a *shared* arena is dead only if nothing anywhere
+references it — unknowable without per-node liveness, which was rejected
+above, so sealed arenas never reclaim. Inside a builder the story is
+different: ownership is unique by construction, so a builder-local free
+list is provably sound — it is the designed extension point if long-lived
+builder churn ever becomes a real workload. Until then, dead runs count
+against the arena cap until `seal()` (conservative in the right direction
+for a DoS posture), and `compact()` / `into_self_contained()` is the
+defragmentation path.
+
+#### Builder/sealed split — not `make_mut`-style mutation everywhere
+
+Measured before building
+([ownership-model record](../../../docs/apollo-json-q2-q4-ownership-model.md)):
+on a uniquely owned document the builder costs nothing over `make_mut` —
+same path — but `make_mut` alone has a silent degraded mode where one
+retained clone turns the merge ~3x slower with ~7x the copies, invisible
+at the call site. The builder makes in-place mutation structural, and the
+same shape is what the wasm ABI needs. Nothing pending would change this.
+
+#### Flat insertion-ordered vectors — not hash maps or persistent maps
+
+Key order is load-bearing (byte-identical serialization), which rules out
+hash maps outright; persistent maps (HAMTs) reintroduce per-node refcounts
+and pointer chasing for a workload that is iterate/serialize-heavy and
+mutate-light. The accepted cost is O(width) member lookup. That
+acceptance is now measured, not assumed: a builder-side hashed index was
+implemented and reverted — at the real widths of merge traffic (~16–27
+keys) every variant lost (+5% to +35%) to length-first linear scans,
+because build cost cannot amortize below the parser's 32-key threshold.
+**Reconsider if** real traffic shows much wider objects under repeated
+builder lookups.
+
+#### Lazy raw-span leaves — not eager decoding
+
+Measured before building: raw-span numbers make number-heavy pass-through
+2.2–2.4x faster and only lose when essentially *every* number is read —
+the crossover sits between 10% and 100% access, and router traffic reads a
+handful of fields. Repeated reads of one hot leaf re-pay the parse;
+memoizing a decoded value in the node is a local extension if profiling
+ever shows that pattern.
+
+#### Scalar dispatch loop — not a two-stage structural-index parse (parked)
+
+The honest gap: sonic-rs parses container-dense shapes 1.6–1.7x faster
+(and wide objects 2.5x). Closing it means a simd-json-style structural
+pass — a second architecture-specific unsafe module plus a structural
+index buffer that peak memory must account for. It is parked, not
+rejected: pass-through totals already compete (the serialize side wins
+back what parse loses), the string scanner already took the
+vectorization win where strings dominate, and merge/compose — not parse —
+dominate the router's per-request cost. **Reconsider when** parse-only
+throughput is a measured production bottleneck, or an x86 recording shows
+a wider gap than aarch64's.
+
+#### Safe index addressing — not raw pointers
+
+The bounds-check tax on node and slab lookups is part of the parse gap
+above. It buys: a Miri-clean test suite, fuzzing that exercises logic
+instead of memory safety, and exactly one `unsafe` module (the string
+scanner) to audit. These are load-bearing for a DoS-exposed hot path; raw
+pointers would only be revisited together with the structural-index work.
+
+#### Insert-only scalar copy in merge — not full copy, not full adoption
+
+Full adoption made every merged-in scalar a foreign-table entry plus
+refcount traffic — 18% of the merge request cycle spent in `Arena::drop`.
+Full copying swung too far: replaced slots are often overwritten again by
+the next chunk, and the dead text piled up in the arena (+45% on the
+repeated-subtree fold). Insert-only splits it: scalars that will live
+(new keys, appended elements) are copied, replaced slots and escaped
+strings stay by reference — a ~5% faster merge-serialize-drop cycle and
+8–10% fewer bytes allocated, at the cost of the fold-only benchmark rows
+noted in [`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md).
+
 ## Where things live
 
 The crate is small; each module is one concern. `lib.rs` wires up: arena and
