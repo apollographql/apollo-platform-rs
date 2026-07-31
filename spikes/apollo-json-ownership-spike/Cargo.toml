@@ -2,6 +2,8 @@
 name = "apollo-json-ownership-spike"
 version = "0.0.0"
 edition = "2024"
+# Standalone workspace, so the repository license is spelled out.
+license = "Elastic-2.0"
 publish = false
 description = """
 Spike prototypes and measurements for the apollo-json ownership and
