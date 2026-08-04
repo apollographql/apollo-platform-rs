@@ -555,23 +555,38 @@ pub(crate) fn is_float_literal(raw: &str) -> bool {
     raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
 }
 
-/// Visits a number literal at its natural width: `i64` for negative integer
-/// literals, `u64` for non-negative ones, `f64` otherwise. Integer literals
-/// beyond 64 bits fall back to `f64` (matching `serde_json`).
+/// `serde_json`'s reading of a number literal: `u64` for non-negative
+/// integer literals, `i64` for negative ones, `f64` otherwise. Integer
+/// literals beyond 64 bits fall back to `f64`.
+pub(crate) enum NumberClass {
+    Unsigned(u64),
+    Signed(i64),
+    Float,
+}
+
+pub(crate) fn classify_number(raw: &str) -> NumberClass {
+    if !is_float_literal(raw) {
+        if raw.starts_with('-') {
+            if let Ok(n) = raw.parse::<i64>() {
+                return NumberClass::Signed(n);
+            }
+        } else if let Ok(n) = raw.parse::<u64>() {
+            return NumberClass::Unsigned(n);
+        }
+    }
+    NumberClass::Float
+}
+
+/// Visits a number literal at its natural width, per [`classify_number`].
 pub(super) fn visit_number_literal<'de, V>(raw: &str, visitor: V) -> Result<V::Value, JsonError>
 where
     V: Visitor<'de>,
 {
-    if !is_float_literal(raw) {
-        if raw.starts_with('-') {
-            if let Ok(n) = raw.parse::<i64>() {
-                return visitor.visit_i64(n);
-            }
-        } else if let Ok(n) = raw.parse::<u64>() {
-            return visitor.visit_u64(n);
-        }
+    match classify_number(raw) {
+        NumberClass::Unsigned(n) => visitor.visit_u64(n),
+        NumberClass::Signed(n) => visitor.visit_i64(n),
+        NumberClass::Float => visit_f64_literal(raw, visitor),
     }
-    visit_f64_literal(raw, visitor)
 }
 
 pub(super) fn visit_i128_literal<'de, V>(raw: &str, visitor: V) -> Result<V::Value, JsonError>
@@ -633,16 +648,13 @@ fn number_out_of_range(raw: &str) -> JsonError {
 /// Classifies a number literal for `invalid type` messages, mirroring the
 /// widths [`visit_number_literal`] dispatches at.
 fn number_unexpected(raw: &str) -> Unexpected<'static> {
-    if !is_float_literal(raw) {
-        if raw.starts_with('-') {
-            if let Ok(n) = raw.parse::<i64>() {
-                return Unexpected::Signed(n);
-            }
-        } else if let Ok(n) = raw.parse::<u64>() {
-            return Unexpected::Unsigned(n);
+    match classify_number(raw) {
+        NumberClass::Unsigned(n) => Unexpected::Unsigned(n),
+        NumberClass::Signed(n) => Unexpected::Signed(n),
+        NumberClass::Float => {
+            Unexpected::Float(raw.parse().expect("number literals parse as floats"))
         }
     }
-    Unexpected::Float(raw.parse().expect("number literals parse as floats"))
 }
 
 /// Whether `key` spells exactly one JSON number literal, the precondition for

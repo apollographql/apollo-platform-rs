@@ -11,6 +11,7 @@
 use serde_json_bytes::{ByteString, Map, Value};
 
 use crate::arena::Arena;
+use crate::de::NumberClass;
 use crate::document::{Document, ValueRef};
 use crate::node::{Child, Entry, KeyRef, Node};
 
@@ -136,19 +137,17 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
 
 /// Decodes a validated number literal the way `serde_json` would.
 fn parse_number(raw: &str) -> serde_json::Number {
-    if !raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
-        if raw.starts_with('-') {
-            if let Ok(i) = raw.parse::<i64>() {
-                return i.into();
+    match crate::de::classify_number(raw) {
+        NumberClass::Unsigned(u) => u.into(),
+        NumberClass::Signed(i) => i.into(),
+        NumberClass::Float => {
+            let mut f: f64 = raw.parse().expect("validated number literal");
+            if !f.is_finite() {
+                // The legacy type cannot represent out-of-range literals;
+                // saturate.
+                f = f64::MAX.copysign(f);
             }
-        } else if let Ok(u) = raw.parse::<u64>() {
-            return u.into();
+            serde_json::Number::from_f64(f).expect("finite by construction")
         }
     }
-    let mut f: f64 = raw.parse().expect("validated number literal");
-    if !f.is_finite() {
-        // The legacy type cannot represent out-of-range literals; saturate.
-        f = f64::MAX.copysign(f);
-    }
-    serde_json::Number::from_f64(f).expect("finite by construction")
 }

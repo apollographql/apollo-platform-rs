@@ -164,26 +164,23 @@ impl Serialize for Structural<'_> {
     }
 }
 
-/// Serializes a number literal at `serde_json`'s reading of it: `i64` for
-/// negative integer literals, `u64` for non-negative ones, `f64` otherwise,
-/// with integer literals beyond 64 bits falling back to `f64`.
+/// Serializes a number literal at `serde_json`'s reading of it, per
+/// [`classify_number`](crate::de::classify_number).
 fn serialize_number<S>(raw: &str, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
-    if !crate::de::is_float_literal(raw) {
-        if raw.starts_with('-') {
-            if let Ok(n) = raw.parse::<i64>() {
-                return serializer.serialize_i64(n);
+    use crate::de::NumberClass;
+    match crate::de::classify_number(raw) {
+        NumberClass::Unsigned(n) => serializer.serialize_u64(n),
+        NumberClass::Signed(n) => serializer.serialize_i64(n),
+        NumberClass::Float => {
+            let value: f64 = raw.parse().expect("number literals parse as floats");
+            if value.is_finite() {
+                serializer.serialize_f64(value)
+            } else {
+                Err(S::Error::custom(format_args!("number out of range: {raw}")))
             }
-        } else if let Ok(n) = raw.parse::<u64>() {
-            return serializer.serialize_u64(n);
         }
-    }
-    let value: f64 = raw.parse().expect("number literals parse as floats");
-    if value.is_finite() {
-        serializer.serialize_f64(value)
-    } else {
-        Err(S::Error::custom(format_args!("number out of range: {raw}")))
     }
 }
