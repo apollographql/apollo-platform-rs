@@ -97,6 +97,7 @@ pub(crate) fn parse_prefix(
     let effective_cap = options.max_arena_bytes.min(u32::MAX as usize);
     // Clamp what the lexer can see so a single oversized token cannot push
     // spans past u32; a value that large fails the arena cap anyway.
+    let clamped = input.len() > effective_cap.saturating_add(1);
     let input = &input[..input.len().min(effective_cap.saturating_add(1))];
     let mut parser = Parser {
         lex: Lexer::new(input),
@@ -116,7 +117,19 @@ pub(crate) fn parse_prefix(
     parser.entry_scratch.clear();
     buffers.child_scratch = std::mem::take(&mut parser.child_scratch);
     buffers.entry_scratch = std::mem::take(&mut parser.entry_scratch);
-    let root = root?.as_local().expect("parse only creates local nodes");
+    let root = match root {
+        Ok(root) => root,
+        // An error at the end of the clamped view means the value reached
+        // past the arena cap, not that the (longer) input is malformed:
+        // report the limit, not a phantom truncation.
+        Err(JsonError::Syntax { offset, .. }) if clamped && offset >= input.len() => {
+            return Err(JsonError::ArenaLimitExceeded {
+                limit: options.max_arena_bytes,
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    let root = root.as_local().expect("parse only creates local nodes");
     let consumed = parser.lex.pos();
     let mut arena = parser.arena;
     if arena.bytes() + consumed > effective_cap {
@@ -481,5 +494,66 @@ fn key_raw(input: &[u8], key: KeyRef) -> (&[u8], bool) {
     match key {
         KeyRef::Span { span, escaped } => (span.slice(input), escaped),
         KeyRef::Owned(_) => unreachable!("parse only creates span keys"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A value larger than the arena cap fails as a limit, not as a syntax
+    /// error: the prefix parse clamps how far the lexer can see, and a token
+    /// running into the clamp must not read as truncated input.
+    #[test]
+    fn oversized_prefix_value_reports_the_arena_limit() {
+        let options = ParseOptions::default().with_max_arena_bytes(64);
+        let mut buffers = ParseBuffers::new();
+
+        // A string token spanning the whole clamped view.
+        let input = format!("\"{}\"", "a".repeat(200));
+        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+            .err()
+            .expect("parse must fail");
+        assert!(
+            matches!(error, JsonError::ArenaLimitExceeded { limit: 64 }),
+            "{error}"
+        );
+
+        // A container left open by the clamp.
+        let input = format!("[{}", "1,".repeat(200));
+        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+            .err()
+            .expect("parse must fail");
+        assert!(
+            matches!(error, JsonError::ArenaLimitExceeded { limit: 64 }),
+            "{error}"
+        );
+    }
+
+    /// Genuine syntax errors keep their class and offset even when the input
+    /// extends past the clamp.
+    #[test]
+    fn syntax_errors_before_the_clamp_stay_syntax_errors() {
+        let options = ParseOptions::default().with_max_arena_bytes(64);
+        let mut buffers = ParseBuffers::new();
+        let input = format!("[tru,{}]", "1,".repeat(200));
+        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+            .err()
+            .expect("parse must fail");
+        assert!(
+            matches!(error, JsonError::Syntax { offset: 1, .. }),
+            "{error}"
+        );
+    }
+
+    /// Without clamping, running off the end of the input is still the
+    /// syntax error it always was.
+    #[test]
+    fn truncated_input_within_the_cap_stays_a_syntax_error() {
+        let mut buffers = ParseBuffers::new();
+        let error = parse_prefix(b"\"unterminated", &ParseOptions::default(), &mut buffers)
+            .err()
+            .expect("parse must fail");
+        assert!(matches!(error, JsonError::Syntax { .. }), "{error}");
     }
 }
