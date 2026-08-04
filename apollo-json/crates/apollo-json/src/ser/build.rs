@@ -20,7 +20,8 @@ use crate::slab::SlabRef;
 /// they take their string form. Duplicate keys collapse to first position,
 /// last value, exactly as parsing does. Numbers are written with
 /// `serde_json`'s formatting; 128-bit integers keep their full value as
-/// number literals.
+/// number literals, and non-finite floats become `null`, as `serde_json`
+/// writes them.
 ///
 /// Fields of type [`Value`](crate::Value) or [`Document`] are **adopted by
 /// reference**: the subtree is shared into the output document — one
@@ -32,10 +33,9 @@ use crate::slab::SlabRef;
 /// copies instead — equal content, no sharing, never an error.
 ///
 /// # Errors
-/// [`JsonError::NonFiniteNumber`] for NaN or infinite floats — JSON has no
-/// representation for them — and [`JsonError::Serialization`] for a map key
-/// that is not a string-like type or a custom error from a `Serialize`
-/// implementation.
+/// [`JsonError::NonFiniteNumber`] for a non-finite float used as a map key,
+/// and [`JsonError::Serialization`] for a map key that is not a string-like
+/// type or a custom error from a `Serialize` implementation.
 ///
 /// # Example
 /// ```
@@ -106,9 +106,13 @@ impl Sink {
         self.push_node(Node::OwnedNumber(text))
     }
 
-    fn push_f64(&mut self, value: f64) -> Result<Child, JsonError> {
-        let number = serde_json::Number::from_f64(value).ok_or(JsonError::NonFiniteNumber)?;
-        Ok(self.push_number(&number.to_string()))
+    fn push_f64(&mut self, value: f64) -> Child {
+        // serde_json's serializers write null for NaN and the infinities —
+        // JSON has no representation for them — and to_document matches.
+        match serde_json::Number::from_f64(value) {
+            Some(number) => self.push_number(&number.to_string()),
+            None => self.push_node(Node::Null),
+        }
     }
 
     /// Wraps `content` in a single-member object, the externally tagged
@@ -199,7 +203,7 @@ impl<'a> ser::Serializer for &'a mut Sink {
     }
 
     fn serialize_f64(self, value: f64) -> Result<Child, JsonError> {
-        self.push_f64(value)
+        Ok(self.push_f64(value))
     }
 
     fn serialize_char(self, value: char) -> Result<Child, JsonError> {

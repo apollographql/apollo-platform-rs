@@ -196,8 +196,32 @@ fn to_document_collapses_duplicate_keys_like_parsing() {
 }
 
 #[test]
-fn to_document_rejects_non_finite_floats() {
-    let error = to_document(&f64::NAN).unwrap_err();
+fn to_document_writes_null_for_non_finite_floats() {
+    // serde_json serializes NaN and the infinities as null — JSON has no
+    // representation for them — and to_document matches.
+    assert_eq!(to_document(&f64::NAN).unwrap().to_vec(), b"null");
+    assert_eq!(to_document(&f64::NEG_INFINITY).unwrap().to_vec(), b"null");
+    assert_eq!(
+        to_document(&[1.0f32, f32::INFINITY]).unwrap().to_vec(),
+        b"[1.0,null]"
+    );
+}
+
+#[test]
+fn to_document_rejects_non_finite_float_map_keys() {
+    // A key has no null to fall back to; serde_json errors here too.
+    struct NanKey;
+
+    impl Serialize for NanKey {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let mut map = serializer.serialize_map(Some(1))?;
+            map.serialize_entry(&f64::NAN, &1)?;
+            map.end()
+        }
+    }
+
+    let error = to_document(&NanKey).unwrap_err();
     assert!(matches!(error, JsonError::NonFiniteNumber), "{error}");
 }
 

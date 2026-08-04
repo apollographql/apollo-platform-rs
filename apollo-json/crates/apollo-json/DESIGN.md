@@ -596,7 +596,8 @@ The reverse direction is symmetric. `Document`, `Value`, and `ValueRef`
 implement `serde::Serialize` by walking arena nodes with the same explicit
 nesting budget the deserializer spends, and `to_document` implements a
 serde `Serializer` over the arena primitives: scalars land as owned text
-with `serde_json`'s formatting, containers collect their children and pack
+with `serde_json`'s formatting (non-finite floats as `null`, exactly as
+`serde_json` writes them), containers collect their children and pack
 into slabs when they end (like the parser's scratch stacks), duplicate map
 keys collapse with parse semantics (first position, last value), and
 128-bit integers keep their full value — raw-text storage makes that free.
