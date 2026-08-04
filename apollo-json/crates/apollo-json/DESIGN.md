@@ -520,8 +520,11 @@ that outlives its source — retaining 1% of a document pins 100% of it.
 
 The retention boundary:
 
-- `Document::is_self_contained()` — does this document pin any other
-  document's arena?
+- `Document::is_self_contained()` — is the document's footprint bounded by
+  its own content? `false` when it pins another document's arena, and also
+  when it is rooted at an inner node of its own (a serde capture, or a
+  `Value` adopted as a document root) and so retains more than it can
+  reach.
 - `Document::into_self_contained()` — identity (and allocation-free) when
   already self-contained; otherwise a deep copy into a fresh minimal arena.
   Anything storing documents beyond the request lifecycle — caches,
@@ -557,20 +560,33 @@ representation:
   compositions can stack arbitrarily many arenas, so the deserializer
   spends an explicit budget equal to the default parse depth cap and errors
   with `DepthLimitExceeded` instead of recursing unboundedly.
-- **The capture rule.** Fields typed `Value` or `Document` capture a
-  *shared* subtree: their `Deserialize` impls request a newtype struct with
-  a private marker name (the `serde_json` `RawValue` technique), and the
-  deserializer recognizes the marker and hands `(Arc<Arena>, NodeId)` over
-  through a thread-local slot — serde's data model cannot carry an `Arc` in
-  band. One refcount bump, no rebuild, byte-identical reserialization.
-  `from_slice`/`from_str` parse to a `Document` first so every capture
-  shares that one arena. On any other deserializer the marker goes
-  unrecognized and the impls fail loudly; that includes serde's internal
-  content buffering (`flatten`, untagged enums), the same limitation
-  `RawValue` has.
 - **Errors bridge into `JsonError`.** `serde::de::Error::custom` lands in a
   `Deserialization` variant; type mismatches report expected/found and the
   byte offset for span-backed leaves.
+
+### Capture: why `Value` fields are shares
+
+A field typed `Value` or `Document` captures a *shared* subtree, never a
+rebuilt one. A `Value` is just `(Arc<Arena>, NodeId)`, and the deserializer
+is already standing on the node the field wants — rebuilding it through
+serde's data model would pay an allocation-per-node copy and lose the raw
+literal spellings (`1.50e2` re-reads as an `f64`) that byte-identical
+reserialization depends on. Sharing is one refcount bump and keeps both.
+
+The mechanics: serde's data model cannot carry an `Arc` in band, so the
+`Deserialize` impls request a newtype struct with a private marker name
+(the `serde_json` `RawValue` technique), and the deserializer recognizes
+the marker and hands `(Arc<Arena>, NodeId)` over through a thread-local
+slot. `from_slice`/`from_str` parse to a `Document` first so every capture
+shares that one arena. On any other deserializer the marker goes
+unrecognized and the impls fail loudly; that includes serde's internal
+content buffering (`flatten`, untagged enums), the same limitation
+`RawValue` has.
+
+A capture is a share, so it pins its source arena like any other share —
+the [Retention](#retention) boundary applies. A `Document` captured this
+way is rooted at an inner node of its arena and reports
+`is_self_contained() == false`, so `into_self_contained()` severs it.
 
 ## Typed serialization
 
@@ -800,5 +816,5 @@ the serializers (buffered, streaming), the typed serde deserializer,
 detach/compact, legacy conversion, text escaping, errors, and parse
 options. Tests are integration-style under
 `tests/` (round-trip, sharing, mutation, cursor, limits, memory,
-concurrency, and proptest-based sharing-algebra properties), with fuzz
-targets under `fuzz/`.
+concurrency, proptest-based sharing-algebra properties, and differential
+serde suites against serde_json), with fuzz targets under `fuzz/`.

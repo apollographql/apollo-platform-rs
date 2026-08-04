@@ -47,6 +47,24 @@
 //! # Ok::<(), apollo_json::JsonError>(())
 //! ```
 //!
+//! Typed access is plain serde, and a field typed [`Value`] captures its
+//! subtree by reference — raw literals survive untouched:
+//! ```
+//! use apollo_json::Value;
+//! use serde::Deserialize;
+//!
+//! #[derive(Deserialize)]
+//! struct Event {
+//!     id: u64,
+//!     payload: Value,
+//! }
+//!
+//! let event: Event = apollo_json::from_str(r#"{"id":7,"payload":{"price":1.50}}"#)?;
+//! assert_eq!(event.id, 7);
+//! assert_eq!(event.payload.to_vec(), br#"{"price":1.50}"#);
+//! # Ok::<(), apollo_json::JsonError>(())
+//! ```
+//!
 //! Sharing pins whole arenas: retaining one handle keeps everything parsed
 //! alongside it resident. The retention boundary is
 //! [`Document::into_self_contained`] — free for documents that already own
