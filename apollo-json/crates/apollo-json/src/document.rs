@@ -242,6 +242,74 @@ impl Value {
         }
     }
 
+    /// The JSON type of the value. Shorthand for `self.value().kind()`.
+    pub fn kind(&self) -> JsonKind {
+        self.value().kind()
+    }
+
+    /// Whether the value is `null`. Shorthand for `self.value().is_null()`.
+    pub fn is_null(&self) -> bool {
+        self.value().is_null()
+    }
+
+    /// The boolean value. Shorthand for `self.value().as_bool()`.
+    pub fn as_bool(&self) -> Option<bool> {
+        self.value().as_bool()
+    }
+
+    /// The string value. Shorthand for `self.value().as_str()`.
+    pub fn as_str(&self) -> Option<Cow<'_, str>> {
+        self.value().as_str()
+    }
+
+    /// The number's literal text. Shorthand for `self.value().raw_number()`.
+    pub fn raw_number(&self) -> Option<&str> {
+        self.value().raw_number()
+    }
+
+    /// The number as `f64`. Shorthand for `self.value().as_f64()`.
+    pub fn as_f64(&self) -> Option<f64> {
+        self.value().as_f64()
+    }
+
+    /// The number as `i64`. Shorthand for `self.value().as_i64()`.
+    pub fn as_i64(&self) -> Option<i64> {
+        self.value().as_i64()
+    }
+
+    /// The number as `u64`. Shorthand for `self.value().as_u64()`.
+    pub fn as_u64(&self) -> Option<u64> {
+        self.value().as_u64()
+    }
+
+    /// Number of elements or members. Shorthand for `self.value().len()`.
+    pub fn len(&self) -> Option<usize> {
+        self.value().len()
+    }
+
+    /// Whether the container is empty. Shorthand for `self.value().is_empty()`.
+    pub fn is_empty(&self) -> Option<bool> {
+        self.value().is_empty()
+    }
+
+    /// Iterates array elements as owned handles. Empty for non-arrays.
+    pub fn array_iter(&self) -> impl Iterator<Item = Value> + '_ {
+        let len = self.value().len().unwrap_or(0);
+        (0..len).filter_map(move |i| self.index(i))
+    }
+
+    /// Iterates object members as owned `(key, value)` pairs, in insertion
+    /// order. Empty for non-objects.
+    pub fn object_iter(&self) -> impl Iterator<Item = (String, Value)> + '_ {
+        let len = self.value().len().unwrap_or(0);
+        (0..len).filter_map(move |i| {
+            let (key, _) = self.value().member_at(i)?;
+            let key = key.into_owned();
+            let value = self.get(&key)?;
+            Some((key, value))
+        })
+    }
+
     /// Looks up an object member, returning an owned handle.
     pub fn get(&self, key: &str) -> Option<Value> {
         let Node::Object(slab) = self.arena.node(self.node) else {
