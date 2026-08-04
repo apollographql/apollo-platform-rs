@@ -152,10 +152,7 @@ impl<'de> StreamDeserializer<'de> {
                 self.ascend();
                 Ok(value)
             }
-            b',' => Err(de::Error::invalid_length(
-                count,
-                &"fewer elements in array",
-            )),
+            b',' => Err(de::Error::invalid_length(count, &"fewer elements in array")),
             _ => Err(self.lex.syntax_before("expected ',' or ']'")),
         }
     }

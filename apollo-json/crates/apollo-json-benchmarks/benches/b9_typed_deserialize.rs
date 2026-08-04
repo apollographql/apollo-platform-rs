@@ -96,17 +96,14 @@ fn register<V: DeserializeOwned>(
 /// The apollo-json recycling entry point. The `reviews` capture keeps each
 /// response's arena alive past the call, so the arena itself cannot be
 /// reclaimed — this row measures what buffer reuse still buys under capture.
-fn register_buffered(
-    group: &mut BenchmarkGroup<'_, WallTime>,
-    id: &str,
-    size: Size,
-    input: &[u8],
-) {
+fn register_buffered(group: &mut BenchmarkGroup<'_, WallTime>, id: &str, size: Size, input: &[u8]) {
     support::tune(group, size);
     group.throughput(Throughput::Bytes(input.len() as u64));
     let options = apollo_json::ParseOptions::default();
     let mut buffers = apollo_json::ParseBuffers::new();
-    let deserialize = move |input: &[u8], buffers: &mut apollo_json::ParseBuffers| -> Response<apollo_json::Value> {
+    let deserialize = move |input: &[u8],
+                            buffers: &mut apollo_json::ParseBuffers|
+          -> Response<apollo_json::Value> {
         apollo_json::from_slice_with_buffers(input, &options, buffers)
             .expect("fixture deserializes")
     };

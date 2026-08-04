@@ -392,9 +392,7 @@ impl<'a> ValueRef<'a> {
     /// The number's literal text, exactly as it appeared in the input.
     pub fn raw_number(&self) -> Option<&'a str> {
         match self.node() {
-            Node::Number(span) => Some(crate::text::validated_utf8(
-                span.slice(self.arena.input()),
-            )),
+            Node::Number(span) => Some(crate::text::validated_utf8(span.slice(self.arena.input()))),
             Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
             _ => None,
         }
