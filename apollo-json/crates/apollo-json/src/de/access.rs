@@ -308,6 +308,10 @@ impl<'de> de::VariantAccess<'de> for VariantAccess<'de> {
         match self.value {
             Some(value) => match value.node() {
                 Node::Object(slab) => value.visit_object_node(slab, visitor),
+                // serde_json also accepts array content for a struct variant
+                // (fields taken in declaration order), same as a top-level
+                // struct.
+                Node::Array(slab) => value.visit_array_node(slab, visitor),
                 _ => Err(value.invalid_type(&"struct variant")),
             },
             None => Err(de::Error::invalid_type(
