@@ -49,6 +49,11 @@ pub(crate) struct Arena {
     /// Bytes retained outside the slab stores (input, node chunks, foreign
     /// table), maintained incrementally for the size cap.
     base_bytes: usize,
+    /// The node this arena was built to represent, recorded when the owning
+    /// document is finalized. A document rooted anywhere else is a subtree
+    /// view that retains more than it can reach (see
+    /// `Document::is_self_contained`).
+    root: NodeId,
 }
 
 impl Arena {
@@ -68,7 +73,19 @@ impl Arena {
             text: Slabs::new(),
             foreign: Vec::new(),
             base_bytes,
+            root: 0,
         }
+    }
+
+    /// Records the node the arena represents; set once when the owning
+    /// document is finalized.
+    pub(crate) fn set_root(&mut self, root: NodeId) {
+        self.root = root;
+    }
+
+    /// The node the arena was built to represent.
+    pub(crate) fn root(&self) -> NodeId {
+        self.root
     }
 
     pub(crate) fn input(&self) -> &[u8] {
@@ -108,6 +125,7 @@ impl Arena {
         self.foreign.clear();
         self.base_bytes =
             self.chunks.iter().map(Vec::capacity).sum::<usize>() * mem::size_of::<Node>();
+        self.root = 0;
     }
 
     pub(crate) fn node(&self, id: NodeId) -> Node {

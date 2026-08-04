@@ -7,8 +7,6 @@
 //! children accumulate in one scratch stack that flushes into arena slabs as
 //! containers complete.
 
-use std::sync::Arc;
-
 use crate::arena::Arena;
 use crate::document::{Document, ValueRef};
 use crate::node::{Child, Entry, KeyRef, Node, Span};
@@ -101,10 +99,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
         .and_then(Child::as_local)
         .expect("detach copies exactly one root node");
     arena.set_input(bytes::Bytes::from(input));
-    Document {
-        arena: Arc::new(arena),
-        root,
-    }
+    Document::rooted(arena, root)
 }
 
 fn copy_span(input: &mut Vec<u8>, bytes: &[u8]) -> Span {

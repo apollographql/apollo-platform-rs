@@ -8,8 +8,6 @@
 //! legacy type simply cannot represent either. Converting back formats
 //! numbers the way `serde_json` prints them.
 
-use std::sync::Arc;
-
 use serde_json_bytes::{ByteString, Map, Value};
 
 use crate::arena::Arena;
@@ -133,10 +131,7 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
         .pop()
         .and_then(Child::as_local)
         .expect("conversion produces exactly one root node");
-    Document {
-        arena: Arc::new(arena),
-        root,
-    }
+    Document::rooted(arena, root)
 }
 
 /// Decodes a validated number literal the way `serde_json` would.

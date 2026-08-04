@@ -78,10 +78,7 @@ struct Sink {
 impl Sink {
     fn into_document(self, root: Child) -> Document {
         match root.as_local() {
-            Some(id) => Document {
-                arena: Arc::new(self.arena),
-                root: id,
-            },
+            Some(id) => Document::rooted(self.arena, id),
             // The root itself was adopted: the document is the adopted one.
             None => {
                 let fref = self

@@ -25,6 +25,18 @@ pub struct Document {
 }
 
 impl Document {
+    /// Finalizes a freshly built arena into a document, recording `root` as
+    /// the arena's canonical root so subtree-rooted views of it (serde
+    /// captures, adopted fragments) can be told apart from the document
+    /// itself.
+    pub(crate) fn rooted(mut arena: Arena, root: NodeId) -> Self {
+        arena.set_root(root);
+        Document {
+            arena: Arc::new(arena),
+            root,
+        }
+    }
+
     /// Parses a document with default [`ParseOptions`].
     ///
     /// # Errors
@@ -41,10 +53,7 @@ impl Document {
     /// configured depth or arena-size limits.
     pub fn parse_with_options(input: Vec<u8>, options: &ParseOptions) -> Result<Self, JsonError> {
         let parsed = crate::parse::parse(input, options)?;
-        Ok(Document {
-            arena: Arc::new(parsed.arena),
-            root: parsed.root,
-        })
+        Ok(Document::rooted(parsed.arena, parsed.root))
     }
 
     /// Parses a document, reusing storage recycled into `buffers`; see
@@ -59,10 +68,7 @@ impl Document {
         buffers: &mut crate::ParseBuffers,
     ) -> Result<Self, JsonError> {
         let parsed = crate::parse::parse_with(input, options, buffers)?;
-        Ok(Document {
-            arena: Arc::new(parsed.arena),
-            root: parsed.root,
-        })
+        Ok(Document::rooted(parsed.arena, parsed.root))
     }
 
     /// Reclaims the document's storage into `buffers` for the next
@@ -87,10 +93,7 @@ impl Document {
     pub fn null() -> Self {
         let mut arena = Arena::new(bytes::Bytes::new(), 1);
         let root = arena.push_node(Node::Null);
-        Document {
-            arena: Arc::new(arena),
-            root,
-        }
+        Document::rooted(arena, root)
     }
 
     /// Opens the document for mutation; sugar for
@@ -162,10 +165,13 @@ impl Document {
         Chunks::new(self.arena, self.root, target_chunk_size)
     }
 
-    /// Whether the document owns everything it references: `true` when it
-    /// pins no other document's arena.
+    /// Whether the document's memory footprint is bounded by its own
+    /// content: `true` when it pins neither another document's arena nor
+    /// unreachable parts of its own — a subtree captured out of a larger
+    /// document (through serde, or by adopting a [`Value`] as a document
+    /// root) keeps the whole source arena resident until severed.
     pub fn is_self_contained(&self) -> bool {
-        !self.arena.has_foreign()
+        !self.arena.has_foreign() && self.root == self.arena.root()
     }
 
     /// The retention boundary: returns the document unchanged — and

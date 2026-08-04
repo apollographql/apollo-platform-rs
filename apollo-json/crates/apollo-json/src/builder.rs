@@ -212,10 +212,7 @@ impl DocumentBuilder {
             self.arena.set_node(id, Node::Object(slab));
         }
         match self.root.as_local() {
-            Some(id) => Document {
-                arena: Arc::new(self.arena),
-                root: id,
-            },
+            Some(id) => Document::rooted(self.arena, id),
             // Never mutated: the sealed document is the adopted one.
             None => {
                 let fref = self
