@@ -1,10 +1,13 @@
-//! Capture of shared subtrees into [`Value`] and [`Document`] fields.
+//! Capture of subtrees into [`Value`] and [`Document`] fields.
 //!
 //! The `Deserialize` impls below request `deserialize_newtype_struct` with
-//! the private marker name from [`crate::handoff`]; the crate's deserializer
-//! recognizes it and stashes the `(Arc<Arena>, NodeId)` pair in the hand-off
-//! slot, and the visitor takes it back out. The subtree is shared, never
-//! rebuilt: one refcount bump, and reserialization stays byte-identical.
+//! the private marker name from [`crate::handoff`]; the crate's
+//! deserializers recognize it and stash an `(Arc<Arena>, NodeId)` pair in
+//! the hand-off slot, and the visitor takes it back out. The document path
+//! hands over a share of the source arena (one refcount bump); the
+//! streaming path hands over a dedicated arena holding just the subtree's
+//! bytes. Either way the subtree is never rebuilt through serde's data
+//! model, so reserialization stays byte-identical.
 //!
 //! On any other `Deserializer` the marker goes unrecognized, the slot stays
 //! empty, and deserialization fails — including serde's internal buffering,
@@ -57,10 +60,13 @@ impl<'de> Visitor<'de> for CaptureVisitor {
 }
 
 impl<'de> de::Deserialize<'de> for Value {
-    /// Captures the value's subtree by reference when driven by this crate's
-    /// deserializers ([`from_document`](crate::from_document) and friends):
-    /// the handle shares the source arena — one refcount bump, no copy — and
-    /// reserializes byte-identically. Fails on any other deserializer,
+    /// Captures the value's subtree when driven by this crate's
+    /// deserializers: [`from_document`](crate::from_document) and
+    /// [`from_value`](crate::from_value) share the source arena — one
+    /// refcount bump, no copy — while [`from_slice`](crate::from_slice) and
+    /// [`from_str`](crate::from_str) give the handle its own arena holding
+    /// just the subtree's bytes. Both reserialize byte-identically. Fails
+    /// on any other deserializer,
     /// including serde's internal buffering: `flatten`, untagged and
     /// internally tagged enums, and adjacently tagged enums whenever the
     /// content member precedes the tag in the input (so those captures

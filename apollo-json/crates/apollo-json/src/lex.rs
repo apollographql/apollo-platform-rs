@@ -40,6 +40,10 @@ impl<'a> Lexer<'a> {
         self.input
     }
 
+    pub(crate) fn pos(&self) -> usize {
+        self.pos
+    }
+
     pub(crate) fn at_end(&self) -> bool {
         self.pos == self.input.len()
     }

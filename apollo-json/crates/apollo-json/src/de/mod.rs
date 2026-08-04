@@ -2,6 +2,7 @@
 
 mod access;
 mod capture;
+mod stream;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -33,11 +34,10 @@ use crate::slab::SlabRef;
 /// a complete JSON number literal, or exactly `true`/`false`).
 ///
 /// Duplicate object keys never reach the deserializer: parsing collapses
-/// them to first position, last value, so [`from_slice`]/[`from_str`] read
-/// `{"a":1,"a":2}` as `{"a":2}` where `serde_json`'s streaming deserializer
-/// reports a duplicate field. Input that must be screened with
-/// `serde_json`'s duplicate handling has to be validated by `serde_json`
-/// itself.
+/// them to first position, last value, so a document reads `{"a":1,"a":2}`
+/// as `{"a":2}`. [`from_slice`] and [`from_str`] deserialize from the byte
+/// stream instead, see both entries, and reject duplicate struct fields
+/// exactly as `serde_json` does.
 ///
 /// Documents nested deeper than the default parse depth limit (128 levels,
 /// reachable only by composing documents with
@@ -65,42 +65,62 @@ where
     T::deserialize(ValueDeserializer::new(&value.arena, value.node))
 }
 
-/// Parses JSON bytes and deserializes a `T` from the resulting document; see
-/// [`from_document`] for the data-model semantics.
+/// Deserializes a `T` from JSON bytes in a single pass, without building a
+/// document; see [`from_document`] for the shared data-model semantics
+/// (numbers, map keys, borrowing).
+///
+/// Because the stream sees every object entry, duplicate struct fields are
+/// rejected exactly as `serde_json` rejects them — unlike [`from_document`],
+/// where parsing has already collapsed duplicates to first position, last
+/// value. Nesting beyond the default parse depth limit (128 levels) fails
+/// with [`JsonError::DepthLimitExceeded`], which also bounds the stack the
+/// deserializer can use.
+///
+/// A field typed [`Value`] or [`Document`] captures its subtree by
+/// delimiting it in the stream and parsing just those bytes into a dedicated
+/// arena: the capture owns a copy of only that slice of the input, and
+/// pinning it retains nothing else.
 ///
 /// # Errors
 /// Returns [`JsonError`] when the input is not valid JSON, exceeds the
-/// default parse limits, or does not match `T`'s shape.
+/// depth limit, or does not match `T`'s shape.
 pub fn from_slice<T>(input: &[u8]) -> Result<T, JsonError>
 where
     T: de::DeserializeOwned,
 {
-    let document = Document::parse(input.to_vec())?;
-    from_document(&document)
+    // Validate UTF-8 once for the whole input, as parsing does: quotes are
+    // ASCII, so every string the lexer hands out is then trusted UTF-8.
+    crate::lex::validate_utf8(input)?;
+    stream::deserialize_trusted(input)
 }
 
-/// Parses a JSON string and deserializes a `T` from the resulting document;
-/// see [`from_document`] for the data-model semantics.
+/// Deserializes a `T` from a JSON string in a single pass; see
+/// [`from_slice`] for the streaming semantics and [`from_document`] for the
+/// shared data model.
 ///
 /// # Errors
 /// Returns [`JsonError`] when the input is not valid JSON, exceeds the
-/// default parse limits, or does not match `T`'s shape.
+/// depth limit, or does not match `T`'s shape.
 pub fn from_str<T>(input: &str) -> Result<T, JsonError>
 where
     T: de::DeserializeOwned,
 {
-    from_slice(input.as_bytes())
+    stream::deserialize_trusted(input.as_bytes())
 }
 
-/// Deserializes a `T` from JSON bytes, reusing storage recycled into
-/// `buffers`; see [`from_document`] for the data-model semantics.
+/// Parses JSON bytes into a document, deserializes a `T` from it, and
+/// reclaims the document's storage into `buffers`; see [`from_document`]
+/// for the data-model semantics — including its duplicate-key collapse,
+/// which this document-based entry point keeps where [`from_slice`]
+/// rejects duplicates.
 ///
-/// This is [`from_slice`] for a deserialize-and-drop loop (one call per
+/// This is the deserialize-and-drop loop's document path (one call per
 /// request): the parse draws its arena and scratch storage from `buffers`,
 /// and once `T` is built the storage is reclaimed for the next call. Keep
 /// one `ParseBuffers` per loop and steady state stays nearly
 /// allocation-free, exactly like [`Document::parse_with_buffers`] followed
-/// by [`Document::recycle`].
+/// by [`Document::recycle`]. Prefer [`from_slice`] unless the loop also
+/// needs the document itself.
 ///
 /// When `T` captures part of the document — a [`Value`] or [`Document`]
 /// field — the captured subtree keeps the arena alive, so the arena cannot
@@ -709,7 +729,7 @@ fn number_out_of_range(raw: &str) -> JsonError {
 
 /// Classifies a number literal for `invalid type` messages, mirroring the
 /// widths [`visit_number_literal`] dispatches at.
-fn number_unexpected(raw: &str) -> Unexpected<'static> {
+pub(super) fn number_unexpected(raw: &str) -> Unexpected<'static> {
     match classify_number(raw) {
         NumberClass::Unsigned(n) => Unexpected::Unsigned(n),
         NumberClass::Signed(n) => Unexpected::Signed(n),

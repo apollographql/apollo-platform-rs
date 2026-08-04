@@ -251,26 +251,67 @@ fn from_value_deserializes_a_subtree_handle() {
 }
 
 #[test]
-fn from_slice_and_from_str_parse_then_deserialize() {
+fn from_slice_and_from_str_stream_without_a_document() {
     assert_eq!(from_slice::<Vec<u8>>(b"[1,2,3]").unwrap(), vec![1, 2, 3]);
     let error = from_str::<Vec<u8>>("[1,").unwrap_err();
     assert!(matches!(error, JsonError::Syntax { .. }), "{error}");
+    // Invalid UTF-8 fails up front with the offending offset.
+    let error = from_slice::<String>(b"\"a\xFF\"").unwrap_err();
+    assert!(
+        matches!(error, JsonError::Syntax { offset: 2, .. }),
+        "{error}"
+    );
 }
 
 #[test]
-fn duplicate_keys_deserialize_to_the_collapsed_object() {
-    // Parsing collapses duplicate keys (first position, last value) before
-    // the deserializer runs, so a duplicated field deserializes to its last
-    // value — where serde_json's streaming deserializer, which sees both
-    // entries, rejects it.
-    #[derive(Deserialize)]
+fn duplicate_keys_error_when_streaming_and_collapse_in_documents() {
+    #[derive(Deserialize, Debug)]
     struct S {
         a: i32,
     }
 
-    let s: S = from_str(r#"{"a":1,"a":2}"#).unwrap();
-    assert_eq!(s.a, 2);
+    // The streaming entry points see both entries and reject the duplicate
+    // field exactly as serde_json does.
+    let error = from_str::<S>(r#"{"a":1,"a":2}"#).unwrap_err();
+    assert!(error.to_string().contains("duplicate field `a`"), "{error}");
     assert!(serde_json::from_str::<S>(r#"{"a":1,"a":2}"#).is_err());
+
+    // Parsing collapses duplicates (first position, last value) before the
+    // document deserializer runs, so the same input reads as `{"a":2}`.
+    let s: S = from_document(&parse(r#"{"a":1,"a":2}"#)).unwrap();
+    assert_eq!(s.a, 2);
+}
+
+#[test]
+fn streaming_inputs_past_the_depth_cap_error() {
+    let deep = "[".repeat(200) + &"]".repeat(200);
+    let error = from_str::<serde_json::Value>(&deep).unwrap_err();
+    assert!(
+        matches!(error, JsonError::DepthLimitExceeded { .. }),
+        "{error}"
+    );
+
+    // Skipped values spend the same budget instead of scanning unboundedly.
+    #[derive(Deserialize, Debug)]
+    struct Empty {}
+    let error = from_str::<Empty>(&format!(r#"{{"skipped":{deep}}}"#)).unwrap_err();
+    assert!(
+        matches!(error, JsonError::DepthLimitExceeded { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn ignored_values_are_still_validated() {
+    #[derive(Deserialize, Debug)]
+    struct Only {
+        id: u64,
+    }
+
+    let error = from_str::<Only>(r#"{"junk":{"a":tru},"id":1}"#).unwrap_err();
+    assert!(matches!(error, JsonError::Syntax { .. }), "{error}");
+    let ok: Only = from_str(r#"{"junk":{"a":[true,"x\n",1e3]},"id":1}"#).unwrap();
+    assert_eq!(ok.id, 1);
 }
 
 #[test]
@@ -359,15 +400,23 @@ fn document_fields_capture_the_shared_subtree() {
 }
 
 #[test]
-fn captures_keep_the_arena_alive_after_the_document_drops() {
+fn streaming_captures_own_only_their_subtree_bytes() {
     #[derive(Deserialize)]
     struct Envelope {
         payload: Value,
+        detail: Document,
     }
 
-    // from_str parses to a temporary document; the capture must own it.
-    let envelope: Envelope = from_str(r#"{"payload":[1,"two"]}"#).unwrap();
+    let envelope: Envelope =
+        from_str(r#"{"id":7,"payload":[1,"two"],"detail":{"n":1.50e2},"tail":"x"}"#).unwrap();
+
+    // Byte-identical reserialization, raw literal spellings intact.
     assert_eq!(envelope.payload.to_vec(), br#"[1,"two"]"#);
+    assert_eq!(envelope.detail.to_vec(), br#"{"n":1.50e2}"#);
+    // Each capture's arena holds a copy of just the delimited bytes, so
+    // pinning a capture retains nothing beyond its own subtree.
+    assert_eq!(envelope.payload.arena.input(), br#"[1,"two"]"#);
+    assert!(envelope.detail.is_self_contained());
 }
 
 #[test]

@@ -114,11 +114,16 @@ impl<'de> de::MapAccess<'de> for MapAccess<'de> {
 
 /// Deserializer for one object key. Keys are strings; numeric and bool
 /// target types coerce from the string form with `serde_json`'s rules.
-struct MapKeyDeserializer<'de> {
+/// Shared by the document and streaming paths.
+pub(super) struct MapKeyDeserializer<'de> {
     key: Cow<'de, str>,
 }
 
 impl<'de> MapKeyDeserializer<'de> {
+    pub(super) fn new(key: Cow<'de, str>) -> Self {
+        MapKeyDeserializer { key }
+    }
+
     fn visit_key<V>(self, visitor: V) -> Result<V::Value, JsonError>
     where
         V: Visitor<'de>,
