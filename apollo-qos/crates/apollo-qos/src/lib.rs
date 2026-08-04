@@ -93,6 +93,7 @@ use apollo_configuration::configuration;
 
 pub mod body_read_timeout;
 pub mod body_size;
+pub mod circuit_breaker;
 pub mod concurrency_limit;
 mod error;
 mod metrics;

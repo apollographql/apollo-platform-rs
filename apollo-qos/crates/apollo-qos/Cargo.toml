@@ -31,6 +31,7 @@ client-ip = { version = "0.2.0", optional = true }
 apollo-errors = { workspace = true, features = ["tower"] }
 apollo-opentelemetry-test = { workspace = true }
 client-ip = "0.2.0"
+indoc = "2"
 futures = { workspace = true }
 http-body-util = { workspace = true }
 serde = { workspace = true }
