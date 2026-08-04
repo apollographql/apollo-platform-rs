@@ -76,6 +76,7 @@ dependencies = [
  "apollo-errors",
  "bytes",
  "memchr",
+ "serde",
  "serde_json",
  "serde_json_bytes",
  "simdutf8",
