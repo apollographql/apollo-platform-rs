@@ -290,13 +290,40 @@ fn streaming_inputs_past_the_depth_cap_error() {
         matches!(error, JsonError::DepthLimitExceeded { .. }),
         "{error}"
     );
+}
 
-    // Skipped values spend the same budget instead of scanning unboundedly.
+/// Pins the two documented margins where the depth budget diverges from
+/// serde_json: this crate deserializes exactly 128 nested containers where
+/// serde_json's recursion limit stops at 127, and it budgets ignored
+/// content that serde_json skips without any depth bound.
+#[test]
+fn depth_cap_margins_diverge_from_serde_json() {
+    let nested = |depth: usize| "[".repeat(depth) + &"]".repeat(depth);
+
+    // At the cap: both typed paths accept, serde_json rejects.
+    let at_cap = nested(128);
+    from_str::<serde_json::Value>(&at_cap).expect("128 levels are within the budget");
+    from_document::<serde_json::Value>(&parse(&at_cap)).expect("128 levels are within the budget");
+    serde_json::from_str::<serde_json::Value>(&at_cap)
+        .expect_err("serde_json's recursion limit stops at 127");
+
+    // One past the cap: rejected on this side too.
+    let error = from_str::<serde_json::Value>(&nested(129)).unwrap_err();
+    assert!(
+        matches!(error, JsonError::DepthLimitExceeded { limit: 128 }),
+        "{error}"
+    );
+
+    // Deep ignored content: serde_json skips it unboundedly, this crate
+    // spends the same budget it would deserializing it.
     #[derive(Deserialize, Debug)]
     struct Empty {}
-    let error = from_str::<Empty>(&format!(r#"{{"skipped":{deep}}}"#)).unwrap_err();
+    let deep_ignored = format!(r#"{{"skipped":{}}}"#, nested(200));
+    serde_json::from_str::<Empty>(&deep_ignored)
+        .expect("serde_json does not depth-limit ignored content");
+    let error = from_str::<Empty>(&deep_ignored).unwrap_err();
     assert!(
-        matches!(error, JsonError::DepthLimitExceeded { .. }),
+        matches!(error, JsonError::DepthLimitExceeded { limit: 128 }),
         "{error}"
     );
 }
