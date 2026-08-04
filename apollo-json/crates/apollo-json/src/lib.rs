@@ -81,6 +81,7 @@ mod detach;
 mod document;
 mod error;
 mod handoff;
+mod lex;
 mod node;
 mod options;
 mod parse;
