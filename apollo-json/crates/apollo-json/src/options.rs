@@ -1,3 +1,6 @@
+/// Default container nesting limit.
+pub(crate) const DEFAULT_MAX_DEPTH: usize = 128;
+
 /// Resource limits applied while parsing.
 ///
 /// Both limits turn adversarial inputs into hard parse errors instead of
@@ -13,7 +16,7 @@ impl Default for ParseOptions {
     fn default() -> Self {
         ParseOptions {
             max_arena_bytes: 256 * 1024 * 1024,
-            max_depth: 128,
+            max_depth: DEFAULT_MAX_DEPTH,
         }
     }
 }
