@@ -14,6 +14,10 @@
 //! explicit stacks, and parsing enforces configurable depth and arena-size
 //! limits ([`ParseOptions`]).
 //!
+//! Typed extraction goes through serde: [`from_document`], [`from_value`],
+//! [`from_slice`], and [`from_str`] deserialize any `T: serde::Deserialize`
+//! straight off the parsed nodes, borrowing escape-free strings zero-copy.
+//!
 //! # Example
 //! ```
 //! use apollo_json::{Document, DocumentBuilder};
@@ -49,6 +53,7 @@ mod arena;
 mod builder;
 mod convert;
 mod cursor;
+mod de;
 mod detach;
 mod document;
 mod error;
@@ -63,6 +68,7 @@ mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use cursor::ValueMut;
+pub use de::{from_document, from_slice, from_str, from_value};
 pub use document::{Document, JsonKind, Value, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;

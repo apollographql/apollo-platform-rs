@@ -299,6 +299,19 @@ impl Drop for Arena {
     }
 }
 
+/// Resolves a child slot to the owning arena's shared handle and node,
+/// borrowing through the foreign table — no refcount traffic. The borrowed
+/// `Arc` can be cloned when an owned handle to the subtree is needed.
+pub(crate) fn resolve_shared(arena: &Arc<Arena>, child: Child) -> (&Arc<Arena>, NodeId) {
+    match child.as_local() {
+        Some(id) => (arena, id),
+        None => {
+            let fref = arena.foreign_ref(child.as_foreign().expect("child is foreign"));
+            (&fref.arena, fref.node)
+        }
+    }
+}
+
 /// Resolves a child slot to a borrowed view of the owning arena and node.
 /// Foreign children borrow through the arena's reference table, so the result
 /// lives as long as the starting arena borrow.
