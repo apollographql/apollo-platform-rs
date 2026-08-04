@@ -25,6 +25,7 @@ sonic-rs = "0.5"
 
 [dev-dependencies]
 criterion = "0.8"
+serde = { workspace = true }
 
 [[bench]]
 name = "b1_pass_through"
@@ -60,4 +61,8 @@ harness = false
 
 [[bench]]
 name = "b8_cursor_writes"
+harness = false
+
+[[bench]]
+name = "b9_typed_deserialize"
 harness = false
