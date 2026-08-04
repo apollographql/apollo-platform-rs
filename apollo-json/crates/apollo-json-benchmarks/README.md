@@ -33,6 +33,7 @@ The harness measures five stacks:
 | `b6_cache_compose` | one cache-composition request: fragments pulled from a long-lived cache of parsed documents, composed into a fresh output, five field writes, serialize — `entity_fragments` and `list_fragments` granularities; the memory side is in `MEMORY.md` |
 | `b7_serialize_forms` | apollo-json serialization forms on a parsed document: `to_vec`, `to_bytes`, `write_to`, and 16 KiB chunk streaming (no baseline equivalents) |
 | `b8_cursor_writes` | apollo-json cursor writes vs root-path writes: five field writes into one entity of a shared document |
+| `b9_typed_deserialize` | typed serde deserialization of entity responses into a derive struct with one raw `reviews` field — plain `serde_json`, `serde_json_bytes`, and apollo-json's streaming (`from_slice`) and buffered (`from_slice_with_buffers`) paths, entity-heavy across all sizes |
 
 Bench IDs follow `<benchmark>/<variant>/<baseline>/<shape>/<size>`.
 
@@ -226,6 +227,7 @@ machine):
 - **x86-64 (SSE2) string-scanner parity** — the portable fallback is what
   x86 currently runs — plus recording the benchmark matrix on an x86 host;
 - **full five-stack matrix re-record**: `RESULTS.md` and `MEMORY.md` record
-  the four-stack run; the plain `serde_json` column is captured for
-  representative rows in `COMPARISON.md` (a full clean re-run takes hours
-  on a workstation).
+  the four-stack run (B9's serde-derive rows are the exception and include
+  plain `serde_json`); otherwise the plain `serde_json` column is captured
+  for representative rows in `COMPARISON.md` (a full clean re-run takes
+  hours on a workstation).

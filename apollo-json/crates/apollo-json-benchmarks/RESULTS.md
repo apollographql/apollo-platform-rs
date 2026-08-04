@@ -16,6 +16,10 @@ string content with NEON on aarch64 (portable fallback elsewhere); the rest
 of its parser is scalar Rust. `b1_split` separates the parse and serialize
 sides. B2 measures each stack's native fold of all eight chunks into one
 document. B5 reports memory rather than time and is recorded in `MEMORY.md`.
+B9 (recorded 2026-08-04, same host and toolchain) compares the serde-derive
+stacks — plain `serde_json` 1.0.149, `serde_json_bytes`, and apollo-json's
+streaming and buffered entry points — so its rows include a `serde_json`
+column the rest of the matrix does not.
 
 Recorded before merge started copying inserted scalars (2026-07-30): the
 `b2_merge/overlapping_entities/apollo_json` rows measure ~15-20% higher
@@ -56,6 +60,19 @@ xychart-beta
     y-axis "median us" 0 --> 1200
     bar [958.74, 1080, 886.04, 827.38]
 ```
+
+```mermaid
+xychart-beta
+    title "B9 typed deserialize into a derive struct, entity_heavy/1MB (median ms, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "apollo_json", "apollo_json_buffers"]
+    y-axis "median ms" 0 --> 3
+    bar [2.43, 2.65, 2.38, 2.51]
+```
+
+In the B9 rows `apollo_json` is the single-pass streaming path
+(`from_slice`); `apollo_json_buffers` is the document path with storage
+recycling (`from_slice_with_buffers`), measured here under a capture that
+keeps each response's arena alive.
 
 ## Full results
 
@@ -1139,3 +1156,23 @@ xychart-beta
 | b8_cursor_writes/cursor/apollo_json/entity_heavy/1MB | 9.50 µs | - |
 | b8_cursor_writes/set_path/apollo_json/entity_heavy/10MB | 73.71 µs | - |
 | b8_cursor_writes/set_path/apollo_json/entity_heavy/1MB | 9.45 µs | - |
+| b9_typed_deserialize/entity_struct/apollo_json/entity_heavy/100KB | 227.28 µs | 430 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json/entity_heavy/10KB | 22.00 µs | 462 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json/entity_heavy/10MB | 24.59 ms | 407 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json/entity_heavy/1KB | 2.15 µs | 496 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json/entity_heavy/1MB | 2.38 ms | 421 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json_buffers/entity_heavy/100KB | 248.32 µs | 394 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json_buffers/entity_heavy/10KB | 25.93 µs | 392 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json_buffers/entity_heavy/10MB | 26.41 ms | 379 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json_buffers/entity_heavy/1KB | 3.16 µs | 338 MiB/s |
+| b9_typed_deserialize/entity_struct/apollo_json_buffers/entity_heavy/1MB | 2.51 ms | 399 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json/entity_heavy/100KB | 230.28 µs | 425 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json/entity_heavy/10KB | 21.83 µs | 466 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json/entity_heavy/10MB | 25.50 ms | 392 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json/entity_heavy/1KB | 2.06 µs | 518 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json/entity_heavy/1MB | 2.43 ms | 411 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json_bytes/entity_heavy/100KB | 254.36 µs | 384 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json_bytes/entity_heavy/10KB | 23.91 µs | 425 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json_bytes/entity_heavy/10MB | 27.72 ms | 361 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json_bytes/entity_heavy/1KB | 2.20 µs | 485 MiB/s |
+| b9_typed_deserialize/entity_struct/serde_json_bytes/entity_heavy/1MB | 2.65 ms | 378 MiB/s |

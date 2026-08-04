@@ -3,7 +3,8 @@
 A dated, single-run capture comparing all five measured stacks — plain
 `serde_json`, `serde_json_bytes` (the router today), raw `sonic-rs`, raw
 `simd-json`, and `apollo-json` — on the representative pass-through rows and
-the memory profile. The full size × shape matrix lives in `RESULTS.md`
+the memory profile, plus a typed-deserialization capture across the
+serde-derive stacks. The full size × shape matrix lives in `RESULTS.md`
 (four stacks); the full five-stack matrix re-record is a CI item (see the
 README's "Still CI-only" list).
 
@@ -120,6 +121,51 @@ the input); serde_json_bytes retains the input `Bytes`, so nothing is
 transient — but its DOM is what keeps 10–18x resident. sonic-rs's flat 9x
 and simd-json's 3–15x are worst-case scratch pre-allocation and buffer
 doubling. apollo-json's peak tracks resident within one arena chunk.
+
+## Typed deserialization
+
+A separate full-rigor capture (2026-08-04, same host and toolchain):
+entity responses deserialized from bytes into a serde derive struct whose
+`reviews` field stays a raw value of each stack's own type. Only the
+serde-derive stacks enter this scenario. Bench IDs:
+`b9_typed_deserialize/entity_struct/<stack>/entity_heavy/<size>`.
+
+```sh
+cargo bench -p apollo-json-benchmarks --bench b9_typed_deserialize
+```
+
+Median wall-clock (throughput). `apollo_json` is the single-pass streaming
+path (`from_slice`); `apollo_json_buffers` is the document path with
+storage recycling (`from_slice_with_buffers`):
+
+| fixture | serde_json | serde_json_bytes | apollo_json | apollo_json_buffers |
+|---|---|---|---|---|
+| entity_heavy/1KB | 2.06 µs (518 MiB/s) | 2.20 µs (485 MiB/s) | 2.15 µs (496 MiB/s) | 3.16 µs (338 MiB/s) |
+| entity_heavy/10KB | 21.83 µs (466 MiB/s) | 23.91 µs (425 MiB/s) | 22.00 µs (462 MiB/s) | 25.93 µs (392 MiB/s) |
+| entity_heavy/100KB | 230.28 µs (425 MiB/s) | 254.36 µs (384 MiB/s) | 227.28 µs (430 MiB/s) | 248.32 µs (394 MiB/s) |
+| entity_heavy/1MB | 2.43 ms (411 MiB/s) | 2.65 ms (378 MiB/s) | 2.38 ms (421 MiB/s) | 2.51 ms (399 MiB/s) |
+| entity_heavy/10MB | 25.50 ms (392 MiB/s) | 27.72 ms (361 MiB/s) | 24.59 ms (407 MiB/s) | 26.41 ms (379 MiB/s) |
+
+```mermaid
+xychart-beta
+    title "B9 typed deserialize into a derive struct, entity_heavy/10MB (median ms, lower is better)"
+    x-axis ["serde_json", "serde_json_bytes", "apollo_json", "apollo_json_buffers"]
+    y-axis "median ms" 0 --> 30
+    bar [25.50, 27.72, 24.59, 26.41]
+```
+
+The verdict: the streaming path beats `serde_json_bytes` at every size
+(2–11%) and plain `serde_json` from 100 KB up (1–4%) — while each
+entity's `reviews` field captures a shared apollo-json subtree instead of
+rebuilding an owned tree, so the raw payload keeps byte-identical
+reserialization for free. The margins are honest, not dramatic: this is a
+serde-derive scenario, and most of the time goes into the derive's own
+field handling that every stack shares. At 1 KB the streaming path sits
+~4% behind plain `serde_json` — per-call setup that stops mattering one
+size up. `from_slice_with_buffers` trails the streaming path here because
+the capture pins each response's arena, defeating the storage reuse it
+exists for; it is the entry point for loops that want a document *and*
+recycling, not for this fully-typed shape.
 
 ## Isolated mutation on a shared document
 
