@@ -549,6 +549,13 @@ Two entry-point families implement the same serde data model:
   materialized: a fully typed target never touches an arena, so the typed
   hot path stops paying parse-then-walk.
 
+The recorded entity-response run
+([`COMPARISON.md`](../apollo-json-benchmarks/COMPARISON.md) → "Typed
+deserialization") has the streaming path ahead of `serde_json_bytes` at
+every size and ahead of plain `serde_json` from 100 KB up — while the
+scenario's raw field captures a subtree per entity rather than rebuilding
+an owned tree.
+
 Shared semantics:
 
 - **Leaves stay lazy.** Escape-free strings and keys visit as `&str`
