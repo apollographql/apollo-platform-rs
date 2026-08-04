@@ -258,6 +258,22 @@ fn from_slice_and_from_str_parse_then_deserialize() {
 }
 
 #[test]
+fn duplicate_keys_deserialize_to_the_collapsed_object() {
+    // Parsing collapses duplicate keys (first position, last value) before
+    // the deserializer runs, so a duplicated field deserializes to its last
+    // value — where serde_json's streaming deserializer, which sees both
+    // entries, rejects it.
+    #[derive(Deserialize)]
+    struct S {
+        a: i32,
+    }
+
+    let s: S = from_str(r#"{"a":1,"a":2}"#).unwrap();
+    assert_eq!(s.a, 2);
+    assert!(serde_json::from_str::<S>(r#"{"a":1,"a":2}"#).is_err());
+}
+
+#[test]
 fn shared_subtrees_deserialize_across_arenas() {
     // A composition whose children live in two other arenas deserializes
     // transparently, including borrowed strings from the foreign inputs.
@@ -428,6 +444,27 @@ fn captures_inside_serde_buffering_fail_loudly() {
     }
 
     let error = from_str::<Flattened>(r#"{"id":1,"a":{"b":2}}"#).unwrap_err();
+    assert!(
+        error.to_string().contains("apollo-json deserializers"),
+        "{error}"
+    );
+}
+
+#[test]
+fn adjacently_tagged_captures_depend_on_key_order() {
+    // serde streams adjacently tagged content in band when the tag comes
+    // first, but buffers it through its content deserializer when the
+    // content precedes the tag — and a capture cannot cross that buffering.
+    #[derive(Deserialize, Debug)]
+    #[serde(tag = "t", content = "c")]
+    enum Tagged {
+        A(Value),
+    }
+
+    let Tagged::A(captured) = from_str(r#"{"t":"A","c":{"n":1}}"#).unwrap();
+    assert_eq!(captured.to_vec(), br#"{"n":1}"#);
+
+    let error = from_str::<Tagged>(r#"{"c":{"n":1},"t":"A"}"#).unwrap_err();
     assert!(
         error.to_string().contains("apollo-json deserializers"),
         "{error}"
