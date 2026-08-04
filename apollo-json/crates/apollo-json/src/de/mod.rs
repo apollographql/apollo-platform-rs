@@ -551,7 +551,7 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer<'de> {
 }
 
 /// Whether the literal has a fraction or exponent part.
-pub(super) fn is_float_literal(raw: &str) -> bool {
+pub(crate) fn is_float_literal(raw: &str) -> bool {
     raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
 }
 

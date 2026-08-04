@@ -62,6 +62,7 @@ mod error;
 mod node;
 mod options;
 mod parse;
+mod ser;
 mod serialize;
 mod simd;
 mod slab;
