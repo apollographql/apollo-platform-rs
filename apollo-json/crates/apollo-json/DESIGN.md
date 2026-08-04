@@ -549,8 +549,10 @@ representation:
   `from_document`/`from_value`); numbers dispatch from their raw literals at
   natural width — `i64`/`u64` for integers, `f64` otherwise, with 64-bit
   overflow falling back to `f64` and explicit `i128`/`u128` requests parsing
-  the full literal. There is no arbitrary-precision mode; float literals
-  that overflow to infinity are errors.
+  the full literal. `-0` reads as the float `-0.0` (an integer reading would
+  drop the sign), exactly as `serde_json` does. There is no
+  arbitrary-precision mode; float literals that overflow to infinity are
+  errors.
 - **serde_json-compatible surface.** The full data model is implemented —
   all four enum representations, `deserialize_any` (so `flatten` and
   untagged enums buffer correctly), numeric/bool map-key coercion from the

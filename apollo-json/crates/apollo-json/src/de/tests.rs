@@ -35,6 +35,18 @@ fn integers_narrow_through_the_visitor() {
 }
 
 #[test]
+fn negative_zero_reads_as_a_float() {
+    // `-0` is the float -0.0, as in serde_json; an i64 would drop the sign.
+    let value: f64 = from_str("-0").unwrap();
+    assert_eq!(value, 0.0);
+    assert!(value.is_sign_negative());
+    let error = from_str::<i64>("-0").unwrap_err();
+    assert!(error.to_string().contains("invalid type"), "{error}");
+    // An explicit i128 request parses the digits, again as in serde_json.
+    assert_eq!(from_str::<i128>("-0").unwrap(), 0);
+}
+
+#[test]
 fn oversized_integers_fall_back_to_f64() {
     // One past u64::MAX: deserialize_any and f64 both read it as a float.
     assert_eq!(

@@ -300,6 +300,20 @@ fn integer_boundaries_deserialize_exactly_in_both_stacks() {
 }
 
 #[test]
+fn negative_zero_reads_as_a_float_in_both_stacks() {
+    // serde_json reads `-0` as the float -0.0 — an integer reading would
+    // silently drop the sign — so untagged selection, typed requests, and
+    // reserialization must all see a float.
+    let ours: serde_json::Value = from_slice(b"-0").expect("parses");
+    let reference: serde_json::Value = serde_json::from_str("-0").expect("parses in serde_json");
+    assert_eq!(ours, reference);
+    assert!(ours.as_f64().expect("is a float").is_sign_negative());
+
+    assert!(from_slice::<i64>(b"-0").is_err());
+    assert!(serde_json::from_str::<i64>("-0").is_err());
+}
+
+#[test]
 fn integer_boundaries_round_trip_through_a_document() {
     let doc = to_document(&i64::MIN).expect("i64 builds");
     assert_eq!(
@@ -341,6 +355,8 @@ fn float_literals_parse_identically_to_serde_json() {
         "1e-323",
         "0.30000000000000004",
         "2.225073858507201e-308",
+        "-0",
+        "-0.0",
     ];
     for literal in literals {
         let ours: f64 = from_slice(literal.as_bytes()).expect("literal deserializes");

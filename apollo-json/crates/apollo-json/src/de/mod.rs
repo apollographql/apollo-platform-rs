@@ -22,7 +22,8 @@ use crate::slab::SlabRef;
 ///
 /// Numbers deserialize at their natural width — `i64` for negative integer
 /// literals, `u64` for non-negative ones, `f64` otherwise — and integer
-/// literals beyond 64 bits fall back to `f64`, matching `serde_json`.
+/// literals beyond 64 bits fall back to `f64`, matching `serde_json`. So
+/// does `-0`, which reads as the float `-0.0` to keep its sign.
 /// Requesting `i128`/`u128` parses the full literal instead; there is no
 /// arbitrary-precision representation. Float literals whose value overflows
 /// to infinity are errors.
@@ -557,7 +558,8 @@ pub(crate) fn is_float_literal(raw: &str) -> bool {
 
 /// `serde_json`'s reading of a number literal: `u64` for non-negative
 /// integer literals, `i64` for negative ones, `f64` otherwise. Integer
-/// literals beyond 64 bits fall back to `f64`.
+/// literals beyond 64 bits fall back to `f64`, and so does `-0`, whose sign
+/// only a float can carry.
 pub(crate) enum NumberClass {
     Unsigned(u64),
     Signed(i64),
@@ -567,8 +569,12 @@ pub(crate) enum NumberClass {
 pub(crate) fn classify_number(raw: &str) -> NumberClass {
     if !is_float_literal(raw) {
         if raw.starts_with('-') {
-            if let Ok(n) = raw.parse::<i64>() {
-                return NumberClass::Signed(n);
+            match raw.parse::<i64>() {
+                // `-0` must stay a float (-0.0) or its sign is silently
+                // dropped; serde_json reads it the same way.
+                Ok(0) => return NumberClass::Float,
+                Ok(n) => return NumberClass::Signed(n),
+                Err(_) => {}
             }
         } else if let Ok(n) = raw.parse::<u64>() {
             return NumberClass::Unsigned(n);

@@ -21,11 +21,12 @@ fn documents_serialize_through_serde_preserving_key_order() {
 #[test]
 fn numbers_normalize_at_serde_json_widths() {
     // Raw literal spellings cannot cross serde's data model: integers stay
-    // integers at 64 bits, everything else re-formats as f64.
-    let doc = parse(r#"[7,-3,1.50e2,18446744073709551615,18446744073709551616]"#);
+    // integers at 64 bits, everything else re-formats as f64 — including
+    // `-0`, which serde_json reads as the float -0.0 to keep its sign.
+    let doc = parse(r#"[7,-3,1.50e2,18446744073709551615,18446744073709551616,-0]"#);
     assert_eq!(
         serde_json::to_string(&doc).unwrap(),
-        "[7,-3,150.0,18446744073709551615,1.8446744073709552e+19]"
+        "[7,-3,150.0,18446744073709551615,1.8446744073709552e+19,-0.0]"
     );
 }
 
