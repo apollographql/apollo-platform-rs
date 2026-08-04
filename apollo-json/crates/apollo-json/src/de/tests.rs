@@ -470,3 +470,50 @@ fn adjacently_tagged_captures_depend_on_key_order() {
         "{error}"
     );
 }
+
+#[test]
+fn from_slice_with_buffers_reuses_storage_across_calls() {
+    #[derive(Deserialize, Debug, PartialEq)]
+    struct Item {
+        id: u64,
+        name: String,
+    }
+
+    let options = crate::ParseOptions::default();
+    let mut buffers = crate::ParseBuffers::new();
+    for id in 0..3u64 {
+        let json = format!(r#"{{"id":{id},"name":"item"}}"#);
+        let item: Item =
+            crate::from_slice_with_buffers(json.as_bytes(), &options, &mut buffers).unwrap();
+        assert_eq!(
+            item,
+            Item {
+                id,
+                name: "item".into()
+            }
+        );
+    }
+}
+
+#[test]
+fn from_slice_with_buffers_supports_captures() {
+    // A captured Value keeps the arena alive past the call, so the arena
+    // cannot be recycled — the capture must stay valid regardless.
+    #[derive(Deserialize)]
+    struct Payload {
+        id: u64,
+        raw: Value,
+    }
+
+    let options = crate::ParseOptions::default();
+    let mut buffers = crate::ParseBuffers::new();
+    let first: Payload =
+        crate::from_slice_with_buffers(br#"{"id":1,"raw":{"a":1}}"#, &options, &mut buffers)
+            .unwrap();
+    let second: Payload =
+        crate::from_slice_with_buffers(br#"{"id":2,"raw":{"b":2}}"#, &options, &mut buffers)
+            .unwrap();
+    assert_eq!((first.id, second.id), (1, 2));
+    assert_eq!(first.raw.to_vec(), br#"{"a":1}"#);
+    assert_eq!(second.raw.to_vec(), br#"{"b":2}"#);
+}

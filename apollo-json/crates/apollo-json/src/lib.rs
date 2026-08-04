@@ -93,7 +93,7 @@ mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use cursor::ValueMut;
-pub use de::{from_document, from_slice, from_str, from_value};
+pub use de::{from_document, from_slice, from_slice_with_buffers, from_str, from_value};
 pub use document::{Document, JsonKind, Value, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;

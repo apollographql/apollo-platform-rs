@@ -92,6 +92,55 @@ where
     from_slice(input.as_bytes())
 }
 
+/// Deserializes a `T` from JSON bytes, reusing storage recycled into
+/// `buffers`; see [`from_document`] for the data-model semantics.
+///
+/// This is [`from_slice`] for a deserialize-and-drop loop (one call per
+/// request): the parse draws its arena and scratch storage from `buffers`,
+/// and once `T` is built the storage is reclaimed for the next call. Keep
+/// one `ParseBuffers` per loop and steady state stays nearly
+/// allocation-free, exactly like [`Document::parse_with_buffers`] followed
+/// by [`Document::recycle`].
+///
+/// When `T` captures part of the document — a [`Value`] or [`Document`]
+/// field — the captured subtree keeps the arena alive, so the arena cannot
+/// be reclaimed and the next call allocates a fresh one; only the parser
+/// scratch is reused. Recycling pays off for fully typed `T`.
+///
+/// # Example
+/// ```
+/// use apollo_json::{ParseBuffers, ParseOptions};
+///
+/// let options = ParseOptions::default();
+/// let mut buffers = ParseBuffers::new();
+/// for _ in 0..3 {
+///     let ids: Vec<u32> = apollo_json::from_slice_with_buffers(
+///         br#"[1, 2, 3]"#,
+///         &options,
+///         &mut buffers,
+///     )?;
+///     assert_eq!(ids, [1, 2, 3]); // storage backs the next iteration
+/// }
+/// # Ok::<(), apollo_json::JsonError>(())
+/// ```
+///
+/// # Errors
+/// Returns [`JsonError`] when the input is not valid JSON, exceeds the
+/// limits in `options`, or does not match `T`'s shape.
+pub fn from_slice_with_buffers<T>(
+    input: &[u8],
+    options: &crate::ParseOptions,
+    buffers: &mut crate::ParseBuffers,
+) -> Result<T, JsonError>
+where
+    T: de::DeserializeOwned,
+{
+    let document = Document::parse_with_buffers(input.to_vec(), options, buffers)?;
+    let value = from_document(&document)?;
+    document.recycle(buffers);
+    Ok(value)
+}
+
 /// Serde deserializer positioned on one node.
 pub(super) struct ValueDeserializer<'de> {
     arena: &'de Arc<Arena>,
