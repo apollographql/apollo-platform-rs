@@ -12,6 +12,7 @@ ahash = "0.8.12"
 apollo-errors = { workspace = true }
 bytes = { workspace = true }
 memchr = "2.8"
+serde = { workspace = true }
 serde_json = { workspace = true }
 simdutf8 = "0.1.5"
 # `preserve_order` matches how the router consumes the legacy type; key order

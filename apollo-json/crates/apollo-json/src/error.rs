@@ -48,4 +48,23 @@ pub enum JsonError {
         /// Index of the path segment that failed to resolve.
         segment: usize,
     },
+
+    /// Typed deserialization failed: the document's shape does not match the
+    /// target type.
+    #[error("{message}")]
+    #[diagnostic(code(apollo_json::deserialization))]
+    #[http_status(400)]
+    Deserialization {
+        /// What was expected and what was found, with the byte offset where
+        /// available.
+        message: String,
+    },
+}
+
+impl serde::de::Error for JsonError {
+    fn custom<T: std::fmt::Display>(msg: T) -> Self {
+        JsonError::Deserialization {
+            message: msg.to_string(),
+        }
+    }
 }
