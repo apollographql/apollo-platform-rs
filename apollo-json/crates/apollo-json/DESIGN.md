@@ -36,7 +36,7 @@ parse ──▶ Document (immutable, shareable)
 bumps a pointer and nothing resembles `bumpalo`: the arena is a chunked,
 index-addressed document store — plain `Vec`-backed fixed-size chunks
 addressed by `u32` indices (`NodeId`, `SlabRef`, `ForeignId`), which is why
-everything outside the string scanner is safe Rust, why the byte cap can be
+almost everything is safe Rust, why the byte cap can be
 accounted exactly, and why the whole thing can be cleared and recycled
 (`ParseBuffers`). What it shares with a classic arena — and why the word
 stays — is the lifetime model: everything a document references lives in
@@ -468,7 +468,8 @@ sequenceDiagram
 - **UTF-8 is validated once** for the whole input up front (`simdutf8`);
   string spans never need re-validation because quotes are ASCII and cannot
   split a multi-byte character.
-- **String scanning is the hot loop** and the only `unsafe` in the crate
+- **String scanning is the hot loop** and the larger of the crate's two
+  `unsafe` surfaces
   (`simd.rs`): on aarch64 a NEON classifier finds the first quote, escape,
   or control byte 16–64 bytes at a time; everywhere else (and under Miri) a
   portable `memchr`-based scanner is used. Whitespace and digit runs skip
@@ -574,6 +575,12 @@ representation:
 - **Errors bridge into `JsonError`.** `serde::de::Error::custom` lands in a
   `Deserialization` variant; type mismatches report expected/found and the
   byte offset for span-backed leaves.
+- **Recycling covers the typed path.** `from_slice_with_buffers` is the
+  parse-and-drop loop's entry point: the parse draws on a `ParseBuffers`
+  and the document's storage is reclaimed into it once the target is built.
+  A capture (below) keeps the arena alive past the call, so a capturing
+  target reuses only the parser scratch; fully typed targets recycle the
+  arena too.
 
 ### Capture: why `Value` fields are shares
 
@@ -700,7 +707,8 @@ eight-chunk merge: 5.20 ms against our 1.98 ms, worse than
 serde_json_bytes' 2.11 ms); parse pre-allocates ~8x-input scratch and its
 bumpalo chunks double, a flat 9x over-allocation at every size; retention
 has no remedy (retaining 1% pins ~300–430x with no `detach`); and the
-unsafe surface is pervasive where ours is one module. We also serialize
+unsafe surface is pervasive where ours is one scanner module plus one
+trusted-UTF-8 conversion. We also serialize
 large entity documents faster (verbatim spans: 8.58 ms vs 10.24 ms at
 10 MB). *Choose it to parse and read transient documents at maximum speed;
 choose this crate the moment documents are mutated, merged, shared, or
@@ -806,9 +814,25 @@ a wider gap than aarch64's.
 
 The bounds-check tax on node and slab lookups is part of the parse gap
 above. It buys: a Miri-clean test suite, fuzzing that exercises logic
-instead of memory safety, and exactly one `unsafe` module (the string
-scanner) to audit. These are load-bearing for a DoS-exposed hot path; raw
-pointers would only be revisited together with the structural-index work.
+instead of memory safety, and an `unsafe` surface small enough to audit in
+one sitting — the string scanner (`simd.rs`) plus one trusted-UTF-8
+conversion (`text::validated_utf8`, justified below). These are
+load-bearing for a DoS-exposed hot path; raw pointers would only be
+revisited together with the structural-index work.
+
+#### Trusted UTF-8 spans — not per-access re-validation
+
+The whole input is UTF-8 validated once, up front, and quotes are ASCII, so
+a string span can never cut a multi-byte character: every stored span is
+valid UTF-8 by construction, and owned text is copied from `&str`. The
+accessors originally re-validated anyway (`str::from_utf8` on every key and
+string read) to stay in safe Rust; profiling the typed deserializer showed
+that re-validation at ~30% of self time — spans are short and arbitrarily
+aligned, the worst case for the word-at-a-time validator (a vectorized
+re-validation via `simdutf8` was tried first and lost at these lengths).
+`text::validated_utf8` now converts trusted bytes unchecked; it is the one
+`unsafe` outside the string scanner, and debug builds still assert the
+invariant.
 
 #### Insert-only scalar copy in merge — not full copy, not full adoption
 
