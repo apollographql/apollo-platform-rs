@@ -572,6 +572,38 @@ representation:
   `Deserialization` variant; type mismatches report expected/found and the
   byte offset for span-backed leaves.
 
+## Typed serialization
+
+The reverse direction is symmetric. `Document`, `Value`, and `ValueRef`
+implement `serde::Serialize` by walking arena nodes with the same explicit
+nesting budget the deserializer spends, and `to_document` implements a
+serde `Serializer` over the arena primitives: scalars land as owned text
+with `serde_json`'s formatting, containers collect their children and pack
+into slabs when they end (like the parser's scratch stacks), duplicate map
+keys collapse with parse semantics (first position, last value), and
+128-bit integers keep their full value — raw-text storage makes that free.
+
+- **The adoption rule is the capture rule mirrored.** A field typed
+  `Value` or `Document` serializes by stashing its `(Arc<Arena>, NodeId)`
+  in the same thread-local hand-off and emitting the marker newtype;
+  `to_document` recognizes the marker and records a foreign reference —
+  one refcount bump, no copy, byte-identical reserialization. Adopting at
+  the root hands back the source document itself. `ValueRef` is the
+  exception: a borrowed view carries no owning `Arc`, so it always copies
+  structurally.
+- **Unrecognized markers degrade gracefully**, unlike capture. The
+  content of a shared subtree is available in band, so a serializer that
+  does not recognize the marker (serde_json, or a wrapper replaying a
+  recorded stream) receives the structural walk — equal content, no
+  sharing, never an error. The deserialize direction must fail loudly
+  instead: an arena cannot be conjured out of replayed content.
+- **Raw literals do not survive serde's data model.** Serializing into
+  serde_json re-reads every number at its natural width (`1.50e2` becomes
+  `150.0`); that is inherent, and byte-identical output stays the job of
+  the crate's own serializers. In the opposite direction `to_document`
+  recognizes serde_json's arbitrary-precision number struct by its marker
+  name and stores the validated literal raw.
+
 ## Conversion to the legacy type
 
 `to_legacy()` / `from_legacy()` convert to and from
