@@ -292,6 +292,14 @@ impl DocumentBuilder {
         Ok(crate::cursor::cursor(self, node))
     }
 
+    /// A mutable cursor at the root itself, for callers that walk a
+    /// document uniformly (root included) rather than always addressing a
+    /// child segment.
+    pub fn root_mut(&mut self) -> crate::ValueMut<'_> {
+        let root = self.localize_root();
+        crate::cursor::cursor(self, root)
+    }
+
     /// Localized navigation one segment down from the local node `at`,
     /// creating missing object keys as empty objects.
     pub(crate) fn navigate_mut(
