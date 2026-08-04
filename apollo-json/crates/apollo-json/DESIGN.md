@@ -534,6 +534,44 @@ The retention boundary:
 Detach/compact copy spans verbatim into the new arena's input buffer, so the
 result still serializes byte-identically.
 
+## Typed deserialization
+
+`from_document` / `from_value` / `from_slice` / `from_str` implement a serde
+`Deserializer` directly over arena nodes — visitors are driven off the node
+table with no intermediate tree. The semantics follow from the
+representation:
+
+- **Leaves stay lazy.** Escape-free strings and keys visit as `&str`
+  borrowed from the arena input (so `&str` fields are zero-copy under
+  `from_document`/`from_value`); numbers dispatch from their raw literals at
+  natural width — `i64`/`u64` for integers, `f64` otherwise, with 64-bit
+  overflow falling back to `f64` and explicit `i128`/`u128` requests parsing
+  the full literal. There is no arbitrary-precision mode; float literals
+  that overflow to infinity are errors.
+- **serde_json-compatible surface.** The full data model is implemented —
+  all four enum representations, `deserialize_any` (so `flatten` and
+  untagged enums buffer correctly), numeric/bool map-key coercion from the
+  string form — and `deserialize_ignored_any` is a no-op because nothing
+  needs skipping in an already-parsed document.
+- **Depth is budgeted, not trusted.** Parsing already caps nesting, but
+  compositions can stack arbitrarily many arenas, so the deserializer
+  spends an explicit budget equal to the default parse depth cap and errors
+  with `DepthLimitExceeded` instead of recursing unboundedly.
+- **The capture rule.** Fields typed `Value` or `Document` capture a
+  *shared* subtree: their `Deserialize` impls request a newtype struct with
+  a private marker name (the `serde_json` `RawValue` technique), and the
+  deserializer recognizes the marker and hands `(Arc<Arena>, NodeId)` over
+  through a thread-local slot — serde's data model cannot carry an `Arc` in
+  band. One refcount bump, no rebuild, byte-identical reserialization.
+  `from_slice`/`from_str` parse to a `Document` first so every capture
+  shares that one arena. On any other deserializer the marker goes
+  unrecognized and the impls fail loudly; that includes serde's internal
+  content buffering (`flatten`, untagged enums), the same limitation
+  `RawValue` has.
+- **Errors bridge into `JsonError`.** `serde::de::Error::custom` lands in a
+  `Deserialization` variant; type mismatches report expected/found and the
+  byte offset for span-backed leaves.
+
 ## Conversion to the legacy type
 
 `to_legacy()` / `from_legacy()` convert to and from
@@ -561,8 +599,8 @@ the reasons.
 #### serde_json
 
 The reference owned DOM: every value is a heap object, objects are maps.
-It beats us on ubiquity — the entire serde ecosystem, typed
-deserialization, zero integration risk. Architecturally it pays one
+It beats us on ubiquity — the entire serde ecosystem, zero integration
+risk. Architecturally it pays one
 allocation per value (~80k for a 1 MB entity document, against our ~72),
 keeps 6–7x the input resident, cannot share structure, and (without
 `preserve_order`) loses key order. *Choose it for tooling and typed
@@ -726,8 +764,9 @@ noted in [`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md).
 The crate is small; each module is one concern. `lib.rs` wires up: arena and
 slab storage, the node representation, the parser and its vectorized
 scanner, the immutable read surface (`document`), the builder and cursors,
-the serializers (buffered, streaming), detach/compact, legacy conversion,
-text escaping, errors, and parse options. Tests are integration-style under
+the serializers (buffered, streaming), the typed serde deserializer,
+detach/compact, legacy conversion, text escaping, errors, and parse
+options. Tests are integration-style under
 `tests/` (round-trip, sharing, mutation, cursor, limits, memory,
 concurrency, and proptest-based sharing-algebra properties), with fuzz
 targets under `fuzz/`.
