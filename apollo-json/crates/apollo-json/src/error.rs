@@ -59,11 +59,29 @@ pub enum JsonError {
         /// available.
         message: String,
     },
+
+    /// Building a document from a `Serialize` type failed.
+    #[error("{message}")]
+    #[diagnostic(code(apollo_json::serialization))]
+    #[http_status(500)]
+    Serialization {
+        /// What the value's `Serialize` implementation produced that a JSON
+        /// document cannot represent.
+        message: String,
+    },
 }
 
 impl serde::de::Error for JsonError {
     fn custom<T: std::fmt::Display>(msg: T) -> Self {
         JsonError::Deserialization {
+            message: msg.to_string(),
+        }
+    }
+}
+
+impl serde::ser::Error for JsonError {
+    fn custom<T: std::fmt::Display>(msg: T) -> Self {
+        JsonError::Serialization {
             message: msg.to_string(),
         }
     }
