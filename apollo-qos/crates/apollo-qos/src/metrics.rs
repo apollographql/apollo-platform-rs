@@ -8,9 +8,14 @@ use std::future::Future;
 use std::sync::Arc;
 
 use crate::body_read_timeout::TimeoutKind;
+use crate::circuit_breaker::ATTR_NAME as CIRCUIT_BREAKER_NAME_ATTR;
+use crate::circuit_breaker::state::Permit;
 
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
+const STATUS_PROBE: &str = "probe";
+
+const CIRCUIT_BREAKER_STATUS_ATTR: &str = "apollo.qos.circuit_breaker.status";
 
 /// Which side of the HTTP exchange a body read timeout layer protects.
 #[derive(Clone, Copy, Debug)]

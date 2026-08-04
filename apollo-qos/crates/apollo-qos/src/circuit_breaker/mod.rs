@@ -3,6 +3,14 @@ use std::num::NonZeroU32;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
+pub(crate) mod state;
+
+/// Attribute naming the circuit, carried by every signal it emits.
+pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
+
+/// Circuit state: the name of the state gauge, and of the state attribute on the request span.
+pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
+
 /// Configuration for circuit breaking.
 ///
 /// Controls when the circuit trips open, how long it stays open, and how many consecutive
