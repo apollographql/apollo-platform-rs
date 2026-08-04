@@ -16,6 +16,7 @@ rand_chacha = { version = "0.10", default-features = false }
 # crate in a workspace-wide build and change their serialized output (it
 # breaks apollo-configuration's schema snapshots). The baseline therefore
 # serializes keys alphabetically — a documented caveat, like simd-json's.
+serde = { workspace = true }
 serde_json = { workspace = true }
 # `preserve_order` matches how the router consumes the crate; key order is
 # load-bearing for the byte-identical serialization bar.
@@ -25,7 +26,6 @@ sonic-rs = "0.5"
 
 [dev-dependencies]
 criterion = "0.8"
-serde = { workspace = true }
 
 [[bench]]
 name = "b1_pass_through"

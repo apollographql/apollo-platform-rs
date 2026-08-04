@@ -93,6 +93,35 @@ fn register<V: DeserializeOwned>(
     });
 }
 
+/// The apollo-json recycling entry point. The `reviews` capture keeps each
+/// response's arena alive past the call, so the arena itself cannot be
+/// reclaimed — this row measures what buffer reuse still buys under capture.
+fn register_buffered(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    id: &str,
+    size: Size,
+    input: &[u8],
+) {
+    support::tune(group, size);
+    group.throughput(Throughput::Bytes(input.len() as u64));
+    let options = apollo_json::ParseOptions::default();
+    let mut buffers = apollo_json::ParseBuffers::new();
+    let deserialize = move |input: &[u8], buffers: &mut apollo_json::ParseBuffers| -> Response<apollo_json::Value> {
+        apollo_json::from_slice_with_buffers(input, &options, buffers)
+            .expect("fixture deserializes")
+    };
+    let response = deserialize(input, &mut buffers);
+    assert!(!response.data.entities.is_empty());
+    assert!(response.data.entities.iter().map(checksum).sum::<usize>() > 0);
+    group.bench_with_input(
+        BenchmarkId::new("apollo_json_buffers", id),
+        &input,
+        |b, input| {
+            b.iter(|| black_box(deserialize(input, &mut buffers)));
+        },
+    );
+}
+
 fn benches(c: &mut Criterion) {
     let mut group = c.benchmark_group("b9_typed_deserialize/entity_struct");
     for size in Size::ALL {
@@ -113,6 +142,7 @@ fn benches(c: &mut Criterion) {
         register::<apollo_json::Value>(&mut group, "apollo_json", &id, size, input, |input| {
             apollo_json::from_slice(input).expect("fixture deserializes")
         });
+        register_buffered(&mut group, &id, size, input);
     }
     group.finish();
 }

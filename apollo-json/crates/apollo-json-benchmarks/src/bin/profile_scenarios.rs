@@ -23,7 +23,8 @@ fn usage() -> ! {
     eprintln!(
         "usage: profile_scenarios <scenario> [iters]\n\
          scenarios: parse_entity, parse_entity_recycled, parse_strings, \
-         serialize_entity, serialize_strings, merge, compose"
+         serialize_entity, serialize_strings, typed_entity, typed_entity_slice, \
+         merge, compose"
     );
     std::process::exit(2);
 }
@@ -55,6 +56,26 @@ fn main() {
             }
         }
         "parse_strings" => sink = parse_loop(Shape::StringEscapeFree, iters),
+        "typed_entity" => {
+            // Isolates the document-walk visitor path: parse once, drive the
+            // typed deserializer over the same document every iteration.
+            let json = fixtures::generate(Shape::EntityHeavy, Size::Mb1).into_bytes();
+            let doc = ApolloJson::parse(json);
+            for _ in 0..iters {
+                let response: TypedResponse =
+                    apollo_json::from_document(black_box(&doc)).expect("fixture deserializes");
+                sink += black_box(response).data.entities.len();
+            }
+        }
+        "typed_entity_slice" => {
+            // Parse + walk per iteration, the b9 benchmark's shape.
+            let json = fixtures::generate(Shape::EntityHeavy, Size::Mb1).into_bytes();
+            for _ in 0..iters {
+                let response: TypedResponse =
+                    apollo_json::from_slice(black_box(&json)).expect("fixture deserializes");
+                sink += black_box(response).data.entities.len();
+            }
+        }
         "serialize_entity" => sink = serialize_loop(Shape::EntityHeavy, iters),
         "serialize_strings" => sink = serialize_loop(Shape::StringEscapeFree, iters),
         "merge" => {
@@ -83,6 +104,46 @@ fn main() {
     }
     // Keep the results observable so the loops cannot be optimized away.
     println!("{scenario}: {iters} iterations, sink {sink}");
+}
+
+/// The b9 benchmark's response shape: fully typed entities with one raw
+/// pass-through field captured by reference.
+#[derive(serde::Deserialize)]
+struct TypedResponse {
+    data: TypedData,
+}
+
+#[derive(serde::Deserialize)]
+struct TypedData {
+    #[serde(rename = "_entities")]
+    entities: Vec<TypedEntity>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(dead_code, reason = "fields exist to drive the deserializer")]
+struct TypedEntity {
+    #[serde(rename = "__typename")]
+    typename: String,
+    id: String,
+    sku: String,
+    name: String,
+    description: String,
+    price: f64,
+    quantity_available: u32,
+    in_stock: bool,
+    tags: Vec<String>,
+    dimensions: TypedDimensions,
+    reviews: apollo_json::Value,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(dead_code, reason = "fields exist to drive the deserializer")]
+struct TypedDimensions {
+    weight_kg: f64,
+    height_cm: u32,
+    width_cm: u32,
 }
 
 fn parse_loop(shape: Shape, iters: usize) -> usize {
