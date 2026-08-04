@@ -66,6 +66,12 @@ impl<'a> Lexer<'a> {
         self.pos += 1;
     }
 
+    /// Advances past `n` bytes consumed outside the lexer (a delegated
+    /// sub-parse).
+    pub(crate) fn advance(&mut self, n: usize) {
+        self.pos += n;
+    }
+
     pub(crate) fn syntax(&self, reason: &'static str) -> JsonError {
         JsonError::Syntax {
             offset: self.pos,

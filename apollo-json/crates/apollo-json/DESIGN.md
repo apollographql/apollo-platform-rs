@@ -614,11 +614,11 @@ slot. What lands in the slot differs by path:
   boundary applies, and a `Document` captured this way is rooted at an
   inner node and reports `is_self_contained() == false` until
   `into_self_contained()` severs it.
-- **Streaming path: a minimal arena.** The lexer delimits the subtree's
-  byte range (skipping to the matching close, validating as it goes), and
-  just those bytes are parsed into a dedicated arena. The capture owns a
-  copy of only its slice of the input — pinning it retains nothing else,
-  and a `Document` captured this way is already self-contained.
+- **Streaming path: a minimal arena.** The subtree at the cursor is parsed
+  in place — a single-pass prefix parse that stops at the matching close —
+  into a dedicated arena retaining a copy of exactly the bytes it consumed.
+  The capture owns only its slice of the input — pinning it retains nothing
+  else, and a `Document` captured this way is already self-contained.
 
 On any other deserializer the marker goes unrecognized and the impls fail
 loudly; that includes serde's internal content buffering, the same

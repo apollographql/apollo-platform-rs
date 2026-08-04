@@ -80,6 +80,54 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
     parse_with(input, options, &mut ParseBuffers::new())
 }
 
+/// Parses the first complete JSON value of `input` into its own arena,
+/// returning the consumed byte length. The streaming deserializer uses this
+/// to capture one subtree mid-stream: the caller has already validated the
+/// whole input as UTF-8, spans come out relative to `input`'s start, and the
+/// arena retains a copy of exactly the consumed bytes.
+///
+/// `buffers` supplies scratch storage only; the arena is always fresh
+/// because a capture keeps it. Syntax-error offsets are relative to
+/// `input`'s start.
+pub(crate) fn parse_prefix(
+    input: &[u8],
+    options: &ParseOptions,
+    buffers: &mut ParseBuffers,
+) -> Result<(Parsed, usize), JsonError> {
+    let effective_cap = options.max_arena_bytes.min(u32::MAX as usize);
+    // Clamp what the lexer can see so a single oversized token cannot push
+    // spans past u32; a value that large fails the arena cap anyway.
+    let input = &input[..input.len().min(effective_cap.saturating_add(1))];
+    let mut parser = Parser {
+        lex: Lexer::new(input),
+        // The value's length is unknown until it closes; start minimal and
+        // let the chunk ramping absorb larger subtrees.
+        arena: Arena::new(bytes::Bytes::new(), 8),
+        stack: Vec::new(),
+        child_scratch: std::mem::take(&mut buffers.child_scratch),
+        entry_scratch: std::mem::take(&mut buffers.entry_scratch),
+        max_depth: options.max_depth,
+        max_bytes: effective_cap,
+        // Only the consumed prefix is retained, not the whole slice.
+        retained_input: RetainedInput::Consumed,
+    };
+    let root = parser.parse_value();
+    parser.child_scratch.clear();
+    parser.entry_scratch.clear();
+    buffers.child_scratch = std::mem::take(&mut parser.child_scratch);
+    buffers.entry_scratch = std::mem::take(&mut parser.entry_scratch);
+    let root = root?.as_local().expect("parse only creates local nodes");
+    let consumed = parser.lex.pos();
+    let mut arena = parser.arena;
+    if arena.bytes() + consumed > effective_cap {
+        return Err(JsonError::ArenaLimitExceeded {
+            limit: options.max_arena_bytes,
+        });
+    }
+    arena.set_input(bytes::Bytes::copy_from_slice(&input[..consumed]));
+    Ok((Parsed { arena, root }, consumed))
+}
+
 pub(crate) fn parse_with(
     input: Vec<u8>,
     options: &ParseOptions,
@@ -111,6 +159,7 @@ pub(crate) fn parse_with(
         entry_scratch: std::mem::take(&mut buffers.entry_scratch),
         max_depth: options.max_depth,
         max_bytes: effective_cap,
+        retained_input: RetainedInput::Whole,
     };
     let root = parser.parse_document();
     // Scratch goes back to the caller whether or not the parse succeeded.
@@ -146,6 +195,15 @@ enum Frame<'a> {
     },
 }
 
+/// How much of the lexer's input the finished arena will retain, for the
+/// running arena-cap check.
+enum RetainedInput {
+    /// A whole-document parse keeps the full input.
+    Whole,
+    /// A prefix parse keeps only the bytes consumed so far.
+    Consumed,
+}
+
 struct Parser<'a> {
     lex: Lexer<'a>,
     arena: Arena,
@@ -156,6 +214,7 @@ struct Parser<'a> {
     entry_scratch: Vec<Entry>,
     max_depth: usize,
     max_bytes: usize,
+    retained_input: RetainedInput,
 }
 
 /// A lexer range as an arena span; the arena cap keeps offsets within `u32`.
@@ -331,7 +390,11 @@ impl Parser<'_> {
 
     fn push(&mut self, node: Node) -> Result<Child, JsonError> {
         let id = self.arena.push_node(node);
-        if self.arena.bytes() + self.lex.input().len() > self.max_bytes {
+        let retained = match self.retained_input {
+            RetainedInput::Whole => self.lex.input().len(),
+            RetainedInput::Consumed => self.lex.pos(),
+        };
+        if self.arena.bytes() + retained > self.max_bytes {
             return Err(JsonError::ArenaLimitExceeded {
                 limit: self.max_bytes,
             });

@@ -46,6 +46,25 @@ pub(super) struct StreamDeserializer<'de> {
     depth: usize,
     /// Reusable container stack for skipped subtrees (`true` = object).
     skip_stack: Vec<bool>,
+    /// Scratch reused across capture sub-parses (the arenas themselves stay
+    /// with their captures).
+    capture_buffers: crate::ParseBuffers,
+}
+
+/// Maps a capture sub-parse error back into whole-input terms: syntax
+/// offsets shift by the capture's start, and the depth limit reports the
+/// overall cap rather than the remaining budget the sub-parse ran under.
+fn rebase_capture_error(error: JsonError, start: usize) -> JsonError {
+    match error {
+        JsonError::Syntax { offset, reason } => JsonError::Syntax {
+            offset: offset + start,
+            reason,
+        },
+        JsonError::DepthLimitExceeded { .. } => JsonError::DepthLimitExceeded {
+            limit: DEFAULT_MAX_DEPTH,
+        },
+        other => other,
+    }
 }
 
 impl<'de> StreamDeserializer<'de> {
@@ -54,6 +73,7 @@ impl<'de> StreamDeserializer<'de> {
             lex: Lexer::new(input),
             depth: DEFAULT_MAX_DEPTH,
             skip_stack: Vec::new(),
+            capture_buffers: crate::ParseBuffers::new(),
         }
     }
 
@@ -309,11 +329,11 @@ impl<'de> StreamDeserializer<'de> {
         }
     }
 
-    /// Fulfils a capture request: delimits the subtree at the cursor,
-    /// parses just those bytes into a dedicated arena, and hands the result
-    /// over for the [`Value`](crate::Value)/[`Document`] visitor to take.
+    /// Fulfils a capture request: parses the one value at the cursor into a
+    /// dedicated arena and hands it over for the
+    /// [`Value`](crate::Value)/[`Document`] visitor to take.
     ///
-    /// The capture's arena holds a copy of only the delimited bytes, so it
+    /// The capture's arena holds a copy of only the subtree's bytes, so it
     /// pins nothing beyond the subtree itself.
     fn capture<V>(&mut self, visitor: V) -> Result<V::Value, JsonError>
     where
@@ -321,12 +341,16 @@ impl<'de> StreamDeserializer<'de> {
     {
         self.lex.skip_ws();
         let start = self.lex.pos();
-        self.skip_value()?;
-        let bytes = self.lex.input()[start..self.lex.pos()].to_vec();
         // The subtree may nest as deep as the remaining budget allows; the
         // arena cap applies to the capture alone.
-        let options = ParseOptions::default().with_max_depth(self.depth.max(1));
-        let parsed = crate::parse::parse(bytes, &options)?;
+        let options = ParseOptions::default().with_max_depth(self.depth);
+        let (parsed, consumed) = crate::parse::parse_prefix(
+            &self.lex.input()[start..],
+            &options,
+            &mut self.capture_buffers,
+        )
+        .map_err(|error| rebase_capture_error(error, start))?;
+        self.lex.advance(consumed);
         let Document { arena, root } = Document::rooted(parsed.arena, parsed.root);
         crate::handoff::stash(arena, root);
         let result = visitor.visit_unit();
