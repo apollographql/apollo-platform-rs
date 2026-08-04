@@ -370,3 +370,85 @@ fn value_refs_copy_structurally_into_to_document() {
     assert!(doc.is_self_contained());
     assert_eq!(doc.to_vec(), br#"{"n":150.0}"#);
 }
+
+#[test]
+fn typed_values_round_trip_through_a_document() {
+    #[derive(Serialize, serde::Deserialize, PartialEq, Debug)]
+    enum Shape {
+        Unit,
+        Newtype(u8),
+        Tuple(u8, bool),
+        Struct { x: u8 },
+    }
+
+    #[derive(Serialize, serde::Deserialize, PartialEq, Debug)]
+    struct User {
+        id: u64,
+        name: String,
+        nickname: Option<String>,
+        tags: Vec<String>,
+        shapes: Vec<Shape>,
+        by_int: BTreeMap<i32, f64>,
+        big: i128,
+    }
+
+    let user = User {
+        id: 7,
+        name: "ada".into(),
+        nickname: None,
+        tags: vec!["a".into(), "b".into()],
+        shapes: vec![
+            Shape::Unit,
+            Shape::Newtype(1),
+            Shape::Tuple(2, true),
+            Shape::Struct { x: 3 },
+        ],
+        by_int: BTreeMap::from([(-3, 0.5), (10, 1.5)]),
+        big: i128::MAX,
+    };
+
+    let doc = to_document(&user).unwrap();
+    let back: User = crate::from_document(&doc).unwrap();
+    assert_eq!(back, user);
+}
+
+#[test]
+fn value_fields_round_trip_sharing_the_source_arena() {
+    #[derive(Serialize, serde::Deserialize)]
+    struct Envelope {
+        id: u64,
+        payload: crate::Value,
+    }
+
+    let source = parse(r#"{"payload":{"n":1.50e2,"list":[1,2]}}"#);
+    let envelope = Envelope {
+        id: 7,
+        payload: source.root_handle().get("payload").unwrap(),
+    };
+
+    let doc = to_document(&envelope).unwrap();
+    let back: Envelope = crate::from_document(&doc).unwrap();
+
+    assert_eq!(back.id, envelope.id);
+    // The subtree crossed both directions by reference: the round-tripped
+    // handle points into the original source arena, not a rebuilt copy.
+    assert!(Arc::ptr_eq(&back.payload.arena, &source.arena));
+    assert_eq!(back.payload.to_vec(), br#"{"n":1.50e2,"list":[1,2]}"#);
+}
+
+#[test]
+fn document_fields_round_trip_sharing_the_source_arena() {
+    #[derive(Serialize, serde::Deserialize)]
+    struct Envelope {
+        payload: Document,
+    }
+
+    let payload = parse(r#"{"a":[true,null]}"#);
+    let doc = to_document(&Envelope {
+        payload: payload.clone(),
+    })
+    .unwrap();
+    let back: Envelope = crate::from_document(&doc).unwrap();
+    assert!(Arc::ptr_eq(&back.payload.arena, &payload.arena));
+    assert_eq!(back.payload.to_vec(), payload.to_vec());
+}
