@@ -59,6 +59,7 @@ mod de;
 mod detach;
 mod document;
 mod error;
+mod handoff;
 mod node;
 mod options;
 mod parse;

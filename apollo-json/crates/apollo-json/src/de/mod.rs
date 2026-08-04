@@ -440,7 +440,7 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer<'de> {
     where
         V: Visitor<'de>,
     {
-        if name == capture::TOKEN {
+        if name == crate::handoff::TOKEN {
             return capture::capture(&self, visitor);
         }
         visitor.visit_newtype_struct(self)
