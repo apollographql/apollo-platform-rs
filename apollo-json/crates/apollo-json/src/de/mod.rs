@@ -32,6 +32,13 @@ use crate::slab::SlabRef;
 /// coerce from the string form with `serde_json`'s rules (the key must spell
 /// a complete JSON number literal, or exactly `true`/`false`).
 ///
+/// Duplicate object keys never reach the deserializer: parsing collapses
+/// them to first position, last value, so [`from_slice`]/[`from_str`] read
+/// `{"a":1,"a":2}` as `{"a":2}` where `serde_json`'s streaming deserializer
+/// reports a duplicate field. Input that must be screened with
+/// `serde_json`'s duplicate handling has to be validated by `serde_json`
+/// itself.
+///
 /// Documents nested deeper than the default parse depth limit (128 levels,
 /// reachable only by composing documents with
 /// [`DocumentBuilder`](crate::DocumentBuilder)) fail with

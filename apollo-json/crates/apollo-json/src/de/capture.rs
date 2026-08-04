@@ -7,9 +7,12 @@
 //! rebuilt: one refcount bump, and reserialization stays byte-identical.
 //!
 //! On any other `Deserializer` the marker goes unrecognized, the slot stays
-//! empty, and deserialization fails — including serde's internal buffering
-//! for `flatten` and untagged enums, which replays values through a generic
-//! content deserializer (the same limitation `RawValue` has).
+//! empty, and deserialization fails — including serde's internal buffering,
+//! which replays values through a generic content deserializer (the same
+//! limitation `RawValue` has). `flatten`, untagged enums, and internally
+//! tagged enums always buffer; adjacently tagged enums buffer only when the
+//! content member precedes the tag in the input, so a capture inside one
+//! succeeds or fails with the input's key order.
 
 use std::sync::Arc;
 
@@ -57,7 +60,11 @@ impl<'de> de::Deserialize<'de> for Value {
     /// Captures the value's subtree by reference when driven by this crate's
     /// deserializers ([`from_document`](crate::from_document) and friends):
     /// the handle shares the source arena — one refcount bump, no copy — and
-    /// reserializes byte-identically. Fails on any other deserializer.
+    /// reserializes byte-identically. Fails on any other deserializer,
+    /// including serde's internal buffering: `flatten`, untagged and
+    /// internally tagged enums, and adjacently tagged enums whenever the
+    /// content member precedes the tag in the input (so those captures
+    /// depend on JSON key order — treat them as unsupported).
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: de::Deserializer<'de>,

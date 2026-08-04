@@ -558,6 +558,15 @@ representation:
   untagged enums buffer correctly), numeric/bool map-key coercion from the
   string form — and `deserialize_ignored_any` is a no-op because nothing
   needs skipping in an already-parsed document.
+- **One deliberate divergence: duplicate keys.** The parser collapses
+  duplicates (first position, last value) before the deserializer runs, so
+  the duplicate-field errors `serde_json`'s streaming deserializer raises
+  cannot occur here: `{"a":1,"a":2}` deserializes as `{"a":2}`. That is
+  inherent to deserializing over a document — replicating `serde_json`
+  would mean retaining shadowed entries in the arena purely for serde to
+  trip over. The consequence: these entry points cannot stand in for
+  `serde_json` as a duplicate-rejecting validator in front of a
+  `serde_json` consumer.
 - **Depth is budgeted, not trusted.** Parsing already caps nesting, but
   compositions can stack arbitrarily many arenas, so the deserializer
   spends an explicit budget equal to the default parse depth cap and errors
@@ -582,8 +591,11 @@ the marker and hands `(Arc<Arena>, NodeId)` over through a thread-local
 slot. `from_slice`/`from_str` parse to a `Document` first so every capture
 shares that one arena. On any other deserializer the marker goes
 unrecognized and the impls fail loudly; that includes serde's internal
-content buffering (`flatten`, untagged enums), the same limitation
-`RawValue` has.
+content buffering, the same limitation `RawValue` has. `flatten`,
+untagged enums, and internally tagged enums always buffer; adjacently
+tagged enums buffer only when the content member precedes the tag, so a
+capture inside one is key-order dependent — supported tag-first, an error
+content-first.
 
 A capture is a share, so it pins its source arena like any other share —
 the [Retention](#retention) boundary applies. A `Document` captured this
