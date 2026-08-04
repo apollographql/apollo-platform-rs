@@ -1,6 +1,7 @@
 //! Typed serde deserialization over the document model.
 
 mod access;
+mod capture;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -106,6 +107,10 @@ impl<'de> ValueDeserializer<'de> {
 
     pub(super) fn arena(&self) -> &'de Arc<Arena> {
         self.arena
+    }
+
+    pub(super) fn node_id(&self) -> NodeId {
+        self.node
     }
 
     fn value(&self) -> ValueRef<'de> {
@@ -429,12 +434,15 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer<'de> {
 
     fn deserialize_newtype_struct<V>(
         self,
-        _name: &'static str,
+        name: &'static str,
         visitor: V,
     ) -> Result<V::Value, JsonError>
     where
         V: Visitor<'de>,
     {
+        if name == capture::TOKEN {
+            return capture::capture(&self, visitor);
+        }
         visitor.visit_newtype_struct(self)
     }
 

@@ -17,6 +17,8 @@
 //! Typed extraction goes through serde: [`from_document`], [`from_value`],
 //! [`from_slice`], and [`from_str`] deserialize any `T: serde::Deserialize`
 //! straight off the parsed nodes, borrowing escape-free strings zero-copy.
+//! Fields typed [`Value`] or [`Document`] capture their subtree by reference
+//! — one refcount bump, no rebuild — and reserialize byte-identically.
 //!
 //! # Example
 //! ```

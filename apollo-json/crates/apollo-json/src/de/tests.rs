@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::{Document, DocumentBuilder, JsonError, from_document, from_slice, from_str};
+use crate::{Document, DocumentBuilder, JsonError, Value, from_document, from_slice, from_str};
 
 fn parse(input: &str) -> Document {
     Document::parse(input.as_bytes().to_vec()).expect("test input parses")
@@ -384,5 +385,143 @@ fn shared_subtrees_deserialize_across_arenas() {
             user: User { id: 7, name: "ada" },
             labels: vec!["x", "y"],
         }
+    );
+}
+
+#[test]
+fn value_fields_capture_the_shared_subtree() {
+    #[derive(Deserialize)]
+    struct Envelope {
+        id: u64,
+        payload: Value,
+    }
+
+    let doc = parse(r#"{"id":7,"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#);
+    let before = Arc::strong_count(&doc.arena);
+    let envelope: Envelope = from_document(&doc).unwrap();
+    assert_eq!(envelope.id, 7);
+
+    // One arena Arc bump, no rebuild: the handle shares the parsed arena.
+    assert!(Arc::ptr_eq(&doc.arena, &envelope.payload.arena));
+    assert_eq!(Arc::strong_count(&doc.arena), before + 1);
+
+    // Byte-identical reserialization, exotic literal spellings intact.
+    assert_eq!(
+        envelope.payload.to_vec(),
+        br#"{"n":1.50e2,"s":"A","list":[1,2]}"#
+    );
+    // Numbers stay lazy raw literals behind the handle.
+    assert_eq!(
+        envelope.payload.value().get("n").unwrap().raw_number(),
+        Some("1.50e2")
+    );
+    assert_eq!(
+        envelope.payload.value().get("n").unwrap().as_f64(),
+        Some(150.0)
+    );
+}
+
+#[test]
+fn document_fields_capture_the_shared_subtree() {
+    #[derive(Deserialize)]
+    struct Envelope {
+        payload: Document,
+    }
+
+    let doc = parse(r#"{"payload":{"a":[true,null]}}"#);
+    let envelope: Envelope = from_document(&doc).unwrap();
+    assert!(Arc::ptr_eq(&doc.arena, &envelope.payload.arena));
+    assert_eq!(envelope.payload.to_vec(), br#"{"a":[true,null]}"#);
+}
+
+#[test]
+fn captures_keep_the_arena_alive_after_the_document_drops() {
+    #[derive(Deserialize)]
+    struct Envelope {
+        payload: Value,
+    }
+
+    // from_str parses to a temporary document; the capture must own it.
+    let envelope: Envelope = from_str(r#"{"payload":[1,"two"]}"#).unwrap();
+    assert_eq!(envelope.payload.to_vec(), br#"[1,"two"]"#);
+}
+
+#[test]
+fn captures_compose_with_containers_options_and_scalars() {
+    let doc = parse(r#"{"values":[{"a":1},"text",42],"missing":null}"#);
+
+    #[derive(Deserialize)]
+    struct Mixed {
+        values: Vec<Value>,
+        missing: Option<Value>,
+    }
+
+    let before = Arc::strong_count(&doc.arena);
+    let mixed: Mixed = from_document(&doc).unwrap();
+    assert_eq!(mixed.values.len(), 3);
+    assert_eq!(mixed.values[0].to_vec(), br#"{"a":1}"#);
+    assert_eq!(mixed.values[1].to_vec(), br#""text""#);
+    assert_eq!(mixed.values[2].to_vec(), b"42");
+    assert!(mixed.missing.is_none());
+    assert_eq!(Arc::strong_count(&doc.arena), before + 3);
+}
+
+#[test]
+fn the_root_value_captures_itself() {
+    let doc = parse(r#"[1,{"a":2}]"#);
+    let root: Value = from_document(&doc).unwrap();
+    assert!(Arc::ptr_eq(&doc.arena, &root.arena));
+    assert_eq!(root.to_vec(), doc.to_vec());
+}
+
+#[test]
+fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
+    let source = parse(r#"{"tags":["x","y"]}"#);
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set("tags", source.root_handle().get("tags").unwrap())
+        .unwrap();
+    let composed = builder.seal();
+
+    #[derive(Deserialize)]
+    struct Tagged {
+        tags: Value,
+    }
+
+    let tagged: Tagged = from_document(&composed).unwrap();
+    // The capture points into the arena that owns the subtree, not the
+    // composition, so it does not pin the composition's arena.
+    assert!(Arc::ptr_eq(&source.arena, &tagged.tags.arena));
+    assert_eq!(tagged.tags.to_vec(), br#"["x","y"]"#);
+}
+
+#[test]
+fn foreign_deserializers_reject_value_and_document() {
+    let error = serde_json::from_str::<Value>(r#"{"a":1}"#).unwrap_err();
+    assert!(
+        error.to_string().contains("apollo-json deserializers"),
+        "{error}"
+    );
+    assert!(serde_json::from_str::<Document>("null").is_err());
+}
+
+#[test]
+fn captures_inside_serde_buffering_fail_loudly() {
+    // flatten and untagged enums replay values through serde's internal
+    // content deserializer, which cannot hand over an arena. This must be a
+    // clear error, never a silent rebuild.
+    #[derive(Deserialize, Debug)]
+    struct Flattened {
+        #[expect(dead_code)]
+        id: u64,
+        #[serde(flatten)]
+        #[expect(dead_code)]
+        rest: BTreeMap<String, Value>,
+    }
+
+    let error = from_str::<Flattened>(r#"{"id":1,"a":{"b":2}}"#).unwrap_err();
+    assert!(
+        error.to_string().contains("apollo-json deserializers"),
+        "{error}"
     );
 }
