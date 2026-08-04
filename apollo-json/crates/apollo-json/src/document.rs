@@ -375,9 +375,9 @@ impl<'a> ValueRef<'a> {
             Node::String {
                 span,
                 escaped: false,
-            } => Some(Cow::Borrowed(
-                std::str::from_utf8(span.slice(self.arena.input())).expect("validated at parse"),
-            )),
+            } => Some(Cow::Borrowed(crate::text::validated_utf8(
+                span.slice(self.arena.input()),
+            ))),
             Node::String {
                 span,
                 escaped: true,
@@ -392,9 +392,9 @@ impl<'a> ValueRef<'a> {
     /// The number's literal text, exactly as it appeared in the input.
     pub fn raw_number(&self) -> Option<&'a str> {
         match self.node() {
-            Node::Number(span) => Some(
-                std::str::from_utf8(span.slice(self.arena.input())).expect("validated at parse"),
-            ),
+            Node::Number(span) => Some(crate::text::validated_utf8(
+                span.slice(self.arena.input()),
+            )),
             Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
             _ => None,
         }

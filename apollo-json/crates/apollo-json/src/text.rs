@@ -3,6 +3,22 @@
 //! Escape syntax, surrogate pairing, and UTF-8 are validated during parse, so
 //! unescaping a stored span cannot fail.
 
+/// `&str` view of bytes already validated as UTF-8: parse validates the
+/// whole input before any span is stored, and owned text is written from
+/// `&str`. Debug builds re-check the invariant.
+#[inline]
+pub(crate) fn validated_utf8(bytes: &[u8]) -> &str {
+    debug_assert!(
+        std::str::from_utf8(bytes).is_ok(),
+        "bytes must be validated as UTF-8 before storage"
+    );
+    // SAFETY: every caller hands over bytes that were validated as UTF-8
+    // before they were stored (the parser validates the entire input up
+    // front; owned text is copied from `&str`). Re-validating on each
+    // access was ~30% of typed-deserialization self time.
+    unsafe { std::str::from_utf8_unchecked(bytes) }
+}
+
 /// Unescapes validated string content (the bytes between the quotes).
 pub(crate) fn unescape(raw: &[u8]) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -14,7 +30,7 @@ pub(crate) fn unescape(raw: &[u8]) -> String {
             while i < raw.len() && raw[i] != b'\\' {
                 i += 1;
             }
-            out.push_str(std::str::from_utf8(&raw[start..i]).expect("validated at parse"));
+            out.push_str(validated_utf8(&raw[start..i]));
             continue;
         }
         i += 1;

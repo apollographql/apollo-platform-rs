@@ -198,7 +198,7 @@ impl Arena {
     /// Owned text as `&str`; always valid UTF-8 because it is written from
     /// `&str` values.
     pub(crate) fn text_str(&self, slab: SlabRef) -> &str {
-        std::str::from_utf8(self.text.get(slab)).expect("owned text is written from str")
+        crate::text::validated_utf8(self.text.get(slab))
     }
 
     /// The key's logical (unescaped) text.
@@ -207,9 +207,7 @@ impl Arena {
             KeyRef::Span {
                 span,
                 escaped: false,
-            } => Cow::Borrowed(
-                std::str::from_utf8(span.slice(&self.input)).expect("validated at parse"),
-            ),
+            } => Cow::Borrowed(crate::text::validated_utf8(span.slice(&self.input))),
             KeyRef::Span {
                 span,
                 escaped: true,
