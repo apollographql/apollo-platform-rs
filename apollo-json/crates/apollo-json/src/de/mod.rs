@@ -74,12 +74,18 @@ where
 /// where parsing has already collapsed duplicates to first position, last
 /// value. Nesting beyond the default parse depth limit (128 levels) fails
 /// with [`JsonError::DepthLimitExceeded`], which also bounds the stack the
-/// deserializer can use.
+/// deserializer can use. The limit is the parser's, not `serde_json`'s, so
+/// acceptance differs at two margins: exactly 128 levels deserialize here
+/// where `serde_json`'s recursion limit stops at 127, and the budget covers
+/// ignored fields, whose content `serde_json` skips without any depth bound.
 ///
 /// A field typed [`Value`] or [`Document`] captures its subtree by
 /// delimiting it in the stream and parsing just those bytes into a dedicated
 /// arena: the capture owns a copy of only that slice of the input, and
-/// pinning it retains nothing else.
+/// pinning it retains nothing else. Because a capture builds a document, the
+/// default arena cap (256 MiB) applies to its subtree and a larger one fails
+/// with [`JsonError::ArenaLimitExceeded`]; fully typed fields stream without
+/// that cap.
 ///
 /// # Errors
 /// Returns [`JsonError`] when the input is not valid JSON, exceeds the

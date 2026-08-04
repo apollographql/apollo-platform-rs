@@ -571,7 +571,12 @@ Shared semantics:
   Over a document that guards compositions stacking arbitrarily many
   arenas; over the stream it also bounds the recursion through serde's
   data model, so the deserializer's stack use is capped along with the
-  input's nesting.
+  input's nesting. The budget is the parser's, not `serde_json`'s, so
+  acceptance diverges at two margins: both paths deserialize exactly 128
+  nested containers where `serde_json`'s recursion limit stops at 127, and
+  the streaming path budgets skipped (ignored) content that `serde_json`
+  skips without any depth bound — one shared cap for everything a request
+  makes the deserializer walk, whether the target keeps it or not.
 - **Errors bridge into `JsonError`.** `serde::de::Error::custom` lands in a
   `Deserialization` variant; type mismatches report expected/found and the
   byte offset of the offending value where one exists (span-backed leaves
@@ -586,8 +591,8 @@ Where the paths deliberately differ:
   serde to trip over. The streaming path sees both entries, so
   `from_slice` / `from_str` reject duplicate struct fields exactly as
   `serde_json`'s deserializer does. The consequence: the byte entry points
-  can stand in for `serde_json` as a duplicate-rejecting validator; the
-  document entry points cannot.
+  can stand in for `serde_json` as a duplicate-rejecting validator — up to
+  the depth margins above — while the document entry points cannot.
 - **Recycling belongs to the document path.** `from_slice_with_buffers`
   parses to a document (keeping the collapse semantics above), deserializes,
   and reclaims the storage into a `ParseBuffers` — the entry point for a
@@ -618,7 +623,10 @@ slot. What lands in the slot differs by path:
   in place — a single-pass prefix parse that stops at the matching close —
   into a dedicated arena retaining a copy of exactly the bytes it consumed.
   The capture owns only its slice of the input — pinning it retains nothing
-  else, and a `Document` captured this way is already self-contained.
+  else, and a `Document` captured this way is already self-contained. The
+  sub-parse runs under the default arena cap, so a captured subtree past
+  256 MiB fails with `ArenaLimitExceeded` where a fully typed field would
+  stream through uncapped.
 
 On any other deserializer the marker goes unrecognized and the impls fail
 loudly; that includes serde's internal content buffering, the same
