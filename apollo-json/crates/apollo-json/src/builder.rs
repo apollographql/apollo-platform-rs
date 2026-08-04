@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use crate::arena::Arena;
-use crate::document::{Document, NodeHandle};
+use crate::document::{Document, Value};
 use crate::error::JsonError;
 use crate::node::{Child, Entry, KeyRef, Node, NodeId};
 use crate::slab::SlabRef;
@@ -34,7 +34,7 @@ pub enum PathSegment<'a> {
 /// A value to write into a document under construction.
 ///
 /// Everything the mutation methods accept converts into this type, so plain
-/// strings, numbers, booleans, `()` (null), and [`NodeHandle`]s can be
+/// strings, numbers, booleans, `()` (null), and [`Value`]s can be
 /// passed directly.
 pub enum NewValue {
     Null,
@@ -45,7 +45,7 @@ pub enum NewValue {
     String(String),
     /// A subtree from another document, adopted by reference — the other
     /// document's arena stays alive, nothing is copied.
-    Node(NodeHandle),
+    Node(Value),
 }
 
 impl From<&str> for NewValue {
@@ -84,8 +84,8 @@ impl From<()> for NewValue {
     }
 }
 
-impl From<NodeHandle> for NewValue {
-    fn from(handle: NodeHandle) -> Self {
+impl From<Value> for NewValue {
+    fn from(handle: Value) -> Self {
         NewValue::Node(handle)
     }
 }

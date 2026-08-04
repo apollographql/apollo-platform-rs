@@ -9,7 +9,7 @@
 // stress, so this suite is native-only.
 #![cfg(not(miri))]
 
-use apollo_json::{Document, DocumentBuilder, NewValue, NodeHandle, PathSegment};
+use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 use proptest::prelude::*;
 use serde_json::Value;
 
@@ -131,7 +131,8 @@ fn value_at_mut<'a>(value: &'a mut Value, path: &[Seg]) -> &'a mut Value {
     })
 }
 
-fn handle_at(doc: &Document, path: &[Seg]) -> NodeHandle {
+// The reference model's `serde_json::Value` owns the plain `Value` name here.
+fn handle_at(doc: &Document, path: &[Seg]) -> apollo_json::Value {
     path.iter().fold(doc.root_handle(), |h, seg| match seg {
         Seg::Key(key) => h.get(key).expect("path resolves in the document"),
         Seg::Index(index) => h.index(*index).expect("path resolves in the document"),

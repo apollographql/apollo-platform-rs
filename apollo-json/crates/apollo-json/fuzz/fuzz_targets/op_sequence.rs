@@ -15,7 +15,7 @@
 #![no_main]
 
 use apollo_json::{
-    Document, DocumentBuilder, NewValue, NodeHandle, ParseBuffers, ParseOptions, PathSegment,
+    Document, DocumentBuilder, NewValue, ParseBuffers, ParseOptions, PathSegment, Value,
     ValueMut,
 };
 use arbitrary::Arbitrary;
@@ -68,7 +68,7 @@ fn options() -> ParseOptions {
 
 /// Deterministic walk to a handle: each step consumes two selector bits to
 /// decide whether to stop and the rest to pick a child.
-fn handle_at(doc: &Document, mut sel: u16) -> NodeHandle {
+fn handle_at(doc: &Document, mut sel: u16) -> Value {
     let mut handle = doc.root_handle();
     for _ in 0..8 {
         if sel & 0x03 == 0 {

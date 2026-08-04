@@ -108,8 +108,8 @@ impl Document {
     }
 
     /// An owned handle to the root value.
-    pub fn root_handle(&self) -> NodeHandle {
-        NodeHandle {
+    pub fn root_handle(&self) -> Value {
+        Value {
             arena: Arc::clone(&self.arena),
             node: self.root,
         }
@@ -209,18 +209,25 @@ impl std::fmt::Debug for Document {
 
 /// An owned handle to a value inside a document.
 ///
-/// The handle keeps the value's arena (and every arena it references) alive;
-/// it is `Send + Sync + 'static` and can outlive the [`Document`] it came
-/// from. Dropping the last handle to an arena frees it. Retaining handles
-/// beyond the source document's lifecycle pins the whole arena — call
-/// [`NodeHandle::detach`] for long-lived retention.
+/// `Value` is to [`ValueRef`] what `String` is to `&str`: the owned form. It
+/// is `Send + Sync + 'static`, clones with one atomic increment, and can
+/// outlive the [`Document`] it came from.
+///
+/// # Pinning
+/// A `Value` shares its document's arena rather than copying anything, so it
+/// keeps that arena — and every arena it references — fully resident for as
+/// long as the `Value` lives. Retaining one small value pins everything
+/// parsed alongside it. For retention beyond the source document's lifecycle,
+/// sever the pin first: [`Value::detach`] deep-copies the fragment, and code
+/// that stores whole documents must route them through
+/// [`Document::into_self_contained`].
 #[derive(Clone)]
-pub struct NodeHandle {
+pub struct Value {
     pub(crate) arena: Arc<Arena>,
     pub(crate) node: NodeId,
 }
 
-impl NodeHandle {
+impl Value {
     /// A borrowed view of the value, for cheap traversal.
     pub fn value(&self) -> ValueRef<'_> {
         ValueRef {
@@ -230,7 +237,7 @@ impl NodeHandle {
     }
 
     /// Looks up an object member, returning an owned handle.
-    pub fn get(&self, key: &str) -> Option<NodeHandle> {
+    pub fn get(&self, key: &str) -> Option<Value> {
         let Node::Object(slab) = self.arena.node(self.node) else {
             return None;
         };
@@ -241,17 +248,17 @@ impl NodeHandle {
             .find(|entry| self.arena.key_matches_str(entry.key, key))
             .map(|entry| entry.child)?;
         let (arena, node) = self.arena.resolve_owner(child);
-        Some(NodeHandle { arena, node })
+        Some(Value { arena, node })
     }
 
     /// Looks up an array element, returning an owned handle.
-    pub fn index(&self, index: usize) -> Option<NodeHandle> {
+    pub fn index(&self, index: usize) -> Option<Value> {
         let Node::Array(slab) = self.arena.node(self.node) else {
             return None;
         };
         let child = *self.arena.children(slab).get(index)?;
         let (arena, node) = self.arena.resolve_owner(child);
-        Some(NodeHandle { arena, node })
+        Some(Value { arena, node })
     }
 
     /// Serializes the subtree to JSON bytes.
@@ -296,9 +303,9 @@ impl NodeHandle {
     }
 }
 
-impl std::fmt::Debug for NodeHandle {
+impl std::fmt::Debug for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NodeHandle({})", self.to_string())
+        write!(f, "Value({})", self.to_string())
     }
 }
 

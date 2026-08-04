@@ -5,8 +5,8 @@
 //! behind a single atomic refcount. Leaf scalars are spans into the input —
 //! numbers parse and strings unescape lazily on access, and serializing an
 //! untouched document emits the original bytes verbatim. Subtrees can be
-//! shared across documents by reference through [`NodeHandle`]s; a handle
-//! keeps its arena alive and is `Send + Sync + 'static`. Mutation goes
+//! shared across documents by reference through [`Value`] handles; a
+//! [`Value`] keeps its arena alive and is `Send + Sync + 'static`. Mutation goes
 //! through [`DocumentBuilder`]: in place for nodes the builder owns, copy-on-
 //! write path copying for nodes shared with other documents.
 //!
@@ -43,7 +43,7 @@
 //! [`Document::into_self_contained`] — free for documents that already own
 //! everything they reference — which anything storing documents beyond the
 //! request lifecycle (caches, subscriptions) must call or require. Use
-//! [`NodeHandle::detach`] to extract a single fragment the same way.
+//! [`Value::detach`] to extract a single fragment the same way.
 
 mod arena;
 mod builder;
@@ -63,7 +63,7 @@ mod text;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use cursor::ValueMut;
-pub use document::{Document, JsonKind, NodeHandle, ValueRef};
+pub use document::{Document, JsonKind, Value, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;
 pub use parse::ParseBuffers;

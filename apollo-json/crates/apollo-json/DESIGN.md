@@ -161,8 +161,9 @@ The unit of ownership is the **whole arena**: `Arc<Arena>`, one atomic
 refcount. Both public owner types are just `(Arc<Arena>, NodeId)` pairs:
 
 - `Document` — points at the root node.
-- `NodeHandle` — points at any node; `Send + Sync + 'static`, outlives the
-  `Document` it came from.
+- `Value` — points at any node; `Send + Sync + 'static`, outlives the
+  `Document` it came from. Its borrowed counterpart `ValueRef` is the `&str`
+  to `Value`'s `String`.
 
 Cloning either is one atomic increment. There are **no per-node refcounts
 and no per-node destructors**: dropping the last reference to an arena frees
@@ -246,7 +247,7 @@ flowchart LR
     an3 --> ainput
 ```
 
-Sharing has **DAG semantics**: the same `NodeHandle` adopted twice produces
+Sharing has **DAG semantics**: the same `Value` adopted twice produces
 two references to one subtree, and serialization expands it at every
 reference — the serialized form can be much larger than the resident form.
 Nothing is ever copied at share time.
@@ -512,7 +513,7 @@ drops normally"]
 
 ## Retention
 
-Pinning is by design: a `NodeHandle` (or a composition) keeps every arena it
+Pinning is by design: a `Value` (or a composition) keeps every arena it
 references fully resident, which is the right trade *within* a request and
 for caches that own their arenas anyway. It is the wrong trade for anything
 that outlives its source — retaining 1% of a document pins 100% of it.
@@ -526,7 +527,7 @@ The retention boundary:
   Anything storing documents beyond the request lifecycle — caches,
   subscription state, deduplication — must call this or require
   self-contained inputs.
-- `NodeHandle::detach()` — the same severing for a single fragment.
+- `Value::detach()` — the same severing for a single fragment.
 - `Document::compact()` — unconditional deep copy (prefer
   `into_self_contained`).
 

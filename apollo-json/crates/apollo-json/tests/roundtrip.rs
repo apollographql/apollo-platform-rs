@@ -34,7 +34,7 @@ fn untouched_documents_round_trip_byte_identically() {
 fn debug_output_renders_the_json() {
     let doc = parse(br#"{"a":1}"#);
     assert_eq!(format!("{doc:?}"), r#"Document({"a":1})"#);
-    assert_eq!(format!("{:?}", doc.root_handle()), r#"NodeHandle({"a":1})"#);
+    assert_eq!(format!("{:?}", doc.root_handle()), r#"Value({"a":1})"#);
     assert_eq!(format!("{:?}", doc.root().get("a").unwrap()), "ValueRef(1)");
 }
 
