@@ -1,11 +1,18 @@
 //! Serde serialization of documents and value handles.
 
+mod build;
+
+use std::sync::Arc;
+
 use serde::ser::{Error as _, Serialize, SerializeMap, SerializeSeq, Serializer};
 
 use crate::document::{Document, Value, ValueRef};
 use crate::error::JsonError;
+use crate::handoff;
 use crate::node::Node;
 use crate::options::DEFAULT_MAX_DEPTH;
+
+pub use build::to_document;
 
 #[cfg(test)]
 mod tests;
@@ -22,6 +29,9 @@ impl Serialize for Document {
     /// into `serde_json` re-formats every number). For byte-identical output
     /// use [`Document::to_vec`] and friends instead.
     ///
+    /// Under [`to_document`] the document is instead adopted by reference —
+    /// shared, not copied — preserving raw literals; see [`to_document`].
+    ///
     /// # Errors
     /// Number literals whose value overflows `f64`, and compositions nested
     /// deeper than 128 levels, error through the target serializer.
@@ -29,24 +39,46 @@ impl Serialize for Document {
     where
         S: Serializer,
     {
-        Structural::root(self.root()).serialize(serializer)
+        adopt_or_walk(serializer, &self.arena, self.root, self.root())
     }
 }
 
 impl Serialize for Value {
     /// Serializes the subtree; see [`Document`]'s `Serialize` impl for the
-    /// data-model semantics.
+    /// data-model semantics, including adoption by reference under
+    /// [`to_document`].
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        Structural::root(self.value()).serialize(serializer)
+        adopt_or_walk(serializer, &self.arena, self.node, self.value())
     }
+}
+
+/// Offers the subtree for adoption through the marker hand-off, walking it
+/// structurally on any serializer that does not take it.
+fn adopt_or_walk<S>(
+    serializer: S,
+    arena: &Arc<crate::arena::Arena>,
+    node: crate::node::NodeId,
+    value: ValueRef<'_>,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    handoff::stash(Arc::clone(arena), node);
+    let result = serializer.serialize_newtype_struct(handoff::TOKEN, &Structural::root(value));
+    // Serializers other than to_document never take the stash; drop it
+    // rather than leak it into a later serialization.
+    handoff::clear();
+    result
 }
 
 impl Serialize for ValueRef<'_> {
     /// Serializes the subtree; see [`Document`]'s `Serialize` impl for the
-    /// data-model semantics.
+    /// data-model semantics. A borrowed view carries no owning handle, so
+    /// [`to_document`] copies it structurally — share a
+    /// [`Value`] to adopt the subtree by reference instead.
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,

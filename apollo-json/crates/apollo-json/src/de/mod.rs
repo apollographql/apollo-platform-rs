@@ -647,7 +647,7 @@ fn number_unexpected(raw: &str) -> Unexpected<'static> {
 
 /// Whether `key` spells exactly one JSON number literal, the precondition for
 /// numeric map-key coercion.
-pub(super) fn is_json_number(key: &str) -> bool {
+pub(crate) fn is_json_number(key: &str) -> bool {
     let bytes = key.as_bytes();
     let mut i = usize::from(bytes.first() == Some(&b'-'));
     match bytes.get(i) {

@@ -1,4 +1,9 @@
-use crate::{Document, DocumentBuilder};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::{Document, DocumentBuilder, JsonError, to_document};
 
 fn parse(input: &str) -> Document {
     Document::parse(input.as_bytes().to_vec()).expect("test input parses")
@@ -86,4 +91,282 @@ fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
         error.to_string().contains("nesting depth exceeds"),
         "{error}"
     );
+}
+
+#[test]
+fn to_document_maps_the_serde_data_model_like_serde_json() {
+    #[derive(Serialize)]
+    struct Unit;
+
+    #[derive(Serialize)]
+    struct Wrapper(u8);
+
+    #[derive(Serialize)]
+    enum Shape {
+        Unit,
+        Newtype(u8),
+        Tuple(u8, bool),
+        Struct { x: u8 },
+    }
+
+    #[derive(Serialize)]
+    struct Everything {
+        text: String,
+        character: char,
+        none: Option<u8>,
+        some: Option<u8>,
+        unit: (),
+        unit_struct: Unit,
+        newtype: Wrapper,
+        tuple: (u8, bool),
+        list: Vec<i32>,
+        variants: Vec<Shape>,
+        big: i128,
+        float: f64,
+    }
+
+    let doc = to_document(&Everything {
+        text: "hi".into(),
+        character: 'x',
+        none: None,
+        some: Some(1),
+        unit: (),
+        unit_struct: Unit,
+        newtype: Wrapper(2),
+        tuple: (3, true),
+        list: vec![-1, 0, 1],
+        variants: vec![
+            Shape::Unit,
+            Shape::Newtype(4),
+            Shape::Tuple(5, false),
+            Shape::Struct { x: 6 },
+        ],
+        big: i128::MAX,
+        float: 1.5,
+    })
+    .unwrap();
+
+    assert_eq!(
+        doc.to_string(),
+        r#"{"text":"hi","character":"x","none":null,"some":1,"unit":null,"unit_struct":null,"newtype":2,"tuple":[3,true],"list":[-1,0,1],"variants":["Unit",{"Newtype":4},{"Tuple":[5,false]},{"Struct":{"x":6}}],"big":170141183460469231731687303715884105727,"float":1.5}"#
+    );
+}
+
+#[test]
+fn to_document_coerces_map_keys_to_strings() {
+    let mut by_int = BTreeMap::new();
+    by_int.insert(-3i32, "a");
+    by_int.insert(10, "b");
+    let doc = to_document(&by_int).unwrap();
+    assert_eq!(doc.to_vec(), br#"{"-3":"a","10":"b"}"#);
+
+    let mut by_bool = BTreeMap::new();
+    by_bool.insert(true, 1);
+    let doc = to_document(&by_bool).unwrap();
+    assert_eq!(doc.to_vec(), br#"{"true":1}"#);
+
+    let mut by_unit = BTreeMap::new();
+    by_unit.insert((), 1);
+    let error = to_document(&by_unit).unwrap_err();
+    assert!(
+        error.to_string().contains("key must be a string"),
+        "{error}"
+    );
+}
+
+#[test]
+fn to_document_collapses_duplicate_keys_like_parsing() {
+    // First position, last value — the parser's duplicate-key semantics.
+    struct Duplicates;
+
+    impl Serialize for Duplicates {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let mut map = serializer.serialize_map(Some(3))?;
+            map.serialize_entry("a", &1)?;
+            map.serialize_entry("b", &2)?;
+            map.serialize_entry("a", &3)?;
+            map.end()
+        }
+    }
+
+    let doc = to_document(&Duplicates).unwrap();
+    assert_eq!(doc.to_vec(), br#"{"a":3,"b":2}"#);
+}
+
+#[test]
+fn to_document_rejects_non_finite_floats() {
+    let error = to_document(&f64::NAN).unwrap_err();
+    assert!(matches!(error, JsonError::NonFiniteNumber), "{error}");
+}
+
+#[test]
+fn to_document_serializes_bytes_as_number_arrays() {
+    struct Blob;
+
+    impl Serialize for Blob {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_bytes(&[1, 2, 255])
+        }
+    }
+
+    let doc = to_document(&Blob).unwrap();
+    assert_eq!(doc.to_vec(), b"[1,2,255]");
+}
+
+#[test]
+fn to_document_accepts_serde_json_raw_number_structs() {
+    // With serde_json's arbitrary_precision feature enabled, its Number
+    // serializes as a struct with a private marker name carrying the
+    // literal; that literal must land as the document's raw number.
+    struct ArbitraryPrecisionNumber(&'static str);
+
+    impl Serialize for ArbitraryPrecisionNumber {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeStruct;
+            let mut s = serializer.serialize_struct("$serde_json::private::Number", 1)?;
+            s.serialize_field("$serde_json::private::Number", self.0)?;
+            s.end()
+        }
+    }
+
+    let doc = to_document(&ArbitraryPrecisionNumber("1.50e2")).unwrap();
+    assert_eq!(doc.to_vec(), b"1.50e2");
+
+    let error = to_document(&ArbitraryPrecisionNumber("not-a-number")).unwrap_err();
+    assert!(
+        error.to_string().contains("invalid JSON number literal"),
+        "{error}"
+    );
+}
+
+#[test]
+fn value_fields_are_adopted_by_reference() {
+    #[derive(Serialize)]
+    struct Envelope {
+        id: u64,
+        payload: crate::Value,
+    }
+
+    let source = parse(r#"{"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#);
+    let payload = source.root_handle().get("payload").unwrap();
+    let envelope = Envelope { id: 7, payload };
+    let before = Arc::strong_count(&source.arena);
+
+    let doc = to_document(&envelope).unwrap();
+
+    // Adoption is one refcount bump on the source arena, never a copy, and
+    // the raw literal spellings prove the subtree was shared.
+    assert_eq!(Arc::strong_count(&source.arena), before + 1);
+    assert!(!doc.is_self_contained());
+    assert!(Arc::ptr_eq(
+        &doc.root_handle().get("payload").unwrap().arena,
+        &source.arena
+    ));
+    assert_eq!(
+        doc.to_vec(),
+        br#"{"id":7,"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#
+    );
+}
+
+#[test]
+fn document_fields_are_adopted_by_reference() {
+    #[derive(Serialize)]
+    struct Envelope {
+        payload: Document,
+    }
+
+    let payload = parse(r#"{"a":[true,null]}"#);
+    let doc = to_document(&Envelope {
+        payload: payload.clone(),
+    })
+    .unwrap();
+    assert!(Arc::ptr_eq(
+        &doc.root_handle().get("payload").unwrap().arena,
+        &payload.arena
+    ));
+    assert_eq!(doc.to_vec(), br#"{"payload":{"a":[true,null]}}"#);
+}
+
+#[test]
+fn adopting_at_the_root_shares_the_source_document() {
+    let source = parse(r#"{"n":1.50e2}"#);
+    let doc = to_document(&source).unwrap();
+    assert!(Arc::ptr_eq(&doc.arena, &source.arena));
+
+    let handle = source.root_handle().get("n").unwrap();
+    let doc = to_document(&handle).unwrap();
+    assert!(Arc::ptr_eq(&doc.arena, &source.arena));
+    assert_eq!(doc.to_vec(), b"1.50e2");
+}
+
+#[test]
+fn flattened_value_fields_still_adopt_by_reference() {
+    // On the serialize side flatten forwards fields into the outer map
+    // without buffering, so the hand-off crosses it intact.
+    #[derive(Serialize)]
+    struct Flattened {
+        id: u64,
+        #[serde(flatten)]
+        rest: BTreeMap<String, crate::Value>,
+    }
+
+    let source = parse(r#"{"a":{"n":1.50e2}}"#);
+    let mut rest = BTreeMap::new();
+    rest.insert("a".to_owned(), source.root_handle().get("a").unwrap());
+
+    let doc = to_document(&Flattened { id: 1, rest }).unwrap();
+    assert!(!doc.is_self_contained());
+    assert_eq!(doc.to_vec(), br#"{"id":1,"a":{"n":1.50e2}}"#);
+}
+
+#[test]
+fn enum_representations_do_not_break_adoption() {
+    // Tagged enum representations forward their content on the serialize
+    // side (serde only buffers when deserializing), so handles inside any
+    // variant shape still adopt.
+    #[derive(Serialize)]
+    #[serde(tag = "t", content = "c")]
+    enum Tagged {
+        Payload { value: crate::Value },
+    }
+
+    let source = parse(r#"{"n":1.50e2}"#);
+    let doc = to_document(&Tagged::Payload {
+        value: source.root_handle(),
+    })
+    .unwrap();
+    assert!(!doc.is_self_contained());
+    assert_eq!(
+        doc.to_vec(),
+        br#"{"t":"Payload","c":{"value":{"n":1.50e2}}}"#
+    );
+}
+
+#[test]
+fn a_marker_request_without_a_stash_copies_the_content() {
+    // A serializer wrapper that replays recorded output can hand the marker
+    // name over without the thread-local stash; the replayed content must
+    // land as a plain copy, never an error.
+    struct Replayed;
+
+    impl Serialize for Replayed {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_newtype_struct(crate::handoff::TOKEN, &42u8)
+        }
+    }
+
+    let doc = to_document(&Replayed).unwrap();
+    assert!(doc.is_self_contained());
+    assert_eq!(doc.to_vec(), b"42");
+}
+
+#[test]
+fn value_refs_copy_structurally_into_to_document() {
+    let source = parse(r#"{"n":1.50e2}"#);
+    let doc = to_document(&source.root()).unwrap();
+    // A borrowed view has no owning handle to adopt, so the copy normalizes
+    // numbers like any structural serialization.
+    assert!(doc.is_self_contained());
+    assert_eq!(doc.to_vec(), br#"{"n":150.0}"#);
 }

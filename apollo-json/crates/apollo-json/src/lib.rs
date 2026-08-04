@@ -14,11 +14,14 @@
 //! explicit stacks, and parsing enforces configurable depth and arena-size
 //! limits ([`ParseOptions`]).
 //!
-//! Typed extraction goes through serde: [`from_document`], [`from_value`],
-//! [`from_slice`], and [`from_str`] deserialize any `T: serde::Deserialize`
-//! straight off the parsed nodes, borrowing escape-free strings zero-copy.
-//! Fields typed [`Value`] or [`Document`] capture their subtree by reference
-//! — one refcount bump, no rebuild — and reserialize byte-identically.
+//! Typed access goes through serde in both directions: [`from_document`],
+//! [`from_value`], [`from_slice`], and [`from_str`] deserialize any
+//! `T: serde::Deserialize` straight off the parsed nodes, borrowing
+//! escape-free strings zero-copy, and [`to_document`] builds a document from
+//! any `T: serde::Serialize`. Fields typed [`Value`] or [`Document`] cross
+//! by reference in both directions — captured on deserialize, adopted on
+//! serialize; one refcount bump, no rebuild — and reserialize
+//! byte-identically.
 //!
 //! # Example
 //! ```
@@ -77,4 +80,5 @@ pub use document::{Document, JsonKind, Value, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;
 pub use parse::ParseBuffers;
+pub use ser::to_document;
 pub use stream::Chunks;
