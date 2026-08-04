@@ -68,7 +68,8 @@ fn main() {
             }
         }
         "typed_entity_slice" => {
-            // Parse + walk per iteration, the b9 benchmark's shape.
+            // The streaming byte-input path per iteration, the b9
+            // benchmark's shape.
             let json = fixtures::generate(Shape::EntityHeavy, Size::Mb1).into_bytes();
             for _ in 0..iters {
                 let response: TypedResponse =
