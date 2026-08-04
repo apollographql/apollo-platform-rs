@@ -540,74 +540,92 @@ result still serializes byte-identically.
 
 ## Typed deserialization
 
-`from_document` / `from_value` / `from_slice` / `from_str` implement a serde
-`Deserializer` directly over arena nodes — visitors are driven off the node
-table with no intermediate tree. The semantics follow from the
-representation:
+Two entry-point families implement the same serde data model:
+
+- **Over a document** — `from_document` / `from_value` drive visitors
+  directly off the arena's node table, with no intermediate tree.
+- **Over the byte stream** — `from_slice` / `from_str` drive visitors
+  straight off the byte lexer in a single pass. No document is
+  materialized: a fully typed target never touches an arena, so the typed
+  hot path stops paying parse-then-walk.
+
+Shared semantics:
 
 - **Leaves stay lazy.** Escape-free strings and keys visit as `&str`
-  borrowed from the arena input (so `&str` fields are zero-copy under
-  `from_document`/`from_value`); numbers dispatch from their raw literals at
-  natural width — `i64`/`u64` for integers, `f64` otherwise, with 64-bit
-  overflow falling back to `f64` and explicit `i128`/`u128` requests parsing
-  the full literal. `-0` reads as the float `-0.0` (an integer reading would
-  drop the sign), exactly as `serde_json` does. There is no
-  arbitrary-precision mode; float literals that overflow to infinity are
-  errors.
-- **serde_json-compatible surface.** The full data model is implemented —
-  all four enum representations, `deserialize_any` (so `flatten` and
-  untagged enums buffer correctly), numeric/bool map-key coercion from the
-  string form — and `deserialize_ignored_any` is a no-op because nothing
-  needs skipping in an already-parsed document.
-- **One deliberate divergence: duplicate keys.** The parser collapses
-  duplicates (first position, last value) before the deserializer runs, so
-  the duplicate-field errors `serde_json`'s streaming deserializer raises
-  cannot occur here: `{"a":1,"a":2}` deserializes as `{"a":2}`. That is
-  inherent to deserializing over a document — replicating `serde_json`
-  would mean retaining shadowed entries in the arena purely for serde to
-  trip over. The consequence: these entry points cannot stand in for
-  `serde_json` as a duplicate-rejecting validator in front of a
-  `serde_json` consumer.
-- **Depth is budgeted, not trusted.** Parsing already caps nesting, but
-  compositions can stack arbitrarily many arenas, so the deserializer
-  spends an explicit budget equal to the default parse depth cap and errors
-  with `DepthLimitExceeded` instead of recursing unboundedly.
+  borrowed from the backing bytes (arena input or input slice; `&str`
+  fields are zero-copy under `from_document`/`from_value`); numbers
+  dispatch from their raw literals at natural width — `i64`/`u64` for
+  integers, `f64` otherwise, with 64-bit overflow falling back to `f64` and
+  explicit `i128`/`u128` requests parsing the full literal. `-0` reads as
+  the float `-0.0` (an integer reading would drop the sign), exactly as
+  `serde_json` does. There is no arbitrary-precision mode; float literals
+  that overflow to infinity are errors.
+- **serde_json-compatible surface.** The full data model is implemented on
+  both paths — all four enum representations, `deserialize_any` (so
+  `flatten` and untagged enums buffer correctly), numeric/bool map-key
+  coercion from the string form. `deserialize_ignored_any` is a no-op over
+  a document (nothing needs skipping in an already-parsed tree); the
+  streaming path skips iteratively, still fully validating what it skips.
+- **Depth is budgeted, not trusted.** Both paths spend an explicit budget
+  equal to the default parse depth cap and error with `DepthLimitExceeded`.
+  Over a document that guards compositions stacking arbitrarily many
+  arenas; over the stream it also bounds the recursion through serde's
+  data model, so the deserializer's stack use is capped along with the
+  input's nesting.
 - **Errors bridge into `JsonError`.** `serde::de::Error::custom` lands in a
   `Deserialization` variant; type mismatches report expected/found and the
-  byte offset for span-backed leaves.
-- **Recycling covers the typed path.** `from_slice_with_buffers` is the
-  parse-and-drop loop's entry point: the parse draws on a `ParseBuffers`
-  and the document's storage is reclaimed into it once the target is built.
-  A capture (below) keeps the arena alive past the call, so a capturing
-  target reuses only the parser scratch; fully typed targets recycle the
-  arena too.
+  byte offset of the offending value where one exists (span-backed leaves
+  over a document, every value over the stream).
 
-### Capture: why `Value` fields are shares
+Where the paths deliberately differ:
 
-A field typed `Value` or `Document` captures a *shared* subtree, never a
-rebuilt one. A `Value` is just `(Arc<Arena>, NodeId)`, and the deserializer
-is already standing on the node the field wants — rebuilding it through
-serde's data model would pay an allocation-per-node copy and lose the raw
-literal spellings (`1.50e2` re-reads as an `f64`) that byte-identical
-reserialization depends on. Sharing is one refcount bump and keeps both.
+- **Duplicate keys.** The parser collapses duplicates (first position,
+  last value) before the document deserializer runs, so `from_document` /
+  `from_value` read `{"a":1,"a":2}` as `{"a":2}` — replicating `serde_json`
+  there would mean retaining shadowed entries in the arena purely for
+  serde to trip over. The streaming path sees both entries, so
+  `from_slice` / `from_str` reject duplicate struct fields exactly as
+  `serde_json`'s deserializer does. The consequence: the byte entry points
+  can stand in for `serde_json` as a duplicate-rejecting validator; the
+  document entry points cannot.
+- **Recycling belongs to the document path.** `from_slice_with_buffers`
+  parses to a document (keeping the collapse semantics above), deserializes,
+  and reclaims the storage into a `ParseBuffers` — the entry point for a
+  loop that also wants document storage reuse. The streaming path has
+  nothing to recycle: it allocates only what the target type itself owns,
+  plus a dedicated arena per capture.
+
+### Capture: `Value` fields cross without a rebuild
+
+A field typed `Value` or `Document` never rebuilds its subtree through
+serde's data model — that would pay an allocation-per-node copy and lose
+the raw literal spellings (`1.50e2` re-reads as an `f64`) that
+byte-identical reserialization depends on.
 
 The mechanics: serde's data model cannot carry an `Arc` in band, so the
 `Deserialize` impls request a newtype struct with a private marker name
 (the `serde_json` `RawValue` technique), and the deserializer recognizes
 the marker and hands `(Arc<Arena>, NodeId)` over through a thread-local
-slot. `from_slice`/`from_str` parse to a `Document` first so every capture
-shares that one arena. On any other deserializer the marker goes
-unrecognized and the impls fail loudly; that includes serde's internal
-content buffering, the same limitation `RawValue` has. `flatten`,
-untagged enums, and internally tagged enums always buffer; adjacently
-tagged enums buffer only when the content member precedes the tag, so a
-capture inside one is key-order dependent — supported tag-first, an error
-content-first.
+slot. What lands in the slot differs by path:
 
-A capture is a share, so it pins its source arena like any other share —
-the [Retention](#retention) boundary applies. A `Document` captured this
-way is rooted at an inner node of its arena and reports
-`is_self_contained() == false`, so `into_self_contained()` severs it.
+- **Document path: a share.** The deserializer is already standing on the
+  node the field wants, so the capture is one refcount bump on the source
+  arena. A share pins that whole arena — the [Retention](#retention)
+  boundary applies, and a `Document` captured this way is rooted at an
+  inner node and reports `is_self_contained() == false` until
+  `into_self_contained()` severs it.
+- **Streaming path: a minimal arena.** The lexer delimits the subtree's
+  byte range (skipping to the matching close, validating as it goes), and
+  just those bytes are parsed into a dedicated arena. The capture owns a
+  copy of only its slice of the input — pinning it retains nothing else,
+  and a `Document` captured this way is already self-contained.
+
+On any other deserializer the marker goes unrecognized and the impls fail
+loudly; that includes serde's internal content buffering, the same
+limitation `RawValue` has. `flatten`, untagged enums, and internally
+tagged enums always buffer; adjacently tagged enums buffer only when the
+content member precedes the tag, so a capture inside one is key-order
+dependent — supported tag-first, an error content-first.
 
 ## Typed serialization
 
@@ -849,11 +867,11 @@ noted in [`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md).
 ## Where things live
 
 The crate is small; each module is one concern. `lib.rs` wires up: arena and
-slab storage, the node representation, the parser and its vectorized
-scanner, the immutable read surface (`document`), the builder and cursors,
-the serializers (buffered, streaming), the typed serde deserializer,
-detach/compact, legacy conversion, text escaping, errors, and parse
-options. Tests are integration-style under
+slab storage, the node representation, the byte lexer, the parser and its
+vectorized scanner, the immutable read surface (`document`), the builder and
+cursors, the serializers (buffered, streaming), the typed serde
+deserializers (document-walking and streaming), detach/compact, legacy
+conversion, text escaping, errors, and parse options. Tests are integration-style under
 `tests/` (round-trip, sharing, mutation, cursor, limits, memory,
 concurrency, proptest-based sharing-algebra properties, and differential
 serde suites against serde_json), with fuzz targets under `fuzz/`.

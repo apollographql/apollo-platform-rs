@@ -14,14 +14,14 @@
 //! explicit stacks, and parsing enforces configurable depth and arena-size
 //! limits ([`ParseOptions`]).
 //!
-//! Typed access goes through serde in both directions: [`from_document`],
-//! [`from_value`], [`from_slice`], and [`from_str`] deserialize any
-//! `T: serde::Deserialize` straight off the parsed nodes, borrowing
-//! escape-free strings zero-copy, and [`to_document`] builds a document from
+//! Typed access goes through serde in both directions: [`from_document`]
+//! and [`from_value`] deserialize any `T: serde::Deserialize` straight off
+//! the parsed nodes, borrowing escape-free strings zero-copy;
+//! [`from_slice`] and [`from_str`] deserialize in a single streaming pass
+//! without building a document; and [`to_document`] builds a document from
 //! any `T: serde::Serialize`. Fields typed [`Value`] or [`Document`] cross
-//! by reference in both directions — captured on deserialize, adopted on
-//! serialize; one refcount bump, no rebuild — and reserialize
-//! byte-identically.
+//! serde without a rebuild — captured on deserialize, adopted on serialize —
+//! and reserialize byte-identically.
 //!
 //! # Example
 //! ```

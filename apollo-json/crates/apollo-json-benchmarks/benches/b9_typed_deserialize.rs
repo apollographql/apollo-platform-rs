@@ -3,9 +3,9 @@
 //!
 //! Each stack deserializes the entity-heavy fixture from bytes into the
 //! same `Response` shape; the `reviews` field stays a raw value of the
-//! stack's own type. apollo-json captures that subtree by reference into
-//! the parsed document's arena (one refcount bump); `serde_json::Value`
-//! and `serde_json_bytes::Value` rebuild owned trees.
+//! stack's own type. apollo-json's streaming path delimits each `reviews`
+//! subtree and parses just those bytes into a per-capture arena;
+//! `serde_json::Value` and `serde_json_bytes::Value` rebuild owned trees.
 
 mod support;
 
