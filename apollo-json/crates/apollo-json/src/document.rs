@@ -315,6 +315,83 @@ impl std::fmt::Debug for Value {
     }
 }
 
+impl Default for Value {
+    /// A value holding `null`.
+    fn default() -> Self {
+        Document::null().root_handle()
+    }
+}
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        self.value() == other.value()
+    }
+}
+
+impl Eq for Value {}
+
+impl std::hash::Hash for Value {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.value().hash(state)
+    }
+}
+
+impl PartialEq for ValueRef<'_> {
+    /// Structural equality: same JSON type, and for objects, the same
+    /// members regardless of insertion order (matching `serde_json`'s map
+    /// equality) — order-sensitive comparisons belong to the caller.
+    fn eq(&self, other: &Self) -> bool {
+        match (self.kind(), other.kind()) {
+            (JsonKind::Null, JsonKind::Null) => true,
+            (JsonKind::Bool, JsonKind::Bool) => self.as_bool() == other.as_bool(),
+            (JsonKind::Number, JsonKind::Number) => self.as_f64() == other.as_f64(),
+            (JsonKind::String, JsonKind::String) => self.as_str() == other.as_str(),
+            (JsonKind::Array, JsonKind::Array) => {
+                self.len() == other.len() && self.array_iter().eq(other.array_iter())
+            }
+            (JsonKind::Object, JsonKind::Object) => {
+                self.len() == other.len()
+                    && self
+                        .object_iter()
+                        .all(|(key, value)| other.get(&key) == Some(value))
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ValueRef<'_> {}
+
+impl std::hash::Hash for ValueRef<'_> {
+    /// Consistent with [`PartialEq`]: objects hash their members with an
+    /// order-independent fold so two objects differing only in key order
+    /// still collide.
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self.kind() {
+            JsonKind::Null => state.write_u8(0),
+            JsonKind::Bool => self.as_bool().hash(state),
+            JsonKind::Number => self.as_f64().map(|f| f.to_bits()).hash(state),
+            JsonKind::String => self.as_str().hash(state),
+            JsonKind::Array => {
+                for item in self.array_iter() {
+                    item.hash(state);
+                }
+            }
+            JsonKind::Object => {
+                let mut combined: u64 = 0;
+                for (key, value) in self.object_iter() {
+                    use std::hash::Hasher as _;
+                    let mut member_hasher = std::collections::hash_map::DefaultHasher::new();
+                    key.hash(&mut member_hasher);
+                    value.hash(&mut member_hasher);
+                    combined ^= member_hasher.finish();
+                }
+                state.write_u64(combined);
+            }
+        }
+    }
+}
+
 /// The JSON type of a value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum JsonKind {

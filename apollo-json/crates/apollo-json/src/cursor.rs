@@ -1,6 +1,7 @@
 //! Mutable cursors over a document under construction.
 
 use crate::builder::{DocumentBuilder, NewValue, PathSegment};
+use crate::document::ValueRef;
 use crate::error::JsonError;
 use crate::node::NodeId;
 
@@ -96,5 +97,30 @@ impl<'b> ValueMut<'b> {
             builder: self.builder,
             node,
         })
+    }
+
+    /// A cursor at `segment` of this value, borrowing rather than consuming
+    /// this cursor. Unlike [`ValueMut::get_mut`], the borrow ends when the
+    /// returned cursor is dropped, so sibling children can be visited one at
+    /// a time — descend into element 0, drop that cursor, descend into
+    /// element 1, and so on — without re-navigating from the root.
+    ///
+    /// # Errors
+    /// [`JsonError::PathNotFound`] when the segment does not resolve (key on
+    /// a non-object, index out of range).
+    pub fn child_mut<'s>(
+        &mut self,
+        segment: impl Into<PathSegment<'s>>,
+    ) -> Result<ValueMut<'_>, JsonError> {
+        let node = self.builder.navigate_mut(self.node, &segment.into())?;
+        Ok(cursor(self.builder, node))
+    }
+
+    /// A read-only, allocation-free view of this cursor's current value.
+    pub fn value(&self) -> ValueRef<'_> {
+        ValueRef {
+            arena: self.builder.arena(),
+            node: self.node,
+        }
     }
 }

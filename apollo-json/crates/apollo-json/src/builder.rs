@@ -160,6 +160,19 @@ pub struct DocumentBuilder {
 }
 
 impl DocumentBuilder {
+    /// The arena backing this builder, for read access through a cursor.
+    pub(crate) fn arena(&self) -> &Arena {
+        &self.arena
+    }
+
+    /// A read-only, allocation-free view of the builder's root value.
+    pub fn value(&self) -> crate::document::ValueRef<'_> {
+        let (arena, node) = crate::arena::resolve(&self.arena, self.root);
+        crate::document::ValueRef { arena, node }
+    }
+}
+
+impl DocumentBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
         let mut arena = Arena::new(bytes::Bytes::new(), 8);
