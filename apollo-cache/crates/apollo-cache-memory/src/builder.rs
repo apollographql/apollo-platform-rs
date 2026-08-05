@@ -18,9 +18,9 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// Wrap the inner service with an in-memory TinyLFU cache.
     ///
     /// Repeated identical requests bypass the inner service and return
-    /// the cached response directly. The cache is shared across all clones of the
-    /// resulting service. `Req` and `Res` are inferred from the inner service in most
-    /// contexts; annotate the binding when the compiler needs help.
+    /// the cached response directly. The cache is shared across all services
+    /// produced by the layer. `Req` and `Res` are inferred from the inner service
+    /// in most contexts; annotate the binding when the compiler needs help.
     ///
     /// # Cache key correctness
     ///

@@ -27,9 +27,6 @@ let svc: InMemoryCacheService<_, MyRequest, MyResponse> = ServiceBuilder::new()
 The request type must implement `Hash + Eq`. The full request value is used as the cache
 key, so every input the inner service reads must be part of the request type.
 
-Stack multiple `cache_in_memory` layers to build a multi-tier cache; the outermost layer
-is checked first.
-
 Every lookup emits an `apollo.platform.cache.lookup` span and records to the
 `apollo.platform.cache.lookup.duration` histogram, both tagged with `cache.type=memory`,
 `cache.name`, and `cache.status=hit|miss`. The current entry count is reported via the

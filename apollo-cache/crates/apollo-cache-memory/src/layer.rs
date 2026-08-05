@@ -10,7 +10,7 @@ use apollo_opentelemetry::{default_instrumentation_scope, span, span_attr};
 use moka::sync::Cache;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Histogram;
-use tower::{Layer, Service, ServiceExt as _};
+use tower::{Layer, Service};
 
 const CACHE_TYPE: &str = "memory";
 const LOOKUP_SPAN: &str = "apollo.platform.cache.lookup";
@@ -26,11 +26,6 @@ const SIZE_POLL_INTERVAL: Duration = Duration::from_secs(30);
 /// The cache is created when the layer is constructed and shared across every service the
 /// layer produces. Use [`with_cache`](Self::with_cache) to supply a pre-built cache — for
 /// example, to hand an already-populated cache to a freshly-created service.
-///
-/// # Multi-tier caches
-///
-/// Stack multiple cache layers to build a multi-tier cache. The outermost layer is
-/// checked first; a miss falls through to the next layer or the inner service.
 pub struct InMemoryCacheLayer<Req, Res> {
     cache: Arc<Cache<Req, Res>>,
     name: String,
@@ -163,10 +158,10 @@ where
         let cache = self.cache.clone();
         let name = self.name.clone();
         let duration = self.duration.clone();
-        // Clone the inner service so it can be moved into the async block. poll_ready was
-        // already called on self.inner; oneshot calls poll_ready again on the clone before
-        // dispatching.
-        let inner = self.inner.clone();
+        // Take the poll-ready'd inner service for this call, leaving a fresh clone in its
+        // place for the next poll_ready/call cycle.
+        let clone = self.inner.clone();
+        let mut inner = std::mem::replace(&mut self.inner, clone);
 
         Box::pin(async move {
             // The span and histogram cover only the cache lookup, not the inner service call.
@@ -196,9 +191,8 @@ where
                 return Ok(value);
             }
 
-            // Clone req as the cache key before moving it into oneshot.
             let key = req.clone();
-            let response = inner.oneshot(req).await?;
+            let response = inner.call(req).await?;
             cache.insert(key, response.clone());
             Ok(response)
         })
@@ -417,63 +411,6 @@ mod tests {
             inner.call_count(),
             1,
             "services backed by the same Arc<Cache> share state"
-        );
-    }
-
-    #[tokio::test]
-    async fn multi_tier_outer_miss_serves_from_inner_without_calling_service() {
-        let inner = CountingService::new();
-
-        // Build and populate the inner cache layer independently.
-        let inner_cached = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
-                name: "inner".to_string(),
-                limit: None,
-            }))
-            .service(inner.clone());
-        inner_cached.clone().oneshot(1u32).await.unwrap();
-        assert_eq!(inner.call_count(), 1, "one call to populate inner cache");
-
-        // Wrap inner_cached in a counter so we can tell whether the outer cache
-        // bypasses it entirely on subsequent hits.
-        let (counted_inner, inner_cached_calls) = CallCounter::new(inner_cached);
-
-        // Wrap with a fresh outer cache — outer starts empty, inner already has key 1.
-        let mut outer_cached: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
-                name: "outer".to_string(),
-                limit: None,
-            }))
-            .service(counted_inner);
-
-        // Outer miss → delegates to inner_cached (which hits) → populates outer.
-        outer_cached
-            .ready()
-            .await
-            .unwrap()
-            .call(1u32)
-            .await
-            .unwrap();
-        assert_eq!(inner.call_count(), 1, "leaf service not called again");
-        assert_eq!(
-            *inner_cached_calls.lock().unwrap(),
-            1,
-            "outer missed: inner cache called once"
-        );
-
-        // Outer hit → inner_cached must not be called at all.
-        outer_cached
-            .ready()
-            .await
-            .unwrap()
-            .call(1u32)
-            .await
-            .unwrap();
-        assert_eq!(inner.call_count(), 1, "leaf service still not called");
-        assert_eq!(
-            *inner_cached_calls.lock().unwrap(),
-            1,
-            "outer hit: inner cache must not be called again"
         );
     }
 
