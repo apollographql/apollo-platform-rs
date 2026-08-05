@@ -16,6 +16,7 @@ use std::borrow::Cow;
 use crate::arena::{Arena, resolve};
 use crate::builder::DocumentBuilder;
 use crate::document::JsonKind;
+use crate::document::Document;
 use crate::node::{Child, Entry, Node, NodeId};
 
 /// A read-only view of one value in a document under construction.
@@ -199,6 +200,102 @@ impl<'b> BuilderRef<'b> {
         }
         raw.parse().ok()
     }
+
+    /// Deep-copies this subtree into a fresh, minimal document, reading
+    /// through any open overlays. The copy retains only its own bytes; see
+    /// [`Value::detach`](crate::Value::detach), which does the same for a
+    /// sealed subtree.
+    pub fn to_document(&self) -> Document {
+        enum Task<'b> {
+            Enter(BuilderRef<'b>),
+            /// Assemble a container from the children completed since
+            /// `start` in the scratch stack.
+            Exit(BuilderRef<'b>, usize),
+        }
+
+        let mut input: Vec<u8> = Vec::new();
+        let mut arena = Arena::new(bytes::Bytes::new(), 8);
+        let mut tasks: Vec<Task<'_>> = vec![Task::Enter(*self)];
+        let mut done: Vec<Child> = Vec::new();
+
+        while let Some(task) = tasks.pop() {
+            match task {
+                Task::Enter(value) => match value.node() {
+                    Node::Null => done.push(Child::local(arena.push_node(Node::Null))),
+                    Node::Bool(b) => done.push(Child::local(arena.push_node(Node::Bool(b)))),
+                    Node::Number(span) => {
+                        let span =
+                            crate::detach::copy_span(&mut input, span.slice(value.arena.input()));
+                        done.push(Child::local(arena.push_node(Node::Number(span))));
+                    }
+                    Node::OwnedNumber(text) => {
+                        let text = arena.alloc_text(value.arena.text(text));
+                        done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
+                    }
+                    Node::String { span, escaped } => {
+                        let span =
+                            crate::detach::copy_span(&mut input, span.slice(value.arena.input()));
+                        done.push(Child::local(
+                            arena.push_node(Node::String { span, escaped }),
+                        ));
+                    }
+                    Node::OwnedString(text) => {
+                        let text = arena.alloc_text(value.arena.text(text));
+                        done.push(Child::local(arena.push_node(Node::OwnedString(text))));
+                    }
+                    Node::Array(_) | Node::MutArray(_) => {
+                        tasks.push(Task::Exit(value, done.len()));
+                        // Children complete in reverse task order; push
+                        // reversed so `done` receives them in document order.
+                        for &child in value.children().expect("node is an array").iter().rev() {
+                            tasks.push(Task::Enter(value.child(child)));
+                        }
+                    }
+                    Node::Object(_) | Node::MutObject(_) => {
+                        tasks.push(Task::Exit(value, done.len()));
+                        for entry in value.entries().expect("node is an object").iter().rev() {
+                            tasks.push(Task::Enter(value.child(entry.child)));
+                        }
+                    }
+                },
+                Task::Exit(value, start) => {
+                    let node = match value.node() {
+                        Node::Array(_) | Node::MutArray(_) => {
+                            Node::Array(arena.alloc_children(&done[start..]))
+                        }
+                        Node::Object(_) | Node::MutObject(_) => {
+                            let members: Vec<Entry> = value
+                                .entries()
+                                .expect("node is an object")
+                                .iter()
+                                .zip(&done[start..])
+                                .map(|(entry, &child)| Entry {
+                                    key: crate::detach::copy_key(
+                                        &mut input,
+                                        &mut arena,
+                                        value.arena,
+                                        entry.key,
+                                    ),
+                                    child,
+                                })
+                                .collect();
+                            Node::Object(arena.alloc_entries(&members))
+                        }
+                        _ => unreachable!("only containers exit"),
+                    };
+                    done.truncate(start);
+                    done.push(Child::local(arena.push_node(node)));
+                }
+            }
+        }
+
+        let root = done
+            .pop()
+            .and_then(Child::as_local)
+            .expect("the copy yields exactly one root node");
+        arena.set_input(bytes::Bytes::from(input));
+        Document::rooted(arena, root)
+    }
 }
 
 impl std::fmt::Debug for BuilderRef<'_> {
@@ -241,6 +338,14 @@ mod tests {
         let xs = xs.value();
         assert_eq!(xs.len(), Some(3), "the two appended elements are visible");
         assert_eq!(xs.index(2).and_then(|v| v.as_i64()), Some(3));
+    }
+
+    #[test]
+    fn to_document_copies_through_overlays() {
+        let mut builder = DocumentBuilder::new();
+        builder.set("kept", "yes").unwrap();
+        let copy = builder.value().get("kept").is_some().then(|| builder.value().to_document());
+        assert_eq!(copy.unwrap().to_vec(), br#"{"kept":"yes"}"#);
     }
 
     #[test]

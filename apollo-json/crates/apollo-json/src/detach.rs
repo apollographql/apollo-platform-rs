@@ -102,7 +102,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
     Document::rooted(arena, root)
 }
 
-fn copy_span(input: &mut Vec<u8>, bytes: &[u8]) -> Span {
+pub(crate) fn copy_span(input: &mut Vec<u8>, bytes: &[u8]) -> Span {
     let start = u32::try_from(input.len()).expect("detached input within span range");
     input.extend_from_slice(bytes);
     Span {
@@ -111,7 +111,7 @@ fn copy_span(input: &mut Vec<u8>, bytes: &[u8]) -> Span {
     }
 }
 
-fn copy_key(input: &mut Vec<u8>, arena: &mut Arena, source: &Arena, key: KeyRef) -> KeyRef {
+pub(crate) fn copy_key(input: &mut Vec<u8>, arena: &mut Arena, source: &Arena, key: KeyRef) -> KeyRef {
     match key {
         KeyRef::Span { span, escaped } => KeyRef::Span {
             span: copy_span(input, span.slice(source.input())),
