@@ -114,6 +114,63 @@ impl From<f64> for Value {
     }
 }
 
+/// Widens the smaller integer types into the `i64` and `u64` impls above, so
+/// callers holding a `usize` count or a `u32` id do not have to cast at every
+/// call site.
+macro_rules! from_integer {
+    ($($signed:ty),* ; $($unsigned:ty),*) => {
+        $(
+            impl From<$signed> for Value {
+                fn from(value: $signed) -> Value {
+                    Value::from(i64::from(value))
+                }
+            }
+            impl From<$signed> for crate::NewValue {
+                fn from(value: $signed) -> crate::NewValue {
+                    crate::NewValue::Int(i64::from(value))
+                }
+            }
+        )*
+        $(
+            impl From<$unsigned> for Value {
+                fn from(value: $unsigned) -> Value {
+                    Value::from(u64::from(value))
+                }
+            }
+            impl From<$unsigned> for crate::NewValue {
+                fn from(value: $unsigned) -> crate::NewValue {
+                    crate::NewValue::from(u64::from(value))
+                }
+            }
+        )*
+    };
+}
+
+from_integer!(i8, i16, i32 ; u8, u16, u32);
+
+impl From<u64> for crate::NewValue {
+    /// Values above [`i64::MAX`] keep every digit: they are written as their
+    /// decimal literal rather than being narrowed into the `Int` variant.
+    fn from(value: u64) -> crate::NewValue {
+        match i64::try_from(value) {
+            Ok(narrowed) => crate::NewValue::Int(narrowed),
+            Err(_) => crate::NewValue::Node(Value::from(value)),
+        }
+    }
+}
+
+impl From<usize> for Value {
+    fn from(value: usize) -> Value {
+        Value::from(value as u64)
+    }
+}
+
+impl From<usize> for crate::NewValue {
+    fn from(value: usize) -> crate::NewValue {
+        crate::NewValue::from(value as u64)
+    }
+}
+
 /// Replaces a non-finite float with `null`, so the constructors above never
 /// have to report [`crate::JsonError::NonFiniteNumber`] back to a caller
 /// handing them plain Rust data.
