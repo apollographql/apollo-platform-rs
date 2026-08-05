@@ -23,3 +23,4 @@ apollo-opentelemetry-test = { workspace = true }
 insta = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }
 tower = { workspace = true, features = ["util"] }
+tower-test = { workspace = true }

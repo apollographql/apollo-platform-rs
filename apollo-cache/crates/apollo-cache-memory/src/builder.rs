@@ -22,6 +22,9 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// produced by the layer. `Req` and `Res` are inferred from the inner service
     /// in most contexts; annotate the binding when the compiler needs help.
     ///
+    /// On a cache miss, `Req` is cloned as the cache key and `Res` is cloned
+    /// to store while returning to the caller.
+    ///
     /// # Cache key correctness
     ///
     /// Hash the full request value — every input the inner service reads must be part
