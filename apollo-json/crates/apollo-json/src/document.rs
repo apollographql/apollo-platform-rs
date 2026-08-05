@@ -252,6 +252,31 @@ impl Value {
         self.value().is_null()
     }
 
+    /// Whether the value is an object.
+    pub fn is_object(&self) -> bool {
+        self.value().is_object()
+    }
+
+    /// Whether the value is an array.
+    pub fn is_array(&self) -> bool {
+        self.value().is_array()
+    }
+
+    /// Whether the value is a string.
+    pub fn is_string(&self) -> bool {
+        self.value().is_string()
+    }
+
+    /// Whether the value is a number.
+    pub fn is_number(&self) -> bool {
+        self.value().is_number()
+    }
+
+    /// Whether the value is a boolean.
+    pub fn is_boolean(&self) -> bool {
+        self.value().is_boolean()
+    }
+
     /// The boolean value. Shorthand for `self.value().as_bool()`.
     pub fn as_bool(&self) -> Option<bool> {
         self.value().as_bool()
@@ -260,6 +285,22 @@ impl Value {
     /// The string value. Shorthand for `self.value().as_str()`.
     pub fn as_str(&self) -> Option<Cow<'_, str>> {
         self.value().as_str()
+    }
+
+    /// The string value, copied out of the document. Unlike
+    /// [`Value::as_str`], the result borrows nothing, so it reads out of a
+    /// temporary handle:
+    ///
+    /// ```
+    /// use apollo_json::Document;
+    ///
+    /// let doc = Document::parse(br#"{"name":"ada"}"#.to_vec())?;
+    /// let name = doc.root_handle().get("name").and_then(|v| v.as_string());
+    /// assert_eq!(name.as_deref(), Some("ada"));
+    /// # Ok::<(), apollo_json::JsonError>(())
+    /// ```
+    pub fn as_string(&self) -> Option<String> {
+        self.as_str().map(Cow::into_owned)
     }
 
     /// The number's literal text. Shorthand for `self.value().raw_number()`.
@@ -308,6 +349,19 @@ impl Value {
             let value = self.get(&key)?;
             Some((key, value))
         })
+    }
+
+    /// The array's elements as owned handles, or `None` for any other shape.
+    /// [`Value::array_iter`] walks the same elements without the `Vec`.
+    pub fn as_array(&self) -> Option<Vec<Value>> {
+        self.is_array().then(|| self.array_iter().collect())
+    }
+
+    /// The object's members as owned `(key, value)` pairs in insertion order,
+    /// or `None` for any other shape. [`Value::object_iter`] walks the same
+    /// members without the `Vec`, and [`Value::get`] reads one by key.
+    pub fn as_object(&self) -> Option<Vec<(String, Value)>> {
+        self.is_object().then(|| self.object_iter().collect())
     }
 
     /// Looks up an object member, returning an owned handle.
@@ -384,9 +438,9 @@ impl std::fmt::Debug for Value {
 }
 
 impl Default for Value {
-    /// A value holding `null`.
+    /// A value holding `null`; [`Value::null`] spelled out.
     fn default() -> Self {
-        Document::null().root_handle()
+        Value::null()
     }
 }
 
@@ -503,6 +557,31 @@ impl<'a> ValueRef<'a> {
     /// Whether the value is `null`.
     pub fn is_null(&self) -> bool {
         matches!(self.node(), Node::Null)
+    }
+
+    /// Whether the value is an object.
+    pub fn is_object(&self) -> bool {
+        self.kind() == JsonKind::Object
+    }
+
+    /// Whether the value is an array.
+    pub fn is_array(&self) -> bool {
+        self.kind() == JsonKind::Array
+    }
+
+    /// Whether the value is a string.
+    pub fn is_string(&self) -> bool {
+        self.kind() == JsonKind::String
+    }
+
+    /// Whether the value is a number.
+    pub fn is_number(&self) -> bool {
+        self.kind() == JsonKind::Number
+    }
+
+    /// Whether the value is a boolean.
+    pub fn is_boolean(&self) -> bool {
+        self.kind() == JsonKind::Bool
     }
 
     /// The boolean value.

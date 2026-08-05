@@ -883,7 +883,8 @@ noted in [`RESULTS.md`](../apollo-json-benchmarks/RESULTS.md).
 
 The crate is small; each module is one concern. `lib.rs` wires up: arena and
 slab storage, the node representation, the byte lexer, the parser and its
-vectorized scanner, the immutable read surface (`document`), the builder and
+vectorized scanner, the immutable read surface (`document`), value
+construction from Rust data (`construct`), the builder and
 cursors, the serializers (buffered, streaming), the typed serde
 deserializers (document-walking and streaming), detach/compact, legacy
 conversion, text escaping, errors, and parse options. Tests are integration-style under

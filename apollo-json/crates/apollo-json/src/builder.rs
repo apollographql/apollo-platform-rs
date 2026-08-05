@@ -185,6 +185,19 @@ impl DocumentBuilder {
         }
     }
 
+    /// A builder holding an empty array, for assembling a document whose root
+    /// is an array rather than an object.
+    pub fn new_array() -> Self {
+        let mut arena = Arena::new(bytes::Bytes::new(), 8);
+        let root = arena.push_node(Node::Array(SlabRef::EMPTY));
+        DocumentBuilder {
+            arena,
+            root: Child::local(root),
+            array_overlays: Vec::new(),
+            object_overlays: Vec::new(),
+        }
+    }
+
     /// Opens a document for mutation.
     ///
     /// When `doc` holds the last reference to its arena, the builder takes
