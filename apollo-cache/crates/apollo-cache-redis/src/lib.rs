@@ -12,13 +12,12 @@
 //!
 //! # struct MyCache;
 //! # impl Cache for MyCache {
-//! #     fn name(&self) -> &str { "example" }
 //! #     async fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, Error> { Ok(None) }
 //! #     async fn set(&self, _: &[u8], _: Vec<u8>) -> Result<(), Error> { Ok(()) }
 //! # }
 //! # let cache = MyCache;
 //! let _svc: RedisCacheService<MyCache, _, _, u32, String> = ServiceBuilder::new()
-//!     .cache_in_redis(cache, key_extractors::serialize_sha3)
+//!     .cache_in_redis(cache, key_extractors::serialize_sha3, "my_cache")
 //!     .service(tower::service_fn(|req: u32| async move {
 //!         Ok::<String, Infallible>(req.to_string())
 //!     }));
