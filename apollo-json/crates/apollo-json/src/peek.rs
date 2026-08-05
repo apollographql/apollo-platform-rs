@@ -1,0 +1,274 @@
+//! Reading a document that is still being built.
+//!
+//! [`ValueRef`](crate::ValueRef) reads a sealed document, where every
+//! container is a packed slab. A [`DocumentBuilder`] is not sealed: a
+//! container that grows is held in a mutable overlay owned by the builder
+//! rather than by the arena, so a reader that borrows only the arena cannot
+//! see it — it reports the members absent and the length zero.
+//!
+//! [`BuilderRef`] borrows the builder as well as the arena, so it resolves
+//! overlays and answers about the document as it stands. That is what lets a
+//! caller assembling a response ask "have I written this key yet?" without
+//! sealing, rebuilding, or copying.
+
+use std::borrow::Cow;
+
+use crate::arena::{Arena, resolve};
+use crate::builder::DocumentBuilder;
+use crate::document::JsonKind;
+use crate::node::{Child, Entry, Node, NodeId};
+
+/// A read-only view of one value in a document under construction.
+///
+/// Obtained from [`DocumentBuilder::value`] or
+/// [`ValueMut::value`](crate::ValueMut::value). Unlike
+/// [`ValueRef`](crate::ValueRef), it sees writes that have not been sealed.
+#[derive(Clone, Copy)]
+pub struct BuilderRef<'b> {
+    builder: &'b DocumentBuilder,
+    /// The arena owning `node`, which is the builder's own arena for a local
+    /// node and another document's for an adopted one.
+    arena: &'b Arena,
+    node: NodeId,
+    /// Whether `arena` is the builder's, and so whether overlays apply.
+    local: bool,
+}
+
+impl<'b> BuilderRef<'b> {
+    pub(crate) fn new(builder: &'b DocumentBuilder, node: NodeId) -> Self {
+        BuilderRef {
+            builder,
+            arena: builder.arena(),
+            node,
+            local: true,
+        }
+    }
+
+    fn node(&self) -> Node {
+        self.arena.node(self.node)
+    }
+
+    /// Follows a child, switching arenas when it is an adopted subtree. An
+    /// adopted subtree is sealed by construction, so overlays stop applying.
+    fn child(&self, child: Child) -> BuilderRef<'b> {
+        let (arena, node) = resolve(self.arena, child);
+        let local = self.local && std::ptr::eq(arena, self.arena);
+        BuilderRef {
+            builder: self.builder,
+            arena,
+            node,
+            local,
+        }
+    }
+
+    /// The members of an object, from the overlay when one is open.
+    fn entries(&self) -> Option<&'b [Entry]> {
+        match self.node() {
+            Node::Object(slab) => Some(self.arena.entries(slab)),
+            Node::MutObject(index) if self.local => {
+                Some(&self.builder.object_overlay(index as usize).1)
+            }
+            _ => None,
+        }
+    }
+
+    /// The elements of an array, from the overlay when one is open.
+    fn children(&self) -> Option<&'b [Child]> {
+        match self.node() {
+            Node::Array(slab) => Some(self.arena.children(slab)),
+            Node::MutArray(index) if self.local => {
+                Some(&self.builder.array_overlay(index as usize).1)
+            }
+            _ => None,
+        }
+    }
+
+    /// The JSON type of the value.
+    pub fn kind(&self) -> JsonKind {
+        match self.node() {
+            Node::Null => JsonKind::Null,
+            Node::Bool(_) => JsonKind::Bool,
+            Node::Number(_) | Node::OwnedNumber(_) => JsonKind::Number,
+            Node::String { .. } | Node::OwnedString(_) => JsonKind::String,
+            Node::Array(_) | Node::MutArray(_) => JsonKind::Array,
+            Node::Object(_) | Node::MutObject(_) => JsonKind::Object,
+        }
+    }
+
+    /// Whether the value is `null`.
+    pub fn is_null(&self) -> bool {
+        matches!(self.node(), Node::Null)
+    }
+
+    /// Number of members or elements; `None` for a scalar.
+    pub fn len(&self) -> Option<usize> {
+        if let Some(entries) = self.entries() {
+            return Some(entries.len());
+        }
+        self.children().map(<[Child]>::len)
+    }
+
+    /// Whether the container is empty; `None` for a scalar.
+    pub fn is_empty(&self) -> Option<bool> {
+        Some(self.len()? == 0)
+    }
+
+    /// Looks up an object member.
+    pub fn get(&self, key: &str) -> Option<BuilderRef<'b>> {
+        let entries = self.entries()?;
+        entries
+            .iter()
+            .find(|entry| self.arena.key_matches_str(entry.key, key))
+            .map(|entry| self.child(entry.child))
+    }
+
+    /// Whether an object holds `key`.
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Looks up an array element.
+    pub fn index(&self, index: usize) -> Option<BuilderRef<'b>> {
+        self.children()?.get(index).map(|child| self.child(*child))
+    }
+
+    /// Iterates array elements, in order. Empty for a non-array.
+    pub fn array_iter(&self) -> impl Iterator<Item = BuilderRef<'b>> + use<'b> {
+        let this = *self;
+        let children = self.children().unwrap_or(&[]);
+        children.iter().map(move |child| this.child(*child))
+    }
+
+    /// Iterates object members as `(key, value)`, in insertion order. Empty
+    /// for a non-object.
+    pub fn object_iter(&self) -> impl Iterator<Item = (Cow<'b, str>, BuilderRef<'b>)> + use<'b> {
+        let this = *self;
+        let entries = self.entries().unwrap_or(&[]);
+        entries
+            .iter()
+            .map(move |entry| (this.arena.key_unescaped(entry.key), this.child(entry.child)))
+    }
+
+    /// The boolean value.
+    pub fn as_bool(&self) -> Option<bool> {
+        match self.node() {
+            Node::Bool(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The string value, unescaped on access.
+    pub fn as_str(&self) -> Option<Cow<'b, str>> {
+        match self.node() {
+            Node::String {
+                span,
+                escaped: false,
+            } => Some(Cow::Borrowed(crate::text::validated_utf8(
+                span.slice(self.arena.input()),
+            ))),
+            Node::String {
+                span,
+                escaped: true,
+            } => Some(Cow::Owned(crate::text::unescape(
+                span.slice(self.arena.input()),
+            ))),
+            Node::OwnedString(text) => Some(Cow::Borrowed(self.arena.text_str(text))),
+            _ => None,
+        }
+    }
+
+    /// The number's literal text, exactly as written.
+    pub fn raw_number(&self) -> Option<&'b str> {
+        match self.node() {
+            Node::Number(span) => Some(crate::text::validated_utf8(span.slice(self.arena.input()))),
+            Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
+            _ => None,
+        }
+    }
+
+    /// The number as `f64`.
+    pub fn as_f64(&self) -> Option<f64> {
+        self.raw_number()?.parse().ok()
+    }
+
+    /// The number as `i64`, when the literal is an integer in range.
+    pub fn as_i64(&self) -> Option<i64> {
+        let raw = self.raw_number()?;
+        if raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+            return None;
+        }
+        raw.parse().ok()
+    }
+}
+
+impl std::fmt::Debug for BuilderRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "BuilderRef({:?})", self.kind())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Document, DocumentBuilder};
+
+    #[test]
+    fn a_grown_object_reads_back_its_new_members() {
+        // Growing a container opens an overlay. A reader that saw only the
+        // arena reported these members absent, which turned a caller's
+        // read-modify-write into an overwrite.
+        let mut builder = DocumentBuilder::new();
+        builder.set("a", 1_i64).unwrap();
+        builder.set("b", "two").unwrap();
+
+        let root = builder.value();
+        assert_eq!(root.len(), Some(2));
+        assert!(root.contains_key("a"));
+        assert_eq!(root.get("b").and_then(|b| b.as_str()).as_deref(), Some("two"));
+        assert_eq!(
+            root.object_iter().map(|(k, _)| k.into_owned()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+    }
+
+    #[test]
+    fn a_grown_array_reads_back_its_length() {
+        let doc = Document::parse(br#"{"xs":[1]}"#.to_vec()).unwrap();
+        let mut builder = doc.edit();
+        let mut xs = builder.get_mut("xs").unwrap();
+        xs.push(2_i64).unwrap();
+        xs.push(3_i64).unwrap();
+
+        let xs = xs.value();
+        assert_eq!(xs.len(), Some(3), "the two appended elements are visible");
+        assert_eq!(xs.index(2).and_then(|v| v.as_i64()), Some(3));
+    }
+
+    #[test]
+    fn reads_reach_through_an_adopted_subtree() {
+        let source = Document::parse(br#"{"deep":{"kept":true}}"#.to_vec()).unwrap();
+        let mut builder = DocumentBuilder::new();
+        builder.set("adopted", source.root_handle().get("deep").unwrap()).unwrap();
+
+        let adopted = builder.value().get("adopted").expect("member is present");
+        assert_eq!(adopted.get("kept").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn a_nested_object_reads_back_after_its_parent_grew() {
+        let mut builder = DocumentBuilder::new();
+        // `get_mut` creates a missing key as an empty object.
+        let mut outer = builder.get_mut("outer").unwrap();
+        outer.set("inner", 1_i64).unwrap();
+        // The cursor holds the builder's only mutable borrow; end it here so
+        // the root can grow again.
+        let _ = outer;
+        builder.set("sibling", 2_i64).unwrap();
+
+        let root = builder.value();
+        assert_eq!(root.len(), Some(2));
+        assert_eq!(
+            root.get("outer").and_then(|o| o.get("inner")).and_then(|v| v.as_i64()),
+            Some(1),
+        );
+    }
+}

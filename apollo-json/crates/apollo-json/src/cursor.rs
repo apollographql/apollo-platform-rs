@@ -1,7 +1,6 @@
 //! Mutable cursors over a document under construction.
 
 use crate::builder::{DocumentBuilder, NewValue, PathSegment};
-use crate::document::ValueRef;
 use crate::error::JsonError;
 use crate::node::NodeId;
 
@@ -116,11 +115,9 @@ impl<'b> ValueMut<'b> {
         Ok(cursor(self.builder, node))
     }
 
-    /// A read-only, allocation-free view of this cursor's current value.
-    pub fn value(&self) -> ValueRef<'_> {
-        ValueRef {
-            arena: self.builder.arena(),
-            node: self.node,
-        }
+    /// A read-only view of this cursor's value, including writes not yet
+    /// sealed; see [`BuilderRef`](crate::BuilderRef).
+    pub fn value(&self) -> crate::BuilderRef<'_> {
+        crate::peek::BuilderRef::new(self.builder, self.node)
     }
 }

@@ -165,10 +165,24 @@ impl DocumentBuilder {
         &self.arena
     }
 
-    /// A read-only, allocation-free view of the builder's root value.
-    pub fn value(&self) -> crate::document::ValueRef<'_> {
-        let (arena, node) = crate::arena::resolve(&self.arena, self.root);
-        crate::document::ValueRef { arena, node }
+    /// A read-only view of the builder's root, including writes not yet
+    /// sealed; see [`BuilderRef`](crate::BuilderRef).
+    pub fn value(&self) -> crate::BuilderRef<'_> {
+        let root = self
+            .root
+            .as_local()
+            .unwrap_or_else(|| self.arena.foreign_ref(
+                self.root.as_foreign().expect("a child is local or foreign"),
+            ).node);
+        crate::peek::BuilderRef::new(self, root)
+    }
+
+    pub(crate) fn object_overlay(&self, index: usize) -> &(NodeId, Vec<Entry>) {
+        &self.object_overlays[index]
+    }
+
+    pub(crate) fn array_overlay(&self, index: usize) -> &(NodeId, Vec<Child>) {
+        &self.array_overlays[index]
     }
 }
 
