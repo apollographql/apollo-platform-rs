@@ -1,0 +1,745 @@
+//! Immutable documents and the handles used to read and share them.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use bytes::Bytes;
+
+use crate::arena::{Arena, resolve};
+use crate::error::JsonError;
+use crate::node::{Node, NodeId};
+use crate::options::ParseOptions;
+use crate::stream::Chunks;
+
+/// Chunk size used by `write_to`.
+const WRITE_CHUNK_SIZE: usize = 16 * 1024;
+
+/// An immutable, shareable JSON document.
+///
+/// Cloning is one atomic increment — the underlying arena is shared. Use a
+/// [`DocumentBuilder`](crate::DocumentBuilder) to modify a document.
+#[derive(Clone)]
+pub struct Document {
+    pub(crate) arena: Arc<Arena>,
+    pub(crate) root: NodeId,
+}
+
+impl Document {
+    /// Finalizes a freshly built arena into a document, recording `root` as
+    /// the arena's canonical root so subtree-rooted views of it (serde
+    /// captures, adopted fragments) can be told apart from the document
+    /// itself.
+    pub(crate) fn rooted(mut arena: Arena, root: NodeId) -> Self {
+        arena.set_root(root);
+        Document {
+            arena: Arc::new(arena),
+            root,
+        }
+    }
+
+    /// Parses a document with default [`ParseOptions`].
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse(input: Vec<u8>) -> Result<Self, JsonError> {
+        Self::parse_with_options(input, &ParseOptions::default())
+    }
+
+    /// Parses a document with explicit limits.
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse_with_options(input: Vec<u8>, options: &ParseOptions) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse(input, options)?;
+        Ok(Document::rooted(parsed.arena, parsed.root))
+    }
+
+    /// Parses a document, reusing storage recycled into `buffers`; see
+    /// [`ParseBuffers`](crate::ParseBuffers).
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse_with_buffers(
+        input: Vec<u8>,
+        options: &ParseOptions,
+        buffers: &mut crate::ParseBuffers,
+    ) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse_with(input, options, buffers)?;
+        Ok(Document::rooted(parsed.arena, parsed.root))
+    }
+
+    /// Reclaims the document's storage into `buffers` for the next
+    /// [`Document::parse_with_buffers`] call, returning whether anything was
+    /// reclaimed. Recycling succeeds only when this is the last reference to
+    /// the document's arena — clones, subtree handles, and compositions
+    /// referencing it all keep it un-recyclable, so a shared document is
+    /// simply dropped. Everything the document pinned is released either
+    /// way.
+    pub fn recycle(self, buffers: &mut crate::ParseBuffers) -> bool {
+        match Arc::try_unwrap(self.arena) {
+            Ok(mut arena) => {
+                arena.reset();
+                buffers.arena = Some(arena);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// A document holding a single `null` value.
+    pub fn null() -> Self {
+        let mut arena = Arena::new(bytes::Bytes::new(), 1);
+        let root = arena.push_node(Node::Null);
+        Document::rooted(arena, root)
+    }
+
+    /// Opens the document for mutation; sugar for
+    /// [`DocumentBuilder::from_document`](crate::DocumentBuilder::from_document).
+    pub fn edit(self) -> crate::DocumentBuilder {
+        crate::DocumentBuilder::from_document(self)
+    }
+
+    /// A borrowed view of the root value.
+    pub fn root(&self) -> ValueRef<'_> {
+        ValueRef {
+            arena: &self.arena,
+            node: self.root,
+        }
+    }
+
+    /// An owned handle to the root value.
+    pub fn root_handle(&self) -> Value {
+        Value {
+            arena: Arc::clone(&self.arena),
+            node: self.root,
+        }
+    }
+
+    /// Serializes the document to JSON bytes. Untouched input spans are
+    /// emitted verbatim; shared subtrees are expanded at every reference.
+    pub fn to_vec(&self) -> Vec<u8> {
+        // A parsed document serializes to roughly its input size; documents
+        // assembled from other arenas grow the buffer as needed.
+        let hint = self.arena.input().len().max(64);
+        crate::serialize::serialize(self.root(), hint)
+    }
+
+    /// Serializes the document to a JSON string.
+    ///
+    /// The output is UTF-8 by construction — string spans were validated at
+    /// parse, owned text is written from `str`, and everything the
+    /// serializer adds is ASCII — so this only checks the bytes, it never
+    /// copies or re-encodes them.
+    // `Display` would route the serialized output through the formatter and
+    // copy it a second time; serialization output warrants the direct path.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the document to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
+    }
+
+    /// Writes the serialized document to `writer` in chunks, without
+    /// materializing one contiguous buffer.
+    ///
+    /// # Errors
+    /// Returns any error from the writer.
+    pub fn write_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
+        for chunk in self.clone().into_chunks(WRITE_CHUNK_SIZE) {
+            writer.write_all(&chunk)?;
+        }
+        Ok(())
+    }
+
+    /// Streams the serialized document as [`Bytes`] chunks of roughly
+    /// `target_chunk_size` bytes, suitable as an HTTP response body. Large
+    /// untouched input spans are yielded as zero-copy slices sharing the
+    /// arena's buffer, so a held chunk can keep that buffer alive.
+    pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
+        Chunks::new(self.arena, self.root, target_chunk_size)
+    }
+
+    /// Whether the document's memory footprint is bounded by its own
+    /// content: `true` when it pins neither another document's arena nor
+    /// unreachable parts of its own — a subtree captured out of a larger
+    /// document (through serde, or by adopting a [`Value`] as a document
+    /// root) keeps the whole source arena resident until severed.
+    pub fn is_self_contained(&self) -> bool {
+        !self.arena.has_foreign() && self.root == self.arena.root()
+    }
+
+    /// The retention boundary: returns the document unchanged — and
+    /// allocation-free — when it is already self-contained, and otherwise
+    /// deep-copies it into a fresh minimal arena that pins nothing
+    /// external. Call this (or accept only self-contained documents) before
+    /// storing a document beyond the request that produced it: caches,
+    /// subscriptions, deduplication state.
+    pub fn into_self_contained(self) -> Document {
+        if self.is_self_contained() {
+            self
+        } else {
+            self.compact()
+        }
+    }
+
+    /// Unconditionally deep-copies the document into a fresh, minimal
+    /// arena. Prefer [`Document::into_self_contained`], which is free when
+    /// there is nothing external to release.
+    pub fn compact(&self) -> Document {
+        crate::detach::detach(self.root())
+    }
+
+    /// Converts to the legacy `serde_json_bytes::Value` in a single walk.
+    pub fn to_legacy(&self) -> serde_json_bytes::Value {
+        crate::convert::to_legacy(self.root())
+    }
+
+    /// Builds a document from the legacy `serde_json_bytes::Value` in a
+    /// single walk.
+    pub fn from_legacy(value: &serde_json_bytes::Value) -> Document {
+        crate::convert::from_legacy(value)
+    }
+}
+
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Document({})", self.to_string())
+    }
+}
+
+/// An owned handle to a value inside a document.
+///
+/// `Value` is to [`ValueRef`] what `String` is to `&str`: the owned form. It
+/// is `Send + Sync + 'static`, clones with one atomic increment, and can
+/// outlive the [`Document`] it came from.
+///
+/// # Pinning
+/// A `Value` shares its document's arena rather than copying anything, so it
+/// keeps that arena — and every arena it references — fully resident for as
+/// long as the `Value` lives. Retaining one small value pins everything
+/// parsed alongside it. For retention beyond the source document's lifecycle,
+/// sever the pin first: [`Value::detach`] deep-copies the fragment, and code
+/// that stores whole documents must route them through
+/// [`Document::into_self_contained`].
+#[derive(Clone)]
+pub struct Value {
+    pub(crate) arena: Arc<Arena>,
+    pub(crate) node: NodeId,
+}
+
+impl Value {
+    /// A borrowed view of the value, for cheap traversal.
+    pub fn value(&self) -> ValueRef<'_> {
+        ValueRef {
+            arena: &self.arena,
+            node: self.node,
+        }
+    }
+
+    /// The JSON type of the value. Shorthand for `self.value().kind()`.
+    pub fn kind(&self) -> JsonKind {
+        self.value().kind()
+    }
+
+    /// Whether the value is `null`. Shorthand for `self.value().is_null()`.
+    pub fn is_null(&self) -> bool {
+        self.value().is_null()
+    }
+
+    /// Whether the value is an object.
+    pub fn is_object(&self) -> bool {
+        self.value().is_object()
+    }
+
+    /// Whether the value is an array.
+    pub fn is_array(&self) -> bool {
+        self.value().is_array()
+    }
+
+    /// Whether the value is a string.
+    pub fn is_string(&self) -> bool {
+        self.value().is_string()
+    }
+
+    /// Whether the value is a number.
+    pub fn is_number(&self) -> bool {
+        self.value().is_number()
+    }
+
+    /// Whether the value is a boolean.
+    pub fn is_boolean(&self) -> bool {
+        self.value().is_boolean()
+    }
+
+    /// The boolean value. Shorthand for `self.value().as_bool()`.
+    pub fn as_bool(&self) -> Option<bool> {
+        self.value().as_bool()
+    }
+
+    /// The string value. Shorthand for `self.value().as_str()`.
+    pub fn as_str(&self) -> Option<Cow<'_, str>> {
+        self.value().as_str()
+    }
+
+    /// The string value, copied out of the document. Unlike
+    /// [`Value::as_str`], the result borrows nothing, so it reads out of a
+    /// temporary handle:
+    ///
+    /// ```
+    /// use apollo_json::Document;
+    ///
+    /// let doc = Document::parse(br#"{"name":"ada"}"#.to_vec())?;
+    /// let name = doc.root_handle().get("name").and_then(|v| v.as_string());
+    /// assert_eq!(name.as_deref(), Some("ada"));
+    /// # Ok::<(), apollo_json::JsonError>(())
+    /// ```
+    pub fn as_string(&self) -> Option<String> {
+        self.as_str().map(Cow::into_owned)
+    }
+
+    /// The number's literal text. Shorthand for `self.value().raw_number()`.
+    pub fn raw_number(&self) -> Option<&str> {
+        self.value().raw_number()
+    }
+
+    /// The number as `f64`. Shorthand for `self.value().as_f64()`.
+    pub fn as_f64(&self) -> Option<f64> {
+        self.value().as_f64()
+    }
+
+    /// The number as `i64`. Shorthand for `self.value().as_i64()`.
+    pub fn as_i64(&self) -> Option<i64> {
+        self.value().as_i64()
+    }
+
+    /// The number as `u64`. Shorthand for `self.value().as_u64()`.
+    pub fn as_u64(&self) -> Option<u64> {
+        self.value().as_u64()
+    }
+
+    /// Number of elements or members. Shorthand for `self.value().len()`.
+    pub fn len(&self) -> Option<usize> {
+        self.value().len()
+    }
+
+    /// Whether the container is empty. Shorthand for `self.value().is_empty()`.
+    pub fn is_empty(&self) -> Option<bool> {
+        self.value().is_empty()
+    }
+
+    /// Iterates array elements as owned handles. Empty for non-arrays.
+    pub fn array_iter(&self) -> impl Iterator<Item = Value> + '_ {
+        let len = self.value().len().unwrap_or(0);
+        (0..len).filter_map(move |i| self.index(i))
+    }
+
+    /// Iterates object members as owned `(key, value)` pairs, in insertion
+    /// order. Empty for non-objects.
+    pub fn object_iter(&self) -> impl Iterator<Item = (String, Value)> + '_ {
+        let len = self.value().len().unwrap_or(0);
+        (0..len).filter_map(move |i| {
+            let (key, _) = self.value().member_at(i)?;
+            let key = key.into_owned();
+            let value = self.get(&key)?;
+            Some((key, value))
+        })
+    }
+
+    /// The array's elements as owned handles, or `None` for any other shape.
+    /// [`Value::array_iter`] walks the same elements without the `Vec`.
+    pub fn as_array(&self) -> Option<Vec<Value>> {
+        self.is_array().then(|| self.array_iter().collect())
+    }
+
+    /// The object's members as owned `(key, value)` pairs in insertion order,
+    /// or `None` for any other shape. [`Value::object_iter`] walks the same
+    /// members without the `Vec`, and [`Value::get`] reads one by key.
+    pub fn as_object(&self) -> Option<Vec<(String, Value)>> {
+        self.is_object().then(|| self.object_iter().collect())
+    }
+
+    /// Looks up an object member, returning an owned handle.
+    pub fn get(&self, key: &str) -> Option<Value> {
+        let Node::Object(slab) = self.arena.node(self.node) else {
+            return None;
+        };
+        let child = self
+            .arena
+            .entries(slab)
+            .iter()
+            .find(|entry| self.arena.key_matches_str(entry.key, key))
+            .map(|entry| entry.child)?;
+        let (arena, node) = self.arena.resolve_owner(child);
+        Some(Value { arena, node })
+    }
+
+    /// Looks up an array element, returning an owned handle.
+    pub fn index(&self, index: usize) -> Option<Value> {
+        let Node::Array(slab) = self.arena.node(self.node) else {
+            return None;
+        };
+        let child = *self.arena.children(slab).get(index)?;
+        let (arena, node) = self.arena.resolve_owner(child);
+        Some(Value { arena, node })
+    }
+
+    /// Serializes the subtree to JSON bytes.
+    pub fn to_vec(&self) -> Vec<u8> {
+        crate::serialize::serialize(self.value(), 256)
+    }
+
+    /// Serializes the subtree to a JSON string; UTF-8 by construction, so
+    /// this only checks the bytes.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the subtree to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
+    }
+
+    /// Writes the serialized subtree to `writer` in chunks.
+    ///
+    /// # Errors
+    /// Returns any error from the writer.
+    pub fn write_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
+        for chunk in self.clone().into_chunks(WRITE_CHUNK_SIZE) {
+            writer.write_all(&chunk)?;
+        }
+        Ok(())
+    }
+
+    /// Streams the serialized subtree as [`Bytes`] chunks; see
+    /// [`Document::into_chunks`].
+    pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
+        Chunks::new(self.arena, self.node, target_chunk_size)
+    }
+
+    /// Deep-copies the subtree into a fresh, minimal arena, severing the pin
+    /// on the source arena. Required for any retention beyond the source
+    /// document's lifecycle.
+    pub fn detach(&self) -> Document {
+        crate::detach::detach(self.value())
+    }
+}
+
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Value({})", self.to_string())
+    }
+}
+
+impl Default for Value {
+    /// A value holding `null`; [`Value::null`] spelled out.
+    fn default() -> Self {
+        Value::null()
+    }
+}
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        self.value() == other.value()
+    }
+}
+
+impl Eq for Value {}
+
+impl std::hash::Hash for Value {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.value().hash(state)
+    }
+}
+
+impl PartialEq for ValueRef<'_> {
+    /// Structural equality: same JSON type, and for objects, the same
+    /// members regardless of insertion order (matching `serde_json`'s map
+    /// equality) — order-sensitive comparisons belong to the caller.
+    fn eq(&self, other: &Self) -> bool {
+        match (self.kind(), other.kind()) {
+            (JsonKind::Null, JsonKind::Null) => true,
+            (JsonKind::Bool, JsonKind::Bool) => self.as_bool() == other.as_bool(),
+            (JsonKind::Number, JsonKind::Number) => self.as_f64() == other.as_f64(),
+            (JsonKind::String, JsonKind::String) => self.as_str() == other.as_str(),
+            (JsonKind::Array, JsonKind::Array) => {
+                self.len() == other.len() && self.array_iter().eq(other.array_iter())
+            }
+            (JsonKind::Object, JsonKind::Object) => {
+                self.len() == other.len()
+                    && self
+                        .object_iter()
+                        .all(|(key, value)| other.get(&key) == Some(value))
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ValueRef<'_> {}
+
+impl std::hash::Hash for ValueRef<'_> {
+    /// Consistent with [`PartialEq`]: objects hash their members with an
+    /// order-independent fold so two objects differing only in key order
+    /// still collide.
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self.kind() {
+            JsonKind::Null => state.write_u8(0),
+            JsonKind::Bool => self.as_bool().hash(state),
+            JsonKind::Number => self.as_f64().map(|f| f.to_bits()).hash(state),
+            JsonKind::String => self.as_str().hash(state),
+            JsonKind::Array => {
+                for item in self.array_iter() {
+                    item.hash(state);
+                }
+            }
+            JsonKind::Object => {
+                let mut combined: u64 = 0;
+                for (key, value) in self.object_iter() {
+                    use std::hash::Hasher as _;
+                    let mut member_hasher = std::collections::hash_map::DefaultHasher::new();
+                    key.hash(&mut member_hasher);
+                    value.hash(&mut member_hasher);
+                    combined ^= member_hasher.finish();
+                }
+                state.write_u64(combined);
+            }
+        }
+    }
+}
+
+/// The JSON type of a value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum JsonKind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object,
+}
+
+/// A borrowed, `Copy` view of a value, for allocation-free traversal.
+#[derive(Clone, Copy)]
+pub struct ValueRef<'a> {
+    pub(crate) arena: &'a Arena,
+    pub(crate) node: NodeId,
+}
+
+impl<'a> ValueRef<'a> {
+    pub(crate) fn node(&self) -> Node {
+        self.arena.node(self.node)
+    }
+
+    pub(crate) fn deref_child(&self, child: crate::node::Child) -> ValueRef<'a> {
+        let (arena, node) = resolve(self.arena, child);
+        ValueRef { arena, node }
+    }
+
+    /// The JSON type of the value.
+    pub fn kind(&self) -> JsonKind {
+        match self.node() {
+            Node::Null => JsonKind::Null,
+            Node::Bool(_) => JsonKind::Bool,
+            Node::Number(_) | Node::OwnedNumber(_) => JsonKind::Number,
+            Node::String { .. } | Node::OwnedString(_) => JsonKind::String,
+            Node::Array(_) | Node::MutArray(_) => JsonKind::Array,
+            Node::Object(_) | Node::MutObject(_) => JsonKind::Object,
+        }
+    }
+
+    /// Whether the value is `null`.
+    pub fn is_null(&self) -> bool {
+        matches!(self.node(), Node::Null)
+    }
+
+    /// Whether the value is an object.
+    pub fn is_object(&self) -> bool {
+        self.kind() == JsonKind::Object
+    }
+
+    /// Whether the value is an array.
+    pub fn is_array(&self) -> bool {
+        self.kind() == JsonKind::Array
+    }
+
+    /// Whether the value is a string.
+    pub fn is_string(&self) -> bool {
+        self.kind() == JsonKind::String
+    }
+
+    /// Whether the value is a number.
+    pub fn is_number(&self) -> bool {
+        self.kind() == JsonKind::Number
+    }
+
+    /// Whether the value is a boolean.
+    pub fn is_boolean(&self) -> bool {
+        self.kind() == JsonKind::Bool
+    }
+
+    /// The boolean value.
+    pub fn as_bool(&self) -> Option<bool> {
+        match self.node() {
+            Node::Bool(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    /// The string value, unescaped lazily: escape-free strings borrow the
+    /// arena input.
+    pub fn as_str(&self) -> Option<Cow<'a, str>> {
+        match self.node() {
+            Node::String {
+                span,
+                escaped: false,
+            } => Some(Cow::Borrowed(crate::text::validated_utf8(
+                span.slice(self.arena.input()),
+            ))),
+            Node::String {
+                span,
+                escaped: true,
+            } => Some(Cow::Owned(crate::text::unescape(
+                span.slice(self.arena.input()),
+            ))),
+            Node::OwnedString(text) => Some(Cow::Borrowed(self.arena.text_str(text))),
+            _ => None,
+        }
+    }
+
+    /// The number's literal text, exactly as it appeared in the input.
+    pub fn raw_number(&self) -> Option<&'a str> {
+        match self.node() {
+            Node::Number(span) => Some(crate::text::validated_utf8(span.slice(self.arena.input()))),
+            Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
+            _ => None,
+        }
+    }
+
+    /// The number as `f64`, parsed lazily from its literal text.
+    pub fn as_f64(&self) -> Option<f64> {
+        self.raw_number()?.parse().ok()
+    }
+
+    /// The number as `i64`, when its literal is an integer in range.
+    pub fn as_i64(&self) -> Option<i64> {
+        let raw = self.raw_number()?;
+        if raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+            return None;
+        }
+        raw.parse().ok()
+    }
+
+    /// The number as `u64`, when its literal is a non-negative integer in
+    /// range.
+    pub fn as_u64(&self) -> Option<u64> {
+        let raw = self.raw_number()?;
+        if raw.bytes().any(|b| matches!(b, b'.' | b'e' | b'E' | b'-')) {
+            return None;
+        }
+        raw.parse().ok()
+    }
+
+    /// Number of elements (arrays) or members (objects).
+    pub fn len(&self) -> Option<usize> {
+        match self.node() {
+            Node::Array(slab) => Some(slab.len()),
+            Node::Object(slab) => Some(slab.len()),
+            _ => None,
+        }
+    }
+
+    /// Whether the container is empty; `None` for scalars.
+    pub fn is_empty(&self) -> Option<bool> {
+        Some(self.len()? == 0)
+    }
+
+    /// Looks up an object member by key.
+    pub fn get(&self, key: &str) -> Option<ValueRef<'a>> {
+        let Node::Object(slab) = self.node() else {
+            return None;
+        };
+        self.arena
+            .entries(slab)
+            .iter()
+            .find(|entry| self.arena.key_matches_str(entry.key, key))
+            .map(|entry| self.deref_child(entry.child))
+    }
+
+    /// Looks up an array element by index.
+    pub fn index(&self, index: usize) -> Option<ValueRef<'a>> {
+        let Node::Array(slab) = self.node() else {
+            return None;
+        };
+        self.arena
+            .children(slab)
+            .get(index)
+            .map(|&child| self.deref_child(child))
+    }
+
+    /// The object member at `index`, in insertion order.
+    pub fn member_at(&self, index: usize) -> Option<(Cow<'a, str>, ValueRef<'a>)> {
+        let Node::Object(slab) = self.node() else {
+            return None;
+        };
+        let entry = self.arena.entries(slab).get(index)?;
+        Some((
+            self.arena.key_unescaped(entry.key),
+            self.deref_child(entry.child),
+        ))
+    }
+
+    /// Iterates array elements. Empty for non-arrays.
+    pub fn array_iter(&self) -> impl Iterator<Item = ValueRef<'a>> + use<'a> {
+        let items: &'a [crate::node::Child] = match self.node() {
+            Node::Array(slab) => self.arena.children(slab),
+            _ => &[],
+        };
+        let this = *self;
+        items.iter().map(move |&child| this.deref_child(child))
+    }
+
+    /// Iterates object members as (key, value). Empty for non-objects.
+    pub fn object_iter(&self) -> impl Iterator<Item = (Cow<'a, str>, ValueRef<'a>)> + use<'a> {
+        let entries: &'a [crate::node::Entry] = match self.node() {
+            Node::Object(slab) => self.arena.entries(slab),
+            _ => &[],
+        };
+        let this = *self;
+        entries.iter().map(move |entry| {
+            (
+                this.arena.key_unescaped(entry.key),
+                this.deref_child(entry.child),
+            )
+        })
+    }
+
+    /// Serializes the subtree to JSON bytes.
+    pub fn to_vec(&self) -> Vec<u8> {
+        crate::serialize::serialize(*self, 256)
+    }
+
+    /// Serializes the subtree to a JSON string; UTF-8 by construction, so
+    /// this only checks the bytes.
+    #[expect(clippy::inherent_to_string)]
+    pub fn to_string(&self) -> String {
+        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
+    }
+
+    /// Serializes the subtree to a shareable byte buffer.
+    pub fn to_bytes(&self) -> Bytes {
+        Bytes::from(self.to_vec())
+    }
+}
+
+impl std::fmt::Debug for ValueRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ValueRef({})", self.to_string())
+    }
+}

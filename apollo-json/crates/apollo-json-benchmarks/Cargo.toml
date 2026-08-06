@@ -1,0 +1,68 @@
+[package]
+name = "apollo-json-benchmarks"
+version = "0.1.0"
+edition = { workspace = true }
+license = { workspace = true }
+description = "Benchmark harness, fixture matrix, and differential corpus for the apollo-json benchmark gate"
+publish = false
+
+[dependencies]
+apollo-json = { path = "../apollo-json" }
+bytes = { workspace = true }
+rand = { version = "0.10", default-features = false }
+rand_chacha = { version = "0.10", default-features = false }
+# The plain serde_json baseline runs without `preserve_order`: cargo feature
+# unification would flip `serde_json::Map` to insertion order for every
+# crate in a workspace-wide build and change their serialized output (it
+# breaks apollo-configuration's schema snapshots). The baseline therefore
+# serializes keys alphabetically — a documented caveat, like simd-json's.
+serde = { workspace = true }
+serde_json = { workspace = true }
+# `preserve_order` matches how the router consumes the crate; key order is
+# load-bearing for the byte-identical serialization bar.
+serde_json_bytes = { version = "0.2.5", features = ["preserve_order"] }
+simd-json = "0.17"
+sonic-rs = "0.5"
+
+[dev-dependencies]
+criterion = "0.8"
+
+[[bench]]
+name = "b1_pass_through"
+harness = false
+
+[[bench]]
+name = "b1_split"
+harness = false
+
+[[bench]]
+name = "b2_merge"
+harness = false
+
+[[bench]]
+name = "b3_sparse_access"
+harness = false
+
+[[bench]]
+name = "b4_convert"
+harness = false
+
+[[bench]]
+name = "b5_pinning"
+harness = false
+
+[[bench]]
+name = "b6_cache_compose"
+harness = false
+
+[[bench]]
+name = "b7_serialize_forms"
+harness = false
+
+[[bench]]
+name = "b8_cursor_writes"
+harness = false
+
+[[bench]]
+name = "b9_typed_deserialize"
+harness = false

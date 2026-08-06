@@ -1,0 +1,202 @@
+//! Cross-document sharing and mutation-isolation behavior.
+
+use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+
+fn parse(json: &str) -> Document {
+    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
+}
+
+fn text(doc: &Document) -> String {
+    doc.to_string()
+}
+
+/// Subtrees from three separately parsed documents composed into one
+/// document; the sources are dropped and the composition alone keeps their
+/// arenas alive and serializes all three subtrees.
+#[test]
+fn three_documents_compose_into_one() {
+    let sources: Vec<Document> = (0..3)
+        .map(|i| {
+            parse(&format!(
+                r#"{{"data":{{"payload{i}":{{"id":{i},"tag":"src-{i}"}}}}}}"#
+            ))
+        })
+        .collect();
+
+    let mut builder = DocumentBuilder::new();
+    for (i, source) in sources.iter().enumerate() {
+        let subtree = source
+            .root_handle()
+            .get("data")
+            .and_then(|d| d.get(&format!("payload{i}")))
+            .expect("payload exists");
+        builder
+            .set_path(
+                &[
+                    PathSegment::Key("data"),
+                    PathSegment::Key(&format!("sub{i}")),
+                ],
+                NewValue::Node(subtree),
+            )
+            .expect("path resolves");
+    }
+    drop(sources);
+
+    let composed = builder.seal();
+    let out = text(&composed);
+    for i in 0..3 {
+        assert!(
+            out.contains(&format!(r#""sub{i}":{{"id":{i},"tag":"src-{i}"}}"#)),
+            "{out}"
+        );
+    }
+}
+
+/// DAG semantics: one subtree referenced twice serializes twice.
+#[test]
+fn shared_subtree_expands_on_serialize() {
+    let source = parse(r#"{"sub":{"k":"v"}}"#);
+    let sub = source.root_handle().get("sub").expect("sub exists");
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set_path(&[PathSegment::Key("first")], NewValue::Node(sub.clone()))
+        .unwrap();
+    builder
+        .set_path(&[PathSegment::Key("second")], NewValue::Node(sub))
+        .unwrap();
+    drop(source);
+
+    let out = text(&builder.seal());
+    assert_eq!(out.matches(r#"{"k":"v"}"#).count(), 2, "{out}");
+}
+
+/// Handles are `Send + Sync + 'static`: a subtree handle migrates to another
+/// thread and reads and serializes there after the source document dropped.
+#[test]
+fn subtree_handle_crosses_threads() {
+    let source = parse(r#"{"payload":{"n":42,"s":"moved"}}"#);
+    let handle = source.root_handle().get("payload").expect("payload exists");
+    drop(source);
+
+    let out = std::thread::spawn(move || {
+        assert_eq!(handle.value().get("n").and_then(|v| v.as_i64()), Some(42));
+        handle.to_vec()
+    })
+    .join()
+    .expect("thread completes");
+    assert_eq!(out, br#"{"n":42,"s":"moved"}"#);
+}
+
+/// Mutating inside an adopted subtree path-copies; the source document never
+/// observes the change.
+#[test]
+fn mutation_in_composition_does_not_leak_into_source() {
+    let source = parse(r#"{"shared":{"x":1,"y":2}}"#);
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set_path(
+            &[PathSegment::Key("adopted")],
+            NewValue::Node(source.root_handle().get("shared").unwrap()),
+        )
+        .unwrap();
+    builder
+        .set_path(
+            &[PathSegment::Key("adopted"), PathSegment::Key("x")],
+            NewValue::Int(99),
+        )
+        .unwrap();
+    let composed = builder.seal();
+
+    assert_eq!(
+        source
+            .root()
+            .get("shared")
+            .and_then(|s| s.get("x"))
+            .and_then(|x| x.as_i64()),
+        Some(1),
+        "the source must not observe the composition's mutation"
+    );
+    let adopted = composed.root().get("adopted").expect("adopted exists");
+    assert_eq!(adopted.get("x").and_then(|x| x.as_i64()), Some(99));
+    assert_eq!(adopted.get("y").and_then(|y| y.as_i64()), Some(2));
+}
+
+/// Mutating the source after sharing: the composition's view is unaffected
+/// (isolation in the other direction).
+#[test]
+fn mutating_source_does_not_leak_into_composition() {
+    let source = parse(r#"{"shared":{"x":1,"y":2}}"#);
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set_path(
+            &[PathSegment::Key("adopted")],
+            NewValue::Node(source.root_handle().get("shared").unwrap()),
+        )
+        .unwrap();
+    let composed = builder.seal();
+
+    // The source arena is shared with the composition, so this builder takes
+    // the copy-on-write path.
+    let mut mutator = DocumentBuilder::from_document(source);
+    mutator
+        .set_path(
+            &[PathSegment::Key("shared"), PathSegment::Key("x")],
+            NewValue::Int(42),
+        )
+        .unwrap();
+    let mutated = mutator.seal();
+
+    assert_eq!(
+        mutated
+            .root()
+            .get("shared")
+            .and_then(|s| s.get("x"))
+            .and_then(|x| x.as_i64()),
+        Some(42)
+    );
+    assert_eq!(
+        composed
+            .root()
+            .get("adopted")
+            .and_then(|s| s.get("x"))
+            .and_then(|x| x.as_i64()),
+        Some(1),
+        "the composition must not observe the source's mutation"
+    );
+}
+
+/// The execution-merge shape: chunks merged into a builder are adopted by
+/// reference and the result matches a reference merge.
+#[test]
+fn merge_composes_chunks() {
+    let chunks = [
+        r#"{"data":{"_entities":[{"id":"1","a":1},{"id":"2","a":2}]}}"#,
+        r#"{"data":{"_entities":[{"b":10},{"b":20}]}}"#,
+        r#"{"data":{"extra":{"note":"n"}}}"#,
+    ];
+    let docs: Vec<Document> = chunks.iter().map(|c| parse(c)).collect();
+
+    let mut builder = DocumentBuilder::from_document(docs[0].clone());
+    for doc in &docs[1..] {
+        builder.merge(doc);
+    }
+    let merged = builder.seal();
+    drop(docs);
+
+    assert_eq!(
+        text(&merged),
+        r#"{"data":{"_entities":[{"id":"1","a":1,"b":10},{"id":"2","a":2,"b":20}],"extra":{"note":"n"}}}"#
+    );
+}
+
+/// Sealing an untouched builder over a shared document yields the same
+/// content without copying.
+#[test]
+fn untouched_builder_seals_to_the_same_document() {
+    let doc = parse(r#"{"a":[1,2,3]}"#);
+    let sealed = DocumentBuilder::from_document(doc.clone()).seal();
+    assert_eq!(text(&doc), text(&sealed));
+}

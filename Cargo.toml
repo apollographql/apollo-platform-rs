@@ -1,5 +1,8 @@
 [workspace]
 resolver = "2"
+# cargo-fuzz packages build only through `cargo fuzz` on nightly, so they
+# stay outside the workspace as usual.
+exclude = ["apollo-json/crates/apollo-json/fuzz"]
 members = [
     "apollo-blocking/crates/*",
     "apollo-configuration/crates/*",
@@ -9,6 +12,7 @@ members = [
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
     "apollo-http/crates/*",
+    "apollo-json/crates/*",
     "apollo-opentelemetry/crates/*",
     "apollo-build-tools",
     "apollo-platform-demo",
@@ -173,3 +177,8 @@ apollo-platform-demo = { path = "apollo-platform-demo", version = "0.1.0"}
 apollo-healthcheck = { path = "apollo-healthcheck/crates/apollo-healthcheck", version = "0.1.3"}
 
 testcontainers-modules = { version = "0.15.0", default-features = false, features = ["aws-lc-rs"] }
+
+# Release code with debug symbols, for sampling profilers (samply, Instruments).
+[profile.profiling]
+inherits = "release"
+debug = true
