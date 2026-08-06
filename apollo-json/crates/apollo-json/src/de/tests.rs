@@ -496,20 +496,23 @@ fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
 }
 
 #[test]
-fn foreign_deserializers_reject_value_and_document() {
-    let error = serde_json::from_str::<Value>(r#"{"a":1}"#).unwrap_err();
-    assert!(
-        error.to_string().contains("apollo-json deserializers"),
-        "{error}"
-    );
-    assert!(serde_json::from_str::<Document>("null").is_err());
+#[should_panic(expected = "apollo-json deserializers")]
+fn foreign_deserializers_panic_for_value_and_document() {
+    // A foreign deserializer can never produce an arena value; no input
+    // makes this call succeed, so it is a defect in the calling code. An
+    // error would be swallowed -- deserialization errors are used as
+    // control flow, and a cache treats a failed read as a miss.
+    let _ = serde_json::from_str::<Value>(r#"{"a":1}"#);
 }
 
 #[test]
-fn captures_inside_serde_buffering_fail_loudly() {
+#[should_panic(expected = "apollo-json deserializers")]
+fn captures_inside_serde_buffering_panic() {
     // flatten and untagged enums replay values through serde's internal
     // content deserializer, which cannot hand over an arena. This must be a
-    // clear error, never a silent rebuild.
+    // panic, never an error and never a silent rebuild: the compiled code
+    // can never succeed, and an error disappears into fallbacks and
+    // cache-miss handling.
     #[derive(Deserialize, Debug)]
     struct Flattened {
         #[expect(dead_code)]
@@ -519,11 +522,7 @@ fn captures_inside_serde_buffering_fail_loudly() {
         rest: BTreeMap<String, Value>,
     }
 
-    let error = from_str::<Flattened>(r#"{"id":1,"a":{"b":2}}"#).unwrap_err();
-    assert!(
-        error.to_string().contains("apollo-json deserializers"),
-        "{error}"
-    );
+    let _ = from_str::<Flattened>(r#"{"id":1,"a":{"b":2}}"#);
 }
 
 #[test]
@@ -539,12 +538,21 @@ fn adjacently_tagged_captures_depend_on_key_order() {
 
     let Tagged::A(captured) = from_str(r#"{"t":"A","c":{"n":1}}"#).unwrap();
     assert_eq!(captured.to_vec(), br#"{"n":1}"#);
+}
 
-    let error = from_str::<Tagged>(r#"{"c":{"n":1},"t":"A"}"#).unwrap_err();
-    assert!(
-        error.to_string().contains("apollo-json deserializers"),
-        "{error}"
-    );
+#[test]
+#[should_panic(expected = "apollo-json deserializers")]
+fn adjacently_tagged_capture_panics_when_content_precedes_the_tag() {
+    // Whether serde buffers depends on the input's key order, so the same
+    // compiled code works or panics per message -- worse than never
+    // working. Treat adjacently tagged captures as unsupported.
+    #[derive(Deserialize, Debug)]
+    #[serde(tag = "t", content = "c")]
+    enum Tagged {
+        A(#[expect(dead_code)] Value),
+    }
+
+    let _ = from_str::<Tagged>(r#"{"c":{"n":1},"t":"A"}"#);
 }
 
 #[test]

@@ -30,8 +30,10 @@ use crate::node::NodeId;
 /// Error text for a capture request served by anything other than this
 /// crate's deserializers.
 const CANNOT_CAPTURE: &str = "apollo_json::Value and apollo_json::Document can only be \
-     deserialized from apollo-json deserializers (and not through serde's internal \
-     buffering, e.g. flatten or untagged enums)";
+     deserialized from apollo-json deserializers, and not through serde's internal \
+     buffering (flatten, or tagged and untagged enums). The compiled code can never \
+     succeed here: parse with apollo_json::from_slice/from_str/from_document, or keep \
+     arena values out of buffered containers";
 
 struct CaptureVisitor;
 
@@ -46,7 +48,7 @@ impl<'de> Visitor<'de> for CaptureVisitor {
     where
         E: de::Error,
     {
-        handoff::take().ok_or_else(|| E::custom(CANNOT_CAPTURE))
+        Ok(handoff::take().unwrap_or_else(|| panic!("{CANNOT_CAPTURE}")))
     }
 
     fn visit_newtype_struct<D>(self, _deserializer: D) -> Result<Self::Value, D::Error>
@@ -55,7 +57,11 @@ impl<'de> Visitor<'de> for CaptureVisitor {
     {
         // A deserializer that does not recognize the marker falls through to
         // here (serde_json, serde's flatten/untagged content buffering, ...).
-        Err(de::Error::custom(CANNOT_CAPTURE))
+        // That is a defect in the calling code, not a runtime condition: no
+        // input makes it succeed. An error would be swallowed -- callers use
+        // deserialization errors as control flow, and a cache treats a failed
+        // read as a miss, degrading silently on every hit.
+        panic!("{CANNOT_CAPTURE}")
     }
 }
 
@@ -65,12 +71,14 @@ impl<'de> de::Deserialize<'de> for Value {
     /// [`from_value`](crate::from_value) share the source arena — one
     /// refcount bump, no copy — while [`from_slice`](crate::from_slice) and
     /// [`from_str`](crate::from_str) give the handle its own arena holding
-    /// just the subtree's bytes. Both reserialize byte-identically. Fails
+    /// just the subtree's bytes. Both reserialize byte-identically. Panics
     /// on any other deserializer,
     /// including serde's internal buffering: `flatten`, untagged and
     /// internally tagged enums, and adjacently tagged enums whenever the
     /// content member precedes the tag in the input (so those captures
-    /// depend on JSON key order — treat them as unsupported).
+    /// depend on JSON key order — treat them as unsupported). The panic is
+    /// deliberate: no input makes such a call succeed, and an error would
+    /// disappear into fallbacks and cache-miss handling.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: de::Deserializer<'de>,
