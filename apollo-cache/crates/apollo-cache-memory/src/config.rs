@@ -19,9 +19,6 @@ use serde_json::{Map, Value, json};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InMemoryConfig<const DEFAULT_LIMIT: u64> {
-    /// Cache name, used as the `cache.name` attribute in telemetry.
-    pub name: String,
-
     /// Maximum number of responses to keep in the cache.
     /// When not set, defaults to `DEFAULT_LIMIT`.
     #[serde(default)]
@@ -39,11 +36,8 @@ impl<const DEFAULT_LIMIT: u64> schemars::JsonSchema for InMemoryConfig<DEFAULT_L
         Cow::Owned(format!("InMemoryConfig_{DEFAULT_LIMIT}"))
     }
 
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        let name_schema = Value::from(generator.subschema_for::<String>());
-
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let mut properties = Map::new();
-        properties.insert("name".to_string(), name_schema);
         properties.insert(
             "limit".to_string(),
             json!({
@@ -56,7 +50,6 @@ impl<const DEFAULT_LIMIT: u64> schemars::JsonSchema for InMemoryConfig<DEFAULT_L
 
         let mut schema = Map::new();
         schema.insert("type".to_string(), json!("object"));
-        schema.insert("required".to_string(), json!(["name"]));
         schema.insert("additionalProperties".to_string(), json!(false));
         schema.insert("properties".to_string(), Value::Object(properties));
 
@@ -80,21 +73,13 @@ mod tests {
 
     #[test]
     fn resolved_limit_returns_default_when_not_set() {
-        let config = InMemoryConfig::<256> {
-            name: "test".to_string(),
-            limit: None,
-        };
+        let config = InMemoryConfig::<256> { limit: None };
         assert_eq!(config.resolved_limit(), 256);
-        assert_eq!(config.name, "test");
     }
 
     #[test]
     fn resolved_limit_uses_override_when_set() {
-        let config = InMemoryConfig::<256> {
-            name: "test".to_string(),
-            limit: Some(512),
-        };
+        let config = InMemoryConfig::<256> { limit: Some(512) };
         assert_eq!(config.resolved_limit(), 512);
-        assert_eq!(config.name, "test");
     }
 }

@@ -39,9 +39,12 @@ where
     Res: Clone + Send + Sync + 'static,
 {
     /// Creates a new `InMemoryCacheLayer` from the given configuration.
-    pub fn new<const DEFAULT_LIMIT: u64>(config: crate::InMemoryConfig<DEFAULT_LIMIT>) -> Self {
+    pub fn new<const DEFAULT_LIMIT: u64>(
+        name: impl Into<String>,
+        config: crate::InMemoryConfig<DEFAULT_LIMIT>,
+    ) -> Self {
         let limit = config.resolved_limit();
-        Self::build(config.name, Arc::new(Cache::new(limit)))
+        Self::build(name.into(), Arc::new(Cache::new(limit)))
     }
 }
 
@@ -263,33 +266,21 @@ mod tests {
     }
 
     fn test_config() -> InMemoryConfig<512> {
-        InMemoryConfig {
-            name: "test".to_string(),
-            limit: None,
-        }
+        InMemoryConfig { limit: None }
     }
-
-    // On a cache miss the cache layer returns a Box<pin async> future that only sends to
-    // the mock channel when first polled. Awaiting handle.next_request() before polling
-    // that future deadlocks, so miss calls are spawned so both sides progress concurrently.
-    // Cache hits resolve without touching the mock, so they can be awaited directly.
 
     #[tokio::test]
     async fn cache_miss_calls_inner_and_populates_cache() {
         let (mock, mut handle) = tower_test::mock::pair::<u32, String>();
         let (call_counter, count) = CallCounter::new(mock);
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(test_config()))
+            .layer(InMemoryCacheLayer::new("test", test_config()))
             .service(call_counter);
 
         // Cache miss — spawn so the async block progresses while the handle is driven.
         let task = tokio::spawn(svc.clone().oneshot(42u32));
-        handle
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("42".to_string());
+        let (_req, responder) = handle.next_request().await.unwrap();
+        responder.send_response("42".to_string());
         assert_eq!(task.await.unwrap().unwrap(), "42");
         assert_eq!(*count.lock().unwrap(), 1);
 
@@ -307,26 +298,18 @@ mod tests {
         let (mock, mut handle) = tower_test::mock::pair::<u32, String>();
         let (counted, count) = CallCounter::new(mock);
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(test_config()))
+            .layer(InMemoryCacheLayer::new("test", test_config()))
             .service(counted);
 
         // Two cache misses
         let task = tokio::spawn(svc.clone().oneshot(1u32));
-        handle
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("1".to_string());
+        let (_req, responder) = handle.next_request().await.unwrap();
+        responder.send_response("1".to_string());
         task.await.unwrap().unwrap();
 
         let task = tokio::spawn(svc.clone().oneshot(2u32));
-        handle
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("2".to_string());
+        let (_req, responder) = handle.next_request().await.unwrap();
+        responder.send_response("2".to_string());
         task.await.unwrap().unwrap();
 
         assert_eq!(
@@ -350,17 +333,13 @@ mod tests {
         let (mock, mut handle) = tower_test::mock::pair::<u32, String>();
         let (counted, count) = CallCounter::new(mock);
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(test_config()))
+            .layer(InMemoryCacheLayer::new("test", test_config()))
             .service(counted);
 
         // First clone — cache miss, populates the cache.
         let task = tokio::spawn(svc.clone().oneshot(99u32));
-        handle
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("99".to_string());
+        let (_req, responder) = handle.next_request().await.unwrap();
+        responder.send_response("99".to_string());
         task.await.unwrap().unwrap();
 
         // Second clone — cache hit, inner is not called.
@@ -375,7 +354,7 @@ mod tests {
 
     #[tokio::test]
     async fn services_from_same_layer_share_cache() {
-        let layer: InMemoryCacheLayer<u32, String> = InMemoryCacheLayer::new(test_config());
+        let layer: InMemoryCacheLayer<u32, String> = InMemoryCacheLayer::new("test", test_config());
         let count = Arc::new(Mutex::new(0u32));
 
         let (mock1, mut handle1) = tower_test::mock::pair::<u32, String>();
@@ -392,12 +371,8 @@ mod tests {
 
         // svc1 misses — populates the cache.
         let task = tokio::spawn(svc1.clone().oneshot(1u32));
-        handle1
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("1".to_string());
+        let (_req, responder) = handle1.next_request().await.unwrap();
+        responder.send_response("1".to_string());
         task.await.unwrap().unwrap();
 
         // svc2 must see the entry svc1 populated.
@@ -435,12 +410,8 @@ mod tests {
 
         // svc1 misses.
         let task = tokio::spawn(svc1.clone().oneshot(1u32));
-        handle1
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("1".to_string());
+        let (_req, responder) = handle1.next_request().await.unwrap();
+        responder.send_response("1".to_string());
         task.await.unwrap().unwrap();
 
         // svc2 shares the same Arc<Cache> so it must hit.
@@ -458,21 +429,17 @@ mod tests {
         const LIMIT: u64 = 5;
         let (mock, mut handle) = tower_test::mock::pair::<u32, String>();
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig::<LIMIT> {
-                name: "test".to_string(),
-                limit: None,
-            }))
+            .layer(InMemoryCacheLayer::new(
+                "test",
+                InMemoryConfig::<LIMIT> { limit: None },
+            ))
             .service(mock);
 
         // Insert 5x the limit in unique entries.
         for i in 0u32..(LIMIT as u32 * 5) {
             let task = tokio::spawn(svc.clone().oneshot(i));
-            handle
-                .next_request()
-                .await
-                .unwrap()
-                .1
-                .send_response(i.to_string());
+            let (_req, responder) = handle.next_request().await.unwrap();
+            responder.send_response(i.to_string());
             task.await.unwrap().unwrap();
         }
 
@@ -494,20 +461,16 @@ mod tests {
 
         let (mock, mut handle) = tower_test::mock::pair::<u32, String>();
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-            .layer(InMemoryCacheLayer::new(InMemoryConfig::<512> {
-                name: "my_cache".to_string(),
-                limit: None,
-            }))
+            .layer(InMemoryCacheLayer::new(
+                "my_cache",
+                InMemoryConfig::<512> { limit: None },
+            ))
             .service(mock);
 
         // First call misses.
         let task = tokio::spawn(svc.clone().oneshot(1u32));
-        handle
-            .next_request()
-            .await
-            .unwrap()
-            .1
-            .send_response("1".to_string());
+        let (_req, responder) = handle.next_request().await.unwrap();
+        responder.send_response("1".to_string());
         task.await.unwrap().unwrap();
 
         assert_span!(

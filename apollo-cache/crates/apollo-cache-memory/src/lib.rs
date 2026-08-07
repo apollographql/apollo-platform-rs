@@ -8,13 +8,10 @@
 //! use std::convert::Infallible;
 //! use tower::ServiceBuilder;
 //!
-//! let config = InMemoryConfig::<256> {
-//!     name: "my_cache".to_string(),
-//!     limit: None,
-//! };
+//! let config = InMemoryConfig::<256> { limit: None };
 //!
 //! let _svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-//!     .cache_in_memory(config)
+//!     .cache_in_memory("my_cache", config)
 //!     .service(tower::service_fn(|req: u32| async move {
 //!         Ok::<String, Infallible>(req.to_string())
 //!     }));

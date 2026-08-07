@@ -17,10 +17,7 @@ use tower::ServiceBuilder;
 type MyCacheConfig = InMemoryConfig<256>;
 
 let svc: InMemoryCacheService<_, MyRequest, MyResponse> = ServiceBuilder::new()
-    .cache_in_memory(MyCacheConfig {
-        name: "my_cache".to_string(),
-        limit: None,
-    })
+    .cache_in_memory("my_cache", MyCacheConfig { limit: None })
     .service(inner);
 ```
 

@@ -39,13 +39,10 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// use std::convert::Infallible;
     /// use tower::ServiceBuilder;
     ///
-    /// let config = InMemoryConfig::<1024> {
-    ///     name: "my_cache".to_string(),
-    ///     limit: None,
-    /// };
+    /// let config = InMemoryConfig::<1024> { limit: None };
     ///
     /// let _svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
-    ///     .cache_in_memory(config)
+    ///     .cache_in_memory("my_cache", config)
     ///     .service(tower::service_fn(|req: u32| async move {
     ///         Ok::<String, Infallible>(req.to_string())
     ///     }));
@@ -53,6 +50,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// ```
     fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
+        name: impl Into<String>,
         config: InMemoryConfig<DEFAULT_LIMIT>,
     ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>
     where
@@ -63,12 +61,13 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
     fn cache_in_memory<Req, Res, const DEFAULT_LIMIT: u64>(
         self,
+        name: impl Into<String>,
         config: InMemoryConfig<DEFAULT_LIMIT>,
     ) -> ServiceBuilder<Stack<InMemoryCacheLayer<Req, Res>, L>>
     where
         Req: Hash + Eq + Send + Sync + 'static,
         Res: Clone + Send + Sync + 'static,
     {
-        self.layer(InMemoryCacheLayer::new(config))
+        self.layer(InMemoryCacheLayer::new(name, config))
     }
 }

@@ -15,13 +15,7 @@ expression: schema
       ],
       "default": 256,
       "minimum": 0
-    },
-    "name": {
-      "type": "string"
     }
   },
-  "additionalProperties": false,
-  "required": [
-    "name"
-  ]
+  "additionalProperties": false
 }
