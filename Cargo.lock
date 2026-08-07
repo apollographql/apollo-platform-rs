@@ -178,7 +178,7 @@ dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
  "hex",
- "http 1.4.0",
+ "http 1.5.0",
  "miette",
  "opentelemetry",
  "serde",
@@ -3101,9 +3101,9 @@ dependencies = [
 
 [[package]]
 name = "keccak"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e24a010dd405bd7ed803e5253182815b41bf2e6a80cc3bfc066658e03a198aa"
+checksum = "ffd9697dc4a9a62e2da93389f34400b77a28f0287711263cabb203b3ccb9c0e4"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
