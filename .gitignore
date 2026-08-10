@@ -7,3 +7,4 @@ target
 **/.claude/plans
 /apollo-platform-demo/config.schema.json
 .worktrees
+.DS_Store
