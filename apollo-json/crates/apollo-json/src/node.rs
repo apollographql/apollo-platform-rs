@@ -36,6 +36,12 @@ pub(crate) struct Child(u32);
 
 const FOREIGN_BIT: u32 = 1 << 31;
 
+/// Exclusive upper bound on node ids and foreign-table indices: a `Child`
+/// packs the index and the local/foreign discriminant into one `u32`, so an
+/// index reaching the discriminant bit would alias the other index space.
+/// The arena enforces this bound when it hands out indices.
+pub(crate) const CHILD_INDEX_LIMIT: u32 = FOREIGN_BIT;
+
 impl Child {
     pub(crate) fn local(id: NodeId) -> Self {
         debug_assert!(id & FOREIGN_BIT == 0, "node index overflow");
@@ -105,6 +111,17 @@ pub(crate) enum Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The top bit separates the two index spaces: an index just below the
+    /// limit must round-trip as local and as foreign without aliasing.
+    #[test]
+    fn boundary_index_keeps_local_and_foreign_apart() {
+        let id = CHILD_INDEX_LIMIT - 1;
+        assert_eq!(Child::local(id).as_local(), Some(id));
+        assert_eq!(Child::local(id).as_foreign(), None);
+        assert_eq!(Child::foreign(id).as_foreign(), Some(id));
+        assert_eq!(Child::foreign(id).as_local(), None);
+    }
 
     /// Nodes and entries are compact plain data; growing them is a memory
     /// regression the fixture matrix would surface only indirectly.

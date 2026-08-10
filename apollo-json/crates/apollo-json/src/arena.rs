@@ -157,6 +157,15 @@ impl Arena {
     /// chunks retained by a recycled arena refill in order.
     pub(crate) fn push_node(&mut self, node: Node) -> NodeId {
         let count = self.node_count;
+        // Node ids become `Child` payloads, whose top bit marks foreign
+        // references: an id reaching that bit would silently alias a
+        // foreign-table entry, so node capacity stops one bit short of
+        // `u32`. At 12 bytes per node the documented byte cap trips long
+        // before this does; the assert is the hard backstop.
+        assert!(
+            count < crate::node::CHILD_INDEX_LIMIT,
+            "arena node count exceeds the 2^31 local id space"
+        );
         let index = count as usize / CHUNK_NODES;
         if index == self.chunks.len() {
             let fresh: Vec<Node> = Vec::with_capacity(CHUNK_NODES);
@@ -172,7 +181,7 @@ impl Arena {
             self.base_bytes += grow * mem::size_of::<Node>();
         }
         chunk.push(node);
-        self.node_count = count.checked_add(1).expect("node count within arena cap");
+        self.node_count = count + 1;
         count
     }
 
@@ -270,7 +279,12 @@ impl Arena {
     /// Records a reference to a node owned by `arena`, keeping that arena
     /// alive for as long as this one exists.
     pub(crate) fn push_foreign(&mut self, arena: Arc<Arena>, node: NodeId) -> Child {
-        let id = ForeignId::try_from(self.foreign.len()).expect("foreign count within arena cap");
+        // Foreign ids share the `Child` payload with local node ids (top bit
+        // set); the same one-bit-short capacity bound applies.
+        let id = ForeignId::try_from(self.foreign.len())
+            .ok()
+            .filter(|&id| id < crate::node::CHILD_INDEX_LIMIT)
+            .expect("foreign reference count exceeds the 2^31 foreign id space");
         self.base_bytes += mem::size_of::<ForeignRef>();
         self.foreign.push(ForeignRef { arena, node });
         Child::foreign(id)
