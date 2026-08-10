@@ -168,12 +168,7 @@ impl DocumentBuilder {
     /// A read-only view of the builder's root, including writes not yet
     /// sealed; see [`BuilderRef`](crate::BuilderRef).
     pub fn value(&self) -> crate::BuilderRef<'_> {
-        let root = self.root.as_local().unwrap_or_else(|| {
-            self.arena
-                .foreign_ref(self.root.as_foreign().expect("a child is local or foreign"))
-                .node
-        });
-        crate::peek::BuilderRef::new(self, root)
+        crate::peek::BuilderRef::new(self, self.root)
     }
 
     pub(crate) fn object_overlay(&self, index: usize) -> &(NodeId, Vec<Entry>) {

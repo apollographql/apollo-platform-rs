@@ -36,12 +36,18 @@ pub struct BuilderRef<'b> {
 }
 
 impl<'b> BuilderRef<'b> {
-    pub(crate) fn new(builder: &'b DocumentBuilder, node: NodeId) -> Self {
+    /// Views `root`, resolving a foreign child to the arena that owns it. A
+    /// builder over a shared document keeps its root foreign until a write
+    /// localizes it, so the root's nodes may live in the shared arena rather
+    /// than the builder's.
+    pub(crate) fn new(builder: &'b DocumentBuilder, root: Child) -> Self {
+        let local = root.as_local().is_some();
+        let (arena, node) = resolve(builder.arena(), root);
         BuilderRef {
             builder,
-            arena: builder.arena(),
+            arena,
             node,
-            local: true,
+            local,
         }
     }
 
@@ -341,6 +347,29 @@ mod tests {
         let xs = xs.value();
         assert_eq!(xs.len(), Some(3), "the two appended elements are visible");
         assert_eq!(xs.index(2).and_then(|v| v.as_i64()), Some(3));
+    }
+
+    #[test]
+    fn a_foreign_root_reads_from_the_arena_that_owns_it() {
+        // Editing a shared document keeps the root as a reference into the
+        // shared arena until a write localizes it. The view resolved the
+        // foreign node id but read it against the builder's own (empty)
+        // arena, which panicked on any access.
+        let doc = Document::parse(br#"{"a":1,"xs":[true]}"#.to_vec()).unwrap();
+        let shared = doc.clone();
+        let builder = shared.edit();
+
+        let root = builder.value();
+        assert_eq!(root.kind(), crate::JsonKind::Object);
+        assert_eq!(root.len(), Some(2));
+        assert_eq!(root.get("a").and_then(|v| v.as_i64()), Some(1));
+        assert_eq!(
+            root.get("xs")
+                .and_then(|xs| xs.index(0))
+                .and_then(|v| v.as_bool()),
+            Some(true),
+        );
+        assert_eq!(root.to_document().to_vec(), br#"{"a":1,"xs":[true]}"#);
     }
 
     #[test]

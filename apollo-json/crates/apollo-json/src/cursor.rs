@@ -2,7 +2,7 @@
 
 use crate::builder::{DocumentBuilder, NewValue, PathSegment};
 use crate::error::JsonError;
-use crate::node::NodeId;
+use crate::node::{Child, NodeId};
 
 /// A mutable cursor into a [`DocumentBuilder`].
 ///
@@ -118,6 +118,6 @@ impl<'b> ValueMut<'b> {
     /// A read-only view of this cursor's value, including writes not yet
     /// sealed; see [`BuilderRef`](crate::BuilderRef).
     pub fn value(&self) -> crate::BuilderRef<'_> {
-        crate::peek::BuilderRef::new(self.builder, self.node)
+        crate::peek::BuilderRef::new(self.builder, Child::local(self.node))
     }
 }
