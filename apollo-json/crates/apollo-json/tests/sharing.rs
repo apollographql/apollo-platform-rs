@@ -2,9 +2,8 @@
 
 use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 fn text(doc: &Document) -> String {
     doc.to_string()
@@ -17,7 +16,7 @@ fn text(doc: &Document) -> String {
 fn three_documents_compose_into_one() {
     let sources: Vec<Document> = (0..3)
         .map(|i| {
-            parse(&format!(
+            parse(format!(
                 r#"{{"data":{{"payload{i}":{{"id":{i},"tag":"src-{i}"}}}}}}"#
             ))
         })
@@ -177,7 +176,7 @@ fn merge_composes_chunks() {
         r#"{"data":{"_entities":[{"b":10},{"b":20}]}}"#,
         r#"{"data":{"extra":{"note":"n"}}}"#,
     ];
-    let docs: Vec<Document> = chunks.iter().map(|c| parse(c)).collect();
+    let docs: Vec<Document> = chunks.iter().map(parse).collect();
 
     let mut builder = DocumentBuilder::from_document(docs[0].clone());
     for doc in &docs[1..] {

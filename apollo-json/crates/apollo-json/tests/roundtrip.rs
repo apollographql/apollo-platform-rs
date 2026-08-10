@@ -3,9 +3,8 @@
 
 use apollo_json::Document;
 
-fn parse(json: &[u8]) -> Document {
-    Document::parse(json.to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 /// The byte-identical bar: raw number formats, escape spellings, and key
 /// order all survive an untouched round trip.

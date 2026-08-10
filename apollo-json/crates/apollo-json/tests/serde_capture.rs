@@ -14,9 +14,8 @@ use apollo_json::{
 };
 use serde::{Deserialize, Serialize};
 
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 /// Address of an escape-free string leaf inside its arena's input buffer;
 /// two equal addresses prove two handles share one arena.
@@ -67,7 +66,7 @@ fn captured_fields_reserialize_byte_identically() {
     }
 
     let payload_json = r#"{"n":1e2,"f":1.50,"big":9007199254740993,"s":"A\n","list":[1E-005,"x"]}"#;
-    let doc = parse(&format!(r#"{{"payload":{payload_json}}}"#));
+    let doc = parse(format!(r#"{{"payload":{payload_json}}}"#));
 
     let envelope: Envelope = from_document(&doc).unwrap();
 

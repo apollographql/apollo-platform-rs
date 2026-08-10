@@ -6,13 +6,12 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use apollo_json::{Document, from_document, from_str, to_document};
+use apollo_json::{from_document, from_str, to_document};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-fn parse(input: &str) -> Document {
-    Document::parse(input.as_bytes().to_vec()).expect("test input parses")
-}
+mod common;
+use common::parse;
 
 /// Deserializes `input` through both crates and asserts they agree.
 fn de_both<T>(input: &str) -> T

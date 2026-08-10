@@ -3,9 +3,8 @@
 
 use apollo_json::{Document, JsonError};
 
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 #[test]
 fn cursors_chain_and_edit_locally() {

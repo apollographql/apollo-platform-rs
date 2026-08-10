@@ -1,10 +1,9 @@
 //! Standalone value construction and the owned read accessors.
 
-use apollo_json::{Document, DocumentBuilder, JsonKind, Value};
+use apollo_json::{DocumentBuilder, JsonKind, Value};
 
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 #[test]
 fn scalar_constructors_serialize_as_json() {

@@ -15,6 +15,9 @@ use apollo_json::{JsonError, from_document, from_slice, to_document};
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
 
+mod common;
+use common::{arb_json_with, arb_text};
+
 // --- the derive menagerie ---------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,12 +77,6 @@ struct Menagerie {
 }
 
 // --- generators -------------------------------------------------------------
-
-/// Short strings over the full char space: escapes, control characters, and
-/// multi-byte UTF-8 all occur.
-fn arb_text() -> impl Strategy<Value = String> {
-    prop::collection::vec(any::<char>(), 0..8).prop_map(String::from_iter)
-}
 
 /// Finite floats with the representation edges pinned: signed zeros, the
 /// largest and smallest normals, and the smallest subnormal.
@@ -188,21 +185,14 @@ fn arb_menagerie() -> impl Strategy<Value = Menagerie> {
 /// Arbitrary JSON documents in the same shape space as the sharing-algebra
 /// property suite: full-char-space strings, i64s, bounded floats, nesting.
 fn arb_json() -> impl Strategy<Value = serde_json::Value> {
-    let scalar = prop_oneof![
+    arb_json_with(prop_oneof![
         Just(serde_json::Value::Null),
         any::<bool>().prop_map(serde_json::Value::Bool),
         arb_i64().prop_map(|i| serde_json::Value::Number(i.into())),
         arb_u64().prop_map(|u| serde_json::Value::Number(u.into())),
         (-1e12f64..1e12f64).prop_map(|f| serde_json::json!(f)),
         arb_text().prop_map(serde_json::Value::String),
-    ];
-    scalar.prop_recursive(4, 48, 5, |inner| {
-        prop_oneof![
-            prop::collection::vec(inner.clone(), 0..5).prop_map(serde_json::Value::Array),
-            prop::collection::vec((arb_text(), inner), 0..5)
-                .prop_map(|kvs| serde_json::Value::Object(kvs.into_iter().collect())),
-        ]
-    })
+    ])
 }
 
 // --- properties -------------------------------------------------------------

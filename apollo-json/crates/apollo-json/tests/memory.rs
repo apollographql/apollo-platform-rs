@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 
+mod common;
+use common::parse;
+
 struct CountingAllocator;
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
@@ -70,10 +73,6 @@ fn large_doc_json() -> String {
     }
     json.push_str("]}");
     json
-}
-
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
 }
 
 /// Dropping the source document does not free the arena while a subtree

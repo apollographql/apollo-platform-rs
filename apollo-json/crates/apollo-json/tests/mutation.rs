@@ -4,9 +4,8 @@
 
 use apollo_json::{Document, DocumentBuilder, JsonError, NewValue, PathSegment};
 
-fn parse(json: &str) -> Document {
-    Document::parse(json.as_bytes().to_vec()).expect("test document parses")
-}
+mod common;
+use common::parse;
 
 fn text(doc: &Document) -> String {
     doc.to_string()

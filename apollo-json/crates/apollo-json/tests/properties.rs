@@ -13,6 +13,9 @@ use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 use proptest::prelude::*;
 use serde_json::Value;
 
+mod common;
+use common::{arb_json_with, arb_text};
+
 // --- generators -----------------------------------------------------------
 
 /// Scalars only — the builder cannot represent u64 beyond i64 or non-finite
@@ -27,20 +30,8 @@ fn arb_scalar() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Short strings over the full char space: escapes, control characters, and
-/// multi-byte UTF-8 all occur.
-fn arb_text() -> impl Strategy<Value = String> {
-    prop::collection::vec(any::<char>(), 0..8).prop_map(String::from_iter)
-}
-
 fn arb_value() -> impl Strategy<Value = Value> {
-    arb_scalar().prop_recursive(4, 48, 5, |inner| {
-        prop_oneof![
-            prop::collection::vec(inner.clone(), 0..5).prop_map(Value::Array),
-            prop::collection::vec((arb_text(), inner), 0..5)
-                .prop_map(|kvs| Value::Object(kvs.into_iter().collect())),
-        ]
-    })
+    arb_json_with(arb_scalar())
 }
 
 /// A document whose root is a container, so op sequences have something to
