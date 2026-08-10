@@ -141,3 +141,31 @@ fn recycling_a_composition_releases_its_pins() {
     .unwrap();
     assert_eq!(doc.to_vec(), br#"{"fresh":true}"#);
 }
+
+/// The typed streaming entry point recycles internally; a failure at either
+/// stage — syntax during the parse, or a shape mismatch during typed
+/// deserialization — must leave the buffers usable for the next call.
+#[test]
+fn failed_typed_deserializations_leave_buffers_reusable() {
+    let options = ParseOptions::default();
+    let mut buffers = ParseBuffers::new();
+    for _ in 0..2 {
+        let error =
+            apollo_json::from_slice_with_buffers::<Vec<u32>>(b"[1,2,", &options, &mut buffers)
+                .unwrap_err();
+        assert!(matches!(error, JsonError::Syntax { .. }), "{error}");
+
+        let error =
+            apollo_json::from_slice_with_buffers::<Vec<u32>>(br#"{"a":1}"#, &options, &mut buffers)
+                .unwrap_err();
+        assert!(
+            matches!(error, JsonError::Deserialization { .. }),
+            "{error}"
+        );
+
+        let ids: Vec<u32> =
+            apollo_json::from_slice_with_buffers(b"[1,2,3]", &options, &mut buffers)
+                .expect("buffers stay usable after failed calls");
+        assert_eq!(ids, [1, 2, 3]);
+    }
+}

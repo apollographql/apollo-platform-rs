@@ -211,6 +211,35 @@ fn invalid_type_errors_carry_expected_found_and_offset() {
         error.to_string().contains("invalid type: boolean `true`"),
         "{error}"
     );
+
+    // The document path reports the offset from the leaf's span, so it
+    // matches what the streaming path reports for the same input.
+    let json = r#"{"pad":true,"id":"seven"}"#;
+    let error = from_document::<User>(&parse(json)).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains(r#"invalid type: string "seven", expected u64"#),
+        "{message}"
+    );
+    let offset = json.find("seven").unwrap();
+    assert!(
+        message.contains(&format!("at byte offset {offset}")),
+        "{message}"
+    );
+
+    #[derive(Deserialize, Debug)]
+    struct Named {
+        #[expect(dead_code)]
+        name: String,
+    }
+    let json = r#"{"name":1.5}"#;
+    let error = from_document::<Named>(&parse(json)).unwrap_err();
+    let message = error.to_string();
+    let offset = json.find("1.5").unwrap();
+    assert!(
+        message.contains(&format!("at byte offset {offset}")),
+        "{message}"
+    );
 }
 
 #[test]
