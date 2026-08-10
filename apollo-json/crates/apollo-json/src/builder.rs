@@ -36,6 +36,7 @@ pub enum PathSegment<'a> {
 /// Everything the mutation methods accept converts into this type, so plain
 /// strings, numbers, booleans, `()` (null), and [`Value`]s can be
 /// passed directly.
+#[non_exhaustive]
 pub enum NewValue {
     Null,
     Bool(bool),
