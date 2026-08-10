@@ -193,6 +193,37 @@ fn to_document_collapses_duplicate_keys_like_parsing() {
 
     let doc = to_document(&Duplicates).unwrap();
     assert_eq!(doc.to_vec(), br#"{"a":3,"b":2}"#);
+
+    // Wide objects switch duplicate detection to the hashed index; the
+    // semantics must not change across the threshold.
+    struct WideDuplicates;
+
+    impl Serialize for WideDuplicates {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let mut map = serializer.serialize_map(None)?;
+            for i in 0..40 {
+                map.serialize_entry(&format!("k{i}"), &i)?;
+            }
+            // One duplicate from each side of the index threshold.
+            map.serialize_entry("k1", &101)?;
+            map.serialize_entry("k39", &139)?;
+            map.end()
+        }
+    }
+
+    let doc = to_document(&WideDuplicates).unwrap();
+    let root = doc.root();
+    assert_eq!(root.len(), Some(40));
+    assert_eq!(root.get("k1").and_then(|v| v.as_i64()), Some(101));
+    assert_eq!(root.get("k39").and_then(|v| v.as_i64()), Some(139));
+    assert_eq!(
+        root.member_at(1)
+            .map(|(key, _)| key.into_owned())
+            .as_deref(),
+        Some("k1"),
+        "the first occurrence keeps its position"
+    );
 }
 
 #[test]

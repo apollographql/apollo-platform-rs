@@ -190,7 +190,7 @@ pub(crate) fn parse_with(
 
 /// Object width at which duplicate-key detection switches from a linear
 /// scan to a hashed index; the scan is quadratic in object width.
-const INDEX_THRESHOLD: usize = 32;
+pub(crate) const INDEX_THRESHOLD: usize = 32;
 
 enum Frame<'a> {
     /// An open array; children from `start` in the child scratch belong to

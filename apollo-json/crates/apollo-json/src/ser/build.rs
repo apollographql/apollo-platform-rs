@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ahash::AHashMap;
 use serde::ser::{self, Impossible, Serialize};
 
 use crate::arena::Arena;
@@ -124,22 +125,6 @@ impl Sink {
             child: content,
         }]);
         self.push_node(Node::Object(slab))
-    }
-
-    /// Inserts `(key, child)` with parse semantics for duplicate keys: first
-    /// position, last value.
-    fn insert_entry(&self, entries: &mut Vec<Entry>, key: SlabRef, child: Child) {
-        let bytes = self.arena.text(key);
-        match entries
-            .iter()
-            .position(|entry| self.arena.key_matches_bytes(entry.key, bytes))
-        {
-            Some(existing) => entries[existing].child = child,
-            None => entries.push(Entry {
-                key: KeyRef::Owned(key),
-                child,
-            }),
-        }
     }
 }
 
@@ -317,10 +302,7 @@ impl<'a> ser::Serializer for &'a mut Sink {
 
     fn serialize_map(self, len: Option<usize>) -> Result<MapBuilder<'a>, JsonError> {
         Ok(MapBuilder {
-            object: ObjectBuilder {
-                sink: self,
-                entries: Vec::with_capacity(len.unwrap_or(0)),
-            },
+            object: ObjectBuilder::new(self, len.unwrap_or(0)),
             pending: None,
         })
     }
@@ -336,10 +318,7 @@ impl<'a> ser::Serializer for &'a mut Sink {
                 number: None,
             });
         }
-        Ok(StructBuilder::Object(ObjectBuilder {
-            sink: self,
-            entries: Vec::with_capacity(len),
-        }))
+        Ok(StructBuilder::Object(ObjectBuilder::new(self, len)))
     }
 
     fn serialize_struct_variant(
@@ -351,10 +330,7 @@ impl<'a> ser::Serializer for &'a mut Sink {
     ) -> Result<VariantStructBuilder<'a>, JsonError> {
         Ok(VariantStructBuilder {
             variant,
-            object: ObjectBuilder {
-                sink: self,
-                entries: Vec::with_capacity(len),
-            },
+            object: ObjectBuilder::new(self, len),
         })
     }
 }
@@ -459,20 +435,86 @@ impl ser::SerializeTupleVariant for VariantSeqBuilder<'_> {
 struct ObjectBuilder<'a> {
     sink: &'a mut Sink,
     entries: Vec<Entry>,
+    /// Owned key text to entry index, built once the object grows past the
+    /// width where the linear duplicate scan turns quadratic — the same
+    /// threshold the parser uses. Keys are copied out because the arena's
+    /// text storage keeps growing while members serialize.
+    index: Option<AHashMap<Box<[u8]>, u32>>,
 }
 
 impl<'a> ObjectBuilder<'a> {
+    fn new(sink: &'a mut Sink, capacity: usize) -> Self {
+        ObjectBuilder {
+            sink,
+            entries: Vec::with_capacity(capacity),
+            index: None,
+        }
+    }
+
     fn member<T>(&mut self, key: SlabRef, value: &T) -> Result<(), JsonError>
     where
         T: ?Sized + Serialize,
     {
         let child = value.serialize(&mut *self.sink)?;
-        self.sink.insert_entry(&mut self.entries, key, child);
+        self.insert_entry(key, child);
         Ok(())
     }
 
+    /// Inserts `(key, child)` with parse semantics for duplicate keys: first
+    /// position, last value.
+    fn insert_entry(&mut self, key: SlabRef, child: Child) {
+        let bytes = self.sink.arena.text(key);
+        if let Some(map) = &mut self.index {
+            match map.entry(bytes.into()) {
+                std::collections::hash_map::Entry::Occupied(slot) => {
+                    self.entries[*slot.get() as usize].child = child;
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(
+                        u32::try_from(self.entries.len()).expect("entry count within range"),
+                    );
+                    self.entries.push(Entry {
+                        key: KeyRef::Owned(key),
+                        child,
+                    });
+                }
+            }
+            return;
+        }
+        match self
+            .entries
+            .iter()
+            .position(|entry| self.sink.arena.key_matches_bytes(entry.key, bytes))
+        {
+            Some(existing) => self.entries[existing].child = child,
+            None => {
+                self.entries.push(Entry {
+                    key: KeyRef::Owned(key),
+                    child,
+                });
+                if self.entries.len() >= crate::parse::INDEX_THRESHOLD {
+                    self.index = Some(
+                        self.entries
+                            .iter()
+                            .enumerate()
+                            .map(|(i, entry)| {
+                                let KeyRef::Owned(slab) = entry.key else {
+                                    unreachable!("built objects only hold owned keys")
+                                };
+                                (
+                                    self.sink.arena.text(slab).into(),
+                                    u32::try_from(i).expect("entry count within range"),
+                                )
+                            })
+                            .collect(),
+                    );
+                }
+            }
+        }
+    }
+
     fn finish(self) -> (&'a mut Sink, Child) {
-        let ObjectBuilder { sink, entries } = self;
+        let ObjectBuilder { sink, entries, .. } = self;
         let slab = sink.arena.alloc_entries(&entries);
         let object = sink.push_node(Node::Object(slab));
         (sink, object)
