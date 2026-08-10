@@ -908,7 +908,7 @@ The bounds-check tax on node and slab lookups is part of the parse gap
 above. It buys: a Miri-clean test suite, fuzzing that exercises logic
 instead of memory safety, and an `unsafe` surface small enough to audit in
 one sitting — the string scanner (`simd.rs`) plus one trusted-UTF-8
-conversion (`text::validated_utf8`, justified below). These are
+conversion (`utf8::ValidatedUtf8::as_str`, justified below). These are
 load-bearing for a DoS-exposed hot path; raw pointers would only be
 revisited together with the structural-index work.
 
@@ -922,9 +922,17 @@ string read) to stay in safe Rust; profiling the typed deserializer showed
 that re-validation at ~30% of self time — spans are short and arbitrarily
 aligned, the worst case for the word-at-a-time validator (a vectorized
 re-validation via `simdutf8` was tried first and lost at these lengths).
-`text::validated_utf8` now converts trusted bytes unchecked; it is the one
-`unsafe` outside the string scanner, and debug builds still assert the
-invariant.
+
+The unchecked conversion is the one `unsafe` outside the string scanner,
+and the type system carries its proof: bytes reach it only as
+`utf8::ValidatedUtf8`, whose constructors are the validity-establishing
+paths themselves — whole-input validation (the lexer will not accept
+anything else), copies of `&str` (the owned-text slab will not accept
+anything else), and boundary-respecting slices or copies of already-
+validated text (capture prefixes, detach assembly). A new read path
+cannot reach the unchecked conversion without going through one of those
+constructors, so the audit surface is the `utf8` module alone. Debug
+builds still re-validate on every conversion as defense in depth.
 
 #### Insert-only scalar copy in merge — not full copy, not full adoption
 
@@ -946,7 +954,8 @@ vectorized scanner, the immutable read surface (`document`), value
 construction from Rust data (`construct`), the builder and
 cursors, the serializers (buffered, streaming), the typed serde
 deserializers (document-walking and streaming), detach/compact, legacy
-conversion, text escaping, errors, and parse options. Tests are integration-style under
+conversion, text escaping, the UTF-8 validity types, errors, and parse
+options. Tests are integration-style under
 `tests/` (round-trip, sharing, mutation, cursor, limits, memory,
 concurrency, proptest-based sharing-algebra properties, and differential
 serde suites against serde_json), with fuzz targets under `fuzz/`.
