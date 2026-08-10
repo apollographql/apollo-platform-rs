@@ -500,13 +500,20 @@ impl std::hash::Hash for ValueRef<'_> {
                 }
             }
             JsonKind::Object => {
+                use std::hash::{BuildHasher as _, Hasher as _};
+                // Members must be hashed independently of `state` (whose
+                // value is order-sensitive), but with a keyed hasher: an
+                // unkeyed fold would let precomputed member collisions defeat
+                // whatever keyed hasher the containing map uses. One
+                // process-random key keeps equal objects hashing equal.
+                static MEMBER_KEY: std::sync::LazyLock<std::hash::RandomState> =
+                    std::sync::LazyLock::new(std::hash::RandomState::new);
                 let mut combined: u64 = 0;
                 for (key, value) in self.object_iter() {
-                    use std::hash::Hasher as _;
-                    let mut member_hasher = std::collections::hash_map::DefaultHasher::new();
+                    let mut member_hasher = MEMBER_KEY.build_hasher();
                     key.hash(&mut member_hasher);
                     value.hash(&mut member_hasher);
-                    combined ^= member_hasher.finish();
+                    combined = combined.wrapping_add(member_hasher.finish());
                 }
                 state.write_u64(combined);
             }

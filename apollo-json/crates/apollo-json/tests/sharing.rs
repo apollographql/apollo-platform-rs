@@ -200,3 +200,40 @@ fn untouched_builder_seals_to_the_same_document() {
     let sealed = DocumentBuilder::from_document(doc.clone()).seal();
     assert_eq!(text(&doc), text(&sealed));
 }
+
+/// `Hash` must agree with the order-independent object equality, including
+/// for equal values assembled differently: reordered keys, composition
+/// across arenas, and duplicate keys collapsed at parse time.
+#[test]
+fn equal_values_hash_equal_regardless_of_key_order_or_composition() {
+    use std::hash::{BuildHasher, RandomState};
+
+    let hasher = RandomState::new();
+    let a = parse(r#"{"x":1,"y":{"b":2,"a":[1,"s"]}}"#);
+    let b = parse(r#"{"y":{"a":[1,"s"],"b":2},"x":1}"#);
+    assert_eq!(a.root_handle(), b.root_handle());
+    assert_eq!(
+        hasher.hash_one(a.root_handle()),
+        hasher.hash_one(b.root_handle()),
+        "key order must not affect the hash"
+    );
+
+    let mut builder = DocumentBuilder::new();
+    builder.set("x", 1_i64).unwrap();
+    builder.set("y", b.root_handle().get("y").unwrap()).unwrap();
+    let composed = builder.seal();
+    assert_eq!(composed.root_handle(), a.root_handle());
+    assert_eq!(
+        hasher.hash_one(composed.root_handle()),
+        hasher.hash_one(a.root_handle()),
+        "a composition equal to a parsed document must hash equal"
+    );
+
+    let collapsed = parse(r#"{"k":0,"k":7}"#);
+    let plain = parse(r#"{"k":7}"#);
+    assert_eq!(collapsed.root_handle(), plain.root_handle());
+    assert_eq!(
+        hasher.hash_one(collapsed.root_handle()),
+        hasher.hash_one(plain.root_handle()),
+    );
+}
