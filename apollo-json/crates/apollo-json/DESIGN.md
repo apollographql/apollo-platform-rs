@@ -352,6 +352,23 @@ survives as a span into its source input). The fold runs with an explicit
 stack; descending localizes the target spine exactly like any other
 mutation.
 
+### Reading a document under construction
+
+Overlays live in the builder, not the arena, so a reader that borrows only
+the arena — `ValueRef` — cannot see them: a grown container reads as its
+pre-growth slab, members report absent and lengths stale. That is a wrong
+answer, not an error, and assembling a GraphQL response needs exactly those
+reads — "have I written this key already?" is how fragment merging decides
+between descending and inserting.
+
+`BuilderRef` is the reader for this state: it borrows the builder as well as
+the arena, resolves overlay nodes through the builder's tables, and follows
+adopted subtrees into their own (sealed) arenas where overlays stop
+applying. `DocumentBuilder::value` and `ValueMut::value` hand one out.
+`ValueRef` remains the sealed-document reader; nothing that only holds an
+`&Arena` can be made overlay-aware, which is why the two readers are
+distinct types rather than one type with a flag.
+
 ## Serialization
 
 The serializer's contract: **untouched input spans are emitted verbatim**.
@@ -635,12 +652,28 @@ slot. What lands in the slot differs by path:
   256 MiB fails with `ArenaLimitExceeded` where a fully typed field would
   stream through uncapped.
 
-On any other deserializer the marker goes unrecognized and the impls fail
-loudly; that includes serde's internal content buffering, the same
-limitation `RawValue` has. `flatten`, untagged enums, and internally
-tagged enums always buffer; adjacently tagged enums buffer only when the
-content member precedes the tag, so a capture inside one is key-order
-dependent — supported tag-first, an error content-first.
+On any other deserializer the marker goes unrecognized and the impls
+**panic** — the same limitation `RawValue` has, made unignorable. Two
+situations reach the panic, and neither is a runtime condition:
+
+- **A foreign deserializer** (`serde_json`, a framework's `.json()`) has no
+  arena to hand over. No input makes the call succeed.
+- **Serde's internal content buffering.** `flatten`, untagged enums, and
+  internally tagged enums deserialize by copying the input into serde's
+  private owned tree (`Content`) and replaying it — for those shapes serde
+  cannot know the target types until it has read past the data. The replay
+  runs inside the code `serde_derive` generates for the *containing* type,
+  so no `Deserializer` implementation avoids it, and `Content` has no
+  variant that can carry an arena reference: by replay time the capture's
+  type information exists but the arena is gone. The two are never in the
+  same place. Adjacently tagged enums buffer only when the content member
+  precedes the tag, which makes a capture inside one succeed or panic by
+  JSON key order — treat them as unsupported.
+
+The escape hatch is to stop needing the buffering: parse the whole message
+with this crate and read the envelope by key. A parsed document is randomly
+addressable, so the tag's position is irrelevant — the property serde buys
+with `Content` — and the payload captures from the same arena by reference.
 
 ## Typed serialization
 
@@ -829,6 +862,32 @@ the crossover sits between 10% and 100% access, and router traffic reads a
 handful of fields. Repeated reads of one hot leaf re-pay the parse;
 memoizing a decoded value in the node is a local extension if profiling
 ever shows that pattern.
+
+#### Panic on uncapturable deserialization — not an error, not a rebuild
+
+When a capture cannot cross (foreign deserializer, or serde buffering),
+three responses were on the table:
+
+- **Rebuild silently** — deserialize structurally and copy. Rejected: it
+  hides an allocation-per-node copy behind an innocent-looking field, and
+  the round trip through serde's data model normalizes number spellings
+  (`1.50` re-reads as `1.5`), so byte-identical reserialization silently
+  stops holding. A guarantee that degrades quietly is not a guarantee.
+- **Return an error** — the original choice. Rejected after integration
+  evidence: deserialization errors are consumed as control flow.
+  `unwrap_or_else` fallbacks turn the defect into different behavior, and a
+  cache treats a failed read as a miss — the observed failure mode was a
+  distributed cache writing entries it could never read back, degrading to
+  a 0% hit rate with a log line per read. Nothing forced anyone to look.
+- **Panic** — the current contract. The situation is a defect in the
+  compiled code, not bad input: no data makes the call succeed (and the
+  adjacently-tagged case, which succeeds or fails by key order, is worse
+  than never succeeding). Panicking is the only signal that cannot be
+  absorbed by a fallback arm.
+
+Callers that genuinely want a structural rebuild write it at the field,
+where the copy is visible — a `#[serde(with = ...)]` adapter through the
+legacy tree — rather than getting one implicitly.
 
 #### Scalar dispatch loop — not a two-stage structural-index parse (parked)
 
