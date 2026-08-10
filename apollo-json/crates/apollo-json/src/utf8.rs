@@ -64,14 +64,31 @@ impl<'a> ValidatedUtf8<'a> {
         self.0
     }
 
-    /// A sub-slice. `range` must fall on character boundaries; every range
-    /// the lexer produces does, because JSON delimiters (quotes, escapes,
-    /// digits) are ASCII. Debug builds re-check on conversion.
+    /// A sub-slice.
+    ///
+    /// # Panics
+    ///
+    /// Panics if either end of `range` is out of bounds or falls inside a
+    /// multi-byte character — a cut that splits a character would make
+    /// [`as_str`](Self::as_str) undefined behaviour, so both ends are
+    /// checked in every build. Every range the lexer produces is aligned,
+    /// because JSON delimiters (quotes, escapes, digits) are ASCII.
     pub(crate) fn slice<R>(self, range: R) -> ValidatedUtf8<'a>
     where
         R: SliceIndex<[u8], Output = [u8]>,
     {
-        ValidatedUtf8(&self.0[range])
+        let bytes = &self.0[range];
+        // Offsets recovered from the sub-slice so the check works for every
+        // range form. A position is a boundary when it is one-past-the-end
+        // or its byte is not a UTF-8 continuation byte.
+        let start = bytes.as_ptr() as usize - self.0.as_ptr() as usize;
+        let end = start + bytes.len();
+        let boundary = |i: usize| i == self.0.len() || (self.0[i] as i8) >= -0x40;
+        assert!(
+            boundary(start) && boundary(end),
+            "slice must cut on character boundaries"
+        );
+        ValidatedUtf8(bytes)
     }
 
     /// Clamps to at most `max` bytes, backing off past any multi-byte
@@ -175,5 +192,23 @@ impl Utf8Slabs {
     /// Empties the storage, keeping its capacity.
     pub(crate) fn reset(&mut self) {
         self.0.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ValidatedUtf8;
+
+    #[test]
+    fn slice_accepts_character_boundaries() {
+        let text = ValidatedUtf8::from("a€b");
+        assert_eq!(text.slice(1..4).as_str(), "€");
+    }
+
+    #[test]
+    #[should_panic(expected = "character boundaries")]
+    fn slice_rejects_a_cut_inside_a_character() {
+        let text = ValidatedUtf8::from("a€b");
+        let _ = text.slice(1..2);
     }
 }
