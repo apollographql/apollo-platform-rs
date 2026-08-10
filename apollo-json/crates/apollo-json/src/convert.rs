@@ -87,11 +87,11 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
                 Value::Null => done.push(Child::local(arena.push_node(Node::Null))),
                 Value::Bool(b) => done.push(Child::local(arena.push_node(Node::Bool(*b)))),
                 Value::Number(n) => {
-                    let text = arena.alloc_text(n.to_string().as_bytes());
+                    let text = arena.alloc_text(&n.to_string());
                     done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
                 }
                 Value::String(s) => {
-                    let text = arena.alloc_text(s.as_str().as_bytes());
+                    let text = arena.alloc_text(s.as_str());
                     done.push(Child::local(arena.push_node(Node::OwnedString(text))));
                 }
                 Value::Array(items) => {
@@ -115,7 +115,7 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
                             .iter()
                             .zip(&done[start..])
                             .map(|((key, _), &child)| Entry {
-                                key: KeyRef::Owned(arena.alloc_text(key.as_str().as_bytes())),
+                                key: KeyRef::Owned(arena.alloc_text(key.as_str())),
                                 child,
                             })
                             .collect();

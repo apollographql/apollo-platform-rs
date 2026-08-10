@@ -73,7 +73,7 @@ impl Value {
 
 impl From<&str> for Value {
     fn from(value: &str) -> Value {
-        scalar(|arena| Node::OwnedString(arena.alloc_text(value.as_bytes())))
+        scalar(|arena| Node::OwnedString(arena.alloc_text(value)))
     }
 }
 
@@ -184,7 +184,7 @@ fn json_scalar(value: NewValue) -> NewValue {
 /// A value holding the number written as `literal`, which the caller has
 /// already formatted as JSON.
 fn number(literal: &str) -> Value {
-    scalar(|arena| Node::OwnedNumber(arena.alloc_text(literal.as_bytes())))
+    scalar(|arena| Node::OwnedNumber(arena.alloc_text(literal)))
 }
 
 /// A value whose root is one scalar node, in an arena of its own.

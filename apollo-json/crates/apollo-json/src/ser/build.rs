@@ -97,12 +97,12 @@ impl Sink {
     }
 
     fn push_string(&mut self, value: &str) -> Child {
-        let text = self.arena.alloc_text(value.as_bytes());
+        let text = self.arena.alloc_text(value);
         self.push_node(Node::OwnedString(text))
     }
 
     fn push_number(&mut self, literal: &str) -> Child {
-        let text = self.arena.alloc_text(literal.as_bytes());
+        let text = self.arena.alloc_text(literal);
         self.push_node(Node::OwnedNumber(text))
     }
 
@@ -118,7 +118,7 @@ impl Sink {
     /// Wraps `content` in a single-member object, the externally tagged
     /// variant form.
     fn variant_object(&mut self, variant: &str, content: Child) -> Child {
-        let key = KeyRef::Owned(self.arena.alloc_text(variant.as_bytes()));
+        let key = KeyRef::Owned(self.arena.alloc_text(variant));
         let slab = self.arena.alloc_entries(&[Entry {
             key,
             child: content,
@@ -535,7 +535,7 @@ impl ser::SerializeStruct for StructBuilder<'_> {
     {
         match self {
             StructBuilder::Object(object) => {
-                let key = object.sink.arena.alloc_text(key.as_bytes());
+                let key = object.sink.arena.alloc_text(key);
                 object.member(key, value)
             }
             StructBuilder::RawNumber { sink, number } => {
@@ -571,7 +571,7 @@ impl ser::SerializeStructVariant for VariantStructBuilder<'_> {
     where
         T: ?Sized + Serialize,
     {
-        let key = self.object.sink.arena.alloc_text(key.as_bytes());
+        let key = self.object.sink.arena.alloc_text(key);
         self.object.member(key, value)
     }
 
@@ -596,7 +596,7 @@ struct KeySerializer<'a> {
 
 impl KeySerializer<'_> {
     fn text(self, key: &str) -> Result<SlabRef, JsonError> {
-        Ok(self.sink.arena.alloc_text(key.as_bytes()))
+        Ok(self.sink.arena.alloc_text(key))
     }
 }
 

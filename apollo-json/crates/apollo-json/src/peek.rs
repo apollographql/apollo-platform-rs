@@ -229,7 +229,7 @@ impl<'b> BuilderRef<'b> {
                         done.push(Child::local(arena.push_node(Node::Number(span))));
                     }
                     Node::OwnedNumber(text) => {
-                        let text = arena.alloc_text(value.arena.text(text));
+                        let text = arena.alloc_text(value.arena.text_str(text));
                         done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
                     }
                     Node::String { span, escaped } => {
@@ -240,7 +240,7 @@ impl<'b> BuilderRef<'b> {
                         ));
                     }
                     Node::OwnedString(text) => {
-                        let text = arena.alloc_text(value.arena.text(text));
+                        let text = arena.alloc_text(value.arena.text_str(text));
                         done.push(Child::local(arena.push_node(Node::OwnedString(text))));
                     }
                     Node::Array(_) | Node::MutArray(_) => {

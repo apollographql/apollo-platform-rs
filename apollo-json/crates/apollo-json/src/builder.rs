@@ -390,7 +390,7 @@ impl DocumentBuilder {
                     if shape_of(self.arena.node(at)) != Shape::Object {
                         return Err(JsonError::PathNotFound { segment: 0 });
                     }
-                    let key = KeyRef::Owned(self.arena.alloc_text(key.as_bytes()));
+                    let key = KeyRef::Owned(self.arena.alloc_text(key));
                     let overlay = self.open_object(at);
                     self.object_overlays[overlay].1.push(Entry { key, child });
                 }
@@ -545,8 +545,8 @@ impl DocumentBuilder {
                 Node::Object(slab) => {
                     for entry in src.entries(slab) {
                         let (sowner, snode) = src.resolve_owner(entry.child);
-                        let key_bytes = src.key_bytes(entry.key);
-                        match self.find_member_bytes(target, &key_bytes) {
+                        let key_text = src.key_unescaped(entry.key);
+                        match self.find_member_bytes(target, key_text.as_bytes()) {
                             Some(j) => {
                                 let tchild = self.object_child(target, j);
                                 self.merge_slot(tchild, sowner, snode, &mut stack, |b, c| {
@@ -554,7 +554,7 @@ impl DocumentBuilder {
                                 });
                             }
                             None => {
-                                let key = KeyRef::Owned(self.arena.alloc_text(&key_bytes));
+                                let key = KeyRef::Owned(self.arena.alloc_text(&key_text));
                                 let child = self.import_child(sowner, snode);
                                 let overlay = self.open_object(target);
                                 self.object_overlays[overlay].1.push(Entry { key, child });
@@ -615,16 +615,24 @@ impl DocumentBuilder {
         let copied = match owner.node(node) {
             Node::Null => Node::Null,
             Node::Bool(b) => Node::Bool(b),
-            Node::Number(span) => {
-                Node::OwnedNumber(self.arena.alloc_text(span.slice(owner.input())))
+            Node::Number(span) => Node::OwnedNumber(
+                self.arena
+                    .alloc_text(crate::text::validated_utf8(span.slice(owner.input()))),
+            ),
+            Node::OwnedNumber(text) => {
+                Node::OwnedNumber(self.arena.alloc_text(owner.text_str(text)))
             }
-            Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(owner.text(text))),
             // Escape-free string content re-escapes to itself.
             Node::String {
                 span,
                 escaped: false,
-            } => Node::OwnedString(self.arena.alloc_text(span.slice(owner.input()))),
-            Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(owner.text(text))),
+            } => Node::OwnedString(
+                self.arena
+                    .alloc_text(crate::text::validated_utf8(span.slice(owner.input()))),
+            ),
+            Node::OwnedString(text) => {
+                Node::OwnedString(self.arena.alloc_text(owner.text_str(text)))
+            }
             _ => return self.arena.push_foreign(owner, node),
         };
         Child::local(self.arena.push_node(copied))
@@ -648,7 +656,7 @@ impl DocumentBuilder {
                     Some(j) => self.object_child(cur, j),
                     None => {
                         let id = self.arena.push_node(Node::Object(SlabRef::EMPTY));
-                        let key = KeyRef::Owned(self.arena.alloc_text(key.as_bytes()));
+                        let key = KeyRef::Owned(self.arena.alloc_text(key));
                         let overlay = self.open_object(cur);
                         self.object_overlays[overlay].1.push(Entry {
                             key,
@@ -701,20 +709,26 @@ impl DocumentBuilder {
         let copied = match src.node(node) {
             Node::Null => Node::Null,
             Node::Bool(b) => Node::Bool(b),
-            Node::Number(span) => Node::OwnedNumber(self.arena.alloc_text(span.slice(src.input()))),
-            Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(src.text(text))),
+            Node::Number(span) => Node::OwnedNumber(
+                self.arena
+                    .alloc_text(crate::text::validated_utf8(span.slice(src.input()))),
+            ),
+            Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(src.text_str(text))),
             Node::String {
                 span,
                 escaped: false,
-            } => Node::OwnedString(self.arena.alloc_text(span.slice(src.input()))),
+            } => Node::OwnedString(
+                self.arena
+                    .alloc_text(crate::text::validated_utf8(span.slice(src.input()))),
+            ),
             Node::String {
                 span,
                 escaped: true,
             } => Node::OwnedString(
                 self.arena
-                    .alloc_text(crate::text::unescape(span.slice(src.input())).as_bytes()),
+                    .alloc_text(&crate::text::unescape(span.slice(src.input()))),
             ),
-            Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(src.text(text))),
+            Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(src.text_str(text))),
             Node::Array(slab) => {
                 let imported: Vec<Child> = src
                     .children(slab)
@@ -736,7 +750,7 @@ impl DocumentBuilder {
                     .iter()
                     .map(|entry| {
                         let (owner, id) = src.resolve_owner(entry.child);
-                        let key = KeyRef::Owned(self.arena.alloc_text(&src.key_bytes(entry.key)));
+                        let key = KeyRef::Owned(self.arena.alloc_text(&src.key_unescaped(entry.key)));
                         Entry {
                             key,
                             child: self.arena.push_foreign(owner, id),
@@ -799,16 +813,16 @@ impl DocumentBuilder {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
             NewValue::Int(i) => {
-                let text = self.arena.alloc_text(i.to_string().as_bytes());
+                let text = self.arena.alloc_text(&i.to_string());
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
             NewValue::Float(f) => {
                 let number = serde_json::Number::from_f64(f).ok_or(JsonError::NonFiniteNumber)?;
-                let text = self.arena.alloc_text(number.to_string().as_bytes());
+                let text = self.arena.alloc_text(&number.to_string());
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
             NewValue::String(s) => {
-                let text = self.arena.alloc_text(s.as_bytes());
+                let text = self.arena.alloc_text(&s);
                 Child::local(self.arena.push_node(Node::OwnedString(text)))
             }
             NewValue::Node(handle) => self.arena.push_foreign(handle.arena, handle.node),

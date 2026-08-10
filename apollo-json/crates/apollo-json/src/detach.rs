@@ -34,7 +34,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
                     done.push(Child::local(arena.push_node(Node::Number(span))));
                 }
                 Node::OwnedNumber(text) => {
-                    let text = arena.alloc_text(value.arena.text(text));
+                    let text = arena.alloc_text(value.arena.text_str(text));
                     done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
                 }
                 Node::String { span, escaped } => {
@@ -44,7 +44,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
                     ));
                 }
                 Node::OwnedString(text) => {
-                    let text = arena.alloc_text(value.arena.text(text));
+                    let text = arena.alloc_text(value.arena.text_str(text));
                     done.push(Child::local(arena.push_node(Node::OwnedString(text))));
                 }
                 Node::Array(slab) => {
@@ -117,6 +117,6 @@ pub(crate) fn copy_key(input: &mut Vec<u8>, arena: &mut Arena, source: &Arena, k
             span: copy_span(input, span.slice(source.input())),
             escaped,
         },
-        KeyRef::Owned(text) => KeyRef::Owned(arena.alloc_text(source.text(text))),
+        KeyRef::Owned(text) => KeyRef::Owned(arena.alloc_text(source.text_str(text))),
     }
 }

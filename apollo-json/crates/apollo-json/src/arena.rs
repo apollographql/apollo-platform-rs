@@ -186,9 +186,10 @@ impl Arena {
         self.entries.get_mut(slab)
     }
 
-    /// Copies `bytes` into the owned-text buffer.
-    pub(crate) fn alloc_text(&mut self, bytes: &[u8]) -> SlabRef {
-        self.text.alloc(bytes)
+    /// Copies `text` into the owned-text buffer. Taking `&str` is what
+    /// makes [`Arena::text_str`]'s unchecked UTF-8 read sound.
+    pub(crate) fn alloc_text(&mut self, text: &str) -> SlabRef {
+        self.text.alloc(text.as_bytes())
     }
 
     pub(crate) fn text(&self, slab: SlabRef) -> &[u8] {
@@ -213,22 +214,6 @@ impl Arena {
                 escaped: true,
             } => Cow::Owned(crate::text::unescape(span.slice(&self.input))),
             KeyRef::Owned(text) => Cow::Borrowed(self.text_str(text)),
-        }
-    }
-
-    /// The key's logical (unescaped) bytes, without UTF-8 re-validation —
-    /// spans were validated at parse and owned text is written from `str`.
-    pub(crate) fn key_bytes(&self, key: KeyRef) -> Cow<'_, [u8]> {
-        match key {
-            KeyRef::Span {
-                span,
-                escaped: false,
-            } => Cow::Borrowed(span.slice(&self.input)),
-            KeyRef::Span {
-                span,
-                escaped: true,
-            } => Cow::Owned(crate::text::unescape(span.slice(&self.input)).into_bytes()),
-            KeyRef::Owned(text) => Cow::Borrowed(self.text.get(text)),
         }
     }
 
