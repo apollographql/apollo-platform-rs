@@ -342,12 +342,14 @@ impl Value {
     /// Iterates object members as owned `(key, value)` pairs, in insertion
     /// order. Empty for non-objects.
     pub fn object_iter(&self) -> impl Iterator<Item = (String, Value)> + '_ {
-        let len = self.value().len().unwrap_or(0);
-        (0..len).filter_map(move |i| {
-            let (key, _) = self.value().member_at(i)?;
-            let key = key.into_owned();
-            let value = self.get(&key)?;
-            Some((key, value))
+        let entries = match self.arena.node(self.node) {
+            Node::Object(slab) => self.arena.entries(slab),
+            _ => &[],
+        };
+        entries.iter().map(|entry| {
+            let key = self.arena.key_unescaped(entry.key).into_owned();
+            let (arena, node) = self.arena.resolve_owner(entry.child);
+            (key, Value { arena, node })
         })
     }
 
