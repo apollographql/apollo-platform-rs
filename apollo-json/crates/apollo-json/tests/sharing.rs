@@ -253,3 +253,23 @@ fn zero_and_negative_zero_hash_equal() {
     );
     assert!(negative_zero.root().as_f64().unwrap().is_sign_negative());
 }
+
+/// Container hashes are framed by kind and length, so different nestings of
+/// the same leaves do not collide structurally.
+#[test]
+fn distinct_nestings_of_the_same_leaves_hash_differently() {
+    use std::hash::{BuildHasher, RandomState};
+
+    let hasher = RandomState::new();
+    let cases = [("[[1],[2]]", "[[1,2]]"), ("1", "[1]"), ("[]", "[[]]")];
+    for (left, right) in cases {
+        let left = parse(left);
+        let right = parse(right);
+        assert_ne!(left.root_handle(), right.root_handle());
+        assert_ne!(
+            hasher.hash_one(left.root_handle()),
+            hasher.hash_one(right.root_handle()),
+            "{left:?} and {right:?} must not collide"
+        );
+    }
+}

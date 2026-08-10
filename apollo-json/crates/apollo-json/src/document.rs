@@ -491,8 +491,13 @@ impl std::hash::Hash for ValueRef<'_> {
     /// order-independent fold so two objects differing only in key order
     /// still collide.
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        match self.kind() {
-            JsonKind::Null => state.write_u8(0),
+        // Every value is framed with its kind, and containers with their
+        // length, so distinct nestings of the same leaves (`[[1],[2]]` vs
+        // `[[1,2]]`, `1` vs `[1]`) feed distinct byte streams to the hasher.
+        let kind = self.kind();
+        state.write_u8(kind as u8);
+        match kind {
+            JsonKind::Null => {}
             JsonKind::Bool => self.as_bool().hash(state),
             JsonKind::Number => {
                 // Equality compares numbers as `f64`, where `0.0 == -0.0`;
@@ -503,11 +508,13 @@ impl std::hash::Hash for ValueRef<'_> {
             }
             JsonKind::String => self.as_str().hash(state),
             JsonKind::Array => {
+                self.len().hash(state);
                 for item in self.array_iter() {
                     item.hash(state);
                 }
             }
             JsonKind::Object => {
+                self.len().hash(state);
                 use std::hash::{BuildHasher as _, Hasher as _};
                 // Members must be hashed independently of `state` (whose
                 // value is order-sensitive), but with a keyed hasher: an
