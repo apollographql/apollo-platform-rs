@@ -112,7 +112,12 @@ pub(crate) fn copy_span(input: &mut String, text: ValidatedUtf8<'_>) -> Span {
     }
 }
 
-pub(crate) fn copy_key(input: &mut String, arena: &mut Arena, source: &Arena, key: KeyRef) -> KeyRef {
+pub(crate) fn copy_key(
+    input: &mut String,
+    arena: &mut Arena,
+    source: &Arena,
+    key: KeyRef,
+) -> KeyRef {
     match key {
         KeyRef::Span { span, escaped } => KeyRef::Span {
             span: copy_span(input, source.input_utf8(span)),

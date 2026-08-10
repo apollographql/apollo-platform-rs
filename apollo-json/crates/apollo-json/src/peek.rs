@@ -15,8 +15,8 @@ use std::borrow::Cow;
 
 use crate::arena::{Arena, resolve};
 use crate::builder::DocumentBuilder;
-use crate::document::JsonKind;
 use crate::document::Document;
+use crate::document::JsonKind;
 use crate::node::{Child, Entry, Node, NodeId};
 
 /// A read-only view of one value in a document under construction.
@@ -318,9 +318,14 @@ mod tests {
         let root = builder.value();
         assert_eq!(root.len(), Some(2));
         assert!(root.contains_key("a"));
-        assert_eq!(root.get("b").and_then(|b| b.as_str()).as_deref(), Some("two"));
         assert_eq!(
-            root.object_iter().map(|(k, _)| k.into_owned()).collect::<Vec<_>>(),
+            root.get("b").and_then(|b| b.as_str()).as_deref(),
+            Some("two")
+        );
+        assert_eq!(
+            root.object_iter()
+                .map(|(k, _)| k.into_owned())
+                .collect::<Vec<_>>(),
             ["a", "b"]
         );
     }
@@ -342,7 +347,11 @@ mod tests {
     fn to_document_copies_through_overlays() {
         let mut builder = DocumentBuilder::new();
         builder.set("kept", "yes").unwrap();
-        let copy = builder.value().get("kept").is_some().then(|| builder.value().to_document());
+        let copy = builder
+            .value()
+            .get("kept")
+            .is_some()
+            .then(|| builder.value().to_document());
         assert_eq!(copy.unwrap().to_vec(), br#"{"kept":"yes"}"#);
     }
 
@@ -350,7 +359,9 @@ mod tests {
     fn reads_reach_through_an_adopted_subtree() {
         let source = Document::parse(br#"{"deep":{"kept":true}}"#.to_vec()).unwrap();
         let mut builder = DocumentBuilder::new();
-        builder.set("adopted", source.root_handle().get("deep").unwrap()).unwrap();
+        builder
+            .set("adopted", source.root_handle().get("deep").unwrap())
+            .unwrap();
 
         let adopted = builder.value().get("adopted").expect("member is present");
         assert_eq!(adopted.get("kept").and_then(|v| v.as_bool()), Some(true));
@@ -370,7 +381,9 @@ mod tests {
         let root = builder.value();
         assert_eq!(root.len(), Some(2));
         assert_eq!(
-            root.get("outer").and_then(|o| o.get("inner")).and_then(|v| v.as_i64()),
+            root.get("outer")
+                .and_then(|o| o.get("inner"))
+                .and_then(|v| v.as_i64()),
             Some(1),
         );
     }

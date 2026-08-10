@@ -553,9 +553,13 @@ mod tests {
     #[test]
     fn truncated_input_within_the_cap_stays_a_syntax_error() {
         let mut buffers = ParseBuffers::new();
-        let error = parse_prefix("\"unterminated".into(), &ParseOptions::default(), &mut buffers)
-            .err()
-            .expect("parse must fail");
+        let error = parse_prefix(
+            "\"unterminated".into(),
+            &ParseOptions::default(),
+            &mut buffers,
+        )
+        .err()
+        .expect("parse must fail");
         assert!(matches!(error, JsonError::Syntax { .. }), "{error}");
     }
 }

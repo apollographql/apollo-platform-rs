@@ -168,12 +168,11 @@ impl DocumentBuilder {
     /// A read-only view of the builder's root, including writes not yet
     /// sealed; see [`BuilderRef`](crate::BuilderRef).
     pub fn value(&self) -> crate::BuilderRef<'_> {
-        let root = self
-            .root
-            .as_local()
-            .unwrap_or_else(|| self.arena.foreign_ref(
-                self.root.as_foreign().expect("a child is local or foreign"),
-            ).node);
+        let root = self.root.as_local().unwrap_or_else(|| {
+            self.arena
+                .foreign_ref(self.root.as_foreign().expect("a child is local or foreign"))
+                .node
+        });
         crate::peek::BuilderRef::new(self, root)
     }
 
@@ -742,7 +741,8 @@ impl DocumentBuilder {
                     .iter()
                     .map(|entry| {
                         let (owner, id) = src.resolve_owner(entry.child);
-                        let key = KeyRef::Owned(self.arena.alloc_text(&src.key_unescaped(entry.key)));
+                        let key =
+                            KeyRef::Owned(self.arena.alloc_text(&src.key_unescaped(entry.key)));
                         Entry {
                             key,
                             child: self.arena.push_foreign(owner, id),
