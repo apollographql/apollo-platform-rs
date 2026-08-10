@@ -280,6 +280,48 @@ fn a_capturing_type_past_the_depth_cap_errors_instead_of_recursing() {
     );
 }
 
+#[test]
+fn a_capture_syntax_error_reports_the_whole_input_offset() {
+    #[derive(Deserialize, Debug)]
+    #[allow(dead_code)]
+    struct Envelope {
+        id: u64,
+        payload: Value,
+    }
+
+    // The capture parses its subtree bytes on their own; the offset it
+    // reports must be rebased to the whole input, not the subtree.
+    let json = r#"{"id":1,"payload":[1,!]}"#;
+
+    let error = apollo_json::from_str::<Envelope>(json).unwrap_err();
+
+    match error {
+        JsonError::Syntax { offset, .. } => {
+            assert_eq!(offset, json.find('!').unwrap(), "{error}");
+        }
+        other => panic!("expected a syntax error, got {other}"),
+    }
+}
+
+#[test]
+fn a_capture_depth_error_reports_the_overall_cap() {
+    // Spend most of the nesting budget before the capture starts, then nest
+    // the captured subtree past what remains. The capture's sub-parse runs
+    // under the remaining budget, but the error must report the overall cap
+    // the caller configured, not the leftover.
+    let mut json = format!(r#"{{"p":{}{}}}"#, "[".repeat(50), "]".repeat(50));
+    for _ in 0..100 {
+        json = format!(r#"{{"c":{json}}}"#);
+    }
+
+    let error = apollo_json::from_str::<Nest>(&json).unwrap_err();
+
+    match error {
+        JsonError::DepthLimitExceeded { limit } => assert_eq!(limit, 128),
+        other => panic!("expected a depth error, got {other}"),
+    }
+}
+
 // Live-heap observations need a quiet allocator; Miri's allocation pattern
 // makes the deltas meaningless (see tests/memory.rs).
 #[cfg(not(miri))]
