@@ -80,7 +80,7 @@ fn overflowing_number_literals_error() {
 }
 
 #[test]
-fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
+fn serializing_compositions_deeper_than_the_parse_cap_errors_instead_of_recursing() {
     let mut doc = parse("[]");
     for _ in 0..200 {
         let mut builder = DocumentBuilder::new();
@@ -95,7 +95,7 @@ fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
 }
 
 #[test]
-fn to_document_maps_the_serde_data_model_like_serde_json() {
+fn to_document_maps_the_full_serde_data_model() {
     #[derive(Serialize)]
     struct Unit;
 

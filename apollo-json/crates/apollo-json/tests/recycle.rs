@@ -45,8 +45,8 @@ fn recycled_parses_match_fresh_parses() {
     }
 }
 
-/// Only the last reference can donate its storage; shared documents are
-/// dropped instead.
+/// Clones and subtree handles both count as references; a shared document
+/// is dropped without donating its storage.
 #[test]
 fn recycle_requires_the_last_reference() {
     let mut buffers = ParseBuffers::new();

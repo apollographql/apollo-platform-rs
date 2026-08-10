@@ -55,7 +55,6 @@ fn leaves_decode_lazily_on_access() {
     assert_eq!(root.get("f").and_then(|v| v.raw_number()), Some("1.5e2"));
 }
 
-/// `compact()` produces a byte-identical document in a fresh arena.
 #[test]
 fn compact_preserves_bytes() {
     let input: &[u8] = r#"{"n":1e2,"s":"passé","deep":{"list":[1,2,{"k":"v"}]}}"#.as_bytes();

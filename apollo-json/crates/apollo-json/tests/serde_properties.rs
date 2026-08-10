@@ -214,7 +214,6 @@ proptest! {
         prop_assert_eq!(&ours, &input);
     }
 
-    /// T → `to_document` → `from_document` is the identity on derive types.
     #[test]
     fn derive_types_round_trip_through_a_document(input in arb_menagerie()) {
         let doc = to_document(&input).expect("derive types build a document");
