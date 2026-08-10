@@ -465,19 +465,19 @@ impl<'a> ObjectBuilder<'a> {
     fn insert_entry(&mut self, key: SlabRef, child: Child) {
         let bytes = self.sink.arena.text(key);
         if let Some(map) = &mut self.index {
-            match map.entry(bytes.into()) {
-                std::collections::hash_map::Entry::Occupied(slot) => {
-                    self.entries[*slot.get() as usize].child = child;
-                }
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(
-                        u32::try_from(self.entries.len()).expect("entry count within range"),
-                    );
-                    self.entries.push(Entry {
-                        key: KeyRef::Owned(key),
-                        child,
-                    });
-                }
+            // Probe with the borrowed key first: only new keys pay for the
+            // boxed copy, duplicates stay allocation-free.
+            if let Some(&slot) = map.get(bytes) {
+                self.entries[slot as usize].child = child;
+            } else {
+                map.insert(
+                    bytes.into(),
+                    u32::try_from(self.entries.len()).expect("entry count within range"),
+                );
+                self.entries.push(Entry {
+                    key: KeyRef::Owned(key),
+                    child,
+                });
             }
             return;
         }
