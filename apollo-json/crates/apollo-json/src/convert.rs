@@ -78,7 +78,7 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
         Enter(&'a Value),
         Exit(&'a Value, usize),
     }
-    let mut arena = Arena::new(8);
+    let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
     let mut tasks = vec![Task::Enter(root)];
     let mut done: Vec<Child> = Vec::new();
     while let Some(task) = tasks.pop() {

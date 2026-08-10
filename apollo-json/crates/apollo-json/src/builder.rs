@@ -184,7 +184,7 @@ impl DocumentBuilder {
 impl DocumentBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
-        let mut arena = Arena::new(8);
+        let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
         let root = arena.push_node(Node::Object(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
@@ -197,7 +197,7 @@ impl DocumentBuilder {
     /// A builder holding an empty array, for assembling a document whose root
     /// is an array rather than an object.
     pub fn new_array() -> Self {
-        let mut arena = Arena::new(8);
+        let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
         let root = arena.push_node(Node::Array(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
@@ -223,7 +223,7 @@ impl DocumentBuilder {
                 object_overlays: Vec::new(),
             },
             Err(shared) => {
-                let mut arena = Arena::new(8);
+                let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
                 let root = arena.push_foreign(shared, root);
                 DocumentBuilder {
                     arena,

@@ -218,7 +218,7 @@ impl<'b> BuilderRef<'b> {
         }
 
         let mut input = String::new();
-        let mut arena = Arena::new(8);
+        let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
         let mut tasks: Vec<Task<'_>> = vec![Task::Enter(*self)];
         let mut done: Vec<Child> = Vec::new();
 

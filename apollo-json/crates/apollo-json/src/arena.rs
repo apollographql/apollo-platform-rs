@@ -29,6 +29,11 @@ pub(crate) type ForeignId = u32;
 /// Nodes per full chunk: 4096 × 12-byte nodes = 48 KiB.
 const CHUNK_NODES: usize = 4096;
 
+/// Node estimate for arenas built value-by-value with no size signal —
+/// builders, serializer sinks, deep copies. Also the smallest first chunk an
+/// estimate can request, so tiny documents get a tiny chunk.
+pub(crate) const DEFAULT_NODE_ESTIMATE: usize = 8;
+
 /// A reference to a node owned by another arena. Holding the `Arc` keeps the
 /// foreign arena (and everything it pins) alive.
 pub(crate) struct ForeignRef {
@@ -63,7 +68,7 @@ impl Arena {
     /// the first node chunk (clamped to one full chunk) so small documents
     /// do not pay for a full chunk.
     pub(crate) fn new(estimated_nodes: usize) -> Self {
-        let first = estimated_nodes.clamp(8, CHUNK_NODES);
+        let first = estimated_nodes.clamp(DEFAULT_NODE_ESTIMATE, CHUNK_NODES);
         let chunk: Vec<Node> = Vec::with_capacity(first);
         let base_bytes = chunk.capacity() * mem::size_of::<Node>();
         Arena {

@@ -59,7 +59,7 @@ where
     T: Serialize + ?Sized,
 {
     let mut sink = Sink {
-        arena: Arena::new(8),
+        arena: Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE),
     };
     let root = value.serialize(&mut sink)?;
     Ok(sink.into_document(root))

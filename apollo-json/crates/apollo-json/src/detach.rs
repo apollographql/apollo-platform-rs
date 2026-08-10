@@ -21,7 +21,7 @@ enum Task<'a> {
 
 pub(crate) fn detach(root: ValueRef<'_>) -> Document {
     let mut input = String::new();
-    let mut arena = Arena::new(8);
+    let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
     let mut tasks: Vec<Task<'_>> = vec![Task::Enter(root)];
     let mut done: Vec<Child> = Vec::new();
 

@@ -105,7 +105,7 @@ pub(crate) fn parse_prefix(
         lex: Lexer::new(input),
         // The value's length is unknown until it closes; start minimal and
         // let the chunk ramping absorb larger subtrees.
-        arena: Arena::new(8),
+        arena: Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE),
         stack: Vec::new(),
         child_scratch: std::mem::take(&mut buffers.child_scratch),
         entry_scratch: std::mem::take(&mut buffers.entry_scratch),
