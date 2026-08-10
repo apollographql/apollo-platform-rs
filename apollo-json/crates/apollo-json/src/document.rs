@@ -494,7 +494,13 @@ impl std::hash::Hash for ValueRef<'_> {
         match self.kind() {
             JsonKind::Null => state.write_u8(0),
             JsonKind::Bool => self.as_bool().hash(state),
-            JsonKind::Number => self.as_f64().map(|f| f.to_bits()).hash(state),
+            JsonKind::Number => {
+                // Equality compares numbers as `f64`, where `0.0 == -0.0`;
+                // fold the zero signs together so equal values hash equal.
+                self.as_f64()
+                    .map(|f| if f == 0.0 { 0.0f64 } else { f }.to_bits())
+                    .hash(state)
+            }
             JsonKind::String => self.as_str().hash(state),
             JsonKind::Array => {
                 for item in self.array_iter() {

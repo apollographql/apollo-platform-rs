@@ -236,3 +236,20 @@ fn equal_values_hash_equal_regardless_of_key_order_or_composition() {
         hasher.hash_one(plain.root_handle()),
     );
 }
+
+/// `0` and `-0` compare equal (numbers compare as `f64`), so they must hash
+/// equal — while the float reading itself keeps the sign.
+#[test]
+fn zero_and_negative_zero_hash_equal() {
+    use std::hash::{BuildHasher, RandomState};
+
+    let hasher = RandomState::new();
+    let zero = parse("0");
+    let negative_zero = parse("-0");
+    assert_eq!(zero.root_handle(), negative_zero.root_handle());
+    assert_eq!(
+        hasher.hash_one(zero.root_handle()),
+        hasher.hash_one(negative_zero.root_handle()),
+    );
+    assert!(negative_zero.root().as_f64().unwrap().is_sign_negative());
+}
