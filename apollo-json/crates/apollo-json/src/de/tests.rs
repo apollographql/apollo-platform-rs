@@ -1,3 +1,8 @@
+//! Unit tests for the deserialization surface. Behavior observable through
+//! the public API alone belongs in the integration suites (`tests/serde_*`);
+//! tests live here only when they assert internals — arena refcounts and
+//! identity, or the `handoff` mechanism.
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -35,18 +40,6 @@ fn integers_narrow_through_the_visitor() {
 }
 
 #[test]
-fn negative_zero_reads_as_a_float() {
-    // `-0` is the float -0.0, as in serde_json; an i64 would drop the sign.
-    let value: f64 = from_str("-0").unwrap();
-    assert_eq!(value, 0.0);
-    assert!(value.is_sign_negative());
-    let error = from_str::<i64>("-0").unwrap_err();
-    assert!(error.to_string().contains("invalid type"), "{error}");
-    // An explicit i128 request parses the digits, again as in serde_json.
-    assert_eq!(from_str::<i128>("-0").unwrap(), 0);
-}
-
-#[test]
 fn oversized_integers_fall_back_to_f64() {
     // One past u64::MAX: deserialize_any and f64 both read it as a float.
     assert_eq!(
@@ -69,6 +62,10 @@ fn explicit_128_bit_integers_parse_the_full_literal() {
     );
     let error = from_str::<u128>("-1").unwrap_err();
     assert!(error.to_string().contains("number out of range"), "{error}");
+    // `-0` errors for i64 (the float -0.0 would drop its sign, see
+    // tests/serde_properties.rs), but an explicit i128 request parses the
+    // digits, as in serde_json.
+    assert_eq!(from_str::<i128>("-0").unwrap(), 0);
 }
 
 #[test]
@@ -282,16 +279,6 @@ fn duplicate_keys_error_when_streaming_and_collapse_in_documents() {
     assert_eq!(s.a, 2);
 }
 
-#[test]
-fn streaming_inputs_past_the_depth_cap_error() {
-    let deep = "[".repeat(200) + &"]".repeat(200);
-    let error = from_str::<serde_json::Value>(&deep).unwrap_err();
-    assert!(
-        matches!(error, JsonError::DepthLimitExceeded { .. }),
-        "{error}"
-    );
-}
-
 /// Pins the two documented margins where the depth budget diverges from
 /// serde_json: this crate deserializes exactly 128 nested containers where
 /// serde_json's recursion limit stops at 127, and it budgets ignored
@@ -394,23 +381,10 @@ fn value_fields_capture_the_shared_subtree() {
     assert_eq!(envelope.id, 7);
 
     // One arena Arc bump, no rebuild: the handle shares the parsed arena.
+    // The public observables (byte-identical reserialization, raw literal
+    // spellings) are asserted in tests/serde_capture.rs.
     assert!(Arc::ptr_eq(&doc.arena, &envelope.payload.arena));
     assert_eq!(Arc::strong_count(&doc.arena), before + 1);
-
-    // Byte-identical reserialization, exotic literal spellings intact.
-    assert_eq!(
-        envelope.payload.to_vec(),
-        br#"{"n":1.50e2,"s":"A","list":[1,2]}"#
-    );
-    // Numbers stay lazy raw literals behind the handle.
-    assert_eq!(
-        envelope.payload.value().get("n").unwrap().raw_number(),
-        Some("1.50e2")
-    );
-    assert_eq!(
-        envelope.payload.value().get("n").unwrap().as_f64(),
-        Some(150.0)
-    );
 }
 
 #[test]
@@ -423,7 +397,6 @@ fn document_fields_capture_the_shared_subtree() {
     let doc = parse(r#"{"payload":{"a":[true,null]}}"#);
     let envelope: Envelope = from_document(&doc).unwrap();
     assert!(Arc::ptr_eq(&doc.arena, &envelope.payload.arena));
-    assert_eq!(envelope.payload.to_vec(), br#"{"a":[true,null]}"#);
 }
 
 #[test]
@@ -447,7 +420,7 @@ fn streaming_captures_own_only_their_subtree_bytes() {
 }
 
 #[test]
-fn captures_compose_with_containers_options_and_scalars() {
+fn each_capture_bumps_the_arena_refcount_once() {
     let doc = parse(r#"{"values":[{"a":1},"text",42],"missing":null}"#);
 
     #[derive(Deserialize)]
@@ -459,9 +432,6 @@ fn captures_compose_with_containers_options_and_scalars() {
     let before = Arc::strong_count(&doc.arena);
     let mixed: Mixed = from_document(&doc).unwrap();
     assert_eq!(mixed.values.len(), 3);
-    assert_eq!(mixed.values[0].to_vec(), br#"{"a":1}"#);
-    assert_eq!(mixed.values[1].to_vec(), br#""text""#);
-    assert_eq!(mixed.values[2].to_vec(), b"42");
     assert!(mixed.missing.is_none());
     assert_eq!(Arc::strong_count(&doc.arena), before + 3);
 }

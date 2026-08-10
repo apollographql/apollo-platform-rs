@@ -280,18 +280,14 @@ fn value_fields_are_adopted_by_reference() {
 
     let doc = to_document(&envelope).unwrap();
 
-    // Adoption is one refcount bump on the source arena, never a copy, and
-    // the raw literal spellings prove the subtree was shared.
+    // Adoption is one refcount bump on the source arena, never a copy. The
+    // public observables (shared input bytes, raw literal spellings) are
+    // asserted in tests/serde_capture.rs.
     assert_eq!(Arc::strong_count(&source.arena), before + 1);
-    assert!(!doc.is_self_contained());
     assert!(Arc::ptr_eq(
         &doc.root_handle().get("payload").unwrap().arena,
         &source.arena
     ));
-    assert_eq!(
-        doc.to_vec(),
-        br#"{"id":7,"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#
-    );
 }
 
 #[test]
