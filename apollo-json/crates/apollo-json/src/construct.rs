@@ -1,7 +1,5 @@
 //! Building standalone values from Rust data.
 
-use bytes::Bytes;
-
 use crate::arena::Arena;
 use crate::builder::{DocumentBuilder, NewValue};
 use crate::document::{Document, Value};
@@ -189,7 +187,7 @@ fn number(literal: &str) -> Value {
 
 /// A value whose root is one scalar node, in an arena of its own.
 fn scalar(build: impl FnOnce(&mut Arena) -> Node) -> Value {
-    let mut arena = Arena::new(Bytes::new(), 1);
+    let mut arena = Arena::new(1);
     let node = build(&mut arena);
     let root = arena.push_node(node);
     Document::rooted(arena, root).root_handle()

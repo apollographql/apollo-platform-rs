@@ -96,8 +96,7 @@ where
 {
     // Validate UTF-8 once for the whole input, as parsing does: quotes are
     // ASCII, so every string the lexer hands out is then trusted UTF-8.
-    crate::lex::validate_utf8(input)?;
-    stream::deserialize_trusted(input)
+    stream::deserialize(crate::utf8::validate_utf8(input)?)
 }
 
 /// Deserializes a `T` from a JSON string in a single pass; see
@@ -111,7 +110,7 @@ pub fn from_str<T>(input: &str) -> Result<T, JsonError>
 where
     T: de::DeserializeOwned,
 {
-    stream::deserialize_trusted(input.as_bytes())
+    stream::deserialize(input.into())
 }
 
 /// Parses JSON bytes into a document, deserializes a `T` from it, and

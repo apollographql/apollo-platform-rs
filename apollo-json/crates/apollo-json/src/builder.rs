@@ -189,7 +189,7 @@ impl DocumentBuilder {
 impl DocumentBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
-        let mut arena = Arena::new(bytes::Bytes::new(), 8);
+        let mut arena = Arena::new(8);
         let root = arena.push_node(Node::Object(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
@@ -202,7 +202,7 @@ impl DocumentBuilder {
     /// A builder holding an empty array, for assembling a document whose root
     /// is an array rather than an object.
     pub fn new_array() -> Self {
-        let mut arena = Arena::new(bytes::Bytes::new(), 8);
+        let mut arena = Arena::new(8);
         let root = arena.push_node(Node::Array(SlabRef::EMPTY));
         DocumentBuilder {
             arena,
@@ -228,7 +228,7 @@ impl DocumentBuilder {
                 object_overlays: Vec::new(),
             },
             Err(shared) => {
-                let mut arena = Arena::new(bytes::Bytes::new(), 8);
+                let mut arena = Arena::new(8);
                 let root = arena.push_foreign(shared, root);
                 DocumentBuilder {
                     arena,
@@ -615,10 +615,9 @@ impl DocumentBuilder {
         let copied = match owner.node(node) {
             Node::Null => Node::Null,
             Node::Bool(b) => Node::Bool(b),
-            Node::Number(span) => Node::OwnedNumber(
-                self.arena
-                    .alloc_text(crate::text::validated_utf8(span.slice(owner.input()))),
-            ),
+            Node::Number(span) => {
+                Node::OwnedNumber(self.arena.alloc_text(owner.input_utf8(span).as_str()))
+            }
             Node::OwnedNumber(text) => {
                 Node::OwnedNumber(self.arena.alloc_text(owner.text_str(text)))
             }
@@ -626,10 +625,7 @@ impl DocumentBuilder {
             Node::String {
                 span,
                 escaped: false,
-            } => Node::OwnedString(
-                self.arena
-                    .alloc_text(crate::text::validated_utf8(span.slice(owner.input()))),
-            ),
+            } => Node::OwnedString(self.arena.alloc_text(owner.input_utf8(span).as_str())),
             Node::OwnedString(text) => {
                 Node::OwnedString(self.arena.alloc_text(owner.text_str(text)))
             }
@@ -709,24 +705,20 @@ impl DocumentBuilder {
         let copied = match src.node(node) {
             Node::Null => Node::Null,
             Node::Bool(b) => Node::Bool(b),
-            Node::Number(span) => Node::OwnedNumber(
-                self.arena
-                    .alloc_text(crate::text::validated_utf8(span.slice(src.input()))),
-            ),
+            Node::Number(span) => {
+                Node::OwnedNumber(self.arena.alloc_text(src.input_utf8(span).as_str()))
+            }
             Node::OwnedNumber(text) => Node::OwnedNumber(self.arena.alloc_text(src.text_str(text))),
             Node::String {
                 span,
                 escaped: false,
-            } => Node::OwnedString(
-                self.arena
-                    .alloc_text(crate::text::validated_utf8(span.slice(src.input()))),
-            ),
+            } => Node::OwnedString(self.arena.alloc_text(src.input_utf8(span).as_str())),
             Node::String {
                 span,
                 escaped: true,
             } => Node::OwnedString(
                 self.arena
-                    .alloc_text(&crate::text::unescape(span.slice(src.input()))),
+                    .alloc_text(&crate::text::unescape(src.input_utf8(span))),
             ),
             Node::OwnedString(text) => Node::OwnedString(self.arena.alloc_text(src.text_str(text))),
             Node::Array(slab) => {

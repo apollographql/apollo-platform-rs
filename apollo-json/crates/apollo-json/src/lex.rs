@@ -3,40 +3,26 @@
 //!
 //! The lexer owns the cursor over the input and knows the token grammar —
 //! whitespace runs, string content with escape validation, number literals —
-//! but nothing about containers or where the pieces go. Both consumers
-//! validate the whole input as UTF-8 up front ([`validate_utf8`]), so every
-//! range the lexer hands back is trusted UTF-8: quotes are ASCII and cannot
-//! split a multi-byte character.
+//! but nothing about containers or where the pieces go. The input arrives as
+//! [`ValidatedUtf8`], so every range the lexer hands back is trusted UTF-8:
+//! quotes are ASCII and cannot split a multi-byte character.
 
 use std::ops::Range;
 
 use crate::error::JsonError;
-
-/// Validates the whole input as UTF-8, reporting the first invalid byte.
-pub(crate) fn validate_utf8(input: &[u8]) -> Result<(), JsonError> {
-    if simdutf8::basic::from_utf8(input).is_err() {
-        let offset = simdutf8::compat::from_utf8(input)
-            .expect_err("basic validation already failed")
-            .valid_up_to();
-        return Err(JsonError::Syntax {
-            offset,
-            reason: "invalid UTF-8",
-        });
-    }
-    Ok(())
-}
+use crate::utf8::ValidatedUtf8;
 
 pub(crate) struct Lexer<'a> {
-    input: &'a [u8],
+    input: ValidatedUtf8<'a>,
     pos: usize,
 }
 
 impl<'a> Lexer<'a> {
-    pub(crate) fn new(input: &'a [u8]) -> Self {
+    pub(crate) fn new(input: ValidatedUtf8<'a>) -> Self {
         Lexer { input, pos: 0 }
     }
 
-    pub(crate) fn input(&self) -> &'a [u8] {
+    pub(crate) fn input(&self) -> ValidatedUtf8<'a> {
         self.input
     }
 

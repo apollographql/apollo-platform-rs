@@ -3,34 +3,21 @@
 //! Escape syntax, surrogate pairing, and UTF-8 are validated during parse, so
 //! unescaping a stored span cannot fail.
 
-/// `&str` view of bytes already validated as UTF-8: parse validates the
-/// whole input before any span is stored, and owned text is written from
-/// `&str`. Debug builds re-check the invariant.
-#[inline]
-pub(crate) fn validated_utf8(bytes: &[u8]) -> &str {
-    debug_assert!(
-        std::str::from_utf8(bytes).is_ok(),
-        "bytes must be validated as UTF-8 before storage"
-    );
-    // SAFETY: every caller hands over bytes that were validated as UTF-8
-    // before they were stored (the parser validates the entire input up
-    // front; owned text is copied from `&str`). Re-validating on each
-    // access was ~30% of typed-deserialization self time.
-    unsafe { std::str::from_utf8_unchecked(bytes) }
-}
+use crate::utf8::ValidatedUtf8;
 
 /// Unescapes validated string content (the bytes between the quotes).
-pub(crate) fn unescape(raw: &[u8]) -> String {
+pub(crate) fn unescape(raw: ValidatedUtf8<'_>) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
         if raw[i] != b'\\' {
-            // Copy the maximal escape-free run in one step.
+            // Copy the maximal escape-free run in one step; backslashes are
+            // ASCII, so the run falls on character boundaries.
             let start = i;
             while i < raw.len() && raw[i] != b'\\' {
                 i += 1;
             }
-            out.push_str(validated_utf8(&raw[start..i]));
+            out.push_str(raw.slice(start..i).as_str());
             continue;
         }
         i += 1;
@@ -108,12 +95,12 @@ mod tests {
     #[test]
     fn unescape_handles_all_escape_forms() {
         assert_eq!(
-            unescape(br#"a\"b\\c\/d\b\f\n\r\t"#),
+            unescape(r#"a\"b\\c\/d\b\f\n\r\t"#.into()),
             "a\"b\\c/d\u{8}\u{c}\n\r\t"
         );
-        assert_eq!(unescape(br"a\u00e9b"), "a\u{e9}b");
-        assert_eq!(unescape(br"\ud83d\ude00"), "\u{1F600}");
-        assert_eq!(unescape("héllo中文".as_bytes()), "héllo中文");
+        assert_eq!(unescape(r"a\u00e9b".into()), "a\u{e9}b");
+        assert_eq!(unescape(r"\ud83d\ude00".into()), "\u{1F600}");
+        assert_eq!(unescape("héllo中文".into()), "héllo中文");
     }
 
     #[test]

@@ -20,8 +20,12 @@ pub(crate) struct Span {
 }
 
 impl Span {
+    pub(crate) fn range(&self) -> std::ops::Range<usize> {
+        self.start as usize..(self.start + self.len) as usize
+    }
+
     pub(crate) fn slice<'a>(&self, input: &'a [u8]) -> &'a [u8] {
-        &input[self.start as usize..(self.start + self.len) as usize]
+        &input[self.range()]
     }
 }
 

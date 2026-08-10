@@ -19,8 +19,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use crate::node::{Child, Entry, KeyRef, Node, NodeId};
+use crate::node::{Child, Entry, KeyRef, Node, NodeId, Span};
 use crate::slab::{SlabRef, Slabs};
+use crate::utf8::{Utf8Bytes, Utf8Slabs, ValidatedUtf8};
 
 /// Index into an arena's foreign-reference table.
 pub(crate) type ForeignId = u32;
@@ -36,15 +37,16 @@ pub(crate) struct ForeignRef {
 }
 
 pub(crate) struct Arena {
-    /// The document bytes. Held as `Bytes` so streaming serialization can
-    /// yield untouched spans as zero-copy slices sharing this buffer.
-    input: Bytes,
+    /// The document bytes, validated as UTF-8 before attachment. Held as
+    /// `Bytes` (inside [`Utf8Bytes`]) so streaming serialization can yield
+    /// untouched spans as zero-copy slices sharing this buffer.
+    input: Utf8Bytes,
     chunks: Vec<Vec<Node>>,
     /// Total nodes across chunks, kept so pushes do not recompute it.
     node_count: u32,
     children: Slabs<Child>,
     entries: Slabs<Entry>,
-    text: Slabs<u8>,
+    text: Utf8Slabs,
     foreign: Vec<ForeignRef>,
     /// Bytes retained outside the slab stores (input, node chunks, foreign
     /// table), maintained incrementally for the size cap.
@@ -57,20 +59,20 @@ pub(crate) struct Arena {
 }
 
 impl Arena {
-    /// Creates an arena that owns `input`. `estimated_nodes` sizes the first
-    /// node chunk (clamped to one full chunk) so small documents do not pay
-    /// for a full chunk.
-    pub(crate) fn new(input: Bytes, estimated_nodes: usize) -> Self {
+    /// Creates an arena with no input attached yet. `estimated_nodes` sizes
+    /// the first node chunk (clamped to one full chunk) so small documents
+    /// do not pay for a full chunk.
+    pub(crate) fn new(estimated_nodes: usize) -> Self {
         let first = estimated_nodes.clamp(8, CHUNK_NODES);
         let chunk: Vec<Node> = Vec::with_capacity(first);
-        let base_bytes = input.len() + chunk.capacity() * mem::size_of::<Node>();
+        let base_bytes = chunk.capacity() * mem::size_of::<Node>();
         Arena {
-            input,
+            input: Utf8Bytes::new(),
             chunks: vec![chunk],
             node_count: 0,
             children: Slabs::new(),
             entries: Slabs::new(),
-            text: Slabs::new(),
+            text: Utf8Slabs::new(),
             foreign: Vec::new(),
             base_bytes,
             root: 0,
@@ -92,14 +94,21 @@ impl Arena {
         &self.input
     }
 
+    /// The `span` of the input as validated text. Spans are recorded at
+    /// token boundaries (quotes and digits are ASCII), so they cannot split
+    /// a multi-byte character.
+    pub(crate) fn input_utf8(&self, span: Span) -> ValidatedUtf8<'_> {
+        self.input.utf8().slice(span.range())
+    }
+
     /// The input as a shareable buffer, for zero-copy chunk slices.
     pub(crate) fn input_bytes(&self) -> &Bytes {
-        &self.input
+        self.input.as_shared()
     }
 
     /// Attaches the input bytes after parsing (the parser reads the buffer
     /// while the arena is being built).
-    pub(crate) fn set_input(&mut self, input: Bytes) {
+    pub(crate) fn set_input(&mut self, input: Utf8Bytes) {
         debug_assert!(self.input.is_empty(), "input attached twice");
         self.base_bytes += input.len();
         self.input = input;
@@ -114,7 +123,7 @@ impl Arena {
     /// reference (and whatever they pinned), empties nodes and slabs, and
     /// keeps the chunk storage capacity for the next parse.
     pub(crate) fn reset(&mut self) {
-        self.input = Bytes::new();
+        self.input = Utf8Bytes::new();
         for chunk in &mut self.chunks {
             chunk.clear();
         }
@@ -186,20 +195,19 @@ impl Arena {
         self.entries.get_mut(slab)
     }
 
-    /// Copies `text` into the owned-text buffer. Taking `&str` is what
-    /// makes [`Arena::text_str`]'s unchecked UTF-8 read sound.
+    /// Copies `text` into the owned-text buffer.
     pub(crate) fn alloc_text(&mut self, text: &str) -> SlabRef {
-        self.text.alloc(text.as_bytes())
+        self.text.alloc(text)
     }
 
     pub(crate) fn text(&self, slab: SlabRef) -> &[u8] {
-        self.text.get(slab)
+        self.text.get(slab).as_bytes()
     }
 
     /// Owned text as `&str`; always valid UTF-8 because it is written from
     /// `&str` values.
     pub(crate) fn text_str(&self, slab: SlabRef) -> &str {
-        crate::text::validated_utf8(self.text.get(slab))
+        self.text.get(slab).as_str()
     }
 
     /// The key's logical (unescaped) text.
@@ -208,11 +216,11 @@ impl Arena {
             KeyRef::Span {
                 span,
                 escaped: false,
-            } => Cow::Borrowed(crate::text::validated_utf8(span.slice(&self.input))),
+            } => Cow::Borrowed(self.input_utf8(span).as_str()),
             KeyRef::Span {
                 span,
                 escaped: true,
-            } => Cow::Owned(crate::text::unescape(span.slice(&self.input))),
+            } => Cow::Owned(crate::text::unescape(self.input_utf8(span))),
             KeyRef::Owned(text) => Cow::Borrowed(self.text_str(text)),
         }
     }
@@ -228,8 +236,10 @@ impl Arena {
             KeyRef::Span {
                 span,
                 escaped: true,
-            } => crate::text::unescape(span.slice(&self.input)).as_bytes() == other,
-            KeyRef::Owned(text) => text.len() == other.len() && self.text.get(text) == other,
+            } => crate::text::unescape(self.input_utf8(span)).as_bytes() == other,
+            KeyRef::Owned(text) => {
+                text.len() == other.len() && self.text.get(text).as_bytes() == other
+            }
         }
     }
 
@@ -245,9 +255,9 @@ impl Arena {
             KeyRef::Span {
                 span,
                 escaped: true,
-            } => crate::text::unescape(span.slice(&self.input)) == other,
+            } => crate::text::unescape(self.input_utf8(span)) == other,
             KeyRef::Owned(text) => {
-                text.len() == other.len() && self.text.get(text) == other.as_bytes()
+                text.len() == other.len() && self.text.get(text).as_bytes() == other.as_bytes()
             }
         }
     }

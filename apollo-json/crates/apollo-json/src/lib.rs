@@ -179,6 +179,7 @@ mod simd;
 mod slab;
 mod stream;
 mod text;
+mod utf8;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use cursor::ValueMut;

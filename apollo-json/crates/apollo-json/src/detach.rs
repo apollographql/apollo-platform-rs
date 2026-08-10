@@ -10,6 +10,7 @@
 use crate::arena::Arena;
 use crate::document::{Document, ValueRef};
 use crate::node::{Child, Entry, KeyRef, Node, Span};
+use crate::utf8::{Utf8Bytes, ValidatedUtf8};
 
 enum Task<'a> {
     Enter(ValueRef<'a>),
@@ -19,8 +20,8 @@ enum Task<'a> {
 }
 
 pub(crate) fn detach(root: ValueRef<'_>) -> Document {
-    let mut input: Vec<u8> = Vec::new();
-    let mut arena = Arena::new(bytes::Bytes::new(), 8);
+    let mut input = String::new();
+    let mut arena = Arena::new(8);
     let mut tasks: Vec<Task<'_>> = vec![Task::Enter(root)];
     let mut done: Vec<Child> = Vec::new();
 
@@ -30,7 +31,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
                 Node::Null => done.push(Child::local(arena.push_node(Node::Null))),
                 Node::Bool(b) => done.push(Child::local(arena.push_node(Node::Bool(b)))),
                 Node::Number(span) => {
-                    let span = copy_span(&mut input, span.slice(value.arena.input()));
+                    let span = copy_span(&mut input, value.arena.input_utf8(span));
                     done.push(Child::local(arena.push_node(Node::Number(span))));
                 }
                 Node::OwnedNumber(text) => {
@@ -38,7 +39,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
                     done.push(Child::local(arena.push_node(Node::OwnedNumber(text))));
                 }
                 Node::String { span, escaped } => {
-                    let span = copy_span(&mut input, span.slice(value.arena.input()));
+                    let span = copy_span(&mut input, value.arena.input_utf8(span));
                     done.push(Child::local(
                         arena.push_node(Node::String { span, escaped }),
                     ));
@@ -98,23 +99,23 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
         .pop()
         .and_then(Child::as_local)
         .expect("detach copies exactly one root node");
-    arena.set_input(bytes::Bytes::from(input));
+    arena.set_input(Utf8Bytes::from(input));
     Document::rooted(arena, root)
 }
 
-pub(crate) fn copy_span(input: &mut Vec<u8>, bytes: &[u8]) -> Span {
+pub(crate) fn copy_span(input: &mut String, text: ValidatedUtf8<'_>) -> Span {
     let start = u32::try_from(input.len()).expect("detached input within span range");
-    input.extend_from_slice(bytes);
+    input.push_str(text.as_str());
     Span {
         start,
-        len: u32::try_from(bytes.len()).expect("detached input within span range"),
+        len: u32::try_from(text.len()).expect("detached input within span range"),
     }
 }
 
-pub(crate) fn copy_key(input: &mut Vec<u8>, arena: &mut Arena, source: &Arena, key: KeyRef) -> KeyRef {
+pub(crate) fn copy_key(input: &mut String, arena: &mut Arena, source: &Arena, key: KeyRef) -> KeyRef {
     match key {
         KeyRef::Span { span, escaped } => KeyRef::Span {
-            span: copy_span(input, span.slice(source.input())),
+            span: copy_span(input, source.input_utf8(span)),
             escaped,
         },
         KeyRef::Owned(text) => KeyRef::Owned(arena.alloc_text(source.text_str(text))),

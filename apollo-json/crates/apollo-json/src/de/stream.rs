@@ -22,6 +22,7 @@ use crate::document::Document;
 use crate::error::JsonError;
 use crate::lex::Lexer;
 use crate::options::{DEFAULT_MAX_DEPTH, ParseOptions};
+use crate::utf8::ValidatedUtf8;
 
 use super::access::MapKeyDeserializer;
 use super::{
@@ -29,8 +30,8 @@ use super::{
     visit_number_literal, visit_u128_literal,
 };
 
-/// Deserializes a `T` from input bytes already validated as UTF-8.
-pub(super) fn deserialize_trusted<T>(input: &[u8]) -> Result<T, JsonError>
+/// Deserializes a `T` from validated input.
+pub(super) fn deserialize<T>(input: ValidatedUtf8<'_>) -> Result<T, JsonError>
 where
     T: de::DeserializeOwned,
 {
@@ -68,7 +69,7 @@ fn rebase_capture_error(error: JsonError, start: usize) -> JsonError {
 }
 
 impl<'de> StreamDeserializer<'de> {
-    fn new(input: &'de [u8]) -> Self {
+    fn new(input: ValidatedUtf8<'de>) -> Self {
         StreamDeserializer {
             lex: Lexer::new(input),
             depth: DEFAULT_MAX_DEPTH,
@@ -104,21 +105,21 @@ impl<'de> StreamDeserializer<'de> {
     }
 
     /// Scans the string at the cursor; escape-free content borrows the
-    /// input, which the caller validated as UTF-8 up front.
+    /// input.
     fn scan_str(&mut self) -> Result<Cow<'de, str>, JsonError> {
         let (range, escaped) = self.lex.scan_string()?;
-        let raw = &self.lex.input()[range];
+        let raw = self.lex.input().slice(range);
         Ok(if escaped {
             Cow::Owned(crate::text::unescape(raw))
         } else {
-            Cow::Borrowed(crate::text::validated_utf8(raw))
+            Cow::Borrowed(raw.as_str())
         })
     }
 
     /// Scans the number literal at the cursor; literals are ASCII.
     fn scan_number_str(&mut self) -> Result<&'de str, JsonError> {
         let range = self.lex.scan_number()?;
-        Ok(crate::text::validated_utf8(&self.lex.input()[range]))
+        Ok(self.lex.input().slice(range).as_str())
     }
 
     fn visit_string_value<V>(&mut self, visitor: V) -> Result<V::Value, JsonError>
@@ -342,7 +343,7 @@ impl<'de> StreamDeserializer<'de> {
         // arena cap applies to the capture alone.
         let options = ParseOptions::default().with_max_depth(self.depth);
         let (parsed, consumed) = crate::parse::parse_prefix(
-            &self.lex.input()[start..],
+            self.lex.input().slice(start..),
             &options,
             &mut self.capture_buffers,
         )

@@ -22,6 +22,7 @@ use crate::error::JsonError;
 use crate::lex::Lexer;
 use crate::node::{Child, Entry, KeyRef, Node, NodeId, Span};
 use crate::options::ParseOptions;
+use crate::utf8::{Utf8Bytes, ValidatedUtf8};
 
 pub(crate) struct Parsed {
     pub(crate) arena: Arena,
@@ -82,28 +83,29 @@ pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, Js
 
 /// Parses the first complete JSON value of `input` into its own arena,
 /// returning the consumed byte length. The streaming deserializer uses this
-/// to capture one subtree mid-stream: the caller has already validated the
-/// whole input as UTF-8, spans come out relative to `input`'s start, and the
-/// arena retains a copy of exactly the consumed bytes.
+/// to capture one subtree mid-stream: spans come out relative to `input`'s
+/// start, and the arena retains a copy of exactly the consumed bytes.
 ///
 /// `buffers` supplies scratch storage only; the arena is always fresh
 /// because a capture keeps it. Syntax-error offsets are relative to
 /// `input`'s start.
 pub(crate) fn parse_prefix(
-    input: &[u8],
+    input: ValidatedUtf8<'_>,
     options: &ParseOptions,
     buffers: &mut ParseBuffers,
 ) -> Result<(Parsed, usize), JsonError> {
     let effective_cap = options.max_arena_bytes.min(u32::MAX as usize);
     // Clamp what the lexer can see so a single oversized token cannot push
-    // spans past u32; a value that large fails the arena cap anyway.
+    // spans past u32; a value that large fails the arena cap anyway, and so
+    // does one reaching the few extra bytes a character-boundary back-off
+    // may shave.
     let clamped = input.len() > effective_cap.saturating_add(1);
-    let input = &input[..input.len().min(effective_cap.saturating_add(1))];
+    let input = input.truncate(effective_cap.saturating_add(1));
     let mut parser = Parser {
         lex: Lexer::new(input),
         // The value's length is unknown until it closes; start minimal and
         // let the chunk ramping absorb larger subtrees.
-        arena: Arena::new(bytes::Bytes::new(), 8),
+        arena: Arena::new(8),
         stack: Vec::new(),
         child_scratch: std::mem::take(&mut buffers.child_scratch),
         entry_scratch: std::mem::take(&mut buffers.entry_scratch),
@@ -137,7 +139,7 @@ pub(crate) fn parse_prefix(
             limit: options.max_arena_bytes,
         });
     }
-    arena.set_input(bytes::Bytes::copy_from_slice(&input[..consumed]));
+    arena.set_input(Utf8Bytes::copy_of(input.slice(..consumed)));
     Ok((Parsed { arena, root }, consumed))
 }
 
@@ -157,15 +159,15 @@ pub(crate) fn parse_with(
     // guaranteed valid: quotes are ASCII, so a span boundary can never fall
     // inside a multi-byte character. Bytes outside strings are constrained
     // to ASCII by the grammar anyway.
-    crate::lex::validate_utf8(&input)?;
+    let input = Utf8Bytes::validate(input)?;
     // A recycled arena's retained capacity counts against the cap; discard
     // it rather than fail a parse a fresh arena would accept.
     let arena = match buffers.arena.take() {
         Some(arena) if arena.bytes() + input.len() <= effective_cap => arena,
-        _ => Arena::new(bytes::Bytes::new(), estimate_nodes(input.len())),
+        _ => Arena::new(estimate_nodes(input.len())),
     };
     let mut parser = Parser {
-        lex: Lexer::new(&input),
+        lex: Lexer::new(input.utf8()),
         arena,
         stack: Vec::new(),
         child_scratch: std::mem::take(&mut buffers.child_scratch),
@@ -182,7 +184,7 @@ pub(crate) fn parse_with(
     buffers.entry_scratch = std::mem::take(&mut parser.entry_scratch);
     let root = root?.as_local().expect("parse only creates local nodes");
     let mut arena = parser.arena;
-    arena.set_input(bytes::Bytes::from(input));
+    arena.set_input(input);
     Ok(Parsed { arena, root })
 }
 
@@ -424,7 +426,7 @@ impl Parser<'_> {
 /// short-circuits on length, which is cheaper than hashing every key. Wide
 /// objects switch to a hashed index.
 fn insert_entry<'a>(
-    input: &'a [u8],
+    input: ValidatedUtf8<'a>,
     entries: &mut Vec<Entry>,
     start: usize,
     index: &mut Option<AHashMap<Cow<'a, [u8]>, u32>>,
@@ -469,30 +471,30 @@ fn insert_entry<'a>(
 
 /// The key's unescaped text, borrowing the input where possible. Parse-time
 /// keys are always spans into the input.
-fn key_bytes<'a>(input: &'a [u8], key: KeyRef) -> Cow<'a, [u8]> {
+fn key_bytes<'a>(input: ValidatedUtf8<'a>, key: KeyRef) -> Cow<'a, [u8]> {
     match key {
         KeyRef::Span {
             span,
             escaped: false,
-        } => Cow::Borrowed(span.slice(input)),
+        } => Cow::Borrowed(span.slice(input.as_bytes())),
         KeyRef::Span {
             span,
             escaped: true,
-        } => Cow::Owned(crate::text::unescape(span.slice(input)).into_bytes()),
+        } => Cow::Owned(crate::text::unescape(input.slice(span.range())).into_bytes()),
         KeyRef::Owned(_) => unreachable!("parse only creates span keys"),
     }
 }
 
-fn keys_equal(input: &[u8], a: KeyRef, b: KeyRef) -> bool {
+fn keys_equal(input: ValidatedUtf8<'_>, a: KeyRef, b: KeyRef) -> bool {
     match (key_raw(input, a), key_raw(input, b)) {
         ((a, false), (b, false)) => a == b,
         _ => key_bytes(input, a) == key_bytes(input, b),
     }
 }
 
-fn key_raw(input: &[u8], key: KeyRef) -> (&[u8], bool) {
+fn key_raw<'a>(input: ValidatedUtf8<'a>, key: KeyRef) -> (&'a [u8], bool) {
     match key {
-        KeyRef::Span { span, escaped } => (span.slice(input), escaped),
+        KeyRef::Span { span, escaped } => (span.slice(input.as_bytes()), escaped),
         KeyRef::Owned(_) => unreachable!("parse only creates span keys"),
     }
 }
@@ -511,7 +513,7 @@ mod tests {
 
         // A string token spanning the whole clamped view.
         let input = format!("\"{}\"", "a".repeat(200));
-        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+        let error = parse_prefix(input.as_str().into(), &options, &mut buffers)
             .err()
             .expect("parse must fail");
         assert!(
@@ -521,7 +523,7 @@ mod tests {
 
         // A container left open by the clamp.
         let input = format!("[{}", "1,".repeat(200));
-        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+        let error = parse_prefix(input.as_str().into(), &options, &mut buffers)
             .err()
             .expect("parse must fail");
         assert!(
@@ -537,7 +539,7 @@ mod tests {
         let options = ParseOptions::default().with_max_arena_bytes(64);
         let mut buffers = ParseBuffers::new();
         let input = format!("[tru,{}]", "1,".repeat(200));
-        let error = parse_prefix(input.as_bytes(), &options, &mut buffers)
+        let error = parse_prefix(input.as_str().into(), &options, &mut buffers)
             .err()
             .expect("parse must fail");
         assert!(
@@ -551,7 +553,7 @@ mod tests {
     #[test]
     fn truncated_input_within_the_cap_stays_a_syntax_error() {
         let mut buffers = ParseBuffers::new();
-        let error = parse_prefix(b"\"unterminated", &ParseOptions::default(), &mut buffers)
+        let error = parse_prefix("\"unterminated".into(), &ParseOptions::default(), &mut buffers)
             .err()
             .expect("parse must fail");
         assert!(matches!(error, JsonError::Syntax { .. }), "{error}");

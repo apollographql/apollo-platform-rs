@@ -91,7 +91,7 @@ impl Document {
 
     /// A document holding a single `null` value.
     pub fn null() -> Self {
-        let mut arena = Arena::new(bytes::Bytes::new(), 1);
+        let mut arena = Arena::new(1);
         let root = arena.push_node(Node::Null);
         Document::rooted(arena, root)
     }
@@ -599,14 +599,12 @@ impl<'a> ValueRef<'a> {
             Node::String {
                 span,
                 escaped: false,
-            } => Some(Cow::Borrowed(crate::text::validated_utf8(
-                span.slice(self.arena.input()),
-            ))),
+            } => Some(Cow::Borrowed(self.arena.input_utf8(span).as_str())),
             Node::String {
                 span,
                 escaped: true,
             } => Some(Cow::Owned(crate::text::unescape(
-                span.slice(self.arena.input()),
+                self.arena.input_utf8(span),
             ))),
             Node::OwnedString(text) => Some(Cow::Borrowed(self.arena.text_str(text))),
             _ => None,
@@ -616,7 +614,7 @@ impl<'a> ValueRef<'a> {
     /// The number's literal text, exactly as it appeared in the input.
     pub fn raw_number(&self) -> Option<&'a str> {
         match self.node() {
-            Node::Number(span) => Some(crate::text::validated_utf8(span.slice(self.arena.input()))),
+            Node::Number(span) => Some(self.arena.input_utf8(span).as_str()),
             Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
             _ => None,
         }

@@ -164,14 +164,12 @@ impl<'b> BuilderRef<'b> {
             Node::String {
                 span,
                 escaped: false,
-            } => Some(Cow::Borrowed(crate::text::validated_utf8(
-                span.slice(self.arena.input()),
-            ))),
+            } => Some(Cow::Borrowed(self.arena.input_utf8(span).as_str())),
             Node::String {
                 span,
                 escaped: true,
             } => Some(Cow::Owned(crate::text::unescape(
-                span.slice(self.arena.input()),
+                self.arena.input_utf8(span),
             ))),
             Node::OwnedString(text) => Some(Cow::Borrowed(self.arena.text_str(text))),
             _ => None,
@@ -181,7 +179,7 @@ impl<'b> BuilderRef<'b> {
     /// The number's literal text, exactly as written.
     pub fn raw_number(&self) -> Option<&'b str> {
         match self.node() {
-            Node::Number(span) => Some(crate::text::validated_utf8(span.slice(self.arena.input()))),
+            Node::Number(span) => Some(self.arena.input_utf8(span).as_str()),
             Node::OwnedNumber(text) => Some(self.arena.text_str(text)),
             _ => None,
         }
@@ -213,8 +211,8 @@ impl<'b> BuilderRef<'b> {
             Exit(BuilderRef<'b>, usize),
         }
 
-        let mut input: Vec<u8> = Vec::new();
-        let mut arena = Arena::new(bytes::Bytes::new(), 8);
+        let mut input = String::new();
+        let mut arena = Arena::new(8);
         let mut tasks: Vec<Task<'_>> = vec![Task::Enter(*self)];
         let mut done: Vec<Child> = Vec::new();
 
@@ -225,7 +223,7 @@ impl<'b> BuilderRef<'b> {
                     Node::Bool(b) => done.push(Child::local(arena.push_node(Node::Bool(b)))),
                     Node::Number(span) => {
                         let span =
-                            crate::detach::copy_span(&mut input, span.slice(value.arena.input()));
+                            crate::detach::copy_span(&mut input, value.arena.input_utf8(span));
                         done.push(Child::local(arena.push_node(Node::Number(span))));
                     }
                     Node::OwnedNumber(text) => {
@@ -234,7 +232,7 @@ impl<'b> BuilderRef<'b> {
                     }
                     Node::String { span, escaped } => {
                         let span =
-                            crate::detach::copy_span(&mut input, span.slice(value.arena.input()));
+                            crate::detach::copy_span(&mut input, value.arena.input_utf8(span));
                         done.push(Child::local(
                             arena.push_node(Node::String { span, escaped }),
                         ));
@@ -293,7 +291,7 @@ impl<'b> BuilderRef<'b> {
             .pop()
             .and_then(Child::as_local)
             .expect("the copy yields exactly one root node");
-        arena.set_input(bytes::Bytes::from(input));
+        arena.set_input(crate::utf8::Utf8Bytes::from(input));
         Document::rooted(arena, root)
     }
 }

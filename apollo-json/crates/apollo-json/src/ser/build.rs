@@ -58,7 +58,7 @@ where
     T: Serialize + ?Sized,
 {
     let mut sink = Sink {
-        arena: Arena::new(bytes::Bytes::new(), 8),
+        arena: Arena::new(8),
     };
     let root = value.serialize(&mut sink)?;
     Ok(sink.into_document(root))
