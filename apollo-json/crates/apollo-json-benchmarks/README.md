@@ -38,7 +38,7 @@ The harness measures five stacks:
 Bench IDs follow `<benchmark>/<variant>/<baseline>/<shape>/<size>`.
 
 ```sh
-# Everything (~45 minutes across the four stacks; see RESULTS.md for a recorded run)
+# Everything (~45 minutes across the five stacks; see RESULTS.md for a recorded run)
 cargo bench -p apollo-json-benchmarks
 
 # One benchmark, filtered — the positional argument is a regex over bench IDs

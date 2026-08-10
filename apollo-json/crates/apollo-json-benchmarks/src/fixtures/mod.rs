@@ -1,7 +1,7 @@
 //! Deterministic fixture matrix for the benchmark gate.
 //!
-//! Sizes and shapes follow the fixture matrix in
-//! `docs/apollo-json-requirements.md`. All fixtures are synthetic: the
+//! Sizes (1 KiB to 10 MiB) and shapes are fixed so results stay comparable
+//! across runs and across stacks. All fixtures are synthetic: the
 //! entity-heavy documents imitate federation `_entities` response shapes and
 //! are not captures of production traffic. Generation is seeded per
 //! (shape, size) cell, so every run produces byte-identical fixtures.
