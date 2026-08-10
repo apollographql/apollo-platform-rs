@@ -74,12 +74,9 @@
 //!
 //! # Limitations
 //!
-//! Each of these is a consequence of the arena representation, not an
-//! implementation gap. A [`Value`] is a reference — an arena plus a node
-//! index — rather than a self-contained tree; that is what makes parsing
-//! one allocation, sharing one refcount bump, and pass-through serialization
-//! byte-identical. Anything that requires a value to exist apart from its
-//! arena runs into one of the points below.
+//! A [`Value`] is a reference — an arena plus a node index — rather than a
+//! self-contained tree. Anything that requires a value to exist apart from
+//! its arena runs into one of the points below.
 //!
 //! ## Capture cannot cross serde's buffering — and panics
 //!
@@ -93,21 +90,15 @@
 //!   call succeed.
 //! - **Serde's internal buffering** — `#[serde(flatten)]`, untagged enums,
 //!   and internally tagged enums — copies the input into serde's own owned
-//!   tree and replays it, because for those shapes serde cannot know the
-//!   target types until it has read past the data. The replay happens inside
-//!   the code `serde::Deserialize` derives generate, so no deserializer
-//!   implementation can prevent it, and by replay time the arena is gone.
-//!   This holds even when this crate's own deserializer drives from the
-//!   outside. Adjacently tagged enums buffer only when the content member
-//!   precedes the tag in the input, which makes them fail by JSON key
-//!   order — treat them as unsupported.
+//!   tree and replays it; by replay time the arena is gone, even under this
+//!   crate's own deserializer. Adjacently tagged enums buffer only when the
+//!   content member precedes the tag in the input, which makes them fail by
+//!   JSON key order — treat them as unsupported.
 //!
-//! The panic is deliberate. The compiled code can never work, so this is a
-//! defect in the calling code rather than a runtime condition — and an
-//! error is worse than useless here, because deserialization errors get
-//! consumed as control flow: a fallback arm silently changes behavior and a
-//! cache treats a failed read as a miss, turning the defect into invisible
-//! degradation.
+//! The panic is deliberate: the compiled code can never work, and a
+//! deserialization error would be consumed as control flow (fallback arms,
+//! cache misses), hiding the defect. Do not catch it — restructure per
+//! below.
 //!
 //! To parse an envelope whose *shape* needs those serde features — a tagged
 //! protocol message carrying a JSON payload — parse the whole body with
@@ -139,10 +130,7 @@
 //! `bytes::Bytes`. Request-scoped values are fine; anything stored past the
 //! request (caches, subscriptions, deduplication state) must sever the pin
 //! with [`Value::detach`] or [`Document::into_self_contained`], which
-//! deep-copy into a minimal arena. Per-node refcounts would remove the
-//! pinning and are rejected on purpose: they would reintroduce scattered
-//! atomics and per-node drop traversal, the costs this crate exists to
-//! avoid.
+//! deep-copy into a minimal arena.
 //!
 //! ## Reading a document under construction requires [`BuilderRef`]
 //!

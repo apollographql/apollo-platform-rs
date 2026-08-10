@@ -87,6 +87,9 @@ where
 /// with [`JsonError::ArenaLimitExceeded`]; fully typed fields stream without
 /// that cap.
 ///
+/// Both limits are fixed at the parse defaults here; to choose them, use
+/// [`from_slice_with_buffers`], which takes [`ParseOptions`](crate::ParseOptions).
+///
 /// # Errors
 /// Returns [`JsonError`] when the input is not valid JSON, exceeds the
 /// depth limit, or does not match `T`'s shape.
