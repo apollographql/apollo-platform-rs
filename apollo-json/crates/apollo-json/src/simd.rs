@@ -2,7 +2,7 @@
 //!
 //! This is the only module in the crate with architecture-specific paths,
 //! and one of the crate's two `unsafe` surfaces (the other is the
-//! trusted-UTF-8 view in `text`). It classifies string content
+//! trusted-UTF-8 view in `utf8`). It classifies string content
 //! bytes — closing quote, escape backslash, or unescaped control character —
 //! one hardware vector at a time. On aarch64 it uses NEON (baseline for the
 //! architecture, so there is no runtime feature detection); everywhere else
