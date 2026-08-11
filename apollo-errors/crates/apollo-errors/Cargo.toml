@@ -6,7 +6,7 @@ repository = { workspace = true }
 description = "Structured error handling with automatic format conversion"
 categories = ["rust-patterns", "web-programming"]
 keywords = ["apollo-platform", "error", "error-handling", "derive"]
-version = "0.7.1"
+version = "0.8.0"
 
 [dependencies]
 apollo-errors-derive = { workspace = true }

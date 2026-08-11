@@ -1,7 +1,15 @@
----
-type: feat
-description: new crate apollo-cache-memory — in-memory TinyLFU cache tower layer
----
+# Changelog
+
+All notable changes to **apollo-cache-memory** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0]
+
+### ✨ Features
+
+#### new crate apollo-cache-memory — in-memory TinyLFU cache tower layer ([#517](https://github.com/apollographql/apollo-platform-rs/pull/517)) by @DMallare
 
 `apollo-cache-memory` provides an in-memory TinyLFU cache as a tower layer.
 
@@ -28,3 +36,5 @@ Every lookup emits an `apollo.platform.cache.lookup` span and records to the
 `apollo.platform.cache.lookup.duration` histogram, both tagged with `cache.type=memory`,
 `cache.name`, and `cache.status=hit|miss`. The current entry count is reported via the
 `apollo.platform.cache.memory.size` gauge (polled every 30 seconds).
+
+
