@@ -55,6 +55,27 @@ fn leaves_decode_lazily_on_access() {
     assert_eq!(root.get("f").and_then(|v| v.raw_number()), Some("1.5e2"));
 }
 
+/// Owned-handle iteration borrows keys from the document: an escape-free key
+/// costs no allocation, and only escaped keys unescape into owned text.
+#[test]
+fn object_iter_borrows_escape_free_keys() {
+    use std::borrow::Cow;
+
+    let doc = parse(r#"{"plain":1,"esc\naped":2}"#.as_bytes());
+    let root = doc.root_handle();
+    let members: Vec<(Cow<'_, str>, apollo_json::Value)> = root.object_iter().collect();
+    assert!(matches!(&members[0].0, Cow::Borrowed("plain")));
+    assert!(matches!(&members[1].0, Cow::Owned(key) if key == "esc\naped"));
+    assert_eq!(members[0].1.as_i64(), Some(1));
+    assert_eq!(members[1].1.as_i64(), Some(2));
+
+    // The values are owned handles: they stay readable after the iteration
+    // source is gone.
+    let values: Vec<apollo_json::Value> = root.object_iter().map(|(_, v)| v).collect();
+    drop((root, doc));
+    assert_eq!(values[1].as_i64(), Some(2));
+}
+
 #[test]
 fn compact_preserves_bytes() {
     let input: &[u8] = r#"{"n":1e2,"s":"passé","deep":{"list":[1,2,{"k":"v"}]}}"#.as_bytes();

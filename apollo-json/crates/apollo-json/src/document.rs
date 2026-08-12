@@ -346,15 +346,16 @@ impl Value {
         (0..len).filter_map(move |i| self.index(i))
     }
 
-    /// Iterates object members as owned `(key, value)` pairs, in insertion
-    /// order. Empty for non-objects.
-    pub fn object_iter(&self) -> impl Iterator<Item = (String, Value)> + '_ {
+    /// Iterates object members as `(key, value)` pairs, in insertion order,
+    /// with owned value handles. Keys borrow the document like
+    /// [`ValueRef::object_iter`]'s do. Empty for non-objects.
+    pub fn object_iter(&self) -> impl Iterator<Item = (Cow<'_, str>, Value)> + '_ {
         let entries = match self.arena.node(self.node) {
             Node::Object(slab) => self.arena.entries(slab),
             _ => &[],
         };
         entries.iter().map(|entry| {
-            let key = self.arena.key_unescaped(entry.key).into_owned();
+            let key = self.arena.key_unescaped(entry.key);
             let (arena, node) = self.arena.resolve_owner(entry.child);
             (key, Value { arena, node })
         })
@@ -370,7 +371,11 @@ impl Value {
     /// or `None` for any other shape. [`Value::object_iter`] walks the same
     /// members without the `Vec`, and [`Value::get`] reads one by key.
     pub fn as_object(&self) -> Option<Vec<(String, Value)>> {
-        self.is_object().then(|| self.object_iter().collect())
+        self.is_object().then(|| {
+            self.object_iter()
+                .map(|(key, value)| (key.into_owned(), value))
+                .collect()
+        })
     }
 
     /// Looks up an object member, returning an owned handle.
