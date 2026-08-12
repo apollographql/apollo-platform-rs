@@ -890,6 +890,29 @@ retained clone turns the merge ~3x slower with ~7x the copies, invisible
 at the call site. The builder makes in-place mutation structural, and the
 same shape is what the wasm ABI needs. Nothing pending would change this.
 
+#### Document and Value as separate owner types — superseded (2026-08)
+
+The public surface has carried two owned handle types with identical
+representation — `Document` and `Value` are each `(Arc<Arena>, NodeId)` —
+distinguished only by intent: a `Document` points at what an arena was
+built to represent, a `Value` at any node. Integration feedback showed the
+split earns none of that distinction at runtime:
+
+- The property the split was meant to encode — "this handle owns exactly
+  what it reaches" — is already a *runtime* answer (`is_self_contained()`),
+  because serde captures and adopted subtrees produce documents rooted at
+  inner nodes. The type never guaranteed it.
+- Mutation entry is identical through either type: `edit()` does the same
+  unique-take-over-or-copy-on-write regardless of which handle opened it.
+- Every read API must exist on both (and again on `ValueRef`), a
+  duplication treadmill this file's history shows growing with each
+  addition — `get_path`, `contains_key`, and the scalar comparisons all
+  landed three times.
+
+Decision: merge `Document` and `Value` into one owned handle type. The
+merge is a separate sweep; new API is written on `Value`/`ValueRef` (with
+`Document` delegating) so it carries over unchanged.
+
 #### Flat insertion-ordered vectors — not hash maps or persistent maps
 
 Key order is load-bearing (byte-identical serialization), which rules out
