@@ -5,7 +5,9 @@
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::{CargoOps, Context, FileOps};
-use crate::support::config::{ReleaseConfig, read_crates_io_license, read_crates_io_owner};
+use crate::support::config::{
+    ReleaseConfig, read_crates_io_license, read_crates_io_mit_crates, read_crates_io_owner,
+};
 use crate::version::ResolvedPublish;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -66,14 +68,15 @@ impl CargoPublishCmd {
         } else {
             match &publish {
                 ResolvedPublish::CratesIo => {
-                    if let Some(expected_license) =
-                        read_crates_io_license(workspace_root, &*ctx.fs)?
+                    if let Some(default_license) = read_crates_io_license(workspace_root, &*ctx.fs)?
                     {
+                        let mit_crates = read_crates_io_mit_crates(workspace_root, &*ctx.fs)?;
                         validate_licenses(
                             &releases,
                             &workspace,
                             workspace_root,
-                            &expected_license,
+                            &default_license,
+                            &mit_crates,
                             &*ctx.fs,
                         )?;
                     }
@@ -168,13 +171,15 @@ fn publish_to_crates_io(
 }
 
 /// Check that the workspace `LICENSE` file is present and every crate being
-/// published has an effective license that matches `expected` and its own
-/// `LICENSE` file at the crate root.
+/// published has an effective license matching `default_license`, unless the
+/// crate is named in `mit_crates`, in which case it must be `"MIT"`. Also
+/// checks each crate's own `LICENSE` file exists at the crate root.
 fn validate_licenses(
     releases: &[ManifestEntry],
     workspace: &Workspace,
     workspace_root: &Path,
-    expected: &str,
+    default_license: &str,
+    mit_crates: &[String],
     fs: &dyn FileOps,
 ) -> Result<()> {
     // LICENSE file must exist at workspace root.
@@ -206,6 +211,12 @@ fn validate_licenses(
             effective_crate_license(&crate_toml, &workspace_license, fs)?
         } else {
             workspace_license.clone()
+        };
+
+        let expected = if mit_crates.iter().any(|c| c == &entry.name) {
+            "MIT"
+        } else {
+            default_license
         };
 
         if crate_license != expected {
@@ -457,7 +468,15 @@ mod tests {
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
         assert!(
-            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
+            validate_licenses(
+                &releases,
+                &workspace,
+                Path::new("/ws"),
+                "Elastic-2.0",
+                &[],
+                &fs
+            )
+            .is_ok()
         );
     }
 
@@ -469,8 +488,15 @@ mod tests {
             "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
         )]);
         let releases = entries(&[("crate-a", "0.2.0")]);
-        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
-            .unwrap_err();
+        let err = validate_licenses(
+            &releases,
+            &workspace,
+            Path::new("/ws"),
+            "Elastic-2.0",
+            &[],
+            &fs,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("LICENSE file not found"));
     }
 
@@ -490,8 +516,15 @@ mod tests {
             // No /ws/crates/crate-a/LICENSE
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
-        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
-            .unwrap_err();
+        let err = validate_licenses(
+            &releases,
+            &workspace,
+            Path::new("/ws"),
+            "Elastic-2.0",
+            &[],
+            &fs,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("LICENSE file not found"));
         assert!(err.to_string().contains("crates/crate-a"));
     }
@@ -512,8 +545,15 @@ mod tests {
             ),
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
-        let err = validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs)
-            .unwrap_err();
+        let err = validate_licenses(
+            &releases,
+            &workspace,
+            Path::new("/ws"),
+            "Elastic-2.0",
+            &[],
+            &fs,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("crate-a"));
         assert!(err.to_string().contains("MIT"));
     }
@@ -536,8 +576,107 @@ mod tests {
         ]);
         let releases = entries(&[("crate-a", "0.2.0")]);
         assert!(
-            validate_licenses(&releases, &workspace, Path::new("/ws"), "Elastic-2.0", &fs).is_ok()
+            validate_licenses(
+                &releases,
+                &workspace,
+                Path::new("/ws"),
+                "Elastic-2.0",
+                &[],
+                &fs
+            )
+            .is_ok()
         );
+    }
+
+    #[test]
+    fn test_validate_licenses_passes_for_mit_crate_in_allow_list() {
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            ("/ws/crates/crate-a/LICENSE", "MIT text"),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = \"MIT\"\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let mit_crates = ["crate-a".to_string()];
+        assert!(
+            validate_licenses(
+                &releases,
+                &workspace,
+                Path::new("/ws"),
+                "Elastic-2.0",
+                &mit_crates,
+                &fs
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn test_validate_licenses_fails_when_allow_listed_crate_not_mit() {
+        // crate-a is named in mit_crates but its Cargo.toml still says Elastic-2.0.
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            ("/ws/crates/crate-a/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = { workspace = true }\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let mit_crates = ["crate-a".to_string()];
+        let err = validate_licenses(
+            &releases,
+            &workspace,
+            Path::new("/ws"),
+            "Elastic-2.0",
+            &mit_crates,
+            &fs,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("crate-a"));
+        assert!(err.to_string().contains("MIT"));
+    }
+
+    #[test]
+    fn test_validate_licenses_fails_when_mit_crate_not_allow_listed() {
+        // crate-a is MIT but was never added to mit_crates.
+        let workspace = workspace_with_crate("crate-a", "crates/crate-a");
+        let fs = FakeFileOps::with_files([
+            ("/ws/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/ws/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            ("/ws/crates/crate-a/LICENSE", "MIT text"),
+            (
+                "/ws/crates/crate-a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\nlicense = \"MIT\"\n",
+            ),
+        ]);
+        let releases = entries(&[("crate-a", "0.2.0")]);
+        let err = validate_licenses(
+            &releases,
+            &workspace,
+            Path::new("/ws"),
+            "Elastic-2.0",
+            &[],
+            &fs,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("crate-a"));
+        assert!(err.to_string().contains("MIT"));
     }
 
     // -------------------------------------------------------------------------
