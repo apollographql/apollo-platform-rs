@@ -98,6 +98,26 @@ fn get_path_resolves_keys_and_indexes() {
     assert!(handle.get_path(&["missing".into()]).is_none());
 }
 
+/// Membership tests answer `false` — never an error — off objects, and match
+/// keys by their unescaped text.
+#[test]
+fn contains_key_checks_object_membership() {
+    let doc = parse(r#"{"present":null,"esc\naped":1,"list":[1]}"#.as_bytes());
+    let root = doc.root();
+    assert!(root.contains_key("present"));
+    assert!(root.contains_key("esc\naped"));
+    assert!(!root.contains_key("absent"));
+    assert!(
+        !root.get("present").unwrap().contains_key("x"),
+        "scalars hold no keys"
+    );
+    assert!(!root.get("list").unwrap().contains_key("0"));
+
+    let handle = doc.root_handle();
+    assert!(handle.contains_key("present"));
+    assert!(!handle.contains_key("absent"));
+}
+
 /// Owned-handle iteration borrows keys from the document: an escape-free key
 /// costs no allocation, and only escaped keys unescape into owned text.
 #[test]

@@ -394,6 +394,12 @@ impl Value {
         Some(Value { arena, node })
     }
 
+    /// Whether an object holds `key`; `false` for any other shape. Shorthand
+    /// for `self.value().contains_key(key)`.
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.value().contains_key(key)
+    }
+
     /// Resolves a path of keys and indexes, returning an owned handle to the
     /// value it names; `None` when any segment does not resolve. The walk
     /// borrows, so a deep path costs one handle at the end rather than one
@@ -746,6 +752,11 @@ impl<'a> ValueRef<'a> {
             .iter()
             .find(|entry| self.arena.key_matches_str(entry.key, key))
             .map(|entry| self.deref_child(entry.child))
+    }
+
+    /// Whether an object holds `key`; `false` for any other shape.
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.get(key).is_some()
     }
 
     /// Resolves a path of keys and indexes; `None` when any segment does not
