@@ -24,10 +24,10 @@ impl Value {
     /// assert_eq!(Value::array(["a", "b"]).to_string(), r#"["a","b"]"#);
     /// assert_eq!(Value::array(Vec::<Value>::new()).to_string(), "[]");
     /// ```
-    pub fn array<I>(items: I) -> Value
+    pub fn array<'a, I>(items: I) -> Value
     where
         I: IntoIterator,
-        I::Item: Into<NewValue>,
+        I::Item: Into<NewValue<'a>>,
     {
         let mut builder = DocumentBuilder::new_array().coercing_non_finite();
         for item in items {
@@ -53,11 +53,11 @@ impl Value {
     /// let object = Value::object([("id", 7i64)]);
     /// assert_eq!(object.to_string(), r#"{"id":7}"#);
     /// ```
-    pub fn object<I, K, V>(entries: I) -> Value
+    pub fn object<'a, I, K, V>(entries: I) -> Value
     where
         I: IntoIterator<Item = (K, V)>,
         K: AsRef<str>,
-        V: Into<NewValue>,
+        V: Into<NewValue<'a>>,
     {
         let mut builder = DocumentBuilder::new().coercing_non_finite();
         for (key, value) in entries {
@@ -123,8 +123,8 @@ macro_rules! from_integer {
                     Value::from(i64::from(value))
                 }
             }
-            impl From<$signed> for crate::NewValue {
-                fn from(value: $signed) -> crate::NewValue {
+            impl From<$signed> for crate::NewValue<'_> {
+                fn from(value: $signed) -> crate::NewValue<'static> {
                     crate::NewValue::Int(i64::from(value))
                 }
             }
@@ -135,8 +135,8 @@ macro_rules! from_integer {
                     Value::from(u64::from(value))
                 }
             }
-            impl From<$unsigned> for crate::NewValue {
-                fn from(value: $unsigned) -> crate::NewValue {
+            impl From<$unsigned> for crate::NewValue<'_> {
+                fn from(value: $unsigned) -> crate::NewValue<'static> {
                     crate::NewValue::from(u64::from(value))
                 }
             }
@@ -146,10 +146,10 @@ macro_rules! from_integer {
 
 from_integer!(i8, i16, i32 ; u8, u16, u32);
 
-impl From<u64> for crate::NewValue {
+impl From<u64> for crate::NewValue<'_> {
     /// Values above [`i64::MAX`] keep every digit: they are written as their
     /// decimal literal rather than being narrowed into the `Int` variant.
-    fn from(value: u64) -> crate::NewValue {
+    fn from(value: u64) -> crate::NewValue<'static> {
         match i64::try_from(value) {
             Ok(narrowed) => crate::NewValue::Int(narrowed),
             Err(_) => crate::NewValue::Node(Value::from(value)),
@@ -163,8 +163,8 @@ impl From<usize> for Value {
     }
 }
 
-impl From<usize> for crate::NewValue {
-    fn from(value: usize) -> crate::NewValue {
+impl From<usize> for crate::NewValue<'_> {
+    fn from(value: usize) -> crate::NewValue<'static> {
         crate::NewValue::from(value as u64)
     }
 }

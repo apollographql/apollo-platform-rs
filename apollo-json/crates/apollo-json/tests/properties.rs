@@ -130,7 +130,7 @@ fn handle_at(doc: &Document, path: &[Seg]) -> apollo_json::Value {
     })
 }
 
-fn to_new_value(scalar: &Value) -> NewValue {
+fn to_new_value(scalar: &Value) -> NewValue<'_> {
     match scalar {
         Value::Null => NewValue::Null,
         Value::Bool(b) => NewValue::Bool(*b),
@@ -138,7 +138,7 @@ fn to_new_value(scalar: &Value) -> NewValue {
             Some(i) => NewValue::Int(i),
             None => NewValue::Float(n.as_f64().expect("generated numbers are i64 or f64")),
         },
-        Value::String(s) => NewValue::String(s.clone()),
+        Value::String(s) => NewValue::String(s.clone().into()),
         _ => unreachable!("op seeds carry scalars only"),
     }
 }

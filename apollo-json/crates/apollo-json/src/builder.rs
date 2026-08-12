@@ -14,6 +14,7 @@
 //! [`Node::MutObject`]) that [`DocumentBuilder::seal`] flattens back into
 //! slabs, so the sealed document is always in the packed immutable form.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::arena::Arena;
@@ -67,67 +68,73 @@ pub enum PathSegment<'a> {
 /// # Ok::<(), apollo_json::JsonError>(())
 /// ```
 #[non_exhaustive]
-pub enum NewValue {
+pub enum NewValue<'a> {
     Null,
     Bool(bool),
     Int(i64),
     /// Formatted like `serde_json` formats floats.
     Float(f64),
-    String(String),
+    String(Cow<'a, str>),
     /// A subtree from another document, adopted by reference — the other
     /// document's arena stays alive, nothing is copied.
     Node(Value),
     /// A pending array, built into the arena along with its elements.
-    Array(Vec<NewValue>),
+    Array(Vec<NewValue<'a>>),
     /// A pending object, built into the arena along with its members. A
     /// repeated key keeps its first position and its last value, matching what
     /// parsing `{"a":1,"a":2}` produces.
-    Object(Vec<(String, NewValue)>),
+    Object(Vec<(Cow<'a, str>, NewValue<'a>)>),
 }
 
-impl From<&str> for NewValue {
-    fn from(value: &str) -> Self {
-        NewValue::String(value.to_owned())
+impl<'a> From<&'a str> for NewValue<'a> {
+    fn from(value: &'a str) -> Self {
+        NewValue::String(Cow::Borrowed(value))
     }
 }
 
-impl From<String> for NewValue {
+impl From<String> for NewValue<'_> {
     fn from(value: String) -> Self {
+        NewValue::String(Cow::Owned(value))
+    }
+}
+
+impl<'a> From<Cow<'a, str>> for NewValue<'a> {
+    fn from(value: Cow<'a, str>) -> Self {
         NewValue::String(value)
     }
 }
 
-impl From<i64> for NewValue {
+impl From<i64> for NewValue<'_> {
     fn from(value: i64) -> Self {
         NewValue::Int(value)
     }
 }
 
-impl From<f64> for NewValue {
+impl From<f64> for NewValue<'_> {
     fn from(value: f64) -> Self {
         NewValue::Float(value)
     }
 }
 
-impl From<bool> for NewValue {
+impl From<bool> for NewValue<'_> {
     fn from(value: bool) -> Self {
         NewValue::Bool(value)
     }
 }
 
-impl From<()> for NewValue {
+impl From<()> for NewValue<'_> {
     fn from((): ()) -> Self {
         NewValue::Null
     }
 }
 
-impl From<Value> for NewValue {
+impl From<Value> for NewValue<'_> {
     fn from(handle: Value) -> Self {
         NewValue::Node(handle)
     }
 }
 
-impl std::fmt::Debug for NewValue {
+impl std::fmt::Debug for NewValue<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NewValue::Null => f.write_str("Null"),
@@ -168,24 +175,24 @@ enum NonFinite {
 /// One open container while a pending [`NewValue`] tree is written into an
 /// arena. Holding these on the heap is what keeps
 /// [`DocumentBuilder::new_child`] from recursing.
-enum Frame {
+enum Frame<'a> {
     Array {
-        items: std::vec::IntoIter<NewValue>,
+        items: std::vec::IntoIter<NewValue<'a>>,
         children: Vec<Child>,
     },
     Object {
-        members: std::vec::IntoIter<(String, NewValue)>,
+        members: std::vec::IntoIter<(Cow<'a, str>, NewValue<'a>)>,
         entries: Vec<Entry>,
         /// The key of the member currently being written, taken when its value
         /// finishes.
-        key: Option<String>,
+        key: Option<Cow<'a, str>>,
     },
 }
 
-impl Frame {
+impl<'a> Frame<'a> {
     /// The next member to descend into, or `None` when the container is
     /// complete.
-    fn next_value(&mut self) -> Option<NewValue> {
+    fn next_value(&mut self) -> Option<NewValue<'a>> {
         match self {
             Frame::Array { items, .. } => items.next(),
             Frame::Object { members, key, .. } => {
@@ -372,10 +379,10 @@ impl DocumentBuilder {
     /// [`JsonError::PathNotFound`] when the segment does not apply to the
     /// root (key on a non-object, index out of range);
     /// [`JsonError::NonFiniteNumber`] for a non-finite float.
-    pub fn set<'s>(
+    pub fn set<'s, 'v>(
         &mut self,
         segment: impl Into<PathSegment<'s>>,
-        value: impl Into<NewValue>,
+        value: impl Into<NewValue<'v>>,
     ) -> Result<(), JsonError> {
         let root = self.localize_root();
         self.set_at(root, &segment.into(), value.into())
@@ -394,7 +401,7 @@ impl DocumentBuilder {
     /// # Errors
     /// [`JsonError::PathNotFound`] when the root is not an array;
     /// [`JsonError::NonFiniteNumber`] for a non-finite float.
-    pub fn push(&mut self, value: impl Into<NewValue>) -> Result<(), JsonError> {
+    pub fn push<'v>(&mut self, value: impl Into<NewValue<'v>>) -> Result<(), JsonError> {
         let root = self.localize_root();
         self.push_at(root, value.into())
     }
@@ -448,10 +455,10 @@ impl DocumentBuilder {
     /// intermediate index is out of range, or the final segment indexes past
     /// the end of an array; [`JsonError::NonFiniteNumber`] for a non-finite
     /// [`NewValue::Float`].
-    pub fn set_path(
+    pub fn set_path<'v>(
         &mut self,
         path: &[PathSegment<'_>],
-        value: impl Into<NewValue>,
+        value: impl Into<NewValue<'v>>,
     ) -> Result<(), JsonError> {
         let Some((last, parents)) = path.split_last() else {
             self.root = self.new_child(value.into(), self.non_finite)?;
@@ -477,7 +484,7 @@ impl DocumentBuilder {
         &mut self,
         at: NodeId,
         segment: &PathSegment<'_>,
-        value: NewValue,
+        value: NewValue<'_>,
     ) -> Result<(), JsonError> {
         let child = self.new_child(value, self.non_finite)?;
         match *segment {
@@ -560,10 +567,10 @@ impl DocumentBuilder {
     /// [`JsonError::PathNotFound`] when the path does not resolve to an
     /// existing array; [`JsonError::NonFiniteNumber`] for a non-finite
     /// [`NewValue::Float`].
-    pub fn push_path(
+    pub fn push_path<'v>(
         &mut self,
         path: &[PathSegment<'_>],
-        value: impl Into<NewValue>,
+        value: impl Into<NewValue<'v>>,
     ) -> Result<(), JsonError> {
         let target = self.walk_localizing(path).ok_or(JsonError::PathNotFound {
             segment: path.len().saturating_sub(1),
@@ -910,8 +917,12 @@ impl DocumentBuilder {
     /// `non_finite` decides what a non-finite float becomes; it applies at
     /// every depth, so the constructors in [`crate::construct`] keep promising
     /// `null` for a whole pending tree and not merely its root.
-    fn new_child(&mut self, value: NewValue, non_finite: NonFinite) -> Result<Child, JsonError> {
-        let mut stack: Vec<Frame> = Vec::new();
+    fn new_child(
+        &mut self,
+        value: NewValue<'_>,
+        non_finite: NonFinite,
+    ) -> Result<Child, JsonError> {
+        let mut stack: Vec<Frame<'_>> = Vec::new();
         // The value to write next, or `None` once it has become a `child` and
         // the innermost frame should advance.
         let mut next = Some(value);
@@ -966,7 +977,11 @@ impl DocumentBuilder {
     }
 
     /// Writes a non-container [`NewValue`] into the arena.
-    fn leaf_child(&mut self, value: NewValue, non_finite: NonFinite) -> Result<Child, JsonError> {
+    fn leaf_child(
+        &mut self,
+        value: NewValue<'_>,
+        non_finite: NonFinite,
+    ) -> Result<Child, JsonError> {
         Ok(match value {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
@@ -998,7 +1013,7 @@ impl DocumentBuilder {
     /// Records a finished child in its parent frame, interning the object key
     /// held by the frame. A repeated key keeps its first position and takes the
     /// later value, matching the parser.
-    fn accept_child(arena: &mut Arena, frame: &mut Frame, child: Child) {
+    fn accept_child(arena: &mut Arena, frame: &mut Frame<'_>, child: Child) {
         match frame {
             Frame::Array { children, .. } => children.push(child),
             Frame::Object { entries, key, .. } => {
@@ -1021,7 +1036,7 @@ impl DocumentBuilder {
 
     /// Packs a finished frame's children into a slab and pushes its container
     /// node.
-    fn close_frame(&mut self, frame: Frame) -> Child {
+    fn close_frame(&mut self, frame: Frame<'_>) -> Child {
         let node = match frame {
             Frame::Array { children, .. } => Node::Array(self.arena.alloc_children(&children)),
             Frame::Object { entries, .. } => Node::Object(self.arena.alloc_entries(&entries)),

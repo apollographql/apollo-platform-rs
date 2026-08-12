@@ -55,10 +55,10 @@ impl<'b> ValueMut<'b> {
     /// [`JsonError::PathNotFound`] when the segment does not apply here (key
     /// on a non-object, index out of range); [`JsonError::NonFiniteNumber`]
     /// for a non-finite float.
-    pub fn set<'s>(
+    pub fn set<'s, 'v>(
         &mut self,
         segment: impl Into<PathSegment<'s>>,
-        value: impl Into<NewValue>,
+        value: impl Into<NewValue<'v>>,
     ) -> Result<(), JsonError> {
         self.builder
             .set_at(self.node, &segment.into(), value.into())
@@ -76,7 +76,7 @@ impl<'b> ValueMut<'b> {
     /// # Errors
     /// [`JsonError::PathNotFound`] when this value is not an array;
     /// [`JsonError::NonFiniteNumber`] for a non-finite float.
-    pub fn push(&mut self, value: impl Into<NewValue>) -> Result<(), JsonError> {
+    pub fn push<'v>(&mut self, value: impl Into<NewValue<'v>>) -> Result<(), JsonError> {
         self.builder.push_at(self.node, value.into())
     }
 

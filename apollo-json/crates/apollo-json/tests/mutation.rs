@@ -167,16 +167,16 @@ fn pending_trees_are_written_in_one_pass() {
             "data",
             NewValue::Object(vec![
                 (
-                    "users".to_owned(),
+                    "users".into(),
                     NewValue::Array(vec![
                         NewValue::Object(vec![
-                            ("name".to_owned(), NewValue::String("bob".to_owned())),
-                            ("tags".to_owned(), NewValue::Array(vec![])),
+                            ("name".into(), NewValue::String("bob".into())),
+                            ("tags".into(), NewValue::Array(vec![])),
                         ]),
                         NewValue::Null,
                     ]),
                 ),
-                ("count".to_owned(), NewValue::Int(2)),
+                ("count".into(), NewValue::Int(2)),
             ]),
         )
         .unwrap();
@@ -195,9 +195,9 @@ fn pending_objects_keep_the_first_position_of_a_repeated_key() {
         .set(
             "x",
             NewValue::Object(vec![
-                ("a".to_owned(), NewValue::Int(1)),
-                ("b".to_owned(), NewValue::Int(2)),
-                ("a".to_owned(), NewValue::Int(3)),
+                ("a".into(), NewValue::Int(1)),
+                ("b".into(), NewValue::Int(2)),
+                ("a".into(), NewValue::Int(3)),
             ]),
         )
         .unwrap();
@@ -219,7 +219,7 @@ fn pending_trees_adopt_nested_handles() {
         .set(
             "wrapped",
             NewValue::Array(vec![NewValue::Object(vec![(
-                "inner".to_owned(),
+                "inner".into(),
                 NewValue::Node(kept),
             )])]),
         )
@@ -239,7 +239,7 @@ fn non_finite_floats_nested_in_a_pending_tree_are_rejected() {
         builder.set(
             "x",
             NewValue::Object(vec![(
-                "deep".to_owned(),
+                "deep".into(),
                 NewValue::Array(vec![NewValue::Float(f64::NAN)]),
             )]),
         ),

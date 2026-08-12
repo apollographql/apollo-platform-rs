@@ -383,6 +383,16 @@ that nesting depth is bounded by data structures rather than by the thread
 stack. Dropping a pending tree *does* recurse, through the compiler's `Drop`
 glue, which no code in this crate can change; the type's documentation says so.
 
+Keys and strings in a pending tree are `Cow<'a, str>`, so `NewValue<'a>`
+carries a lifetime. This is not incidental: the strings a formatter writes are
+overwhelmingly borrowed already — field names come from the parsed query,
+`__typename` is a literal — and forcing them through `String` would trade the
+per-level arena for a per-member heap allocation and copy, which is the same
+cost in a different place. Profiling the first version of this showed exactly
+that: keys round-tripping through `String` cost more than the container nodes
+they were describing. `From<&'a str>` therefore borrows, and the only copy is
+the one into the arena that the document needs anyway.
+
 One consequence worth naming: a non-finite float can now appear at any depth of
 a value handed to a single `set`. `Value::array`/`Value::object` promise to
 coerce those to `null` rather than report `NonFiniteNumber` to a caller passing
