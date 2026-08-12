@@ -11,7 +11,12 @@ publish = false
 ahash = "0.8.12"
 apollo-errors = { workspace = true }
 bytes = { workspace = true }
+# Number formatting into a stack buffer. These are the same crates serde_json
+# formats through, so the text matches byte for byte, without its per-number
+# String allocation.
+itoa = "1.0"
 memchr = "2.8"
+ryu = "1.0"
 serde = { workspace = true }
 serde_json = { workspace = true }
 simdutf8 = "0.1.5"

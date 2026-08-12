@@ -1004,18 +1004,21 @@ impl DocumentBuilder {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
             NewValue::Int(i) => {
-                let text = self.arena.alloc_text(&i.to_string());
+                // Formatted into a stack buffer: `to_string()` here would be one
+                // heap allocation per number written, which for a pending tree
+                // of numbers is the whole per-member cost.
+                let text = self.arena.alloc_text(itoa::Buffer::new().format(i));
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
-            NewValue::Float(f) => match serde_json::Number::from_f64(f) {
-                Some(number) => {
-                    let text = self.arena.alloc_text(&number.to_string());
-                    Child::local(self.arena.push_node(Node::OwnedNumber(text)))
-                }
-                None => match non_finite {
-                    NonFinite::AsNull => Child::local(self.arena.push_node(Node::Null)),
-                    NonFinite::Reject => return Err(JsonError::NonFiniteNumber),
-                },
+            NewValue::Float(f) if f.is_finite() => {
+                // `ryu` is what serde_json formats finite floats through, so
+                // this is the same text without the intermediate `String`.
+                let text = self.arena.alloc_text(ryu::Buffer::new().format_finite(f));
+                Child::local(self.arena.push_node(Node::OwnedNumber(text)))
+            }
+            NewValue::Float(_) => match non_finite {
+                NonFinite::AsNull => Child::local(self.arena.push_node(Node::Null)),
+                NonFinite::Reject => return Err(JsonError::NonFiniteNumber),
             },
             NewValue::String(s) => {
                 let text = self.arena.alloc_text(&s);

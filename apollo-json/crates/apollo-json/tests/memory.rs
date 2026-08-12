@@ -380,3 +380,54 @@ fn pending_trees_do_not_allocate_per_container() {
          path is supposed to be substantially cheaper"
     );
 }
+
+/// Writing numbers does not allocate per number. The obvious spelling —
+/// formatting through `to_string()` — costs one `String` per number written,
+/// which for a document that is mostly numbers is its whole per-member cost.
+#[test]
+fn writing_numbers_does_not_allocate_per_number() {
+    const NUMBERS: usize = 200;
+
+    let keys: Vec<String> = (0..NUMBERS).map(|i| format!("k{i}")).collect();
+    let build = |keys: &[String]| {
+        let members = keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| {
+                let value = if i % 2 == 0 {
+                    NewValue::Int(i as i64 * 1_000_003)
+                } else {
+                    NewValue::Float(i as f64 + 0.5)
+                };
+                (Cow::Borrowed(key.as_str()), value)
+            })
+            .collect();
+        let mut builder = DocumentBuilder::new();
+        builder.set("n", NewValue::Object(members)).unwrap();
+        builder.seal()
+    };
+
+    let _guard = HEAP_MEASUREMENT.lock().unwrap();
+    drop(build(&keys));
+
+    let before = ALLOCS.load(Ordering::Relaxed);
+    let doc = build(&keys);
+    let allocs = ALLOCS.load(Ordering::Relaxed) - before;
+
+    // Sanity-check the numbers actually landed, and that floats and integers
+    // are formatted the way serde_json formats them.
+    let numbers = doc.root_handle().get("n").expect("members were written");
+    assert_eq!(numbers.get("k0").and_then(|v| v.as_i64()), Some(0));
+    assert_eq!(numbers.get("k1").and_then(|v| v.as_f64()), Some(1.5));
+    assert!(
+        doc.to_string().contains(r#""k3":3.5"#),
+        "{}",
+        doc.to_string()
+    );
+
+    assert!(
+        allocs < NUMBERS as isize / 4,
+        "writing {NUMBERS} numbers allocated {allocs} times; number text is \
+         supposed to be formatted into a stack buffer, not a String per number"
+    );
+}
