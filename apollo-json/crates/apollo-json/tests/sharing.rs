@@ -279,10 +279,7 @@ fn distinct_nestings_of_the_same_leaves_hash_differently() {
 /// stay shared with the original document.
 #[test]
 fn into_document_shares_the_arena_and_edits_without_copying() {
-    let source = Document::parse(
-        br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec(),
-    )
-    .unwrap();
+    let source = Document::parse(br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec()).unwrap();
     let subtree = source.root_handle().get("edit").unwrap();
 
     let mut builder = subtree.into_document().edit();
@@ -300,5 +297,10 @@ fn into_document_shares_the_arena_and_edits_without_copying() {
 }
 
 fn subtree_document_is_self_contained(source: &Document) -> bool {
-    source.root_handle().get("edit").unwrap().into_document().is_self_contained()
+    source
+        .root_handle()
+        .get("edit")
+        .unwrap()
+        .into_document()
+        .is_self_contained()
 }
