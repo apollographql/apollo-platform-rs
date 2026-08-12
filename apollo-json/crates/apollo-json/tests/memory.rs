@@ -11,6 +11,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
+use std::borrow::Cow;
+
 use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
 
 mod common;
@@ -286,5 +288,95 @@ fn into_self_contained_is_the_retention_boundary() {
     assert!(
         after < 50_000,
         "the source arena must be released once the boundary is crossed: {after} bytes live"
+    );
+}
+
+/// The reason pending trees exist: assembling nested structure through one
+/// builder allocates a bounded amount regardless of how many containers the
+/// structure has, where sealing a document per container scales with them.
+///
+/// A response formatter is the caller that cares. Left to seal per level, it
+/// paid an arena, an `Arc`, a slab and a separate drop for every object in the
+/// response; the profile put roughly half its CPU there.
+#[test]
+fn pending_trees_do_not_allocate_per_container() {
+    const CONTAINERS: usize = 200;
+
+    /// One pending tree of `CONTAINERS` objects, written through one builder.
+    fn pending(keys: &[String]) -> Document {
+        let members = keys
+            .iter()
+            .map(|key| {
+                (
+                    std::borrow::Cow::Borrowed(key.as_str()),
+                    NewValue::Object(vec![("n".into(), NewValue::String(Cow::Borrowed(key)))]),
+                )
+            })
+            .collect();
+        let mut builder = DocumentBuilder::new();
+        builder.set("items", NewValue::Object(members)).unwrap();
+        builder.seal()
+    }
+
+    /// The same shape, sealing a document per object and adopting each into its
+    /// parent — what the API forced before pending trees existed.
+    fn per_container(keys: &[String]) -> Document {
+        let mut outer = DocumentBuilder::new();
+        let mut items = DocumentBuilder::new();
+        for key in keys {
+            let mut inner = DocumentBuilder::new();
+            inner.set("n", key.as_str()).unwrap();
+            items.set(key.as_str(), inner.seal().root_handle()).unwrap();
+        }
+        outer.set("items", items.seal().root_handle()).unwrap();
+        outer.seal()
+    }
+
+    // Distinct keys, allocated before measuring so the counts cover only the
+    // document build.
+    let keys: Vec<String> = (0..CONTAINERS).map(|i| format!("k{i}")).collect();
+
+    let _guard = HEAP_MEASUREMENT.lock().unwrap();
+
+    // Warm up both paths so first-call lazies are not counted.
+    drop(pending(&keys));
+    drop(per_container(&keys));
+
+    let before = ALLOCS.load(Ordering::Relaxed);
+    let pending_doc = pending(&keys);
+    let pending_allocs = ALLOCS.load(Ordering::Relaxed) - before;
+
+    let before = ALLOCS.load(Ordering::Relaxed);
+    let per_container_doc = per_container(&keys);
+    let per_container_allocs = ALLOCS.load(Ordering::Relaxed) - before;
+
+    // Both produce the same members, so this is a like-for-like comparison.
+    let members = |doc: &Document| doc.root_handle().get("items").unwrap().len();
+    assert_eq!(members(&pending_doc), Some(CONTAINERS));
+    assert_eq!(members(&per_container_doc), Some(CONTAINERS));
+
+    // Per-container sealing allocates several times per container: an arena,
+    // its slabs, the Arc, the foreign-table entry.
+    assert!(
+        per_container_allocs >= CONTAINERS as isize,
+        "expected per-container sealing to allocate at least once per container, \
+         got {per_container_allocs} for {CONTAINERS}"
+    );
+    // The pending tree's own allocations are the two scratch buffers and the
+    // arena's amortized growth -- everything else is the caller's `Vec` per
+    // object, one each, which is the pending tree's own data. So the builder
+    // contributes nothing per container, and the total stays far below the
+    // per-container path even counting those Vecs.
+    assert!(
+        pending_allocs < CONTAINERS as isize * 2,
+        "a pending tree of {CONTAINERS} objects allocated {pending_allocs} times; \
+         beyond one `Vec` per object from the caller, writing it should not \
+         allocate per container"
+    );
+    assert!(
+        pending_allocs * 4 < per_container_allocs,
+        "a pending tree of {CONTAINERS} objects allocated {pending_allocs} times \
+         against {per_container_allocs} for per-container sealing; the pending \
+         path is supposed to be substantially cheaper"
     );
 }

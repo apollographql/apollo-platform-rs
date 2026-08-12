@@ -175,14 +175,21 @@ enum NonFinite {
 /// One open container while a pending [`NewValue`] tree is written into an
 /// arena. Holding these on the heap is what keeps
 /// [`DocumentBuilder::new_child`] from recursing.
+///
+/// A frame does not own its finished children. They accumulate in the shared
+/// [`Scratch`] buffers, and a frame records only where its own run starts —
+/// otherwise every container in a pending tree would allocate a `Vec`, which
+/// is the per-container cost pending trees exist to remove.
 enum Frame<'a> {
     Array {
         items: std::vec::IntoIter<NewValue<'a>>,
-        children: Vec<Child>,
+        /// Start of this array's run in [`Scratch::children`].
+        base: usize,
     },
     Object {
         members: std::vec::IntoIter<(Cow<'a, str>, NewValue<'a>)>,
-        entries: Vec<Entry>,
+        /// Start of this object's run in [`Scratch::entries`].
+        base: usize,
         /// The key of the member currently being written, taken when its value
         /// finishes.
         key: Option<Cow<'a, str>>,
@@ -202,6 +209,16 @@ impl<'a> Frame<'a> {
             }
         }
     }
+}
+
+/// Children of every open container in one pair of buffers, so writing a
+/// pending tree allocates a bounded amount however many containers it has.
+/// Each frame owns the tail of a buffer from its `base`, and closing a frame
+/// truncates back to it.
+#[derive(Default)]
+struct Scratch {
+    children: Vec<Child>,
+    entries: Vec<Entry>,
 }
 
 /// Container shape used by the merge to decide between descending and
@@ -923,6 +940,7 @@ impl DocumentBuilder {
         non_finite: NonFinite,
     ) -> Result<Child, JsonError> {
         let mut stack: Vec<Frame<'_>> = Vec::new();
+        let mut scratch = Scratch::default();
         // The value to write next, or `None` once it has become a `child` and
         // the innermost frame should advance.
         let mut next = Some(value);
@@ -933,14 +951,14 @@ impl DocumentBuilder {
                 Some(NewValue::Array(items)) => {
                     stack.push(Frame::Array {
                         items: items.into_iter(),
-                        children: Vec::new(),
+                        base: scratch.children.len(),
                     });
                     continue;
                 }
                 Some(NewValue::Object(members)) => {
                     stack.push(Frame::Object {
                         members: members.into_iter(),
-                        entries: Vec::new(),
+                        base: scratch.entries.len(),
                         key: None,
                     });
                     continue;
@@ -957,7 +975,7 @@ impl DocumentBuilder {
                     return Ok(child.expect("the outermost value produced a child"));
                 };
                 if let Some(child) = child.take() {
-                    Self::accept_child(&mut self.arena, frame, child);
+                    Self::accept_child(&mut self.arena, &mut scratch, frame, child);
                 }
                 match frame.next_value() {
                     // Another member to descend into.
@@ -969,7 +987,7 @@ impl DocumentBuilder {
                     // the resulting child to the frame above.
                     None => {
                         let closed = stack.pop().expect("the frame was just borrowed");
-                        child = Some(self.close_frame(closed));
+                        child = Some(self.close_frame(&mut scratch, closed));
                     }
                 }
             }
@@ -1013,33 +1031,45 @@ impl DocumentBuilder {
     /// Records a finished child in its parent frame, interning the object key
     /// held by the frame. A repeated key keeps its first position and takes the
     /// later value, matching the parser.
-    fn accept_child(arena: &mut Arena, frame: &mut Frame<'_>, child: Child) {
+    fn accept_child(arena: &mut Arena, scratch: &mut Scratch, frame: &mut Frame<'_>, child: Child) {
         match frame {
-            Frame::Array { children, .. } => children.push(child),
-            Frame::Object { entries, key, .. } => {
+            Frame::Array { .. } => scratch.children.push(child),
+            Frame::Object { base, key, .. } => {
                 let key = key
                     .take()
                     .expect("an object frame takes its key before the member's value");
-                match entries
+                // Only this frame's own run can hold a duplicate; entries below
+                // `base` belong to enclosing objects.
+                let members = &mut scratch.entries[*base..];
+                match members
                     .iter()
                     .position(|entry| arena.key_matches_str(entry.key, &key))
                 {
-                    Some(existing) => entries[existing].child = child,
+                    Some(existing) => members[existing].child = child,
                     None => {
                         let key = KeyRef::Owned(arena.alloc_text(&key));
-                        entries.push(Entry { key, child });
+                        scratch.entries.push(Entry { key, child });
                     }
                 }
             }
         }
     }
 
-    /// Packs a finished frame's children into a slab and pushes its container
-    /// node.
-    fn close_frame(&mut self, frame: Frame<'_>) -> Child {
+    /// Packs a finished frame's run of children into a slab, pushes its
+    /// container node, and returns the scratch buffer to the frame's base so the
+    /// enclosing container's run is on top again.
+    fn close_frame(&mut self, scratch: &mut Scratch, frame: Frame<'_>) -> Child {
         let node = match frame {
-            Frame::Array { children, .. } => Node::Array(self.arena.alloc_children(&children)),
-            Frame::Object { entries, .. } => Node::Object(self.arena.alloc_entries(&entries)),
+            Frame::Array { base, .. } => {
+                let slab = self.arena.alloc_children(&scratch.children[base..]);
+                scratch.children.truncate(base);
+                Node::Array(slab)
+            }
+            Frame::Object { base, .. } => {
+                let slab = self.arena.alloc_entries(&scratch.entries[base..]);
+                scratch.entries.truncate(base);
+                Node::Object(slab)
+            }
         };
         Child::local(self.arena.push_node(node))
     }
