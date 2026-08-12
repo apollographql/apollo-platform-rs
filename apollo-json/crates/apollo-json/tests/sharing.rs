@@ -51,6 +51,35 @@ fn three_documents_compose_into_one() {
     }
 }
 
+/// A path walk crosses arena boundaries transparently: the leaf handle of a
+/// path through an adopted subtree keeps the source arena alive on its own.
+#[test]
+fn get_path_resolves_through_a_composed_subtree() {
+    let source = parse(r#"{"data":{"items":[{"id":7},{"id":8}]}}"#);
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            "adopted",
+            source.root_handle().get("data").expect("present"),
+        )
+        .expect("key applies");
+    let composed = builder.seal();
+    drop(source);
+
+    let path: &[PathSegment<'_>] = &["adopted".into(), "items".into(), 1.into(), "id".into()];
+    let leaf = composed
+        .root_handle()
+        .get_path(path)
+        .expect("path resolves");
+    assert_eq!(
+        composed.root().get_path(path).and_then(|v| v.as_i64()),
+        Some(8)
+    );
+    drop(composed);
+    // The owned leaf pins the source arena without the composition.
+    assert_eq!(leaf.as_i64(), Some(8));
+}
+
 /// DAG semantics: one subtree referenced twice serializes twice.
 #[test]
 fn shared_subtree_expands_on_serialize() {

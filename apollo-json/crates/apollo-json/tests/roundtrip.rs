@@ -55,6 +55,49 @@ fn leaves_decode_lazily_on_access() {
     assert_eq!(root.get("f").and_then(|v| v.raw_number()), Some("1.5e2"));
 }
 
+/// Paths mix keys and indexes; any segment that does not resolve — missing
+/// key, out-of-range index, or a segment applied to the wrong shape — yields
+/// `None`.
+#[test]
+fn get_path_resolves_keys_and_indexes() {
+    use apollo_json::PathSegment;
+
+    let doc = parse(r#"{"items":[{"id":7,"tags":["a"]}],"n":1}"#.as_bytes());
+    let root = doc.root();
+    let path = |segments: &[PathSegment<'_>]| root.get_path(segments);
+
+    assert_eq!(
+        path(&["items".into(), 0.into(), "id".into()]).and_then(|v| v.as_i64()),
+        Some(7)
+    );
+    assert_eq!(
+        path(&["items".into(), 0.into(), "tags".into(), 0.into()])
+            .and_then(|v| v.as_str())
+            .as_deref(),
+        Some("a")
+    );
+    // The empty path names the value itself.
+    assert!(path(&[]).is_some_and(|v| v.is_object()));
+    assert!(path(&["missing".into()]).is_none());
+    assert!(path(&["items".into(), 1.into()]).is_none());
+    assert!(path(&["n".into(), "x".into()]).is_none(), "key on a scalar");
+    assert!(
+        path(&["items".into(), "x".into()]).is_none(),
+        "key on an array"
+    );
+    assert!(path(&[0.into()]).is_none(), "index on an object");
+
+    // The owned walk agrees with the borrowed one.
+    let handle = doc.root_handle();
+    assert_eq!(
+        handle
+            .get_path(&["items".into(), 0.into(), "id".into()])
+            .and_then(|v| v.as_i64()),
+        Some(7)
+    );
+    assert!(handle.get_path(&["missing".into()]).is_none());
+}
+
 /// Owned-handle iteration borrows keys from the document: an escape-free key
 /// costs no allocation, and only escaped keys unescape into owned text.
 #[test]

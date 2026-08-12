@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use crate::arena::{Arena, resolve};
+use crate::arena::{Arena, resolve, resolve_shared};
+use crate::builder::PathSegment;
 use crate::error::JsonError;
-use crate::node::{Node, NodeId};
+use crate::node::{Child, Node, NodeId};
 use crate::options::ParseOptions;
 use crate::stream::Chunks;
 
@@ -393,6 +394,32 @@ impl Value {
         Some(Value { arena, node })
     }
 
+    /// Resolves a path of keys and indexes, returning an owned handle to the
+    /// value it names; `None` when any segment does not resolve. The walk
+    /// borrows, so a deep path costs one handle at the end rather than one
+    /// per step:
+    ///
+    /// ```
+    /// use apollo_json::Document;
+    ///
+    /// let doc = Document::parse(br#"{"items":[{"id":7}]}"#.to_vec())?;
+    /// let id = doc.root_handle().get_path(&["items".into(), 0.into(), "id".into()]);
+    /// assert_eq!(id.and_then(|v| v.as_i64()), Some(7));
+    /// # Ok::<(), apollo_json::JsonError>(())
+    /// ```
+    pub fn get_path(&self, path: &[PathSegment<'_>]) -> Option<Value> {
+        let mut arena = &self.arena;
+        let mut node = self.node;
+        for segment in path {
+            let child = child_at(arena, node, segment)?;
+            (arena, node) = resolve_shared(arena, child);
+        }
+        Some(Value {
+            arena: Arc::clone(arena),
+            node,
+        })
+    }
+
     /// Looks up an array element, returning an owned handle.
     pub fn index(&self, index: usize) -> Option<Value> {
         let Node::Array(slab) = self.arena.node(self.node) else {
@@ -721,6 +748,17 @@ impl<'a> ValueRef<'a> {
             .map(|entry| self.deref_child(entry.child))
     }
 
+    /// Resolves a path of keys and indexes; `None` when any segment does not
+    /// resolve. See [`Value::get_path`] for the owned form.
+    pub fn get_path(&self, path: &[PathSegment<'_>]) -> Option<ValueRef<'a>> {
+        let mut cur = *self;
+        for segment in path {
+            let child = child_at(cur.arena, cur.node, segment)?;
+            cur = cur.deref_child(child);
+        }
+        Some(cur)
+    }
+
     /// Looks up an array element by index.
     pub fn index(&self, index: usize) -> Option<ValueRef<'a>> {
         let Node::Array(slab) = self.node() else {
@@ -784,6 +822,29 @@ impl<'a> ValueRef<'a> {
     /// Serializes the subtree to a shareable byte buffer.
     pub fn to_bytes(&self) -> Bytes {
         Bytes::from(self.to_vec())
+    }
+}
+
+/// Resolves one path segment against a node, returning the child slot so the
+/// caller decides between a borrowed and an owned continuation.
+fn child_at(arena: &Arena, node: NodeId, segment: &PathSegment<'_>) -> Option<Child> {
+    match *segment {
+        PathSegment::Key(key) => {
+            let Node::Object(slab) = arena.node(node) else {
+                return None;
+            };
+            arena
+                .entries(slab)
+                .iter()
+                .find(|entry| arena.key_matches_str(entry.key, key))
+                .map(|entry| entry.child)
+        }
+        PathSegment::Index(index) => {
+            let Node::Array(slab) = arena.node(node) else {
+                return None;
+            };
+            arena.children(slab).get(index).copied()
+        }
     }
 }
 
