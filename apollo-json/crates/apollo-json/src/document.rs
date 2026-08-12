@@ -548,6 +548,93 @@ impl PartialEq for ValueRef<'_> {
 
 impl Eq for ValueRef<'_> {}
 
+/// Comparisons against Rust scalars read through the lazy accessors
+/// (`as_bool`, `as_i64`, `as_u64`, `as_f64`), so a number equals an integer
+/// only when the accessor of that width reads it as one — `1e2` equals
+/// `100.0f64` but not `100i64` — and a value of any other JSON type compares
+/// unequal rather than erroring.
+macro_rules! scalar_partial_eq {
+    ($(($ty:ty, $accessor:ident)),* $(,)?) => {
+        $(
+            impl PartialEq<$ty> for ValueRef<'_> {
+                fn eq(&self, other: &$ty) -> bool {
+                    self.$accessor() == Some(*other)
+                }
+            }
+
+            impl PartialEq<ValueRef<'_>> for $ty {
+                fn eq(&self, other: &ValueRef<'_>) -> bool {
+                    other == self
+                }
+            }
+
+            impl PartialEq<$ty> for Value {
+                fn eq(&self, other: &$ty) -> bool {
+                    self.value() == *other
+                }
+            }
+
+            impl PartialEq<Value> for $ty {
+                fn eq(&self, other: &Value) -> bool {
+                    other == self
+                }
+            }
+        )*
+    };
+}
+
+scalar_partial_eq!((bool, as_bool), (i64, as_i64), (u64, as_u64), (f64, as_f64));
+
+/// String comparisons match [`ValueRef::as_str`]: only strings compare equal
+/// to a `str`, by their unescaped text.
+impl PartialEq<str> for ValueRef<'_> {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str().is_some_and(|s| s == other)
+    }
+}
+
+impl PartialEq<ValueRef<'_>> for str {
+    fn eq(&self, other: &ValueRef<'_>) -> bool {
+        other == self
+    }
+}
+
+impl PartialEq<&str> for ValueRef<'_> {
+    fn eq(&self, other: &&str) -> bool {
+        *self == **other
+    }
+}
+
+impl PartialEq<ValueRef<'_>> for &str {
+    fn eq(&self, other: &ValueRef<'_>) -> bool {
+        other == self
+    }
+}
+
+impl PartialEq<str> for Value {
+    fn eq(&self, other: &str) -> bool {
+        self.value() == *other
+    }
+}
+
+impl PartialEq<Value> for str {
+    fn eq(&self, other: &Value) -> bool {
+        other == self
+    }
+}
+
+impl PartialEq<&str> for Value {
+    fn eq(&self, other: &&str) -> bool {
+        self.value() == **other
+    }
+}
+
+impl PartialEq<Value> for &str {
+    fn eq(&self, other: &Value) -> bool {
+        other == self
+    }
+}
+
 impl std::hash::Hash for ValueRef<'_> {
     /// Consistent with [`PartialEq`]: objects hash their members with an
     /// order-independent fold so two objects differing only in key order

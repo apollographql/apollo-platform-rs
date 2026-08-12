@@ -98,6 +98,46 @@ fn get_path_resolves_keys_and_indexes() {
     assert!(handle.get_path(&["missing".into()]).is_none());
 }
 
+/// Scalar comparisons read through the lazy accessors: numbers compare at
+/// the width of the scalar (`as_i64`/`as_u64`/`as_f64`), strings by their
+/// unescaped text, and any type mismatch is `false`, never an error.
+#[test]
+fn values_compare_against_rust_scalars() {
+    let doc = parse(
+        r#"{"s":"passé","b":true,"i":-42,"u":18446744073709551615,"f":1.5e2,"z":-0}"#.as_bytes(),
+    );
+    let root = doc.root();
+    let field = |key: &str| root.get(key).unwrap();
+
+    assert_eq!(field("s"), "passé");
+    assert_eq!(field("s"), *"passé");
+    assert_eq!("passé", field("s"));
+    assert_ne!(field("s"), "other");
+    assert_eq!(field("b"), true);
+    assert_eq!(true, field("b"));
+    assert_eq!(field("i"), -42i64);
+    assert_eq!(-42i64, field("i"));
+    assert_eq!(field("u"), u64::MAX);
+    assert_ne!(field("u"), -1i64, "u64::MAX is out of i64 range");
+    assert_eq!(field("f"), 150.0f64);
+    assert_ne!(field("f"), 150i64, "an exponent literal is not an integer");
+    assert_eq!(field("z"), 0.0f64, "-0 reads as the float -0.0");
+    assert_ne!(field("f"), f64::NAN);
+    assert_ne!(field("b"), 1i64, "no cross-type coercion");
+    assert_ne!(field("i"), "-42");
+
+    // Owned handles compare identically, in both directions.
+    let handle = doc.root_handle();
+    let owned = |key: &str| handle.get(key).unwrap();
+    assert_eq!(owned("s"), "passé");
+    assert_eq!("passé", owned("s"));
+    assert_eq!(owned("i"), -42i64);
+    assert_eq!(u64::MAX, owned("u"));
+    assert_eq!(150.0f64, owned("f"));
+    assert_eq!(owned("b"), true);
+    assert_ne!(owned("i"), 0i64);
+}
+
 /// Membership tests answer `false` — never an error — off objects, and match
 /// keys by their unescaped text.
 #[test]
