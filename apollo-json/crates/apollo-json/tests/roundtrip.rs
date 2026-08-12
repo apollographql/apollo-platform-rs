@@ -179,6 +179,35 @@ fn object_iter_borrows_escape_free_keys() {
     assert_eq!(values[1].as_i64(), Some(2));
 }
 
+/// Lookups on a wide object (past the width where the parser's duplicate
+/// detection switches to a hashed index) agree with lookups on a narrow one:
+/// every key resolves to its value, escaped keys match by unescaped text,
+/// and misses stay misses.
+#[test]
+fn wide_object_lookups_resolve_every_key() {
+    let members: Vec<String> = (0..100).map(|i| format!(r#""key{i}":{i}"#)).collect();
+    let json = format!(r#"{{{},"esc\naped":-1,"key5":505}}"#, members.join(","));
+    let doc = parse(json.as_bytes());
+    let root = doc.root();
+
+    assert_eq!(root.len(), Some(101), "the duplicate collapsed");
+    for i in 0..100 {
+        let expected = if i == 5 { 505 } else { i };
+        assert_eq!(
+            root.get(&format!("key{i}")).and_then(|v| v.as_i64()),
+            Some(expected),
+        );
+    }
+    assert_eq!(root.get("esc\naped").and_then(|v| v.as_i64()), Some(-1));
+    assert!(root.get("key100").is_none());
+    assert!(root.get("key").is_none());
+    assert_eq!(doc.root_handle().get("key99").unwrap(), 99i64);
+    assert_eq!(
+        root.get_path(&["key7".into()]).and_then(|v| v.as_i64()),
+        Some(7)
+    );
+}
+
 #[test]
 fn compact_preserves_bytes() {
     let input: &[u8] = r#"{"n":1e2,"s":"passé","deep":{"list":[1,2,{"k":"v"}]}}"#.as_bytes();

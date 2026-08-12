@@ -157,6 +157,29 @@ fn remove_after_merge_leaves_the_source_untouched() {
     assert_eq!(text(&patch), before, "the merged-in source is untouched");
 }
 
+/// Editing a wide object — past the width where the parser's duplicate-key
+/// handling goes through a hashed index — keeps lookups correct through
+/// growth, removal, and resealing.
+#[test]
+fn wide_object_lookups_survive_mutation() {
+    let members: Vec<String> = (0..64).map(|i| format!(r#""key{i}":{i}"#)).collect();
+    let doc = parse(format!("{{{}}}", members.join(",")));
+
+    let mut builder = doc.edit();
+    builder.set("key3", 333i64).unwrap(); // replace: same member set
+    builder.set("added", 1000i64).unwrap(); // grow: opens the overlay
+    assert!(builder.remove("key10"));
+    let sealed = builder.seal();
+
+    let root = sealed.root();
+    assert_eq!(root.len(), Some(64));
+    assert_eq!(root.get("key3").and_then(|v| v.as_i64()), Some(333));
+    assert_eq!(root.get("added").and_then(|v| v.as_i64()), Some(1000));
+    assert!(root.get("key10").is_none(), "removed member stays gone");
+    assert_eq!(root.get("key63").and_then(|v| v.as_i64()), Some(63));
+    assert_eq!(root.get("key11").and_then(|v| v.as_i64()), Some(11));
+}
+
 /// Optional Rust data writes without unwrapping: `Some` converts as its
 /// content does and `None` writes `null`.
 #[test]
