@@ -22,6 +22,8 @@ use crate::error::JsonError;
 use crate::lex::Lexer;
 use crate::node::{Child, Entry, KeyRef, Node, NodeId, Span};
 use crate::options::ParseOptions;
+use bytes::Bytes;
+
 use crate::utf8::{Utf8Bytes, ValidatedUtf8};
 
 pub(crate) struct Parsed {
@@ -77,7 +79,7 @@ impl std::fmt::Debug for ParseBuffers {
     }
 }
 
-pub(crate) fn parse(input: Vec<u8>, options: &ParseOptions) -> Result<Parsed, JsonError> {
+pub(crate) fn parse(input: Bytes, options: &ParseOptions) -> Result<Parsed, JsonError> {
     parse_with(input, options, &mut ParseBuffers::new())
 }
 
@@ -144,7 +146,7 @@ pub(crate) fn parse_prefix(
 }
 
 pub(crate) fn parse_with(
-    input: Vec<u8>,
+    input: Bytes,
     options: &ParseOptions,
     buffers: &mut ParseBuffers,
 ) -> Result<Parsed, JsonError> {

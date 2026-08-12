@@ -39,10 +39,14 @@ impl Document {
 
     /// Parses a document with default [`ParseOptions`].
     ///
+    /// Takes anything convertible to [`Bytes`](bytes::Bytes): a `Vec<u8>` is
+    /// taken over in place, and a caller already holding `Bytes` — an HTTP
+    /// body, say — hands over a refcount rather than copying the input.
+    ///
     /// # Errors
     /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
     /// configured depth or arena-size limits.
-    pub fn parse(input: Vec<u8>) -> Result<Self, JsonError> {
+    pub fn parse(input: impl Into<bytes::Bytes>) -> Result<Self, JsonError> {
         Self::parse_with_options(input, &ParseOptions::default())
     }
 
@@ -51,8 +55,11 @@ impl Document {
     /// # Errors
     /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
     /// configured depth or arena-size limits.
-    pub fn parse_with_options(input: Vec<u8>, options: &ParseOptions) -> Result<Self, JsonError> {
-        let parsed = crate::parse::parse(input, options)?;
+    pub fn parse_with_options(
+        input: impl Into<bytes::Bytes>,
+        options: &ParseOptions,
+    ) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse(input.into(), options)?;
         Ok(Document::rooted(parsed.arena, parsed.root))
     }
 
@@ -63,11 +70,11 @@ impl Document {
     /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
     /// configured depth or arena-size limits.
     pub fn parse_with_buffers(
-        input: Vec<u8>,
+        input: impl Into<bytes::Bytes>,
         options: &ParseOptions,
         buffers: &mut crate::ParseBuffers,
     ) -> Result<Self, JsonError> {
-        let parsed = crate::parse::parse_with(input, options, buffers)?;
+        let parsed = crate::parse::parse_with(input.into(), options, buffers)?;
         Ok(Document::rooted(parsed.arena, parsed.root))
     }
 

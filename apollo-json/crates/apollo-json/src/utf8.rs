@@ -128,10 +128,12 @@ impl Utf8Bytes {
         Utf8Bytes(Bytes::new())
     }
 
-    /// Validates a whole parse input and takes ownership of it.
-    pub(crate) fn validate(input: Vec<u8>) -> Result<Self, JsonError> {
+    /// Validates a whole parse input and takes ownership of it. A caller
+    /// already holding [`Bytes`] — an HTTP body, say — hands over a refcount,
+    /// not a copy.
+    pub(crate) fn validate(input: Bytes) -> Result<Self, JsonError> {
         check(&input)?;
-        Ok(Utf8Bytes(Bytes::from(input)))
+        Ok(Utf8Bytes(input))
     }
 
     /// Copies already-validated text (a capture's consumed prefix).
