@@ -156,3 +156,131 @@ fn remove_after_merge_leaves_the_source_untouched() {
     assert_eq!(text(&merged), r#"{"data":{"a":1,"b":{"y":2}}}"#);
     assert_eq!(text(&patch), before, "the merged-in source is untouched");
 }
+
+/// A pending tree is written into one arena in a single pass: no intermediate
+/// document per level, and the nested structure comes out in insertion order.
+#[test]
+fn pending_trees_are_written_in_one_pass() {
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            "data",
+            NewValue::Object(vec![
+                (
+                    "users".to_owned(),
+                    NewValue::Array(vec![
+                        NewValue::Object(vec![
+                            ("name".to_owned(), NewValue::String("bob".to_owned())),
+                            ("tags".to_owned(), NewValue::Array(vec![])),
+                        ]),
+                        NewValue::Null,
+                    ]),
+                ),
+                ("count".to_owned(), NewValue::Int(2)),
+            ]),
+        )
+        .unwrap();
+    assert_eq!(
+        text(&builder.seal()),
+        r#"{"data":{"users":[{"name":"bob","tags":[]},null],"count":2}}"#
+    );
+}
+
+/// A pending object follows the parser's duplicate-key rule: first position,
+/// last value.
+#[test]
+fn pending_objects_keep_the_first_position_of_a_repeated_key() {
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            "x",
+            NewValue::Object(vec![
+                ("a".to_owned(), NewValue::Int(1)),
+                ("b".to_owned(), NewValue::Int(2)),
+                ("a".to_owned(), NewValue::Int(3)),
+            ]),
+        )
+        .unwrap();
+    assert_eq!(text(&builder.seal()), r#"{"x":{"a":3,"b":2}}"#);
+    // Same rule as parsing the equivalent input.
+    assert_eq!(text(&parse(r#"{"a":1,"b":2,"a":3}"#)), r#"{"a":3,"b":2}"#);
+}
+
+/// An adopted handle nested inside a pending tree is still adopted by
+/// reference, so a pending tree can splice existing subtrees into new
+/// structure without copying them.
+#[test]
+fn pending_trees_adopt_nested_handles() {
+    let source = parse(r#"{"kept":{"deep":[1,2,3]}}"#).root_handle();
+    let kept = source.get("kept").unwrap();
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set(
+            "wrapped",
+            NewValue::Array(vec![NewValue::Object(vec![(
+                "inner".to_owned(),
+                NewValue::Node(kept),
+            )])]),
+        )
+        .unwrap();
+    assert_eq!(
+        text(&builder.seal()),
+        r#"{"wrapped":[{"inner":{"deep":[1,2,3]}}]}"#
+    );
+}
+
+/// Writing a non-finite float nested inside a pending tree is rejected like
+/// any other write, rather than silently landing as something else.
+#[test]
+fn non_finite_floats_nested_in_a_pending_tree_are_rejected() {
+    let mut builder = DocumentBuilder::new();
+    assert!(matches!(
+        builder.set(
+            "x",
+            NewValue::Object(vec![(
+                "deep".to_owned(),
+                NewValue::Array(vec![NewValue::Float(f64::NAN)]),
+            )]),
+        ),
+        Err(JsonError::NonFiniteNumber)
+    ));
+}
+
+/// The plain-data constructors coerce non-finite floats to `null` at every
+/// depth, not only at the root of what they were handed.
+#[test]
+fn constructors_coerce_non_finite_floats_at_any_depth() {
+    use apollo_json::Value;
+
+    assert_eq!(Value::array([f64::NAN]).to_string(), "[null]");
+    assert_eq!(
+        Value::object([(
+            "deep",
+            NewValue::Array(vec![NewValue::Float(f64::INFINITY), NewValue::Float(1.5)]),
+        )])
+        .to_string(),
+        r#"{"deep":[null,1.5]}"#
+    );
+}
+
+/// A pending tree deep enough to matter is written without recursing, so the
+/// arena write is bounded by the heap rather than the thread stack.
+#[test]
+fn deep_pending_trees_do_not_recurse_into_the_stack() {
+    const DEPTH: usize = 50_000;
+    let mut pending = NewValue::Int(1);
+    for _ in 0..DEPTH {
+        pending = NewValue::Array(vec![pending]);
+    }
+    let mut builder = DocumentBuilder::new();
+    builder.set("deep", pending).unwrap();
+    let doc = builder.seal();
+    // Serializing is a separate concern from writing; just confirm the write
+    // completed and the shape survived at full depth.
+    let mut cursor = doc.root_handle().get("deep").unwrap();
+    for _ in 0..DEPTH {
+        cursor = cursor.index(0).expect("every level is a one-element array");
+    }
+    assert_eq!(cursor.as_i64(), Some(1));
+}

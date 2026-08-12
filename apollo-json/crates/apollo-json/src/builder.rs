@@ -36,6 +36,36 @@ pub enum PathSegment<'a> {
 /// Everything the mutation methods accept converts into this type, so plain
 /// strings, numbers, booleans, `()` (null), and [`Value`]s can be
 /// passed directly.
+///
+/// [`NewValue::Array`] and [`NewValue::Object`] describe a *pending* tree:
+/// structure that does not exist in any arena yet. A caller that assembles a
+/// tree top-down — response formatting, say — can hand the whole thing to one
+/// builder in a single pass, rather than sealing a document per level and
+/// adopting it into its parent. One arena, one set of keys, no intermediate
+/// documents.
+///
+/// A pending tree is nested Rust data, so its depth is bounded by the caller,
+/// not by [`ParseOptions`](crate::ParseOptions). Writing one into an arena
+/// does not recurse, but dropping one does, via the compiler's `Drop` glue —
+/// so build pending trees from data whose depth you already bound.
+///
+/// ```
+/// use apollo_json::{DocumentBuilder, NewValue};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.set(
+///     "people",
+///     NewValue::Array(vec![NewValue::Object(vec![
+///         ("name".into(), "bob".into()),
+///         ("age".into(), 19i64.into()),
+///     ])]),
+/// )?;
+/// assert_eq!(
+///     builder.seal().to_string(),
+///     r#"{"people":[{"name":"bob","age":19}]}"#
+/// );
+/// # Ok::<(), apollo_json::JsonError>(())
+/// ```
 #[non_exhaustive]
 pub enum NewValue {
     Null,
@@ -47,6 +77,12 @@ pub enum NewValue {
     /// A subtree from another document, adopted by reference — the other
     /// document's arena stays alive, nothing is copied.
     Node(Value),
+    /// A pending array, built into the arena along with its elements.
+    Array(Vec<NewValue>),
+    /// A pending object, built into the arena along with its members. A
+    /// repeated key keeps its first position and its last value, matching what
+    /// parsing `{"a":1,"a":2}` produces.
+    Object(Vec<(String, NewValue)>),
 }
 
 impl From<&str> for NewValue {
@@ -100,6 +136,8 @@ impl std::fmt::Debug for NewValue {
             NewValue::Float(x) => f.debug_tuple("Float").field(x).finish(),
             NewValue::String(s) => f.debug_tuple("String").field(s).finish(),
             NewValue::Node(handle) => f.debug_tuple("Node").field(handle).finish(),
+            NewValue::Array(items) => f.debug_tuple("Array").field(items).finish(),
+            NewValue::Object(members) => f.debug_tuple("Object").field(members).finish(),
         }
     }
 }
@@ -113,6 +151,49 @@ impl<'a> From<&'a str> for PathSegment<'a> {
 impl From<usize> for PathSegment<'_> {
     fn from(index: usize) -> Self {
         PathSegment::Index(index)
+    }
+}
+
+/// What writing a non-finite float does. JSON has no way to spell one, so it
+/// is either rejected or coerced, and which one is right depends on whether the
+/// caller handed over plain Rust data or asked for a specific write.
+#[derive(Clone, Copy)]
+enum NonFinite {
+    /// Coerce to `null`, for constructors taking plain Rust data.
+    AsNull,
+    /// Report [`JsonError::NonFiniteNumber`], for explicit mutations.
+    Reject,
+}
+
+/// One open container while a pending [`NewValue`] tree is written into an
+/// arena. Holding these on the heap is what keeps
+/// [`DocumentBuilder::new_child`] from recursing.
+enum Frame {
+    Array {
+        items: std::vec::IntoIter<NewValue>,
+        children: Vec<Child>,
+    },
+    Object {
+        members: std::vec::IntoIter<(String, NewValue)>,
+        entries: Vec<Entry>,
+        /// The key of the member currently being written, taken when its value
+        /// finishes.
+        key: Option<String>,
+    },
+}
+
+impl Frame {
+    /// The next member to descend into, or `None` when the container is
+    /// complete.
+    fn next_value(&mut self) -> Option<NewValue> {
+        match self {
+            Frame::Array { items, .. } => items.next(),
+            Frame::Object { members, key, .. } => {
+                let (next_key, value) = members.next()?;
+                *key = Some(next_key);
+                Some(value)
+            }
+        }
     }
 }
 
@@ -158,6 +239,10 @@ pub struct DocumentBuilder {
     /// Overlays for containers opened for growth, flattened at seal.
     array_overlays: Vec<(NodeId, Vec<Child>)>,
     object_overlays: Vec<(NodeId, Vec<Entry>)>,
+    /// What a non-finite float written through this builder becomes. Set once
+    /// at construction rather than passed per write, so a cursor handed out by
+    /// the builder inherits it.
+    non_finite: NonFinite,
 }
 
 impl DocumentBuilder {
@@ -191,6 +276,7 @@ impl DocumentBuilder {
             root: Child::local(root),
             array_overlays: Vec::new(),
             object_overlays: Vec::new(),
+            non_finite: NonFinite::Reject,
         }
     }
 
@@ -204,7 +290,21 @@ impl DocumentBuilder {
             root: Child::local(root),
             array_overlays: Vec::new(),
             object_overlays: Vec::new(),
+            non_finite: NonFinite::Reject,
         }
+    }
+
+    /// Turns this builder into one that coerces non-finite floats to `null`
+    /// instead of reporting [`JsonError::NonFiniteNumber`], at any depth of a
+    /// pending tree.
+    ///
+    /// This is for the constructors that take plain Rust data
+    /// ([`Value::array`], [`Value::object`]): they promise not to hand a
+    /// `NonFiniteNumber` error back to a caller who never asked about JSON's
+    /// number range. Explicit mutations keep reporting it.
+    pub(crate) fn coercing_non_finite(mut self) -> Self {
+        self.non_finite = NonFinite::AsNull;
+        self
     }
 
     /// Opens a document for mutation.
@@ -221,6 +321,7 @@ impl DocumentBuilder {
                 root: Child::local(root),
                 array_overlays: Vec::new(),
                 object_overlays: Vec::new(),
+                non_finite: NonFinite::Reject,
             },
             Err(shared) => {
                 let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
@@ -230,6 +331,7 @@ impl DocumentBuilder {
                     root,
                     array_overlays: Vec::new(),
                     object_overlays: Vec::new(),
+                    non_finite: NonFinite::Reject,
                 }
             }
         }
@@ -352,7 +454,7 @@ impl DocumentBuilder {
         value: impl Into<NewValue>,
     ) -> Result<(), JsonError> {
         let Some((last, parents)) = path.split_last() else {
-            self.root = self.new_child(value.into())?;
+            self.root = self.new_child(value.into(), self.non_finite)?;
             return Ok(());
         };
         let mut cur = self.localize_root();
@@ -377,7 +479,7 @@ impl DocumentBuilder {
         segment: &PathSegment<'_>,
         value: NewValue,
     ) -> Result<(), JsonError> {
-        let child = self.new_child(value)?;
+        let child = self.new_child(value, self.non_finite)?;
         match *segment {
             PathSegment::Key(key) => match self.find_member(at, key) {
                 Some(j) => self.set_object_child(at, j, child),
@@ -480,7 +582,7 @@ impl DocumentBuilder {
         if shape_of(self.arena.node(at)) != Shape::Array {
             return Err(JsonError::PathNotFound { segment: 0 });
         }
-        let child = self.new_child(value)?;
+        let child = self.new_child(value, self.non_finite)?;
         let overlay = self.open_array(at);
         self.array_overlays[overlay].1.push(child);
         Ok(())
@@ -796,7 +898,75 @@ impl DocumentBuilder {
         }
     }
 
-    fn new_child(&mut self, value: NewValue) -> Result<Child, JsonError> {
+    /// Writes a [`NewValue`] into this builder's arena and returns the child
+    /// slot referring to it.
+    ///
+    /// A pending container ([`NewValue::Array`] / [`NewValue::Object`]) is
+    /// written with an explicit frame stack rather than by recursing, so a deep
+    /// pending tree cannot overflow the thread stack here — the same guarantee
+    /// the parser gives. Elements are written depth-first so that a container's
+    /// slab is allocated once, after all of its children exist.
+    ///
+    /// `non_finite` decides what a non-finite float becomes; it applies at
+    /// every depth, so the constructors in [`crate::construct`] keep promising
+    /// `null` for a whole pending tree and not merely its root.
+    fn new_child(&mut self, value: NewValue, non_finite: NonFinite) -> Result<Child, JsonError> {
+        let mut stack: Vec<Frame> = Vec::new();
+        // The value to write next, or `None` once it has become a `child` and
+        // the innermost frame should advance.
+        let mut next = Some(value);
+        loop {
+            // Descend: a container opens a frame, a leaf becomes a child
+            // directly.
+            let mut child = match next.take() {
+                Some(NewValue::Array(items)) => {
+                    stack.push(Frame::Array {
+                        items: items.into_iter(),
+                        children: Vec::new(),
+                    });
+                    continue;
+                }
+                Some(NewValue::Object(members)) => {
+                    stack.push(Frame::Object {
+                        members: members.into_iter(),
+                        entries: Vec::new(),
+                        key: None,
+                    });
+                    continue;
+                }
+                Some(leaf) => Some(self.leaf_child(leaf, non_finite)?),
+                None => None,
+            };
+            // Ascend: hand the finished child to its parent frame, then close
+            // any frame that has no members left, repeating while closing a
+            // frame finishes a child for the frame above it.
+            loop {
+                let Some(frame) = stack.last_mut() else {
+                    // No parent frame: this child is the whole value.
+                    return Ok(child.expect("the outermost value produced a child"));
+                };
+                if let Some(child) = child.take() {
+                    Self::accept_child(&mut self.arena, frame, child);
+                }
+                match frame.next_value() {
+                    // Another member to descend into.
+                    Some(value) => {
+                        next = Some(value);
+                        break;
+                    }
+                    // Frame complete: allocate its slab and let the loop hand
+                    // the resulting child to the frame above.
+                    None => {
+                        let closed = stack.pop().expect("the frame was just borrowed");
+                        child = Some(self.close_frame(closed));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes a non-container [`NewValue`] into the arena.
+    fn leaf_child(&mut self, value: NewValue, non_finite: NonFinite) -> Result<Child, JsonError> {
         Ok(match value {
             NewValue::Null => Child::local(self.arena.push_node(Node::Null)),
             NewValue::Bool(b) => Child::local(self.arena.push_node(Node::Bool(b))),
@@ -804,17 +974,59 @@ impl DocumentBuilder {
                 let text = self.arena.alloc_text(&i.to_string());
                 Child::local(self.arena.push_node(Node::OwnedNumber(text)))
             }
-            NewValue::Float(f) => {
-                let number = serde_json::Number::from_f64(f).ok_or(JsonError::NonFiniteNumber)?;
-                let text = self.arena.alloc_text(&number.to_string());
-                Child::local(self.arena.push_node(Node::OwnedNumber(text)))
-            }
+            NewValue::Float(f) => match serde_json::Number::from_f64(f) {
+                Some(number) => {
+                    let text = self.arena.alloc_text(&number.to_string());
+                    Child::local(self.arena.push_node(Node::OwnedNumber(text)))
+                }
+                None => match non_finite {
+                    NonFinite::AsNull => Child::local(self.arena.push_node(Node::Null)),
+                    NonFinite::Reject => return Err(JsonError::NonFiniteNumber),
+                },
+            },
             NewValue::String(s) => {
                 let text = self.arena.alloc_text(&s);
                 Child::local(self.arena.push_node(Node::OwnedString(text)))
             }
             NewValue::Node(handle) => self.arena.push_foreign(handle.arena, handle.node),
+            NewValue::Array(_) | NewValue::Object(_) => {
+                unreachable!("containers are written through frames, not as leaves")
+            }
         })
+    }
+
+    /// Records a finished child in its parent frame, interning the object key
+    /// held by the frame. A repeated key keeps its first position and takes the
+    /// later value, matching the parser.
+    fn accept_child(arena: &mut Arena, frame: &mut Frame, child: Child) {
+        match frame {
+            Frame::Array { children, .. } => children.push(child),
+            Frame::Object { entries, key, .. } => {
+                let key = key
+                    .take()
+                    .expect("an object frame takes its key before the member's value");
+                match entries
+                    .iter()
+                    .position(|entry| arena.key_matches_str(entry.key, &key))
+                {
+                    Some(existing) => entries[existing].child = child,
+                    None => {
+                        let key = KeyRef::Owned(arena.alloc_text(&key));
+                        entries.push(Entry { key, child });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Packs a finished frame's children into a slab and pushes its container
+    /// node.
+    fn close_frame(&mut self, frame: Frame) -> Child {
+        let node = match frame {
+            Frame::Array { children, .. } => Node::Array(self.arena.alloc_children(&children)),
+            Frame::Object { entries, .. } => Node::Object(self.arena.alloc_entries(&entries)),
+        };
+        Child::local(self.arena.push_node(node))
     }
 
     fn find_member(&self, obj: NodeId, key: &str) -> Option<usize> {

@@ -29,11 +29,11 @@ impl Value {
         I: IntoIterator,
         I::Item: Into<NewValue>,
     {
-        let mut builder = DocumentBuilder::new_array();
+        let mut builder = DocumentBuilder::new_array().coercing_non_finite();
         for item in items {
-            builder
-                .push(json_scalar(item.into()))
-                .expect("an array root accepts elements, and no float reaches it non-finite");
+            builder.push(item).expect(
+                "an array root accepts elements, and the builder coerces non-finite floats",
+            );
         }
         builder.seal().root_handle()
     }
@@ -59,11 +59,11 @@ impl Value {
         K: AsRef<str>,
         V: Into<NewValue>,
     {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = DocumentBuilder::new().coercing_non_finite();
         for (key, value) in entries {
-            builder
-                .set(key.as_ref(), json_scalar(value.into()))
-                .expect("an object root accepts any key, and no float reaches it non-finite");
+            builder.set(key.as_ref(), value).expect(
+                "an object root accepts any key, and the builder coerces non-finite floats",
+            );
         }
         builder.seal().root_handle()
     }
@@ -166,16 +166,6 @@ impl From<usize> for Value {
 impl From<usize> for crate::NewValue {
     fn from(value: usize) -> crate::NewValue {
         crate::NewValue::from(value as u64)
-    }
-}
-
-/// Replaces a non-finite float with `null`, so the constructors above never
-/// have to report [`crate::JsonError::NonFiniteNumber`] back to a caller
-/// handing them plain Rust data.
-fn json_scalar(value: NewValue) -> NewValue {
-    match value {
-        NewValue::Float(float) if !float.is_finite() => NewValue::Null,
-        other => other,
     }
 }
 

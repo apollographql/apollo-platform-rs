@@ -352,6 +352,45 @@ survives as a span into its source input). The fold runs with an explicit
 stack; descending localizes the target spine exactly like any other
 mutation.
 
+### Pending trees: `NewValue::Array` and `NewValue::Object`
+
+The mutation API writes into structure that already exists, which suits a
+caller editing a document but not one *assembling* a tree top-down. Response
+formatting is the latter: it walks a selection set, and at each level it knows
+its members only after it has formatted them. With scalars-and-handles as the
+only things writable, each level had to seal a document of its own and let its
+parent adopt the result — so a response with *C* containers cost *C* arenas,
+*C* `Arc`s, *C* slab allocations and *C* separate drops, where one of each
+would do. Profiling the router's formatter put roughly half its CPU in
+allocate/seal/drop rather than in JSON work.
+
+`NewValue::Array(Vec<NewValue>)` and `NewValue::Object(Vec<(String,
+NewValue)>)` name that missing thing: a *pending* tree, structure that exists
+as Rust data and belongs to no arena yet. A caller assembles one with plain
+`Vec` pushes — no arena involved, so no allocation is wasted on a subtree that
+later gets discarded, which is what nullability propagation does constantly —
+and hands the whole tree to one builder in a single pass. One arena, keys
+written once, no intermediate documents.
+
+Handles nest freely inside a pending tree: `NewValue::Node` is still adopted by
+reference at whatever depth it appears, so new structure can splice existing
+subtrees in without copying them.
+
+Writing a pending tree does **not** recurse. `new_child` keeps its open
+containers in an explicit `Vec<Frame>` and closes each one — allocating its
+slab — only when its last member is written, matching the parser's guarantee
+that nesting depth is bounded by data structures rather than by the thread
+stack. Dropping a pending tree *does* recurse, through the compiler's `Drop`
+glue, which no code in this crate can change; the type's documentation says so.
+
+One consequence worth naming: a non-finite float can now appear at any depth of
+a value handed to a single `set`. `Value::array`/`Value::object` promise to
+coerce those to `null` rather than report `NonFiniteNumber` to a caller passing
+plain Rust data, and that promise used to be kept by checking the one scalar
+being written. It is now a `DocumentBuilder` mode (`coercing_non_finite`) that
+applies at every depth, rather than a check at a single call site — a
+per-builder setting so that cursors handed out by the builder inherit it.
+
 ### Reading a document under construction
 
 Overlays live in the builder, not the arena, so a reader that borrows only
