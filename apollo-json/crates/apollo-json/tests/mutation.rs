@@ -157,6 +157,26 @@ fn remove_after_merge_leaves_the_source_untouched() {
     assert_eq!(text(&patch), before, "the merged-in source is untouched");
 }
 
+/// Optional Rust data writes without unwrapping: `Some` converts as its
+/// content does and `None` writes `null`.
+#[test]
+fn options_write_their_content_or_null() {
+    let mut builder = DocumentBuilder::new();
+    builder.set("some", Some(7i64)).unwrap();
+    builder.set("none", None::<i64>).unwrap();
+    builder.set("text", Some("kept")).unwrap();
+    builder
+        .set(
+            "nested",
+            NewValue::Array(vec![Some("x").into(), None::<&str>.into()]),
+        )
+        .unwrap();
+    assert_eq!(
+        text(&builder.seal()),
+        r#"{"some":7,"none":null,"text":"kept","nested":["x",null]}"#
+    );
+}
+
 /// A pending tree is written into one arena in a single pass: no intermediate
 /// document per level, and the nested structure comes out in insertion order.
 #[test]

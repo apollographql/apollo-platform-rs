@@ -134,6 +134,17 @@ impl From<Value> for NewValue<'_> {
     }
 }
 
+impl<'a, T: Into<NewValue<'a>>> From<Option<T>> for NewValue<'a> {
+    /// `None` writes as `null`, so an optional field goes straight into
+    /// `builder.set(key, value)` without unwrapping.
+    fn from(value: Option<T>) -> Self {
+        match value {
+            Some(value) => value.into(),
+            None => NewValue::Null,
+        }
+    }
+}
+
 impl std::fmt::Debug for NewValue<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
