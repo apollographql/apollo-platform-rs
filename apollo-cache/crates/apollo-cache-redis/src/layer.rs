@@ -8,8 +8,6 @@ use apollo_opentelemetry::metrics::HistogramExt as _;
 use apollo_opentelemetry::{default_instrumentation_scope, span, span_attr};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Histogram;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tower::{Layer, Service};
 
 use crate::Cache;
@@ -20,26 +18,29 @@ const LOOKUP_DURATION: &str = "apollo.platform.cache.lookup.duration";
 
 /// Tower [`Layer`] that wraps a service with a Redis-backed cache.
 ///
-/// Requests are converted to cache keys by `key_fn`. Cache hits are deserialized and
-/// returned without calling the inner service. Misses (or backend errors) fall through
-/// to the inner service and its response is written back into the cache.
+/// Requests are converted to cache keys by `key_fn`. Cache hits are decoded and returned
+/// without calling the inner service. Misses (or backend errors) fall through to the inner
+/// service and its response is encoded and written back into the cache.
 ///
 /// Every lookup emits an `apollo.platform.cache.lookup` span and records to the
 /// `apollo.platform.cache.lookup.duration` histogram, both tagged with `cache.type=redis`,
 /// `cache.name`, and `cache.status=hit|miss`.
-pub struct RedisCacheLayer<C, F, Req, Res> {
+pub struct RedisCacheLayer<C, K, E, D, Req, Res> {
     cache: Arc<C>,
     name: Arc<str>,
-    key_fn: F,
+    key_fn: K,
+    encode_fn: E,
+    decode_fn: D,
     duration: Histogram<f64>,
     _phantom: PhantomData<fn(Req) -> Res>,
 }
 
-impl<C, F, Req, Res> RedisCacheLayer<C, F, Req, Res> {
-    /// Creates a new `RedisCacheLayer` with the given cache backend, key extractor, and name.
+impl<C, K, E, D, Req, Res> RedisCacheLayer<C, K, E, D, Req, Res> {
+    /// Creates a new `RedisCacheLayer` with the given cache backend, key extractor,
+    /// value encoder, value decoder, and name.
     ///
     /// `name` is reported as the `cache.name` attribute on all telemetry emitted by this layer.
-    pub fn new(cache: C, key_fn: F, name: impl Into<String>) -> Self {
+    pub fn new(cache: C, key_fn: K, encode_fn: E, decode_fn: D, name: impl Into<String>) -> Self {
         let duration =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
                 .f64_histogram(LOOKUP_DURATION)
@@ -49,41 +50,55 @@ impl<C, F, Req, Res> RedisCacheLayer<C, F, Req, Res> {
             cache: Arc::new(cache),
             name: Arc::from(name.into().as_str()),
             key_fn,
+            encode_fn,
+            decode_fn,
             duration,
             _phantom: PhantomData,
         }
     }
 }
 
-impl<C, F, Req, Res> Clone for RedisCacheLayer<C, F, Req, Res>
+impl<C, K, E, D, Req, Res> Clone for RedisCacheLayer<C, K, E, D, Req, Res>
 where
-    F: Clone,
+    K: Clone,
+    E: Clone,
+    D: Clone,
 {
     fn clone(&self) -> Self {
         Self {
             cache: Arc::clone(&self.cache),
             name: Arc::clone(&self.name),
             key_fn: self.key_fn.clone(),
+            encode_fn: self.encode_fn.clone(),
+            decode_fn: self.decode_fn.clone(),
             duration: self.duration.clone(),
             _phantom: PhantomData,
         }
     }
 }
 
-impl<S, C, F, Req, Res> Layer<S> for RedisCacheLayer<C, F, Req, Res>
+impl<S, C, K, E, D, Req, Res> Layer<S> for RedisCacheLayer<C, K, E, D, Req, Res>
 where
     C: Cache,
-    F: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    K: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    E: Fn(&Res) -> Vec<u8> + Clone + Send + Sync + 'static,
+    D: Fn(&[u8]) -> Result<Res, Box<dyn std::error::Error + Send + Sync>>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
     Req: Send + 'static,
-    Res: Serialize + DeserializeOwned + Send + 'static,
+    Res: Send + 'static,
 {
-    type Service = RedisCacheService<C, F, S, Req, Res>;
+    type Service = RedisCacheService<C, K, E, D, S, Req, Res>;
 
     fn layer(&self, inner: S) -> Self::Service {
         RedisCacheService {
             cache: Arc::clone(&self.cache),
             name: Arc::clone(&self.name),
             key_fn: self.key_fn.clone(),
+            encode_fn: self.encode_fn.clone(),
+            decode_fn: self.decode_fn.clone(),
             duration: self.duration.clone(),
             inner,
             _phantom: PhantomData,
@@ -92,18 +107,22 @@ where
 }
 
 /// Tower [`Service`] produced by [`RedisCacheLayer`].
-pub struct RedisCacheService<C, F, S, Req, Res> {
+pub struct RedisCacheService<C, K, E, D, S, Req, Res> {
     cache: Arc<C>,
     name: Arc<str>,
-    key_fn: F,
+    key_fn: K,
+    encode_fn: E,
+    decode_fn: D,
     duration: Histogram<f64>,
     inner: S,
     _phantom: PhantomData<fn(Req) -> Res>,
 }
 
-impl<C, F, S, Req, Res> Clone for RedisCacheService<C, F, S, Req, Res>
+impl<C, K, E, D, S, Req, Res> Clone for RedisCacheService<C, K, E, D, S, Req, Res>
 where
-    F: Clone,
+    K: Clone,
+    E: Clone,
+    D: Clone,
     S: Clone,
 {
     fn clone(&self) -> Self {
@@ -111,6 +130,8 @@ where
             cache: Arc::clone(&self.cache),
             name: Arc::clone(&self.name),
             key_fn: self.key_fn.clone(),
+            encode_fn: self.encode_fn.clone(),
+            decode_fn: self.decode_fn.clone(),
             duration: self.duration.clone(),
             inner: self.inner.clone(),
             _phantom: PhantomData,
@@ -118,15 +139,21 @@ where
     }
 }
 
-impl<C, F, S, Req, Res> Service<Req> for RedisCacheService<C, F, S, Req, Res>
+impl<C, K, E, D, S, Req, Res> Service<Req> for RedisCacheService<C, K, E, D, S, Req, Res>
 where
     C: Cache,
-    F: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    K: Fn(&Req) -> Vec<u8> + Clone + Send + Sync + 'static,
+    E: Fn(&Res) -> Vec<u8> + Clone + Send + Sync + 'static,
+    D: Fn(&[u8]) -> Result<Res, Box<dyn std::error::Error + Send + Sync>>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
     S: Service<Req, Response = Res> + Clone + Send + 'static,
     S::Future: Send + 'static,
     S::Error: Send + 'static,
     Req: Send + 'static,
-    Res: Serialize + DeserializeOwned + Send + 'static,
+    Res: Send + 'static,
 {
     type Response = Res;
     type Error = S::Error;
@@ -141,6 +168,8 @@ where
         let cache = Arc::clone(&self.cache);
         let name = Arc::clone(&self.name);
         let duration = self.duration.clone();
+        let encode_fn = self.encode_fn.clone();
+        let decode_fn = self.decode_fn.clone();
         // Take the poll-ready'd inner service for this call, leaving a fresh clone in its
         // place for the next poll_ready/call cycle.
         let clone = self.inner.clone();
@@ -157,9 +186,9 @@ where
                         KeyValue::new("cache.type", CACHE_TYPE),
                         KeyValue::new("cache.name", name.to_string()),
                     ]);
-                    // Backend errors and deserialization errors both fall through to the inner service.
+                    // Backend errors and decode errors both fall through to the inner service.
                     if let Ok(Some(bytes)) = cache.get(&key).await
-                        && let Ok(value) = serde_json::from_slice::<Res>(&bytes)
+                        && let Ok(value) = decode_fn(&bytes)
                     {
                         span_attr!("cache.status" = "hit");
                         timer.set(KeyValue::new("cache.status", "hit"));
@@ -178,10 +207,9 @@ where
             }
 
             let response = inner.call(req).await?;
-            if let Ok(bytes) = serde_json::to_vec(&response) {
-                // Ignore write errors — the response is still returned to the caller.
-                let _ = cache.set(&key, bytes).await;
-            }
+            let bytes = encode_fn(&response);
+            // Ignore write errors — the response is still returned to the caller.
+            let _ = cache.set(&key, bytes).await;
             Ok(response)
         })
     }
@@ -198,6 +226,7 @@ mod tests {
     use super::*;
     use crate::Error;
     use crate::key_extractors::serialize_sha3;
+    use crate::value_encoders::{json_decode, json_encode};
 
     /// HashMap-backed [`Cache`] for testing.
     struct FakeCache {
@@ -209,6 +238,12 @@ mod tests {
             Self {
                 store: Mutex::new(HashMap::new()),
             }
+        }
+
+        fn with_entry(key: Vec<u8>, value: Vec<u8>) -> Self {
+            let cache = Self::new();
+            cache.store.lock().unwrap().insert(key, value);
+            cache
         }
     }
 
@@ -279,6 +314,8 @@ mod tests {
             .layer(RedisCacheLayer::new(
                 FakeCache::new(),
                 serialize_sha3,
+                json_encode,
+                json_decode,
                 "test",
             ))
             .service(inner.clone());
@@ -304,6 +341,8 @@ mod tests {
             .layer(RedisCacheLayer::new(
                 FakeCache::new(),
                 serialize_sha3,
+                json_encode,
+                json_decode,
                 "test",
             ))
             .service(inner.clone());
@@ -332,6 +371,8 @@ mod tests {
             .layer(RedisCacheLayer::new(
                 FakeCache::new(),
                 serialize_sha3,
+                json_encode,
+                json_decode,
                 "test",
             ))
             .service(inner.clone());
@@ -350,7 +391,13 @@ mod tests {
     async fn cache_backend_error_treated_as_miss() {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
-            .layer(RedisCacheLayer::new(FailingCache, serialize_sha3, "test"))
+            .layer(RedisCacheLayer::new(
+                FailingCache,
+                serialize_sha3,
+                json_encode,
+                json_decode,
+                "test",
+            ))
             .service(inner.clone());
 
         // Both calls hit the inner service because the cache always errors, but the
@@ -367,6 +414,89 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn key_extractor_bounds_not_imposed_by_layer() {
+        // A request type with no Serialize impl — bounds come from the extractor, not the layer.
+        struct RawRequest {
+            id: u32,
+            // Intentionally excluded from the key to show the extractor controls cache identity.
+            _extra: String,
+        }
+
+        let inner = CountingService::new();
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(
+                FakeCache::new(),
+                // Custom extractor: only the id is part of the key.
+                |req: &RawRequest| req.id.to_le_bytes().to_vec(),
+                json_encode::<String>,
+                json_decode::<String>,
+                "test",
+            ))
+            .service(tower::service_fn({
+                let calls = inner.calls.clone();
+                move |req: RawRequest| {
+                    *calls.lock().unwrap() += 1;
+                    std::future::ready(Ok::<String, Infallible>(req.id.to_string()))
+                }
+            }));
+
+        // First call: miss.
+        let r1 = svc
+            .ready()
+            .await
+            .unwrap()
+            .call(RawRequest {
+                id: 7,
+                _extra: "a".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(r1, "7");
+        assert_eq!(inner.call_count(), 1);
+
+        // Second call: same id, different extra — hits because only id is keyed.
+        let r2 = svc
+            .ready()
+            .await
+            .unwrap()
+            .call(RawRequest {
+                id: 7,
+                _extra: "b".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(r2, "7");
+        assert_eq!(inner.call_count(), 1, "cache hit — inner not called again");
+    }
+
+    #[tokio::test]
+    async fn decode_failure_falls_through_to_inner_service() {
+        // Pre-seed the cache with bytes that cannot be decoded as String.
+        let key = serialize_sha3(&1u32);
+        let cache = FakeCache::with_entry(key, b"not valid json".to_vec());
+
+        let inner = CountingService::new();
+        let mut svc = ServiceBuilder::new()
+            .layer(RedisCacheLayer::new(
+                cache,
+                serialize_sha3,
+                json_encode,
+                json_decode,
+                "test",
+            ))
+            .service(inner.clone());
+
+        // The bad bytes cause a decode error, which is treated as a miss.
+        let response = svc.ready().await.unwrap().call(1u32).await.unwrap();
+        assert_eq!(response, "1");
+        assert_eq!(
+            inner.call_count(),
+            1,
+            "decode failure must fall through to inner service"
+        );
+    }
+
+    #[tokio::test]
     async fn lookup_records_miss_then_hit_telemetry() {
         use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
 
@@ -376,6 +506,8 @@ mod tests {
             .layer(RedisCacheLayer::new(
                 FakeCache::new(),
                 serialize_sha3,
+                json_encode,
+                json_decode,
                 "my_cache",
             ))
             .service(CountingService::new());
