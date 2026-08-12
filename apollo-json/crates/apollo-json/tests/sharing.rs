@@ -273,3 +273,32 @@ fn distinct_nestings_of_the_same_leaves_hash_differently() {
         );
     }
 }
+
+/// Opening a subtree for mutation must not copy it: the builder adopts the
+/// source arena and path-copies only what it writes, so untouched siblings
+/// stay shared with the original document.
+#[test]
+fn into_document_shares_the_arena_and_edits_without_copying() {
+    let source = Document::parse(
+        br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec(),
+    )
+    .unwrap();
+    let subtree = source.root_handle().get("edit").unwrap();
+
+    let mut builder = subtree.into_document().edit();
+    builder.set("n", 2_i64).unwrap();
+    let edited = builder.seal();
+
+    assert_eq!(edited.to_vec(), br#"{"n":2}"#);
+    // The source is untouched: mutation isolation holds across the adoption.
+    assert_eq!(
+        source.to_vec(),
+        br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#
+    );
+    // Sharing the arena means the view is not self-contained until compacted.
+    assert!(!subtree_document_is_self_contained(&source));
+}
+
+fn subtree_document_is_self_contained(source: &Document) -> bool {
+    source.root_handle().get("edit").unwrap().into_document().is_self_contained()
+}

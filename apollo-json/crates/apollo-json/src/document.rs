@@ -425,6 +425,23 @@ impl Value {
         Chunks::new(self.arena, self.node, target_chunk_size)
     }
 
+    /// Views this subtree as a document, sharing the source arena rather than
+    /// copying — one atomic increment, like cloning the handle.
+    ///
+    /// The result is not self-contained: it keeps the whole source arena
+    /// resident, so [`Document::is_self_contained`] reports `false` and
+    /// anything retaining it past the current request must route it through
+    /// [`Document::into_self_contained`]. Reach for this to open a subtree for
+    /// mutation with [`Document::edit`], where the builder adopts it by
+    /// reference and copies only the path it writes; use [`Value::detach`]
+    /// instead when the copy is the point.
+    pub fn into_document(self) -> Document {
+        Document {
+            arena: self.arena,
+            root: self.node,
+        }
+    }
+
     /// Deep-copies the subtree into a fresh, minimal arena, severing the pin
     /// on the source arena. Required for any retention beyond the source
     /// document's lifecycle.
