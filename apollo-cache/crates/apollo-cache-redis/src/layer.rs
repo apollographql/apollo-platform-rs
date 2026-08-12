@@ -389,6 +389,10 @@ mod tests {
 
     #[tokio::test]
     async fn cache_backend_error_treated_as_miss() {
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+
+        let ctx = TelemetryContext::new();
+
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
@@ -410,6 +414,23 @@ mod tests {
             inner.call_count(),
             2,
             "cache errors must fall through to the inner service"
+        );
+
+        // A backend error records cache.status = "miss", same as a genuine Ok(None).
+        assert_span!(
+            ctx,
+            "apollo.platform.cache.lookup",
+            "cache.type" = "redis",
+            "cache.name" = "test",
+            "cache.status" = "miss",
+        );
+        assert_metric!(
+            ctx,
+            "apollo.platform.cache.lookup.duration",
+            count: 2,
+            "cache.type" = "redis",
+            "cache.name" = "test",
+            "cache.status" = "miss",
         );
     }
 

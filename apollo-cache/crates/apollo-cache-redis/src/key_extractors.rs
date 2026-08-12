@@ -130,4 +130,25 @@ mod tests {
         assert_ne!(base, different_query);
         assert_ne!(base, different_operation);
     }
+
+    // serde_json rejects non-string map keys at runtime, which triggers the panic path.
+    // Using HashMap<Vec<u8>, ()> exercises this without requiring a custom Serialize impl.
+
+    #[test]
+    #[should_panic(expected = "cache key: request serialization failed")]
+    fn sha3_panics_on_serialization_failure() {
+        use std::collections::HashMap;
+        let mut m: HashMap<Vec<u8>, ()> = HashMap::new();
+        m.insert(b"key".to_vec(), ());
+        serialize_sha3(&m);
+    }
+
+    #[test]
+    #[should_panic(expected = "cache key: request serialization failed")]
+    fn plain_panics_on_serialization_failure() {
+        use std::collections::HashMap;
+        let mut m: HashMap<Vec<u8>, ()> = HashMap::new();
+        m.insert(b"key".to_vec(), ());
+        serialize_plain(&m);
+    }
 }

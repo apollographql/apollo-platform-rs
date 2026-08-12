@@ -31,13 +31,7 @@
 //!
 //! The [`Cache`] trait models the key-value backend; implement it for any Redis-shaped store.
 //!
-//! # Cache key correctness
-//!
-//! The key extractor's coverage of the request is the cache's correctness guarantee. The
-//! [`key_extractors`] built-ins serialize the request via `serde` and cover every
-//! `Serialize` field automatically. When a field is added to the request struct, consider
-//! whether a custom extractor should be updated to include it — a field that affects the
-//! response but is missing from the extractor causes stale cache hits.
+//! See [`key_extractors`] for built-in key extraction functions and their correctness guarantees.
 
 mod builder;
 mod cache;
