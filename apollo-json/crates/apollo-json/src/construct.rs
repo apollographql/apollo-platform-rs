@@ -69,6 +69,26 @@ impl Value {
     }
 }
 
+impl From<NewValue<'_>> for Value {
+    /// Writes a pending tree into one fresh arena in a single pass — the
+    /// conversion behind [`json!`](crate::json). [`NewValue::Node`] hands
+    /// back the handle it wraps, and any handle nested deeper is adopted by
+    /// reference. Non-finite floats land as `null`, matching [`Value::array`]
+    /// and [`Value::object`].
+    fn from(value: NewValue<'_>) -> Value {
+        match value {
+            NewValue::Node(handle) => handle,
+            pending => {
+                let mut builder = DocumentBuilder::new().coercing_non_finite();
+                builder
+                    .set_path(&[], pending)
+                    .expect("the builder coerces non-finite floats");
+                builder.seal().root_handle()
+            }
+        }
+    }
+}
+
 impl From<&str> for Value {
     fn from(value: &str) -> Value {
         scalar(|arena| Node::OwnedString(arena.alloc_text(value)))
