@@ -30,11 +30,16 @@ impl Document {
     /// the arena's canonical root so subtree-rooted views of it (serde
     /// captures, adopted fragments) can be told apart from the document
     /// itself.
-    pub(crate) fn rooted(mut arena: Arena, root: NodeId) -> Self {
-        arena.set_root(root);
-        Document {
-            arena: Arc::new(arena),
-            root,
+    pub(crate) fn rooted(arena: Arena, root: NodeId) -> Self {
+        Value::rooted(arena, root).into_document()
+    }
+
+    /// The document's root as an owned handle, without touching the
+    /// refcount.
+    pub(crate) fn into_value(self) -> Value {
+        Value {
+            arena: self.arena,
+            node: self.root,
         }
     }
 
@@ -48,7 +53,7 @@ impl Document {
     /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
     /// configured depth or arena-size limits.
     pub fn parse(input: impl Into<bytes::Bytes>) -> Result<Self, JsonError> {
-        Self::parse_with_options(input, &ParseOptions::default())
+        Value::parse(input).map(Value::into_document)
     }
 
     /// Parses a document with explicit limits.
@@ -60,8 +65,7 @@ impl Document {
         input: impl Into<bytes::Bytes>,
         options: &ParseOptions,
     ) -> Result<Self, JsonError> {
-        let parsed = crate::parse::parse(input.into(), options)?;
-        Ok(Document::rooted(parsed.arena, parsed.root))
+        Value::parse_with_options(input, options).map(Value::into_document)
     }
 
     /// Parses a document, reusing storage recycled into `buffers`; see
@@ -75,39 +79,24 @@ impl Document {
         options: &ParseOptions,
         buffers: &mut crate::ParseBuffers,
     ) -> Result<Self, JsonError> {
-        let parsed = crate::parse::parse_with(input.into(), options, buffers)?;
-        Ok(Document::rooted(parsed.arena, parsed.root))
+        Value::parse_with_buffers(input, options, buffers).map(Value::into_document)
     }
 
     /// Reclaims the document's storage into `buffers` for the next
     /// [`Document::parse_with_buffers`] call, returning whether anything was
-    /// reclaimed. Recycling succeeds only when this is the last reference to
-    /// the document's arena — clones, subtree handles, and compositions
-    /// referencing it all keep it un-recyclable, so a shared document is
-    /// simply dropped. Everything the document pinned is released either
-    /// way.
+    /// reclaimed; see [`Value::recycle`].
     pub fn recycle(self, buffers: &mut crate::ParseBuffers) -> bool {
-        match Arc::try_unwrap(self.arena) {
-            Ok(mut arena) => {
-                arena.reset();
-                buffers.arena = Some(arena);
-                true
-            }
-            Err(_) => false,
-        }
+        self.into_value().recycle(buffers)
     }
 
     /// A document holding a single `null` value.
     pub fn null() -> Self {
-        let mut arena = Arena::new(1);
-        let root = arena.push_node(Node::Null);
-        Document::rooted(arena, root)
+        Value::null().into_document()
     }
 
-    /// Opens the document for mutation; sugar for
-    /// [`DocumentBuilder::from_document`](crate::DocumentBuilder::from_document).
+    /// Opens the document for mutation; see [`Value::edit`].
     pub fn edit(self) -> crate::DocumentBuilder {
-        crate::DocumentBuilder::from_document(self)
+        crate::DocumentBuilder::from_value(self.into_value())
     }
 
     /// A borrowed view of the root value.
@@ -174,20 +163,12 @@ impl Document {
     }
 
     /// Whether the document's memory footprint is bounded by its own
-    /// content: `true` when it pins neither another document's arena nor
-    /// unreachable parts of its own — a subtree captured out of a larger
-    /// document (through serde, or by adopting a [`Value`] as a document
-    /// root) keeps the whole source arena resident until severed.
+    /// content; see [`Value::is_self_contained`].
     pub fn is_self_contained(&self) -> bool {
         !self.arena.has_foreign() && self.root == self.arena.root()
     }
 
-    /// The retention boundary: returns the document unchanged — and
-    /// allocation-free — when it is already self-contained, and otherwise
-    /// deep-copies it into a fresh minimal arena that pins nothing
-    /// external. Call this (or accept only self-contained documents) before
-    /// storing a document beyond the request that produced it: caches,
-    /// subscriptions, deduplication state.
+    /// The retention boundary; see [`Value::into_self_contained`].
     pub fn into_self_contained(self) -> Document {
         if self.is_self_contained() {
             self
@@ -197,10 +178,9 @@ impl Document {
     }
 
     /// Unconditionally deep-copies the document into a fresh, minimal
-    /// arena. Prefer [`Document::into_self_contained`], which is free when
-    /// there is nothing external to release.
+    /// arena; see [`Value::compact`].
     pub fn compact(&self) -> Document {
-        crate::detach::detach(self.root())
+        crate::detach::detach(self.root()).into_document()
     }
 
     /// Converts to the legacy `serde_json_bytes::Value` in a single walk.
@@ -211,7 +191,7 @@ impl Document {
     /// Builds a document from the legacy `serde_json_bytes::Value` in a
     /// single walk.
     pub fn from_legacy(value: &serde_json_bytes::Value) -> Document {
-        crate::convert::from_legacy(value)
+        Value::from_legacy(value).into_document()
     }
 }
 
@@ -242,6 +222,133 @@ pub struct Value {
 }
 
 impl Value {
+    /// Finalizes a freshly built arena into an owned handle, recording
+    /// `root` as the arena's canonical root so subtree-rooted views of it
+    /// (serde captures, adopted fragments) can be told apart from the value
+    /// the arena was built to represent.
+    pub(crate) fn rooted(mut arena: Arena, root: NodeId) -> Self {
+        arena.set_root(root);
+        Value {
+            arena: Arc::new(arena),
+            node: root,
+        }
+    }
+
+    /// Parses JSON with default [`ParseOptions`].
+    ///
+    /// Takes anything convertible to [`Bytes`](bytes::Bytes): a `Vec<u8>` is
+    /// taken over in place, and a caller already holding `Bytes` — an HTTP
+    /// body, say — hands over a refcount rather than copying the input.
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse(input: impl Into<bytes::Bytes>) -> Result<Self, JsonError> {
+        Self::parse_with_options(input, &ParseOptions::default())
+    }
+
+    /// Parses JSON with explicit limits.
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse_with_options(
+        input: impl Into<bytes::Bytes>,
+        options: &ParseOptions,
+    ) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse(input.into(), options)?;
+        Ok(Value::rooted(parsed.arena, parsed.root))
+    }
+
+    /// Parses JSON, reusing storage recycled into `buffers`; see
+    /// [`ParseBuffers`](crate::ParseBuffers).
+    ///
+    /// # Errors
+    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
+    /// configured depth or arena-size limits.
+    pub fn parse_with_buffers(
+        input: impl Into<bytes::Bytes>,
+        options: &ParseOptions,
+        buffers: &mut crate::ParseBuffers,
+    ) -> Result<Self, JsonError> {
+        let parsed = crate::parse::parse_with(input.into(), options, buffers)?;
+        Ok(Value::rooted(parsed.arena, parsed.root))
+    }
+
+    /// Reclaims the value's storage into `buffers` for the next
+    /// [`Value::parse_with_buffers`] call, returning whether anything was
+    /// reclaimed. Recycling succeeds only when this handle is the last
+    /// reference to its arena — clones, subtree handles, and compositions
+    /// referencing it all keep it un-recyclable, so a value whose arena is
+    /// shared is simply dropped. Everything the value pinned is released
+    /// either way.
+    pub fn recycle(self, buffers: &mut crate::ParseBuffers) -> bool {
+        match Arc::try_unwrap(self.arena) {
+            Ok(mut arena) => {
+                arena.reset();
+                buffers.arena = Some(arena);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Opens the value for mutation; sugar for
+    /// [`DocumentBuilder::from_value`](crate::DocumentBuilder::from_value).
+    ///
+    /// When this handle is the last reference to its arena, the builder
+    /// takes the arena over and mutates in place. Otherwise — including any
+    /// handle to a subtree of an arena that other handles still share —
+    /// mutations copy the touched path into a fresh arena and every other
+    /// subtree is shared by reference, so the other handles never observe
+    /// changes.
+    pub fn edit(self) -> crate::DocumentBuilder {
+        crate::DocumentBuilder::from_value(self)
+    }
+
+    /// Whether the value's memory footprint is bounded by its own content:
+    /// `true` when it is the root its arena was built for and pins no other
+    /// arena. This is a runtime property of the handle, not of its type — a
+    /// subtree captured out of a larger value (through [`Value::get`], serde
+    /// capture, or composition) reports `false`, because it keeps the whole
+    /// source arena resident until severed.
+    pub fn is_self_contained(&self) -> bool {
+        !self.arena.has_foreign() && self.node == self.arena.root()
+    }
+
+    /// The retention boundary: returns the value unchanged — and
+    /// allocation-free — when it is already self-contained, and otherwise
+    /// deep-copies it into a fresh minimal arena that pins nothing beyond
+    /// its own content. Call this (or accept only self-contained values)
+    /// before storing a value beyond the request that produced it: caches,
+    /// subscriptions, deduplication state.
+    pub fn into_self_contained(self) -> Value {
+        if self.is_self_contained() {
+            self
+        } else {
+            self.compact()
+        }
+    }
+
+    /// Unconditionally deep-copies the value into a fresh, minimal arena,
+    /// severing the pin on the source arena. Prefer
+    /// [`Value::into_self_contained`], which is free when there is nothing
+    /// external to release.
+    pub fn compact(&self) -> Value {
+        crate::detach::detach(self.value())
+    }
+
+    /// Converts to the legacy `serde_json_bytes::Value` in a single walk.
+    pub fn to_legacy(&self) -> serde_json_bytes::Value {
+        crate::convert::to_legacy(self.value())
+    }
+
+    /// Builds a value from the legacy `serde_json_bytes::Value` in a single
+    /// walk.
+    pub fn from_legacy(value: &serde_json_bytes::Value) -> Value {
+        crate::convert::from_legacy(value)
+    }
+
     /// A borrowed view of the value, for cheap traversal.
     pub fn value(&self) -> ValueRef<'_> {
         ValueRef {
@@ -436,24 +543,40 @@ impl Value {
         Some(Value { arena, node })
     }
 
-    /// Serializes the subtree to JSON bytes.
+    /// Serializes the value to JSON bytes. Untouched input spans are
+    /// emitted verbatim; shared subtrees are expanded at every reference.
     pub fn to_vec(&self) -> Vec<u8> {
-        crate::serialize::serialize(self.value(), 256)
+        // A parsed value serializes to roughly its input size; subtree
+        // handles and values assembled from other arenas grow the buffer as
+        // needed.
+        let hint = if self.node == self.arena.root() {
+            self.arena.input().len().max(64)
+        } else {
+            256
+        };
+        crate::serialize::serialize(self.value(), hint)
     }
 
-    /// Serializes the subtree to a JSON string; UTF-8 by construction, so
-    /// this only checks the bytes.
+    /// Serializes the value to a JSON string.
+    ///
+    /// The output is UTF-8 by construction — string spans were validated at
+    /// parse, owned text is written from `str`, and everything the
+    /// serializer adds is ASCII — so this only checks the bytes, it never
+    /// copies or re-encodes them.
+    // `Display` would route the serialized output through the formatter and
+    // copy it a second time; serialization output warrants the direct path.
     #[expect(clippy::inherent_to_string)]
     pub fn to_string(&self) -> String {
         String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
     }
 
-    /// Serializes the subtree to a shareable byte buffer.
+    /// Serializes the value to a shareable byte buffer.
     pub fn to_bytes(&self) -> Bytes {
         Bytes::from(self.to_vec())
     }
 
-    /// Writes the serialized subtree to `writer` in chunks.
+    /// Writes the serialized value to `writer` in chunks, without
+    /// materializing one contiguous buffer.
     ///
     /// # Errors
     /// Returns any error from the writer.
@@ -464,8 +587,10 @@ impl Value {
         Ok(())
     }
 
-    /// Streams the serialized subtree as [`Bytes`] chunks; see
-    /// [`Document::into_chunks`].
+    /// Streams the serialized value as [`Bytes`] chunks of roughly
+    /// `target_chunk_size` bytes, suitable as an HTTP response body. Large
+    /// untouched input spans are yielded as zero-copy slices sharing the
+    /// arena's buffer, so a held chunk can keep that buffer alive.
     pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
         Chunks::new(self.arena, self.node, target_chunk_size)
     }
@@ -491,7 +616,7 @@ impl Value {
     /// on the source arena. Required for any retention beyond the source
     /// document's lifecycle.
     pub fn detach(&self) -> Document {
-        crate::detach::detach(self.value())
+        self.compact().into_document()
     }
 }
 

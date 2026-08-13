@@ -18,7 +18,7 @@ use std::borrow::Cow;
 
 use serde::de::{self, DeserializeSeed, Expected, Unexpected, Visitor};
 
-use crate::document::Document;
+use crate::document::Value;
 use crate::error::JsonError;
 use crate::lex::Lexer;
 use crate::options::{DEFAULT_MAX_DEPTH, ParseOptions};
@@ -349,8 +349,8 @@ impl<'de> StreamDeserializer<'de> {
         )
         .map_err(|error| rebase_capture_error(error, start))?;
         self.lex.advance(consumed);
-        let Document { arena, root } = Document::rooted(parsed.arena, parsed.root);
-        crate::handoff::stash(arena, root);
+        let Value { arena, node } = Value::rooted(parsed.arena, parsed.root);
+        crate::handoff::stash(arena, node);
         let result = visitor.visit_unit();
         // The visitor takes the stash; if a foreign impl requested our
         // marker name but never collected, drop the capture rather than

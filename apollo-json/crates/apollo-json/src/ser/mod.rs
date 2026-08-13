@@ -12,7 +12,7 @@ use crate::handoff;
 use crate::node::Node;
 use crate::options::DEFAULT_MAX_DEPTH;
 
-pub use build::to_document;
+pub use build::{to_document, to_value};
 
 #[cfg(test)]
 mod tests;

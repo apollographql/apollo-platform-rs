@@ -12,7 +12,7 @@ use serde_json_bytes::{ByteString, Map, Value};
 
 use crate::arena::Arena;
 use crate::de::NumberClass;
-use crate::document::{Document, ValueRef};
+use crate::document::ValueRef;
 use crate::node::{Child, Entry, KeyRef, Node};
 
 /// Converts a subtree to the legacy value type.
@@ -72,8 +72,8 @@ pub(crate) fn to_legacy(root: ValueRef<'_>) -> Value {
     done.pop().expect("conversion produces exactly one value")
 }
 
-/// Converts a legacy value into a document with a fresh arena.
-pub(crate) fn from_legacy(root: &Value) -> Document {
+/// Converts a legacy value into an owned handle with a fresh arena.
+pub(crate) fn from_legacy(root: &Value) -> crate::document::Value {
     enum Task<'a> {
         Enter(&'a Value),
         Exit(&'a Value, usize),
@@ -132,7 +132,7 @@ pub(crate) fn from_legacy(root: &Value) -> Document {
         .pop()
         .and_then(Child::as_local)
         .expect("conversion produces exactly one root node");
-    Document::rooted(arena, root)
+    crate::document::Value::rooted(arena, root)
 }
 
 /// Decodes a validated number literal the way `serde_json` would.

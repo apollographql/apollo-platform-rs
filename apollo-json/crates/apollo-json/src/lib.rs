@@ -178,5 +178,5 @@ pub use error::JsonError;
 pub use options::ParseOptions;
 pub use parse::ParseBuffers;
 pub use peek::BuilderRef;
-pub use ser::to_document;
+pub use ser::{to_document, to_value};
 pub use stream::Chunks;

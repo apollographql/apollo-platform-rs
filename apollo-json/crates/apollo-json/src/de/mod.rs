@@ -163,9 +163,9 @@ pub fn from_slice_with_buffers<T>(
 where
     T: de::DeserializeOwned,
 {
-    let document = Document::parse_with_buffers(input.to_vec(), options, buffers)?;
-    let value = from_document(&document)?;
-    document.recycle(buffers);
+    let parsed = Value::parse_with_buffers(input.to_vec(), options, buffers)?;
+    let value = from_value(&parsed)?;
+    parsed.recycle(buffers);
     Ok(value)
 }
 

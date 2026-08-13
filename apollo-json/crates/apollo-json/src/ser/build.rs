@@ -6,7 +6,7 @@ use ahash::AHashMap;
 use serde::ser::{self, Impossible, Serialize};
 
 use crate::arena::Arena;
-use crate::document::Document;
+use crate::document::{Document, Value};
 use crate::error::JsonError;
 use crate::handoff;
 use crate::node::{Child, Entry, KeyRef, Node};
@@ -58,11 +58,25 @@ pub fn to_document<T>(value: &T) -> Result<Document, JsonError>
 where
     T: Serialize + ?Sized,
 {
+    to_value(value).map(Value::into_document)
+}
+
+/// Serializes `value` into a new owned [`Value`]; see [`to_document`] for
+/// the mapping and adoption semantics.
+///
+/// # Errors
+/// [`JsonError::NonFiniteNumber`] for a non-finite float used as a map key,
+/// and [`JsonError::Serialization`] for a map key that is not a string-like
+/// type or a custom error from a `Serialize` implementation.
+pub fn to_value<T>(value: &T) -> Result<Value, JsonError>
+where
+    T: Serialize + ?Sized,
+{
     let mut sink = Sink {
         arena: Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE),
     };
     let root = value.serialize(&mut sink)?;
-    Ok(sink.into_document(root))
+    Ok(sink.into_value(root))
 }
 
 /// `serde_json`'s in-band marker: with its `arbitrary_precision` feature
@@ -77,17 +91,17 @@ struct Sink {
 }
 
 impl Sink {
-    fn into_document(self, root: Child) -> Document {
+    fn into_value(self, root: Child) -> Value {
         match root.as_local() {
-            Some(id) => Document::rooted(self.arena, id),
-            // The root itself was adopted: the document is the adopted one.
+            Some(id) => Value::rooted(self.arena, id),
+            // The root itself was adopted: the output is the adopted value.
             None => {
                 let fref = self
                     .arena
                     .foreign_ref(root.as_foreign().expect("root is foreign"));
-                Document {
+                Value {
                     arena: Arc::clone(&fref.arena),
-                    root: fref.node,
+                    node: fref.node,
                 }
             }
         }

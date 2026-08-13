@@ -8,7 +8,7 @@
 //! containers complete.
 
 use crate::arena::Arena;
-use crate::document::{Document, ValueRef};
+use crate::document::{Value, ValueRef};
 use crate::node::{Child, Entry, KeyRef, Node, Span};
 use crate::utf8::{Utf8Bytes, ValidatedUtf8};
 
@@ -19,7 +19,7 @@ enum Task<'a> {
     Exit(ValueRef<'a>, usize),
 }
 
-pub(crate) fn detach(root: ValueRef<'_>) -> Document {
+pub(crate) fn detach(root: ValueRef<'_>) -> Value {
     let mut input = String::new();
     let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
     let mut tasks: Vec<Task<'_>> = vec![Task::Enter(root)];
@@ -100,7 +100,7 @@ pub(crate) fn detach(root: ValueRef<'_>) -> Document {
         .and_then(Child::as_local)
         .expect("detach copies exactly one root node");
     arena.set_input(Utf8Bytes::from(input));
-    Document::rooted(arena, root)
+    Value::rooted(arena, root)
 }
 
 pub(crate) fn copy_span(input: &mut String, text: ValidatedUtf8<'_>) -> Span {

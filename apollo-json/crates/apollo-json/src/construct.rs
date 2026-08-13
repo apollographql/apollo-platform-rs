@@ -2,7 +2,7 @@
 
 use crate::arena::Arena;
 use crate::builder::{DocumentBuilder, NewValue};
-use crate::document::{Document, Value};
+use crate::document::Value;
 use crate::node::Node;
 
 impl Value {
@@ -200,5 +200,5 @@ fn scalar(build: impl FnOnce(&mut Arena) -> Node) -> Value {
     let mut arena = Arena::new(1);
     let node = build(&mut arena);
     let root = arena.push_node(node);
-    Document::rooted(arena, root).root_handle()
+    Value::rooted(arena, root)
 }

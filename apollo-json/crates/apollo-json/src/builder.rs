@@ -342,14 +342,21 @@ impl DocumentBuilder {
         self
     }
 
-    /// Opens a document for mutation.
-    ///
-    /// When `doc` holds the last reference to its arena, the builder takes
-    /// the arena over and mutates in place. Otherwise mutations copy the
-    /// touched path into a fresh arena and every other subtree is shared by
-    /// reference — holders of the original document never observe changes.
+    /// Opens a document for mutation; see [`DocumentBuilder::from_value`].
     pub fn from_document(doc: Document) -> Self {
-        let Document { arena, root } = doc;
+        Self::from_value(doc.into_value())
+    }
+
+    /// Opens a value for mutation.
+    ///
+    /// When `value` holds the last reference to its arena, the builder takes
+    /// the arena over and mutates in place. Otherwise — including any handle
+    /// to a subtree of an arena that other handles still share — mutations
+    /// copy the touched path into a fresh arena and every other subtree is
+    /// shared by reference, so holders of the original value never observe
+    /// changes.
+    pub fn from_value(value: Value) -> Self {
+        let Value { arena, node: root } = value;
         match Arc::try_unwrap(arena) {
             Ok(owned) => DocumentBuilder {
                 arena: owned,

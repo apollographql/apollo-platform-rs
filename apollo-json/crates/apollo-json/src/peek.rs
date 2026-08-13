@@ -15,8 +15,8 @@ use std::borrow::Cow;
 
 use crate::arena::{Arena, resolve};
 use crate::builder::DocumentBuilder;
-use crate::document::Document;
 use crate::document::JsonKind;
+use crate::document::{Document, Value};
 use crate::node::{Child, Entry, Node, NodeId};
 
 /// A read-only view of one value in a document under construction.
@@ -206,10 +206,16 @@ impl<'b> BuilderRef<'b> {
     }
 
     /// Deep-copies this subtree into a fresh, minimal document, reading
-    /// through any open overlays. The copy retains only its own bytes; see
-    /// [`Value::detach`](crate::Value::detach), which does the same for a
-    /// sealed subtree.
+    /// through any open overlays; see [`BuilderRef::to_value`].
     pub fn to_document(&self) -> Document {
+        self.to_value().into_document()
+    }
+
+    /// Deep-copies this subtree into a fresh, minimal owned handle, reading
+    /// through any open overlays. The copy retains only its own bytes; see
+    /// [`Value::compact`](crate::Value::compact), which does the same for a
+    /// sealed subtree.
+    pub fn to_value(&self) -> Value {
         enum Task<'b> {
             Enter(BuilderRef<'b>),
             /// Assemble a container from the children completed since
@@ -298,7 +304,7 @@ impl<'b> BuilderRef<'b> {
             .and_then(Child::as_local)
             .expect("the copy yields exactly one root node");
         arena.set_input(crate::utf8::Utf8Bytes::from(input));
-        Document::rooted(arena, root)
+        Value::rooted(arena, root)
     }
 }
 
