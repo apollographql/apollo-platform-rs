@@ -294,7 +294,7 @@ fn distinct_nestings_of_the_same_leaves_hash_differently() {
 /// source arena and path-copies only what it writes, so untouched siblings
 /// stay shared with the original document.
 #[test]
-fn into_document_shares_the_arena_and_edits_without_copying() {
+fn subtree_edit_shares_the_arena_and_copies_only_the_path() {
     let source = Value::parse(br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec()).unwrap();
     let subtree = source.get("edit").unwrap();
 

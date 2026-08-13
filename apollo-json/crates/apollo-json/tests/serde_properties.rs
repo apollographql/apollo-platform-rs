@@ -1,6 +1,6 @@
 //! Property-based tests for the typed serde surface: agreement with
 //! `serde_json` on generated derive types and arbitrary documents,
-//! `to_document`/`from_document` round-trips, numeric boundaries, and
+//! `to_value`/`from_value` round-trips, numeric boundaries, and
 //! error-class parity with `serde_json`.
 
 // Each property runs dozens of generated cases; under Miri that multiplies
@@ -235,7 +235,7 @@ proptest! {
         prop_assert_eq!(&ours, &model);
     }
 
-    /// Arbitrary JSON values survive `to_document` → `from_document`
+    /// Arbitrary JSON values survive `to_value` → `from_value`
     /// unchanged, covering deep container nesting beyond the derive shapes.
     #[test]
     fn arbitrary_values_round_trip_through_a_document(model in arb_json()) {
@@ -245,7 +245,7 @@ proptest! {
     }
 
     /// Floats round-trip bit-exactly through both directions: JSON text
-    /// produced by serde_json, and a document built by `to_document`.
+    /// produced by serde_json, and a document built by `to_value`.
     #[test]
     fn floats_round_trip_bit_exact(f in arb_finite_f64()) {
         let bytes = serde_json::to_vec(&f).expect("finite floats serialize");

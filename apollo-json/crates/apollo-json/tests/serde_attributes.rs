@@ -26,7 +26,7 @@ where
 
 /// Serializes `value` through both crates and asserts identical output.
 fn ser_both<T: Serialize>(value: &T) -> String {
-    let ours = to_value(value).expect("to_document succeeds").to_string();
+    let ours = to_value(value).expect("to_value succeeds").to_string();
     let reference = serde_json::to_string(value).expect("serde_json serializes");
     assert_eq!(ours, reference, "serialization diverged");
     ours
