@@ -11,7 +11,7 @@ are in the benchmark crate's
 
 ## The mental model in one paragraph
 
-A parsed `Document` is an **arena**: the input bytes plus flat tables of
+A parsed `Value` is an **arena**: the input bytes plus flat tables of
 plain-data nodes, all behind a single `Arc`. Leaf values are byte spans into
 the input, decoded lazily on access. Subtrees can be **shared across
 documents by reference** — a share is one atomic increment, never a copy.
@@ -21,13 +21,13 @@ Serializing an untouched document writes the original input spans back out
 verbatim. The lifecycle is always:
 
 ```
-parse ──▶ Document (immutable, shareable)
+parse ──▶ Value (immutable, shareable)
               │  read / share handles
               ▼
             edit() ──▶ DocumentBuilder (mutable, uniquely owned)
                             │  set / remove / push / merge / cursors
                             ▼
-                          seal() ──▶ Document ──▶ serialize
+                          seal() ──▶ Value ──▶ serialize
 ```
 
 ## The arena
@@ -158,14 +158,13 @@ on length (key lengths live in the `KeyRef` itself).
 ## Ownership and refcounting
 
 The unit of ownership is the **whole arena**: `Arc<Arena>`, one atomic
-refcount. Both public owner types are just `(Arc<Arena>, NodeId)` pairs:
+refcount. The one owner type, `Value`, is just an `(Arc<Arena>, NodeId)`
+pair — a parsed document is a `Value` pointing at the arena's root, and a
+shared subtree is a `Value` pointing at any other node; both are
+`Send + Sync + 'static`. Its borrowed counterpart `ValueRef` is the `&str`
+to `Value`'s `String`.
 
-- `Document` — points at the root node.
-- `Value` — points at any node; `Send + Sync + 'static`, outlives the
-  `Document` it came from. Its borrowed counterpart `ValueRef` is the `&str`
-  to `Value`'s `String`.
-
-Cloning either is one atomic increment. There are **no per-node refcounts
+Cloning a `Value` is one atomic increment. There are **no per-node refcounts
 and no per-node destructors**: dropping the last reference to an arena frees
 its chunks wholesale. The only non-trivial drop work is releasing the
 foreign table — `Arena::drop` unwinds chains of cross-arena references
@@ -176,9 +175,9 @@ A three-document composition looks like this:
 
 ```mermaid
 flowchart LR
-    HC["Document C"] --> AC
-    HA["Document A"] --> AA
-    HB["Document B"] --> AB
+    HC["Value C"] --> AC
+    HA["Value A"] --> AA
+    HB["Value B"] --> AB
     subgraph AC["Arena C (composition)"]
         FT["foreign table"]
     end
@@ -186,15 +185,15 @@ flowchart LR
     FT -- "Arc" --> AB["Arena B"]
 ```
 
-Dropping `Document A` and `Document B` leaves both arenas alive — arena C's
-foreign table pins them. Dropping `Document C` then releases all three.
+Dropping `Value A` and `Value B` leaves both arenas alive — arena C's
+foreign table pins them. Dropping `Value C` then releases all three.
 Teardown is a loop over foreign tables, never a recursive walk over nodes —
 watch how the doomed arena's own references migrate into the work list
 instead of dropping inside its destructor:
 
 ```mermaid
 flowchart TD
-    d0["last Document(C) drops: Arc strong count hits 0"]
+    d0["last Value(C) drops: Arc strong count hits 0"]
     d0 --> d1["Arena::drop(C): pending = take(C.foreign)"]
     d1 --> d2{"pop ForeignRef{arena, ..} from pending"}
     d2 -- "Arc::try_unwrap succeeds (last reference)" --> d3["append that arena's foreign table to pending, then free its chunks wholesale"]
@@ -222,7 +221,7 @@ the owning arena. Traversal resolves transparently (`arena::resolve` for
 borrowed reads, `resolve_owner` when an owned handle is needed), so readers
 never notice arena boundaries.
 
-After `builder.set("tags", a.root_handle().get("user").unwrap().get("tags").unwrap())`
+After `builder.set("tags", a.get("user").unwrap().get("tags").unwrap())`
 on a fresh builder, the sealed composition B looks like this. Note what is
 *in* B: one node, one entry whose key text B owns, one foreign-table entry —
 and nothing of the array itself, which stayed in A:
@@ -261,11 +260,12 @@ Mutation goes through `DocumentBuilder` — the builder/sealed split makes
 "in place when unique" a type-level guarantee instead of a runtime hope.
 
 - `DocumentBuilder::new()` starts from an empty object.
-- `Document::edit()` / `DocumentBuilder::from_document(doc)` consumes the
-  document. If it holds the **last** reference (`Arc::try_unwrap`
+- `Value::edit()` / `DocumentBuilder::from_value(value)` consumes the
+  handle. If it holds the **last** reference (`Arc::try_unwrap`
   succeeds), the builder takes the arena over and mutates it in place. If
-  the arena is shared, the builder starts a fresh arena whose root is a
-  foreign reference to the old one, and mutations **path-copy**.
+  the arena is shared — including any handle to a subtree of a shared
+  arena — the builder starts a fresh arena whose root is a foreign
+  reference to the old one, and mutations **path-copy**.
 
 **Path copying** (`localize_child`) is shallow, one level at a time: copying
 a foreign container imports its own structure into the builder's arena while
@@ -304,7 +304,7 @@ sequenceDiagram
     B->>N: write the member slot: a local OwnedNumber
     U->>B: seal()
     B->>N: flatten overlays into packed entry slabs
-    B-->>U: Document - S never observed anything
+    B-->>U: Value - S never observed anything
 ```
 
 Uniquely owned document — the builder steals the arena and the same calls
@@ -323,7 +323,7 @@ sequenceDiagram
     U->>B: set("id", 8)
     B->>A: overwrite the slab slot in place (an overlay only if the object grows)
     U->>B: seal()
-    B-->>U: Document - same arena, one Arc::new
+    B-->>U: Value - same arena, one Arc::new
 ```
 
 **Overlays.** Container slabs are written once, so replacing a child is an
@@ -462,12 +462,12 @@ sequenceDiagram
     participant O as output Arena
     participant C as cache Arena(s)
     R->>B: DocumentBuilder::new()
-    R->>B: set("f0", cached.root_handle().get(...))
+    R->>B: set("f0", cached.get(...))
     B->>O: push_foreign(fragment) - one Arc bump, zero copies
     R->>B: get_mut(...).set(...) for each field write
     B->>O: local writes (path copies only along written paths)
     R->>B: seal()
-    B-->>R: output Document
+    B-->>R: output Value
     R->>R: output.into_chunks(16 KiB)
     loop walk the output
         alt untouched input span of at least max(target/2, 64) bytes
@@ -494,7 +494,7 @@ each error class fires:
 ```mermaid
 sequenceDiagram
     participant C as caller
-    participant D as Document::parse
+    participant D as Value::parse
     participant P as Parser
     participant V as vector scanner
     participant A as Arena
@@ -524,7 +524,7 @@ sequenceDiagram
     end
     P-->>D: root NodeId
     D->>A: set_input(Bytes::from(input))
-    D-->>C: Document{Arc(Arena), root}
+    D-->>C: Value{Arc(Arena), root}
 ```
 
 - **Scratch stacks.** Children of every open array and entries of every open
@@ -549,8 +549,8 @@ sequenceDiagram
 - **Recycling.** A parse-and-drop loop can reuse storage: `ParseBuffers`
   carries a cleared arena (chunk capacity kept, oversized dedicated slab
   chunks dropped) plus the parser's scratch vectors between
-  `Document::parse_with_buffers` calls, and `Document::recycle` reclaims a
-  document's arena into it. Steady state allocates roughly the document's
+  `Value::parse_with_buffers` calls, and `Value::recycle` reclaims a
+  value's arena into it. Steady state allocates roughly the document's
   `Arc` and the parser stack.
 
 The recycling cycle, including both refusal paths — a still-shared arena
@@ -559,12 +559,12 @@ current cap:
 
 ```mermaid
 flowchart TD
-    p["Document::parse_with_buffers(input, options, buffers)"] --> t{"recycled arena present
+    p["Value::parse_with_buffers(input, options, buffers)"] --> t{"recycled arena present
 and within the arena cap?"}
     t -- "yes" --> reuse["take it: chunks, slabs, and
 scratch already allocated"]
     t -- "no" --> fresh["Arena::new — fresh chunks"]
-    reuse --> doc["Document"]
+    reuse --> doc["Value"]
     fresh --> doc
     doc --> use["read, edit, serialize, respond"]
     use --> r{"doc.recycle(&mut buffers):
@@ -587,29 +587,28 @@ that outlives its source — retaining 1% of a document pins 100% of it.
 
 The retention boundary:
 
-- `Document::is_self_contained()` — is the document's footprint bounded by
-  its own content? `false` when it pins another document's arena, and also
-  when it is rooted at an inner node of its own (a serde capture, or a
-  `Value` adopted as a document root) and so retains more than it can
+- `Value::is_self_contained()` — is the value's footprint bounded by its
+  own content? A runtime property of the handle: `false` when it pins
+  another arena, and also when it points at an inner node of its own arena
+  (a subtree handle, or a serde capture) and so retains more than it can
   reach.
-- `Document::into_self_contained()` — identity (and allocation-free) when
+- `Value::into_self_contained()` — identity (and allocation-free) when
   already self-contained; otherwise a deep copy into a fresh minimal arena.
-  Anything storing documents beyond the request lifecycle — caches,
+  Anything storing values beyond the request lifecycle — caches,
   subscription state, deduplication — must call this or require
   self-contained inputs.
-- `Value::detach()` — the same severing for a single fragment.
-- `Document::compact()` — unconditional deep copy (prefer
+- `Value::compact()` — unconditional deep copy (prefer
   `into_self_contained`).
 
-Detach/compact copy spans verbatim into the new arena's input buffer, so the
+Compaction copies spans verbatim into the new arena's input buffer, so the
 result still serializes byte-identically.
 
 ## Typed deserialization
 
 Two entry-point families implement the same serde data model:
 
-- **Over a document** — `from_document` / `from_value` drive visitors
-  directly off the arena's node table, with no intermediate tree.
+- **Over a document** — `from_value` drives visitors directly off the
+  arena's node table, with no intermediate tree.
 - **Over the byte stream** — `from_slice` / `from_str` drive visitors
   straight off the byte lexer in a single pass. No document is
   materialized: a fully typed target never touches an arena, so the typed
@@ -626,7 +625,7 @@ Shared semantics:
 
 - **Leaves stay lazy.** Escape-free strings and keys visit as `&str`
   borrowed from the backing bytes (arena input or input slice; `&str`
-  fields are zero-copy under `from_document`/`from_value`); numbers
+  fields are zero-copy under `from_value`); numbers
   dispatch from their raw literals at natural width — `i64`/`u64` for
   integers, `f64` otherwise, with 64-bit overflow falling back to `f64` and
   explicit `i128`/`u128` requests parsing the full literal. `-0` reads as
@@ -658,8 +657,8 @@ Shared semantics:
 Where the paths deliberately differ:
 
 - **Duplicate keys.** The parser collapses duplicates (first position,
-  last value) before the document deserializer runs, so `from_document` /
-  `from_value` read `{"a":1,"a":2}` as `{"a":2}` — replicating `serde_json`
+  last value) before the document deserializer runs, so `from_value`
+  reads `{"a":1,"a":2}` as `{"a":2}` — replicating `serde_json`
   there would mean retaining shadowed entries in the arena purely for
   serde to trip over. The streaming path sees both entries, so
   `from_slice` / `from_str` reject duplicate struct fields exactly as
@@ -675,7 +674,7 @@ Where the paths deliberately differ:
 
 ### Capture: `Value` fields cross without a rebuild
 
-A field typed `Value` or `Document` never rebuilds its subtree through
+A field typed `Value` never rebuilds its subtree through
 serde's data model — that would pay an allocation-per-node copy and lose
 the raw literal spellings (`1.50e2` re-reads as an `f64`) that
 byte-identical reserialization depends on.
@@ -689,14 +688,14 @@ slot. What lands in the slot differs by path:
 - **Document path: a share.** The deserializer is already standing on the
   node the field wants, so the capture is one refcount bump on the source
   arena. A share pins that whole arena — the [Retention](#retention)
-  boundary applies, and a `Document` captured this way is rooted at an
-  inner node and reports `is_self_contained() == false` until
+  boundary applies, and a `Value` captured this way points at an inner
+  node and reports `is_self_contained() == false` until
   `into_self_contained()` severs it.
 - **Streaming path: a minimal arena.** The subtree at the cursor is parsed
   in place — a single-pass prefix parse that stops at the matching close —
   into a dedicated arena retaining a copy of exactly the bytes it consumed.
   The capture owns only its slice of the input — pinning it retains nothing
-  else, and a `Document` captured this way is already self-contained. The
+  else, and a `Value` captured this way is already self-contained. The
   sub-parse runs under the default arena cap, so a captured subtree past
   256 MiB fails with `ArenaLimitExceeded` where a fully typed field would
   stream through uncapped.
@@ -726,9 +725,9 @@ with `Content` — and the payload captures from the same arena by reference.
 
 ## Typed serialization
 
-The reverse direction is symmetric. `Document`, `Value`, and `ValueRef`
+The reverse direction is symmetric. `Value` and `ValueRef`
 implement `serde::Serialize` by walking arena nodes with the same explicit
-nesting budget the deserializer spends, and `to_document` implements a
+nesting budget the deserializer spends, and `to_value` implements a
 serde `Serializer` over the arena primitives: scalars land as owned text
 with `serde_json`'s formatting (non-finite floats as `null`, exactly as
 `serde_json` writes them), containers collect their children and pack
@@ -737,9 +736,9 @@ keys collapse with parse semantics (first position, last value), and
 128-bit integers keep their full value — raw-text storage makes that free.
 
 - **The adoption rule is the capture rule mirrored.** A field typed
-  `Value` or `Document` serializes by stashing its `(Arc<Arena>, NodeId)`
+  `Value` serializes by stashing its `(Arc<Arena>, NodeId)`
   in the same thread-local hand-off and emitting the marker newtype;
-  `to_document` recognizes the marker and records a foreign reference —
+  `to_value` recognizes the marker and records a foreign reference —
   one refcount bump, no copy, byte-identical reserialization. Adopting at
   the root hands back the source document itself. `ValueRef` is the
   exception: a borrowed view carries no owning `Arc`, so it always copies
@@ -753,7 +752,7 @@ keys collapse with parse semantics (first position, last value), and
 - **Raw literals do not survive serde's data model.** Serializing into
   serde_json re-reads every number at its natural width (`1.50e2` becomes
   `150.0`); that is inherent, and byte-identical output stays the job of
-  the crate's own serializers. In the opposite direction `to_document`
+  the crate's own serializers. In the opposite direction `to_value`
   recognizes serde_json's arbitrary-precision number struct by its marker
   name and stores the validated literal raw.
 
