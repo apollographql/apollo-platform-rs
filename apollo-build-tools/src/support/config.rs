@@ -22,6 +22,7 @@ pub(crate) struct StrategyConfig {
 struct CratesIoConfig {
     owner: Option<String>,
     license: Option<String>,
+    mit_crates: Option<Vec<String>>,
 }
 
 /// Release configuration from `.release.toml`
@@ -126,6 +127,21 @@ pub(crate) fn read_crates_io_license(
     Ok(read_release_toml(workspace_root, fs)?
         .and_then(|f| f.crates_io)
         .and_then(|c| c.license))
+}
+
+/// Read `[crates_io] mit_crates` from `.release.toml`.
+///
+/// This is the explicit allow-list of crates permitted to publish under MIT
+/// instead of the workspace's default `license`. Returns an empty vec if the
+/// file is absent or the field is not set.
+pub(crate) fn read_crates_io_mit_crates(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Vec<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.mit_crates)
+        .unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -253,6 +269,35 @@ publish = "crates-io"
     fn test_read_crates_io_license_absent_when_no_file() {
         let license = read_crates_io_license(&workspace(), &FakeFileOps::new()).unwrap();
         assert_eq!(license, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nmit_crates = [\"apollo-redaction\", \"apollo-errors\"]\n",
+        )]);
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &fs).unwrap();
+        assert_eq!(
+            mit_crates,
+            vec!["apollo-redaction".to_string(), "apollo-errors".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_empty_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nowner = \"github:org:team\"\n",
+        )]);
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &fs).unwrap();
+        assert_eq!(mit_crates, Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_empty_when_no_file() {
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(mit_crates, Vec::<String>::new());
     }
 
     #[test]
