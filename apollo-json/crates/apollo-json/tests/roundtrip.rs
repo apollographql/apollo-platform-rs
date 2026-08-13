@@ -250,11 +250,11 @@ fn legacy_conversions_preserve_key_order() {
 /// compositions (foreign spans), and mutated documents (owned text).
 #[test]
 fn serialization_forms_agree_with_to_vec() {
-    use apollo_json::{DocumentBuilder, NewValue, PathSegment};
+    use apollo_json::{NewValue, PathSegment, ValueBuilder};
 
     let parsed = parse(r#"{"n":1e2,"s":"passé","long":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deep":{"list":[1,2,{"k":"v"}]}}"#.as_bytes());
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set_path(
             &[PathSegment::Key("adopted")],

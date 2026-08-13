@@ -1,6 +1,6 @@
 //! Standalone value construction and the owned read accessors.
 
-use apollo_json::{DocumentBuilder, JsonKind, Value};
+use apollo_json::{JsonKind, Value, ValueBuilder};
 
 mod common;
 use common::parse;
@@ -81,7 +81,7 @@ fn object_constructor_collapses_a_repeated_key_to_its_last_value() {
 
 #[test]
 fn array_builder_root_accepts_elements() {
-    let mut builder = DocumentBuilder::new_array();
+    let mut builder = ValueBuilder::new_array();
     builder.push("x").expect("an array root accepts elements");
     builder.push(2i64).expect("an array root accepts elements");
 

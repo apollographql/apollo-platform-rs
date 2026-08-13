@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use std::borrow::Cow;
 
-use apollo_json::{DocumentBuilder, NewValue, PathSegment, Value};
+use apollo_json::{NewValue, PathSegment, Value, ValueBuilder};
 
 mod common;
 use common::parse;
@@ -158,7 +158,7 @@ fn composition_pins_and_releases_all_source_arenas() {
     let sources: Vec<Value> = (0..3).map(|_| parse(&json)).collect();
     let per_arena = (live() - baseline) / 3;
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let entity = source
             .get("items")
@@ -260,7 +260,7 @@ fn into_self_contained_is_the_retention_boundary() {
     );
 
     // A composition pins its sources until it crosses the boundary.
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set_path(
             &[PathSegment::Key("kept")],
@@ -309,7 +309,7 @@ fn pending_trees_do_not_allocate_per_container() {
                 )
             })
             .collect();
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("items", NewValue::Object(members)).unwrap();
         builder.seal()
     }
@@ -317,10 +317,10 @@ fn pending_trees_do_not_allocate_per_container() {
     /// The same shape, sealing a document per object and adopting each into its
     /// parent — what the API forced before pending trees existed.
     fn per_container(keys: &[String]) -> Value {
-        let mut outer = DocumentBuilder::new();
-        let mut items = DocumentBuilder::new();
+        let mut outer = ValueBuilder::new();
+        let mut items = ValueBuilder::new();
         for key in keys {
-            let mut inner = DocumentBuilder::new();
+            let mut inner = ValueBuilder::new();
             inner.set("n", key.as_str()).unwrap();
             items.set(key.as_str(), inner.seal()).unwrap();
         }
@@ -398,7 +398,7 @@ fn writing_numbers_does_not_allocate_per_number() {
                 (Cow::Borrowed(key.as_str()), value)
             })
             .collect();
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("n", NewValue::Object(members)).unwrap();
         builder.seal()
     };

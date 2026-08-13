@@ -1,6 +1,6 @@
 //! Mutable document assembly.
 //!
-//! A [`DocumentBuilder`] owns its arena outright, so every mutation of a node
+//! A [`ValueBuilder`] owns its arena outright, so every mutation of a node
 //! it owns is in place. Nodes still owned by other documents (adopted
 //! subtrees, or the whole tree when the source document was shared) are
 //! copied on write: only the nodes along the mutated path are copied into the
@@ -11,7 +11,7 @@
 //! Container children live in immutable arena slabs. Replacing a child slot
 //! writes the slab in place; a container that grows (new keys, appended
 //! elements) is opened into a mutable overlay ([`Node::MutArray`] /
-//! [`Node::MutObject`]) that [`DocumentBuilder::seal`] flattens back into
+//! [`Node::MutObject`]) that [`ValueBuilder::seal`] flattens back into
 //! slabs, so the sealed document is always in the packed immutable form.
 
 use std::borrow::Cow;
@@ -51,9 +51,9 @@ pub enum PathSegment<'a> {
 /// so build pending trees from data whose depth you already bound.
 ///
 /// ```
-/// use apollo_json::{DocumentBuilder, NewValue};
+/// use apollo_json::{ValueBuilder, NewValue};
 ///
-/// let mut builder = DocumentBuilder::new();
+/// let mut builder = ValueBuilder::new();
 /// builder.set(
 ///     "people",
 ///     NewValue::Array(vec![NewValue::Object(vec![
@@ -185,7 +185,7 @@ enum NonFinite {
 
 /// One open container while a pending [`NewValue`] tree is written into an
 /// arena. Holding these on the heap is what keeps
-/// [`DocumentBuilder::new_child`] from recursing.
+/// [`ValueBuilder::new_child`] from recursing.
 ///
 /// A frame does not own its finished children. They accumulate in the shared
 /// [`Scratch`] buffers, and a frame records only where its own run starts —
@@ -268,7 +268,7 @@ fn shape_of(node: Node) -> Shape {
 /// );
 /// # Ok::<(), apollo_json::JsonError>(())
 /// ```
-pub struct DocumentBuilder {
+pub struct ValueBuilder {
     arena: Arena,
     root: Child,
     /// Overlays for containers opened for growth, flattened at seal.
@@ -280,7 +280,7 @@ pub struct DocumentBuilder {
     non_finite: NonFinite,
 }
 
-impl DocumentBuilder {
+impl ValueBuilder {
     /// The arena backing this builder, for read access through a cursor.
     pub(crate) fn arena(&self) -> &Arena {
         &self.arena
@@ -301,12 +301,12 @@ impl DocumentBuilder {
     }
 }
 
-impl DocumentBuilder {
+impl ValueBuilder {
     /// A builder holding an empty object.
     pub fn new() -> Self {
         let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
         let root = arena.push_node(Node::Object(SlabRef::EMPTY));
-        DocumentBuilder {
+        ValueBuilder {
             arena,
             root: Child::local(root),
             array_overlays: Vec::new(),
@@ -320,7 +320,7 @@ impl DocumentBuilder {
     pub fn new_array() -> Self {
         let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
         let root = arena.push_node(Node::Array(SlabRef::EMPTY));
-        DocumentBuilder {
+        ValueBuilder {
             arena,
             root: Child::local(root),
             array_overlays: Vec::new(),
@@ -353,7 +353,7 @@ impl DocumentBuilder {
     pub fn from_value(value: Value) -> Self {
         let Value { arena, node: root } = value;
         match Arc::try_unwrap(arena) {
-            Ok(owned) => DocumentBuilder {
+            Ok(owned) => ValueBuilder {
                 arena: owned,
                 root: Child::local(root),
                 array_overlays: Vec::new(),
@@ -363,7 +363,7 @@ impl DocumentBuilder {
             Err(shared) => {
                 let mut arena = Arena::new(crate::arena::DEFAULT_NODE_ESTIMATE);
                 let root = arena.push_foreign(shared, root);
-                DocumentBuilder {
+                ValueBuilder {
                     arena,
                     root,
                     array_overlays: Vec::new(),
@@ -473,7 +473,7 @@ impl DocumentBuilder {
 
     /// Writes `value` at a computed `path`, copying shared nodes along the
     /// path into the builder's arena (path copying) and mutating owned nodes
-    /// in place. For hand-written edits prefer [`DocumentBuilder::set`] and
+    /// in place. For hand-written edits prefer [`ValueBuilder::set`] and
     /// the [`ValueMut`](crate::ValueMut) cursor.
     ///
     /// An empty path replaces the root. Missing intermediate object keys are
@@ -551,7 +551,7 @@ impl DocumentBuilder {
     /// an array element (by index, shifting later elements left). Returns
     /// whether anything was removed — a path that does not resolve removes
     /// nothing. Shared nodes along the path are copied on write, exactly as
-    /// for [`DocumentBuilder::set_path`].
+    /// for [`ValueBuilder::set_path`].
     ///
     /// # Errors
     /// [`JsonError::PathNotFound`] for an empty path (the root cannot be
@@ -1153,15 +1153,15 @@ impl DocumentBuilder {
     }
 }
 
-impl Default for DocumentBuilder {
+impl Default for ValueBuilder {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl std::fmt::Debug for DocumentBuilder {
+impl std::fmt::Debug for ValueBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DocumentBuilder").finish_non_exhaustive()
+        f.debug_struct("ValueBuilder").finish_non_exhaustive()
     }
 }
 

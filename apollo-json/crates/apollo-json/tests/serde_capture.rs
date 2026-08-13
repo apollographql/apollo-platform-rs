@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
-use apollo_json::{DocumentBuilder, JsonError, Value, ValueRef, from_value, to_value};
+use apollo_json::{JsonError, Value, ValueBuilder, ValueRef, from_value, to_value};
 use serde::{Deserialize, Serialize};
 
 mod common;
@@ -265,7 +265,7 @@ fn a_capturing_type_past_the_depth_cap_errors_instead_of_recursing() {
     // documents; the deserializer must spend its budget and stop.
     let mut doc = parse(r#"{"p":1e2}"#);
     for _ in 0..140 {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("c", doc).unwrap();
         doc = builder.seal();
     }

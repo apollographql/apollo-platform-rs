@@ -96,7 +96,7 @@ fn long_cross_arena_chains_drop_iteratively() {
     let depth = if cfg!(miri) { 64 } else { 50_000 };
     let mut doc = Value::parse(br#"{"leaf":1}"#.to_vec()).unwrap();
     for _ in 0..depth {
-        let mut builder = apollo_json::DocumentBuilder::new();
+        let mut builder = apollo_json::ValueBuilder::new();
         builder.set("next", doc).expect("root is an object");
         doc = builder.seal();
     }

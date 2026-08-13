@@ -9,7 +9,7 @@
 // stress, so this suite is native-only.
 #![cfg(not(miri))]
 
-use apollo_json::{DocumentBuilder, NewValue, PathSegment};
+use apollo_json::{NewValue, PathSegment, ValueBuilder};
 use proptest::prelude::*;
 use serde_json::Value;
 
@@ -155,7 +155,7 @@ fn semantic(bytes: &[u8]) -> Value {
 /// Sets `value` through a chained cursor at `path` + `last`, covering the
 /// cursor localization path that `set_path` does not take.
 fn cursor_set(
-    builder: &mut DocumentBuilder,
+    builder: &mut ValueBuilder,
     path: &[Seg],
     last: PathSegment<'_>,
     value: NewValue,
@@ -180,7 +180,7 @@ fn cursor_set(
 /// model. Ops are resolved against the current model state so every builder
 /// call is valid by construction; the builder result must then equal the
 /// model exactly.
-fn apply_ops(builder: &mut DocumentBuilder, model: &mut Value, ops: &[OpSeed]) {
+fn apply_ops(builder: &mut ValueBuilder, model: &mut Value, ops: &[OpSeed]) {
     let mut fresh = 0usize;
     for (kind, container_sel, slot_sel, scalar) in ops {
         // Occasionally replace the whole root through the empty path.
@@ -345,12 +345,12 @@ proptest! {
         let fragment_bytes = handle.to_vec();
 
         // As the root of a fresh document.
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set_path(&[], NewValue::Node(handle.clone())).expect("root always sets");
         prop_assert_eq!(builder.seal().to_vec(), fragment_bytes.clone());
 
         // As an adopted member of a composition, twice (DAG expansion).
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("first", handle.clone()).expect("root is an object");
         builder.set("second", handle).expect("root is an object");
         let composed = builder.seal();
@@ -409,7 +409,7 @@ proptest! {
 
         // Compose one fragment of each source, then mutate the composition.
         let mut composition_model = Value::Object(serde_json::Map::new());
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         for (i, (model, sel)) in models.iter().zip(&path_sels).enumerate() {
             let paths = all_paths(model);
             let path = &paths[*sel as usize % paths.len()];
@@ -470,7 +470,7 @@ proptest! {
     ) {
         let sources: Vec<apollo_json::Value> = models.iter().map(parse_model).collect();
 
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         let mut fragment_bytes = Vec::new();
         for (i, (model, sel)) in models.iter().zip(&path_sels).enumerate() {
             let paths = all_paths(model);

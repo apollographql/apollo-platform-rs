@@ -121,7 +121,7 @@ fn failed_parses_leave_buffers_reusable() {
 #[test]
 fn recycling_a_composition_releases_its_pins() {
     let source = Value::parse(br#"{"sub":{"k":"v"}}"#.to_vec()).unwrap();
-    let mut builder = apollo_json::DocumentBuilder::new();
+    let mut builder = apollo_json::ValueBuilder::new();
     builder.set("adopted", source.get("sub").unwrap()).unwrap();
     let composed = builder.seal();
     assert!(!composed.is_self_contained());

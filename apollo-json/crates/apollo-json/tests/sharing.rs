@@ -1,6 +1,6 @@
 //! Cross-document sharing and mutation-isolation behavior.
 
-use apollo_json::{DocumentBuilder, NewValue, PathSegment, Value};
+use apollo_json::{NewValue, PathSegment, Value, ValueBuilder};
 
 mod common;
 use common::parse;
@@ -22,7 +22,7 @@ fn three_documents_compose_into_one() {
         })
         .collect();
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let subtree = source
             .get("data")
@@ -55,7 +55,7 @@ fn three_documents_compose_into_one() {
 #[test]
 fn get_path_resolves_through_a_composed_subtree() {
     let source = parse(r#"{"data":{"items":[{"id":7},{"id":8}]}}"#);
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set("adopted", source.get("data").expect("present"))
         .expect("key applies");
@@ -79,7 +79,7 @@ fn shared_subtree_expands_on_serialize() {
     let source = parse(r#"{"sub":{"k":"v"}}"#);
     let sub = source.get("sub").expect("sub exists");
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set_path(&[PathSegment::Key("first")], NewValue::Node(sub.clone()))
         .unwrap();
@@ -115,7 +115,7 @@ fn subtree_handle_crosses_threads() {
 fn mutation_in_composition_does_not_leak_into_source() {
     let source = parse(r#"{"shared":{"x":1,"y":2}}"#);
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set_path(
             &[PathSegment::Key("adopted")],
@@ -150,7 +150,7 @@ fn mutation_in_composition_does_not_leak_into_source() {
 fn mutating_source_does_not_leak_into_composition() {
     let source = parse(r#"{"shared":{"x":1,"y":2}}"#);
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set_path(
             &[PathSegment::Key("adopted")],
@@ -161,7 +161,7 @@ fn mutating_source_does_not_leak_into_composition() {
 
     // The source arena is shared with the composition, so this builder takes
     // the copy-on-write path.
-    let mut mutator = DocumentBuilder::from_value(source);
+    let mut mutator = ValueBuilder::from_value(source);
     mutator
         .set_path(
             &[PathSegment::Key("shared"), PathSegment::Key("x")],
@@ -200,7 +200,7 @@ fn merge_composes_chunks() {
     ];
     let docs: Vec<Value> = chunks.iter().map(parse).collect();
 
-    let mut builder = DocumentBuilder::from_value(docs[0].clone());
+    let mut builder = ValueBuilder::from_value(docs[0].clone());
     for doc in &docs[1..] {
         builder.merge(doc);
     }
@@ -218,7 +218,7 @@ fn merge_composes_chunks() {
 #[test]
 fn untouched_builder_seals_to_the_same_document() {
     let doc = parse(r#"{"a":[1,2,3]}"#);
-    let sealed = DocumentBuilder::from_value(doc.clone()).seal();
+    let sealed = ValueBuilder::from_value(doc.clone()).seal();
     assert_eq!(text(&doc), text(&sealed));
 }
 
@@ -239,7 +239,7 @@ fn equal_values_hash_equal_regardless_of_key_order_or_composition() {
         "key order must not affect the hash"
     );
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("x", 1_i64).unwrap();
     builder.set("y", b.get("y").unwrap()).unwrap();
     let composed = builder.seal();

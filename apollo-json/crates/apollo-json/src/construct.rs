@@ -1,7 +1,7 @@
 //! Building standalone values from Rust data.
 
 use crate::arena::Arena;
-use crate::builder::{DocumentBuilder, NewValue};
+use crate::builder::{NewValue, ValueBuilder};
 use crate::document::Value;
 use crate::node::Node;
 
@@ -29,7 +29,7 @@ impl Value {
         I: IntoIterator,
         I::Item: Into<NewValue<'a>>,
     {
-        let mut builder = DocumentBuilder::new_array().coercing_non_finite();
+        let mut builder = ValueBuilder::new_array().coercing_non_finite();
         for item in items {
             builder.push(item).expect(
                 "an array root accepts elements, and the builder coerces non-finite floats",
@@ -59,7 +59,7 @@ impl Value {
         K: AsRef<str>,
         V: Into<NewValue<'a>>,
     {
-        let mut builder = DocumentBuilder::new().coercing_non_finite();
+        let mut builder = ValueBuilder::new().coercing_non_finite();
         for (key, value) in entries {
             builder.set(key.as_ref(), value).expect(
                 "an object root accepts any key, and the builder coerces non-finite floats",
@@ -79,7 +79,7 @@ impl From<NewValue<'_>> for Value {
         match value {
             NewValue::Node(handle) => handle,
             pending => {
-                let mut builder = DocumentBuilder::new().coercing_non_finite();
+                let mut builder = ValueBuilder::new().coercing_non_finite();
                 builder
                     .set_path(&[], pending)
                     .expect("the builder coerces non-finite floats");

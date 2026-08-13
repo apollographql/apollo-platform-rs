@@ -8,7 +8,7 @@
 //! foreign references never produce a torn read, a use-after-free (Miri and
 //! ASan runs of this suite would flag one), or a wrong serialization.
 
-use apollo_json::{DocumentBuilder, Value};
+use apollo_json::{Value, ValueBuilder};
 
 fn entity_doc(seed: usize) -> Value {
     let mut json = format!(r#"{{"meta":{{"seed":{seed}}},"items":["#);
@@ -27,7 +27,7 @@ fn entity_doc(seed: usize) -> Value {
 /// Composes fragments of every source into one document, exercising adopt,
 /// merge, in-place mutation, and seal.
 fn compose(sources: &[Value], round: usize) -> Value {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let item = source
             .get("items")

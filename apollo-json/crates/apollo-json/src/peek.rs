@@ -1,7 +1,7 @@
 //! Reading a document that is still being built.
 //!
 //! [`ValueRef`](crate::ValueRef) reads a sealed document, where every
-//! container is a packed slab. A [`DocumentBuilder`] is not sealed: a
+//! container is a packed slab. A [`ValueBuilder`] is not sealed: a
 //! container that grows is held in a mutable overlay owned by the builder
 //! rather than by the arena, so a reader that borrows only the arena cannot
 //! see it — it reports the members absent and the length zero.
@@ -14,19 +14,19 @@
 use std::borrow::Cow;
 
 use crate::arena::{Arena, resolve};
-use crate::builder::DocumentBuilder;
+use crate::builder::ValueBuilder;
 use crate::document::JsonKind;
 use crate::document::Value;
 use crate::node::{Child, Entry, Node, NodeId};
 
 /// A read-only view of one value in a document under construction.
 ///
-/// Obtained from [`DocumentBuilder::value`] or
+/// Obtained from [`ValueBuilder::value`] or
 /// [`ValueMut::value`](crate::ValueMut::value). Unlike
 /// [`ValueRef`](crate::ValueRef), it sees writes that have not been sealed.
 #[derive(Clone, Copy)]
 pub struct BuilderRef<'b> {
-    builder: &'b DocumentBuilder,
+    builder: &'b ValueBuilder,
     /// The arena owning `node`, which is the builder's own arena for a local
     /// node and another document's for an adopted one.
     arena: &'b Arena,
@@ -40,7 +40,7 @@ impl<'b> BuilderRef<'b> {
     /// builder over a shared document keeps its root foreign until a write
     /// localizes it, so the root's nodes may live in the shared arena rather
     /// than the builder's.
-    pub(crate) fn new(builder: &'b DocumentBuilder, root: Child) -> Self {
+    pub(crate) fn new(builder: &'b ValueBuilder, root: Child) -> Self {
         let local = root.as_local().is_some();
         let (arena, node) = resolve(builder.arena(), root);
         BuilderRef {
@@ -310,14 +310,14 @@ impl std::fmt::Debug for BuilderRef<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{DocumentBuilder, Value};
+    use crate::{Value, ValueBuilder};
 
     #[test]
     fn a_grown_object_reads_back_its_new_members() {
         // Growing a container opens an overlay. A reader that saw only the
         // arena reported these members absent, which turned a caller's
         // read-modify-write into an overwrite.
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("a", 1_i64).unwrap();
         builder.set("b", "two").unwrap();
 
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn to_value_copies_through_overlays() {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("kept", "yes").unwrap();
         let copy = builder
             .value()
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn reads_reach_through_an_adopted_subtree() {
         let source = Value::parse(br#"{"deep":{"kept":true}}"#.to_vec()).unwrap();
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("adopted", source.get("deep").unwrap()).unwrap();
 
         let adopted = builder.value().get("adopted").expect("member is present");
@@ -396,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_nested_object_reads_back_after_its_parent_grew() {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         // `get_mut` creates a missing key as an empty object.
         let mut outer = builder.get_mut("outer").unwrap();
         outer.set("inner", 1_i64).unwrap();

@@ -24,7 +24,7 @@ verbatim. The lifecycle is always:
 parse ──▶ Value (immutable, shareable)
               │  read / share handles
               ▼
-            edit() ──▶ DocumentBuilder (mutable, uniquely owned)
+            edit() ──▶ ValueBuilder (mutable, uniquely owned)
                             │  set / remove / push / merge / cursors
                             ▼
                           seal() ──▶ Value ──▶ serialize
@@ -204,7 +204,7 @@ flowchart TD
 ```
 
 **Why cycles are structurally impossible.** An arena's foreign table only
-grows while a `DocumentBuilder` owns the arena *mutably*, and builders can
+grows while a `ValueBuilder` owns the arena *mutably*, and builders can
 only adopt subtrees of **sealed** documents. For arena X to gain a reference
 to arena Y, Y must already exist behind an `Arc`. Could Y in turn reference
 X? Only if X was behind an `Arc` when Y was built — but then
@@ -256,11 +256,11 @@ keeps the entire source arena resident (see [Retention](#retention)).
 
 ## Mutation
 
-Mutation goes through `DocumentBuilder` — the builder/sealed split makes
+Mutation goes through `ValueBuilder` — the builder/sealed split makes
 "in place when unique" a type-level guarantee instead of a runtime hope.
 
-- `DocumentBuilder::new()` starts from an empty object.
-- `Value::edit()` / `DocumentBuilder::from_value(value)` consumes the
+- `ValueBuilder::new()` starts from an empty object.
+- `Value::edit()` / `ValueBuilder::from_value(value)` consumes the
   handle. If it holds the **last** reference (`Arc::try_unwrap`
   succeeds), the builder takes the arena over and mutates it in place. If
   the arena is shared — including any handle to a subtree of a shared
@@ -288,7 +288,7 @@ node into the builder's arena, one level at a time:
 ```mermaid
 sequenceDiagram
     participant U as caller
-    participant B as DocumentBuilder
+    participant B as ValueBuilder
     participant N as builder Arena (fresh)
     participant S as source Arena (shared)
     U->>B: doc.edit()
@@ -313,7 +313,7 @@ become in-place writes:
 ```mermaid
 sequenceDiagram
     participant U as caller
-    participant B as DocumentBuilder
+    participant B as ValueBuilder
     participant A as Arena (taken over)
     U->>B: doc.edit()
     B->>A: Arc::try_unwrap
@@ -397,7 +397,7 @@ One consequence worth naming: a non-finite float can now appear at any depth of
 a value handed to a single `set`. `Value::array`/`Value::object` promise to
 coerce those to `null` rather than report `NonFiniteNumber` to a caller passing
 plain Rust data, and that promise used to be kept by checking the one scalar
-being written. It is now a `DocumentBuilder` mode (`coercing_non_finite`) that
+being written. It is now a `ValueBuilder` mode (`coercing_non_finite`) that
 applies at every depth, rather than a check at a single call site — a
 per-builder setting so that cursors handed out by the builder inherit it.
 
@@ -413,7 +413,7 @@ between descending and inserting.
 `BuilderRef` is the reader for this state: it borrows the builder as well as
 the arena, resolves overlay nodes through the builder's tables, and follows
 adopted subtrees into their own (sealed) arenas where overlays stop
-applying. `DocumentBuilder::value` and `ValueMut::value` hand one out.
+applying. `ValueBuilder::value` and `ValueMut::value` hand one out.
 `ValueRef` remains the sealed-document reader; nothing that only holds an
 `&Arena` can be made overlay-aware, which is why the two readers are
 distinct types rather than one type with a flag.
@@ -458,10 +458,10 @@ order at the end:
 ```mermaid
 sequenceDiagram
     participant R as request handler
-    participant B as DocumentBuilder
+    participant B as ValueBuilder
     participant O as output Arena
     participant C as cache Arena(s)
-    R->>B: DocumentBuilder::new()
+    R->>B: ValueBuilder::new()
     R->>B: set("f0", cached.get(...))
     B->>O: push_foreign(fragment) - one Arc bump, zero copies
     R->>B: get_mut(...).set(...) for each field write

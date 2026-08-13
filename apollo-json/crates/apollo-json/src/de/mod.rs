@@ -41,7 +41,7 @@ use crate::slab::SlabRef;
 ///
 /// Values nested deeper than the default parse depth limit (128 levels,
 /// reachable only by composing values with
-/// [`DocumentBuilder`](crate::DocumentBuilder)) fail with
+/// [`ValueBuilder`](crate::ValueBuilder)) fail with
 /// [`JsonError::DepthLimitExceeded`] instead of recursing unboundedly.
 ///
 /// # Errors

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::{DocumentBuilder, JsonError, Value, from_slice, from_str, from_value};
+use crate::{JsonError, Value, ValueBuilder, from_slice, from_str, from_value};
 
 fn parse(input: &str) -> Value {
     Value::parse(input.as_bytes().to_vec()).expect("test input parses")
@@ -257,7 +257,7 @@ fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
     // documents: each round wraps the previous root one level deeper.
     let mut doc = parse("[]");
     for _ in 0..200 {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("inner", doc.clone()).unwrap();
         doc = builder.seal();
     }
@@ -363,7 +363,7 @@ fn shared_subtrees_deserialize_across_arenas() {
     // transparently, including borrowed strings from the foreign inputs.
     let a = parse(r#"{"user":{"id":7,"name":"ada"}}"#);
     let b = parse(r#"{"labels":["x","y"]}"#);
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("user", a.get("user").unwrap()).unwrap();
     builder.set("labels", b.get("labels").unwrap()).unwrap();
     let composed = builder.seal();
@@ -460,7 +460,7 @@ fn the_root_value_captures_itself() {
 #[test]
 fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
     let source = parse(r#"{"tags":["x","y"]}"#);
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("tags", source.get("tags").unwrap()).unwrap();
     let composed = builder.seal();
 

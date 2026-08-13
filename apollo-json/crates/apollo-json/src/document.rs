@@ -109,7 +109,7 @@ impl Value {
     }
 
     /// Opens the value for mutation; sugar for
-    /// [`DocumentBuilder::from_value`](crate::DocumentBuilder::from_value).
+    /// [`ValueBuilder::from_value`](crate::ValueBuilder::from_value).
     ///
     /// When this handle is the last reference to its arena, the builder
     /// takes the arena over and mutates in place. Otherwise — including any
@@ -117,8 +117,8 @@ impl Value {
     /// mutations copy the touched path into a fresh arena and every other
     /// subtree is shared by reference, so the other handles never observe
     /// changes.
-    pub fn edit(self) -> crate::DocumentBuilder {
-        crate::DocumentBuilder::from_value(self)
+    pub fn edit(self) -> crate::ValueBuilder {
+        crate::ValueBuilder::from_value(self)
     }
 
     /// Whether the value's memory footprint is bounded by its own content:

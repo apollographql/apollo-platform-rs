@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::{DocumentBuilder, JsonError, Value, to_value};
+use crate::{JsonError, Value, ValueBuilder, to_value};
 
 fn parse(input: &str) -> Value {
     Value::parse(input.as_bytes().to_vec()).expect("test input parses")
@@ -56,7 +56,7 @@ fn value_and_value_ref_serialize_the_subtree() {
 fn shared_subtrees_serialize_across_arenas() {
     let a = parse(r#"{"user":{"id":7}}"#);
     let b = parse(r#"{"labels":["x","y"]}"#);
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("user", a.get("user").unwrap()).unwrap();
     builder.set("labels", b.get("labels").unwrap()).unwrap();
     let composed = builder.seal();
@@ -79,7 +79,7 @@ fn overflowing_number_literals_error() {
 fn serializing_compositions_deeper_than_the_parse_cap_errors_instead_of_recursing() {
     let mut doc = parse("[]");
     for _ in 0..200 {
-        let mut builder = DocumentBuilder::new();
+        let mut builder = ValueBuilder::new();
         builder.set("inner", doc.clone()).unwrap();
         doc = builder.seal();
     }

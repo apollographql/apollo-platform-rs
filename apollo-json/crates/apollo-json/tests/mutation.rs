@@ -2,7 +2,7 @@
 //! non-finite float rejection — including copy-on-write isolation when the
 //! mutated document is shared.
 
-use apollo_json::{DocumentBuilder, JsonError, NewValue, PathSegment, Value};
+use apollo_json::{JsonError, NewValue, PathSegment, Value, ValueBuilder};
 
 mod common;
 use common::parse;
@@ -14,7 +14,7 @@ fn text(doc: &Value) -> String {
 #[test]
 fn remove_object_members_and_array_elements() {
     let doc = parse(r#"{"a":1,"b":[10,20,30],"c":{"x":true}}"#);
-    let mut builder = DocumentBuilder::from_value(doc);
+    let mut builder = ValueBuilder::from_value(doc);
 
     assert!(builder.remove_path(&[PathSegment::Key("a")]).unwrap());
     // Array removal shifts later elements left.
@@ -42,7 +42,7 @@ fn remove_object_members_and_array_elements() {
 
 #[test]
 fn remove_of_the_root_is_an_error() {
-    let mut builder = DocumentBuilder::from_value(parse(r#"{"a":1}"#));
+    let mut builder = ValueBuilder::from_value(parse(r#"{"a":1}"#));
     assert!(matches!(
         builder.remove_path(&[]),
         Err(JsonError::PathNotFound { segment: 0 })
@@ -51,7 +51,7 @@ fn remove_of_the_root_is_an_error() {
 
 #[test]
 fn push_appends_to_arrays_only() {
-    let mut builder = DocumentBuilder::from_value(parse(r#"{"tags":["x"],"n":1}"#));
+    let mut builder = ValueBuilder::from_value(parse(r#"{"tags":["x"],"n":1}"#));
     builder
         .push_path(&[PathSegment::Key("tags")], NewValue::String("y".into()))
         .unwrap();
@@ -72,7 +72,7 @@ fn push_appends_to_arrays_only() {
 /// `set` past the end of an array is an error; exactly at the end appends.
 #[test]
 fn set_beyond_array_length_is_an_error() {
-    let mut builder = DocumentBuilder::from_value(parse(r#"{"items":[1]}"#));
+    let mut builder = ValueBuilder::from_value(parse(r#"{"items":[1]}"#));
     builder
         .set_path(
             &[PathSegment::Key("items"), PathSegment::Index(1)],
@@ -91,7 +91,7 @@ fn set_beyond_array_length_is_an_error() {
 
 #[test]
 fn non_finite_floats_are_rejected() {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(matches!(
             builder.set_path(&[PathSegment::Key("x")], NewValue::Float(bad)),
@@ -116,7 +116,7 @@ fn remove_and_push_isolate_from_shared_documents() {
     let original = parse(r#"{"keep":{"a":1,"b":2},"list":[1,2,3]}"#);
     let before = text(&original);
 
-    let mut builder = DocumentBuilder::from_value(original.clone());
+    let mut builder = ValueBuilder::from_value(original.clone());
     builder
         .remove_path(&[PathSegment::Key("keep"), PathSegment::Key("a")])
         .unwrap();
@@ -140,7 +140,7 @@ fn remove_after_merge_leaves_the_source_untouched() {
     let patch = parse(r#"{"data":{"b":{"x":1,"y":2}}}"#);
     let before = text(&patch);
 
-    let mut builder = DocumentBuilder::from_value(base);
+    let mut builder = ValueBuilder::from_value(base);
     builder.merge(&patch);
     assert!(
         builder
@@ -184,7 +184,7 @@ fn wide_object_lookups_survive_mutation() {
 /// content does and `None` writes `null`.
 #[test]
 fn options_write_their_content_or_null() {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("some", Some(7i64)).unwrap();
     builder.set("none", None::<i64>).unwrap();
     builder.set("text", Some("kept")).unwrap();
@@ -204,7 +204,7 @@ fn options_write_their_content_or_null() {
 /// document per level, and the nested structure comes out in insertion order.
 #[test]
 fn pending_trees_are_written_in_one_pass() {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set(
             "data",
@@ -233,7 +233,7 @@ fn pending_trees_are_written_in_one_pass() {
 /// last value.
 #[test]
 fn pending_objects_keep_the_first_position_of_a_repeated_key() {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set(
             "x",
@@ -257,7 +257,7 @@ fn pending_trees_adopt_nested_handles() {
     let source = parse(r#"{"kept":{"deep":[1,2,3]}}"#);
     let kept = source.get("kept").unwrap();
 
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder
         .set(
             "wrapped",
@@ -277,7 +277,7 @@ fn pending_trees_adopt_nested_handles() {
 /// any other write, rather than silently landing as something else.
 #[test]
 fn non_finite_floats_nested_in_a_pending_tree_are_rejected() {
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     assert!(matches!(
         builder.set(
             "x",
@@ -314,7 +314,7 @@ fn deep_pending_trees_do_not_recurse_into_the_stack() {
     for _ in 0..DEPTH {
         pending = NewValue::Array(vec![pending]);
     }
-    let mut builder = DocumentBuilder::new();
+    let mut builder = ValueBuilder::new();
     builder.set("deep", pending).unwrap();
     let doc = builder.seal();
     // Serializing is a separate concern from writing; just confirm the write

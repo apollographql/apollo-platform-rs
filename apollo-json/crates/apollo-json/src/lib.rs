@@ -7,7 +7,7 @@
 //! untouched value emits the original bytes verbatim. Subtrees are
 //! themselves [`Value`] handles, shared across documents by reference; a
 //! [`Value`] keeps its arena alive and is `Send + Sync + 'static`. Mutation goes
-//! through [`DocumentBuilder`]: in place for nodes the builder owns, copy-on-
+//! through [`ValueBuilder`]: in place for nodes the builder owns, copy-on-
 //! write path copying for nodes shared with other handles.
 //!
 //! Parsing, serialization, conversion, and drop are all iterative with
@@ -24,13 +24,13 @@
 //!
 //! # Example
 //! ```
-//! use apollo_json::{DocumentBuilder, Value};
+//! use apollo_json::{ValueBuilder, Value};
 //!
 //! let a = Value::parse(br#"{"user":{"id":1,"name":"ada"}}"#.to_vec())?;
 //! let b = Value::parse(br#"{"labels":["x","y"]}"#.to_vec())?;
 //!
 //! // Compose a response that references subtrees of both documents.
-//! let mut builder = DocumentBuilder::new();
+//! let mut builder = ValueBuilder::new();
 //! builder.set("user", a.get("user").unwrap())?;
 //! builder.set("labels", b.get("labels").unwrap())?;
 //! let composed = builder.seal();
@@ -131,10 +131,10 @@
 //!
 //! ## Reading a document under construction requires [`BuilderRef`]
 //!
-//! A container that grows inside a [`DocumentBuilder`] lives in an overlay
-//! owned by the builder until [`DocumentBuilder::seal`] packs it. A sealed
+//! A container that grows inside a [`ValueBuilder`] lives in an overlay
+//! owned by the builder until [`ValueBuilder::seal`] packs it. A sealed
 //! reader ([`ValueRef`]) cannot see overlays, so reads during assembly go
-//! through [`BuilderRef`] (from [`DocumentBuilder::value`] or
+//! through [`BuilderRef`] (from [`ValueBuilder::value`] or
 //! [`ValueMut::value`]), which resolves them.
 //!
 //! ## Serialized output can exceed in-memory size
@@ -167,7 +167,7 @@ mod stream;
 mod text;
 mod utf8;
 
-pub use builder::{DocumentBuilder, NewValue, PathSegment};
+pub use builder::{NewValue, PathSegment, ValueBuilder};
 pub use cursor::ValueMut;
 pub use de::{from_slice, from_slice_with_buffers, from_str, from_value};
 pub use document::{JsonKind, Value, ValueRef};

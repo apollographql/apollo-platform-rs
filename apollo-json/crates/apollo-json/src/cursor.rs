@@ -1,10 +1,10 @@
 //! Mutable cursors over a document under construction.
 
-use crate::builder::{DocumentBuilder, NewValue, PathSegment};
+use crate::builder::{NewValue, PathSegment, ValueBuilder};
 use crate::error::JsonError;
 use crate::node::{Child, NodeId};
 
-/// A mutable cursor into a [`DocumentBuilder`].
+/// A mutable cursor into a [`ValueBuilder`].
 ///
 /// Navigating to a cursor localizes the copy-on-write spine once — a
 /// path-copy if the document was shared, a no-op if the builder owns it — so
@@ -31,12 +31,12 @@ use crate::node::{Child, NodeId};
 /// # Ok::<(), apollo_json::JsonError>(())
 /// ```
 pub struct ValueMut<'b> {
-    builder: &'b mut DocumentBuilder,
+    builder: &'b mut ValueBuilder,
     node: NodeId,
 }
 
 /// Creates a cursor; internal, so `ValueMut` exposes no constructor surface.
-pub(crate) fn cursor(builder: &mut DocumentBuilder, node: NodeId) -> ValueMut<'_> {
+pub(crate) fn cursor(builder: &mut ValueBuilder, node: NodeId) -> ValueMut<'_> {
     ValueMut { builder, node }
 }
 
