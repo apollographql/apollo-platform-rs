@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::{Document, DocumentBuilder, JsonError, Value, from_document, from_slice, from_str};
+use crate::{DocumentBuilder, JsonError, Value, from_slice, from_str, from_value};
 
-fn parse(input: &str) -> Document {
-    Document::parse(input.as_bytes().to_vec()).expect("test input parses")
+fn parse(input: &str) -> Value {
+    Value::parse(input.as_bytes().to_vec()).expect("test input parses")
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn escape_free_strings_borrow_the_arena() {
     }
 
     let doc = parse(r#"{"name":"ada"}"#);
-    let borrowing: Borrowing<'_> = from_document(&doc).unwrap();
+    let borrowing: Borrowing<'_> = from_value(&doc).unwrap();
     assert_eq!(borrowing.name, "ada");
     let input_range = doc.arena.input().as_ptr_range();
     assert!(
@@ -96,7 +96,7 @@ fn escape_free_strings_borrow_the_arena() {
 #[test]
 fn escaped_strings_unescape_into_owned_text() {
     let doc = parse(r#"{"name":"a\nda"}"#);
-    let map: BTreeMap<String, String> = from_document(&doc).unwrap();
+    let map: BTreeMap<String, String> = from_value(&doc).unwrap();
     assert_eq!(map["name"], "a\nda");
 }
 
@@ -215,7 +215,7 @@ fn invalid_type_errors_carry_expected_found_and_offset() {
     // The document path reports the offset from the leaf's span, so it
     // matches what the streaming path reports for the same input.
     let json = r#"{"pad":true,"id":"seven"}"#;
-    let error = from_document::<User>(&parse(json)).unwrap_err();
+    let error = from_value::<User>(&parse(json)).unwrap_err();
     let message = error.to_string();
     assert!(
         message.contains(r#"invalid type: string "seven", expected u64"#),
@@ -233,7 +233,7 @@ fn invalid_type_errors_carry_expected_found_and_offset() {
         name: String,
     }
     let json = r#"{"name":1.5}"#;
-    let error = from_document::<Named>(&parse(json)).unwrap_err();
+    let error = from_value::<Named>(&parse(json)).unwrap_err();
     let message = error.to_string();
     let offset = json.find("1.5").unwrap();
     assert!(
@@ -258,10 +258,10 @@ fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
     let mut doc = parse("[]");
     for _ in 0..200 {
         let mut builder = DocumentBuilder::new();
-        builder.set("inner", doc.root_handle()).unwrap();
+        builder.set("inner", doc.clone()).unwrap();
         doc = builder.seal();
     }
-    let error = from_document::<serde_json::Value>(&doc).unwrap_err();
+    let error = from_value::<serde_json::Value>(&doc).unwrap_err();
     assert!(
         matches!(error, JsonError::DepthLimitExceeded { .. }),
         "{error}"
@@ -271,7 +271,7 @@ fn compositions_deeper_than_the_parse_cap_error_instead_of_recursing() {
 #[test]
 fn from_value_deserializes_a_subtree_handle() {
     let doc = parse(r#"{"user":{"id":7}}"#);
-    let user = doc.root_handle().get("user").unwrap();
+    let user = doc.get("user").unwrap();
     let by_key: BTreeMap<String, u64> = crate::from_value(&user).unwrap();
     assert_eq!(by_key["id"], 7);
 }
@@ -304,7 +304,7 @@ fn duplicate_keys_error_when_streaming_and_collapse_in_documents() {
 
     // Parsing collapses duplicates (first position, last value) before the
     // document deserializer runs, so the same input reads as `{"a":2}`.
-    let s: S = from_document(&parse(r#"{"a":1,"a":2}"#)).unwrap();
+    let s: S = from_value(&parse(r#"{"a":1,"a":2}"#)).unwrap();
     assert_eq!(s.a, 2);
 }
 
@@ -319,7 +319,7 @@ fn depth_cap_margins_diverge_from_serde_json() {
     // At the cap: both typed paths accept, serde_json rejects.
     let at_cap = nested(128);
     from_str::<serde_json::Value>(&at_cap).expect("128 levels are within the budget");
-    from_document::<serde_json::Value>(&parse(&at_cap)).expect("128 levels are within the budget");
+    from_value::<serde_json::Value>(&parse(&at_cap)).expect("128 levels are within the budget");
     serde_json::from_str::<serde_json::Value>(&at_cap)
         .expect_err("serde_json's recursion limit stops at 127");
 
@@ -364,12 +364,8 @@ fn shared_subtrees_deserialize_across_arenas() {
     let a = parse(r#"{"user":{"id":7,"name":"ada"}}"#);
     let b = parse(r#"{"labels":["x","y"]}"#);
     let mut builder = DocumentBuilder::new();
-    builder
-        .set("user", a.root_handle().get("user").unwrap())
-        .unwrap();
-    builder
-        .set("labels", b.root_handle().get("labels").unwrap())
-        .unwrap();
+    builder.set("user", a.get("user").unwrap()).unwrap();
+    builder.set("labels", b.get("labels").unwrap()).unwrap();
     let composed = builder.seal();
     drop((a, b));
 
@@ -386,7 +382,7 @@ fn shared_subtrees_deserialize_across_arenas() {
         name: &'a str,
     }
 
-    let composed_value: Composed<'_> = from_document(&composed).unwrap();
+    let composed_value: Composed<'_> = from_value(&composed).unwrap();
     assert_eq!(
         composed_value,
         Composed {
@@ -406,7 +402,7 @@ fn value_fields_capture_the_shared_subtree() {
 
     let doc = parse(r#"{"id":7,"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#);
     let before = Arc::strong_count(&doc.arena);
-    let envelope: Envelope = from_document(&doc).unwrap();
+    let envelope: Envelope = from_value(&doc).unwrap();
     assert_eq!(envelope.id, 7);
 
     // One arena Arc bump, no rebuild: the handle shares the parsed arena.
@@ -417,23 +413,11 @@ fn value_fields_capture_the_shared_subtree() {
 }
 
 #[test]
-fn document_fields_capture_the_shared_subtree() {
-    #[derive(Deserialize)]
-    struct Envelope {
-        payload: Document,
-    }
-
-    let doc = parse(r#"{"payload":{"a":[true,null]}}"#);
-    let envelope: Envelope = from_document(&doc).unwrap();
-    assert!(Arc::ptr_eq(&doc.arena, &envelope.payload.arena));
-}
-
-#[test]
 fn streaming_captures_own_only_their_subtree_bytes() {
     #[derive(Deserialize)]
     struct Envelope {
         payload: Value,
-        detail: Document,
+        detail: Value,
     }
 
     let envelope: Envelope =
@@ -459,7 +443,7 @@ fn each_capture_bumps_the_arena_refcount_once() {
     }
 
     let before = Arc::strong_count(&doc.arena);
-    let mixed: Mixed = from_document(&doc).unwrap();
+    let mixed: Mixed = from_value(&doc).unwrap();
     assert_eq!(mixed.values.len(), 3);
     assert!(mixed.missing.is_none());
     assert_eq!(Arc::strong_count(&doc.arena), before + 3);
@@ -468,7 +452,7 @@ fn each_capture_bumps_the_arena_refcount_once() {
 #[test]
 fn the_root_value_captures_itself() {
     let doc = parse(r#"[1,{"a":2}]"#);
-    let root: Value = from_document(&doc).unwrap();
+    let root: Value = from_value(&doc).unwrap();
     assert!(Arc::ptr_eq(&doc.arena, &root.arena));
     assert_eq!(root.to_vec(), doc.to_vec());
 }
@@ -477,9 +461,7 @@ fn the_root_value_captures_itself() {
 fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
     let source = parse(r#"{"tags":["x","y"]}"#);
     let mut builder = DocumentBuilder::new();
-    builder
-        .set("tags", source.root_handle().get("tags").unwrap())
-        .unwrap();
+    builder.set("tags", source.get("tags").unwrap()).unwrap();
     let composed = builder.seal();
 
     #[derive(Deserialize)]
@@ -487,7 +469,7 @@ fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
         tags: Value,
     }
 
-    let tagged: Tagged = from_document(&composed).unwrap();
+    let tagged: Tagged = from_value(&composed).unwrap();
     // The capture points into the arena that owns the subtree, not the
     // composition, so it does not pin the composition's arena.
     assert!(Arc::ptr_eq(&source.arena, &tagged.tags.arena));
@@ -496,7 +478,7 @@ fn captures_resolve_foreign_subtrees_to_their_owning_arena() {
 
 #[test]
 #[should_panic(expected = "apollo-json deserializers")]
-fn foreign_deserializers_panic_for_value_and_document() {
+fn foreign_deserializers_panic_for_captured_values() {
     // A foreign deserializer can never produce an arena value; no input
     // makes this call succeed, so it is a defect in the calling code. An
     // error would be swallowed -- deserialization errors are used as

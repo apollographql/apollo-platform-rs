@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::{Document, DocumentBuilder, JsonError, to_document};
+use crate::{DocumentBuilder, JsonError, Value, to_value};
 
-fn parse(input: &str) -> Document {
-    Document::parse(input.as_bytes().to_vec()).expect("test input parses")
+fn parse(input: &str) -> Value {
+    Value::parse(input.as_bytes().to_vec()).expect("test input parses")
 }
 
 #[test]
@@ -44,10 +44,10 @@ fn strings_serialize_unescaped() {
 #[test]
 fn value_and_value_ref_serialize_the_subtree() {
     let doc = parse(r#"{"user":{"id":7}}"#);
-    let user = doc.root_handle().get("user").unwrap();
+    let user = doc.get("user").unwrap();
     assert_eq!(serde_json::to_string(&user).unwrap(), r#"{"id":7}"#);
     assert_eq!(
-        serde_json::to_string(&doc.root().get("user").unwrap()).unwrap(),
+        serde_json::to_string(&doc.value().get("user").unwrap()).unwrap(),
         r#"{"id":7}"#
     );
 }
@@ -57,12 +57,8 @@ fn shared_subtrees_serialize_across_arenas() {
     let a = parse(r#"{"user":{"id":7}}"#);
     let b = parse(r#"{"labels":["x","y"]}"#);
     let mut builder = DocumentBuilder::new();
-    builder
-        .set("user", a.root_handle().get("user").unwrap())
-        .unwrap();
-    builder
-        .set("labels", b.root_handle().get("labels").unwrap())
-        .unwrap();
+    builder.set("user", a.get("user").unwrap()).unwrap();
+    builder.set("labels", b.get("labels").unwrap()).unwrap();
     let composed = builder.seal();
     drop((a, b));
 
@@ -84,7 +80,7 @@ fn serializing_compositions_deeper_than_the_parse_cap_errors_instead_of_recursin
     let mut doc = parse("[]");
     for _ in 0..200 {
         let mut builder = DocumentBuilder::new();
-        builder.set("inner", doc.root_handle()).unwrap();
+        builder.set("inner", doc.clone()).unwrap();
         doc = builder.seal();
     }
     let error = serde_json::to_string(&doc).unwrap_err();
@@ -95,7 +91,7 @@ fn serializing_compositions_deeper_than_the_parse_cap_errors_instead_of_recursin
 }
 
 #[test]
-fn to_document_maps_the_full_serde_data_model() {
+fn to_value_maps_the_full_serde_data_model() {
     #[derive(Serialize)]
     struct Unit;
 
@@ -126,7 +122,7 @@ fn to_document_maps_the_full_serde_data_model() {
         float: f64,
     }
 
-    let doc = to_document(&Everything {
+    let doc = to_value(&Everything {
         text: "hi".into(),
         character: 'x',
         none: None,
@@ -154,21 +150,21 @@ fn to_document_maps_the_full_serde_data_model() {
 }
 
 #[test]
-fn to_document_coerces_map_keys_to_strings() {
+fn to_value_coerces_map_keys_to_strings() {
     let mut by_int = BTreeMap::new();
     by_int.insert(-3i32, "a");
     by_int.insert(10, "b");
-    let doc = to_document(&by_int).unwrap();
+    let doc = to_value(&by_int).unwrap();
     assert_eq!(doc.to_vec(), br#"{"-3":"a","10":"b"}"#);
 
     let mut by_bool = BTreeMap::new();
     by_bool.insert(true, 1);
-    let doc = to_document(&by_bool).unwrap();
+    let doc = to_value(&by_bool).unwrap();
     assert_eq!(doc.to_vec(), br#"{"true":1}"#);
 
     let mut by_unit = BTreeMap::new();
     by_unit.insert((), 1);
-    let error = to_document(&by_unit).unwrap_err();
+    let error = to_value(&by_unit).unwrap_err();
     assert!(
         error.to_string().contains("key must be a string"),
         "{error}"
@@ -176,7 +172,7 @@ fn to_document_coerces_map_keys_to_strings() {
 }
 
 #[test]
-fn to_document_collapses_duplicate_keys_like_parsing() {
+fn to_value_collapses_duplicate_keys_like_parsing() {
     // First position, last value — the parser's duplicate-key semantics.
     struct Duplicates;
 
@@ -191,7 +187,7 @@ fn to_document_collapses_duplicate_keys_like_parsing() {
         }
     }
 
-    let doc = to_document(&Duplicates).unwrap();
+    let doc = to_value(&Duplicates).unwrap();
     assert_eq!(doc.to_vec(), br#"{"a":3,"b":2}"#);
 
     // Wide objects switch duplicate detection to the hashed index; the
@@ -212,8 +208,8 @@ fn to_document_collapses_duplicate_keys_like_parsing() {
         }
     }
 
-    let doc = to_document(&WideDuplicates).unwrap();
-    let root = doc.root();
+    let doc = to_value(&WideDuplicates).unwrap();
+    let root = doc.value();
     assert_eq!(root.len(), Some(40));
     assert_eq!(root.get("k1").and_then(|v| v.as_i64()), Some(101));
     assert_eq!(root.get("k39").and_then(|v| v.as_i64()), Some(139));
@@ -227,19 +223,19 @@ fn to_document_collapses_duplicate_keys_like_parsing() {
 }
 
 #[test]
-fn to_document_writes_null_for_non_finite_floats() {
+fn to_value_writes_null_for_non_finite_floats() {
     // serde_json serializes NaN and the infinities as null — JSON has no
-    // representation for them — and to_document matches.
-    assert_eq!(to_document(&f64::NAN).unwrap().to_vec(), b"null");
-    assert_eq!(to_document(&f64::NEG_INFINITY).unwrap().to_vec(), b"null");
+    // representation for them — and to_value matches.
+    assert_eq!(to_value(&f64::NAN).unwrap().to_vec(), b"null");
+    assert_eq!(to_value(&f64::NEG_INFINITY).unwrap().to_vec(), b"null");
     assert_eq!(
-        to_document(&[1.0f32, f32::INFINITY]).unwrap().to_vec(),
+        to_value(&[1.0f32, f32::INFINITY]).unwrap().to_vec(),
         b"[1.0,null]"
     );
 }
 
 #[test]
-fn to_document_rejects_non_finite_float_map_keys() {
+fn to_value_rejects_non_finite_float_map_keys() {
     // A key has no null to fall back to; serde_json errors here too.
     struct NanKey;
 
@@ -252,12 +248,12 @@ fn to_document_rejects_non_finite_float_map_keys() {
         }
     }
 
-    let error = to_document(&NanKey).unwrap_err();
+    let error = to_value(&NanKey).unwrap_err();
     assert!(matches!(error, JsonError::NonFiniteNumber), "{error}");
 }
 
 #[test]
-fn to_document_serializes_bytes_as_number_arrays() {
+fn to_value_serializes_bytes_as_number_arrays() {
     struct Blob;
 
     impl Serialize for Blob {
@@ -266,12 +262,12 @@ fn to_document_serializes_bytes_as_number_arrays() {
         }
     }
 
-    let doc = to_document(&Blob).unwrap();
+    let doc = to_value(&Blob).unwrap();
     assert_eq!(doc.to_vec(), b"[1,2,255]");
 }
 
 #[test]
-fn to_document_accepts_serde_json_raw_number_structs() {
+fn to_value_accepts_serde_json_raw_number_structs() {
     // With serde_json's arbitrary_precision feature enabled, its Number
     // serializes as a struct with a private marker name carrying the
     // literal; that literal must land as the document's raw number.
@@ -286,10 +282,10 @@ fn to_document_accepts_serde_json_raw_number_structs() {
         }
     }
 
-    let doc = to_document(&ArbitraryPrecisionNumber("1.50e2")).unwrap();
+    let doc = to_value(&ArbitraryPrecisionNumber("1.50e2")).unwrap();
     assert_eq!(doc.to_vec(), b"1.50e2");
 
-    let error = to_document(&ArbitraryPrecisionNumber("not-a-number")).unwrap_err();
+    let error = to_value(&ArbitraryPrecisionNumber("not-a-number")).unwrap_err();
     assert!(
         error.to_string().contains("invalid JSON number literal"),
         "{error}"
@@ -305,36 +301,36 @@ fn value_fields_are_adopted_by_reference() {
     }
 
     let source = parse(r#"{"payload":{"n":1.50e2,"s":"A","list":[1,2]}}"#);
-    let payload = source.root_handle().get("payload").unwrap();
+    let payload = source.get("payload").unwrap();
     let envelope = Envelope { id: 7, payload };
     let before = Arc::strong_count(&source.arena);
 
-    let doc = to_document(&envelope).unwrap();
+    let doc = to_value(&envelope).unwrap();
 
     // Adoption is one refcount bump on the source arena, never a copy. The
     // public observables (shared input bytes, raw literal spellings) are
     // asserted in tests/serde_capture.rs.
     assert_eq!(Arc::strong_count(&source.arena), before + 1);
     assert!(Arc::ptr_eq(
-        &doc.root_handle().get("payload").unwrap().arena,
+        &doc.get("payload").unwrap().arena,
         &source.arena
     ));
 }
 
 #[test]
-fn document_fields_are_adopted_by_reference() {
+fn root_value_fields_are_adopted_by_reference() {
     #[derive(Serialize)]
     struct Envelope {
-        payload: Document,
+        payload: crate::Value,
     }
 
     let payload = parse(r#"{"a":[true,null]}"#);
-    let doc = to_document(&Envelope {
+    let doc = to_value(&Envelope {
         payload: payload.clone(),
     })
     .unwrap();
     assert!(Arc::ptr_eq(
-        &doc.root_handle().get("payload").unwrap().arena,
+        &doc.get("payload").unwrap().arena,
         &payload.arena
     ));
     assert_eq!(doc.to_vec(), br#"{"payload":{"a":[true,null]}}"#);
@@ -343,11 +339,11 @@ fn document_fields_are_adopted_by_reference() {
 #[test]
 fn adopting_at_the_root_shares_the_source_document() {
     let source = parse(r#"{"n":1.50e2}"#);
-    let doc = to_document(&source).unwrap();
+    let doc = to_value(&source).unwrap();
     assert!(Arc::ptr_eq(&doc.arena, &source.arena));
 
-    let handle = source.root_handle().get("n").unwrap();
-    let doc = to_document(&handle).unwrap();
+    let handle = source.get("n").unwrap();
+    let doc = to_value(&handle).unwrap();
     assert!(Arc::ptr_eq(&doc.arena, &source.arena));
     assert_eq!(doc.to_vec(), b"1.50e2");
 }
@@ -365,9 +361,9 @@ fn flattened_value_fields_still_adopt_by_reference() {
 
     let source = parse(r#"{"a":{"n":1.50e2}}"#);
     let mut rest = BTreeMap::new();
-    rest.insert("a".to_owned(), source.root_handle().get("a").unwrap());
+    rest.insert("a".to_owned(), source.get("a").unwrap());
 
-    let doc = to_document(&Flattened { id: 1, rest }).unwrap();
+    let doc = to_value(&Flattened { id: 1, rest }).unwrap();
     assert!(!doc.is_self_contained());
     assert_eq!(doc.to_vec(), br#"{"id":1,"a":{"n":1.50e2}}"#);
 }
@@ -384,8 +380,8 @@ fn enum_representations_do_not_break_adoption() {
     }
 
     let source = parse(r#"{"n":1.50e2}"#);
-    let doc = to_document(&Tagged::Payload {
-        value: source.root_handle(),
+    let doc = to_value(&Tagged::Payload {
+        value: source.clone(),
     })
     .unwrap();
     assert!(!doc.is_self_contained());
@@ -408,15 +404,15 @@ fn a_marker_request_without_a_stash_copies_the_content() {
         }
     }
 
-    let doc = to_document(&Replayed).unwrap();
+    let doc = to_value(&Replayed).unwrap();
     assert!(doc.is_self_contained());
     assert_eq!(doc.to_vec(), b"42");
 }
 
 #[test]
-fn value_refs_copy_structurally_into_to_document() {
+fn value_refs_copy_structurally_into_to_value() {
     let source = parse(r#"{"n":1.50e2}"#);
-    let doc = to_document(&source.root()).unwrap();
+    let doc = to_value(&source.value()).unwrap();
     // A borrowed view has no owning handle to adopt, so the copy normalizes
     // numbers like any structural serialization.
     assert!(doc.is_self_contained());
@@ -459,8 +455,8 @@ fn typed_values_round_trip_through_a_document() {
         big: i128::MAX,
     };
 
-    let doc = to_document(&user).unwrap();
-    let back: User = crate::from_document(&doc).unwrap();
+    let doc = to_value(&user).unwrap();
+    let back: User = crate::from_value(&doc).unwrap();
     assert_eq!(back, user);
 }
 
@@ -475,11 +471,11 @@ fn value_fields_round_trip_sharing_the_source_arena() {
     let source = parse(r#"{"payload":{"n":1.50e2,"list":[1,2]}}"#);
     let envelope = Envelope {
         id: 7,
-        payload: source.root_handle().get("payload").unwrap(),
+        payload: source.get("payload").unwrap(),
     };
 
-    let doc = to_document(&envelope).unwrap();
-    let back: Envelope = crate::from_document(&doc).unwrap();
+    let doc = to_value(&envelope).unwrap();
+    let back: Envelope = crate::from_value(&doc).unwrap();
 
     assert_eq!(back.id, envelope.id);
     // The subtree crossed both directions by reference: the round-tripped
@@ -489,18 +485,18 @@ fn value_fields_round_trip_sharing_the_source_arena() {
 }
 
 #[test]
-fn document_fields_round_trip_sharing_the_source_arena() {
+fn captured_value_fields_round_trip_sharing_the_source_arena() {
     #[derive(Serialize, serde::Deserialize)]
     struct Envelope {
-        payload: Document,
+        payload: crate::Value,
     }
 
     let payload = parse(r#"{"a":[true,null]}"#);
-    let doc = to_document(&Envelope {
+    let doc = to_value(&Envelope {
         payload: payload.clone(),
     })
     .unwrap();
-    let back: Envelope = crate::from_document(&doc).unwrap();
+    let back: Envelope = crate::from_value(&doc).unwrap();
     assert!(Arc::ptr_eq(&back.payload.arena, &payload.arena));
     assert_eq!(back.payload.to_vec(), payload.to_vec());
 }

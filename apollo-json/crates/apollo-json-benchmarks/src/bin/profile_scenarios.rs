@@ -45,13 +45,13 @@ fn main() {
             let options = apollo_json::ParseOptions::default();
             let mut buffers = apollo_json::ParseBuffers::new();
             for _ in 0..iters {
-                let doc = apollo_json::Document::parse_with_buffers(
+                let doc = apollo_json::Value::parse_with_buffers(
                     black_box(json.clone()),
                     &options,
                     &mut buffers,
                 )
                 .expect("fixture parses");
-                sink += doc.root().len().unwrap_or(0);
+                sink += doc.value().len().unwrap_or(0);
                 doc.recycle(&mut buffers);
             }
         }
@@ -63,7 +63,7 @@ fn main() {
             let doc = ApolloJson::parse(json);
             for _ in 0..iters {
                 let response: TypedResponse =
-                    apollo_json::from_document(black_box(&doc)).expect("fixture deserializes");
+                    apollo_json::from_value(black_box(&doc)).expect("fixture deserializes");
                 sink += black_box(response).data.entities.len();
             }
         }
@@ -152,7 +152,7 @@ fn parse_loop(shape: Shape, iters: usize) -> usize {
     let mut sink = 0usize;
     for _ in 0..iters {
         let doc = ApolloJson::parse(black_box(json.clone()));
-        sink += black_box(doc).root().len().unwrap_or(0);
+        sink += black_box(doc).value().len().unwrap_or(0);
     }
     sink
 }
@@ -169,7 +169,7 @@ fn serialize_loop(shape: Shape, iters: usize) -> usize {
 
 /// One cache-composition request: compose, write, serialize.
 fn request(
-    cached: &[apollo_json::Document],
+    cached: &[apollo_json::Value],
     fragments: &[(usize, Vec<PathSeg>)],
     writes: &[Vec<PathSeg>],
 ) -> usize {

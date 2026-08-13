@@ -22,7 +22,7 @@
 //! Both classes are verified semantically: outputs must parse to the same
 //! `serde_json::Value`.
 
-use apollo_json::Document;
+use apollo_json::Value;
 use apollo_json_benchmarks::corpus::{self, Expectation};
 use apollo_json_benchmarks::fixtures::{self, MergeVariant, Size};
 
@@ -77,7 +77,7 @@ fn fixture_matrix_round_trips_byte_identically() {
         }
     }
     for (id, json) in documents {
-        let doc = Document::parse(json.clone().into_bytes())
+        let doc = Value::parse(json.clone().into_bytes())
             .unwrap_or_else(|e| panic!("{id} must parse: {e}"));
         assert_eq!(
             doc.to_vec(),
@@ -102,7 +102,7 @@ fn fixture_matrix_round_trips_byte_identically() {
 #[test]
 fn jsontestsuite_acceptance_matches_expectations() {
     for case in corpus::parsing_cases() {
-        let result = Document::parse(case.bytes.clone());
+        let result = Value::parse(case.bytes.clone());
         match case.expectation {
             Expectation::MustAccept => {
                 assert!(result.is_ok(), "{}: {:?}", case.name, result.err());
@@ -129,7 +129,7 @@ fn jsontestsuite_output_diffs_against_input_and_legacy() {
         if case.expectation != Expectation::MustAccept {
             continue;
         }
-        let doc = Document::parse(case.bytes.clone()).expect("accepted above");
+        let doc = Value::parse(case.bytes.clone()).expect("accepted above");
         let ours = doc.to_vec();
         let streamed: Vec<u8> = doc
             .clone()

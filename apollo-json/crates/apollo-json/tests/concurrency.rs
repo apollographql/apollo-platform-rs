@@ -8,9 +8,9 @@
 //! foreign references never produce a torn read, a use-after-free (Miri and
 //! ASan runs of this suite would flag one), or a wrong serialization.
 
-use apollo_json::{Document, DocumentBuilder};
+use apollo_json::{DocumentBuilder, Value};
 
-fn entity_doc(seed: usize) -> Document {
+fn entity_doc(seed: usize) -> Value {
     let mut json = format!(r#"{{"meta":{{"seed":{seed}}},"items":["#);
     for i in 0..64 {
         if i > 0 {
@@ -21,16 +21,15 @@ fn entity_doc(seed: usize) -> Document {
         ));
     }
     json.push_str("]}");
-    Document::parse(json.into_bytes()).expect("fixture parses")
+    Value::parse(json.into_bytes()).expect("fixture parses")
 }
 
 /// Composes fragments of every source into one document, exercising adopt,
 /// merge, in-place mutation, and seal.
-fn compose(sources: &[Document], round: usize) -> Document {
+fn compose(sources: &[Value], round: usize) -> Value {
     let mut builder = DocumentBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let item = source
-            .root_handle()
             .get("items")
             .and_then(|items| items.index((round + i) % 64))
             .expect("item exists");
@@ -52,8 +51,8 @@ fn shared_documents_survive_concurrent_use() {
     const THREADS: usize = 8;
     const ROUNDS: usize = if cfg!(miri) { 2 } else { 48 };
 
-    let sources: Vec<Document> = (0..3).map(entity_doc).collect();
-    let expected: Vec<Vec<u8>> = sources.iter().map(Document::to_vec).collect();
+    let sources: Vec<Value> = (0..3).map(entity_doc).collect();
+    let expected: Vec<Vec<u8>> = sources.iter().map(Value::to_vec).collect();
 
     std::thread::scope(|scope| {
         for thread in 0..THREADS {
@@ -80,12 +79,9 @@ fn shared_documents_survive_concurrent_use() {
 
                     // A detached fragment and a compacted composition stay
                     // byte-identical and outlive every source reference.
-                    let fragment = composed
-                        .root_handle()
-                        .get("frag0")
-                        .expect("fragment exists");
+                    let fragment = composed.get("frag0").expect("fragment exists");
                     let fragment_bytes = fragment.to_vec();
-                    let detached = fragment.detach();
+                    let detached = fragment.compact();
                     let retained = composed.clone().into_self_contained();
                     drop((fragment, composed, edited));
                     assert_eq!(detached.to_vec(), fragment_bytes);
@@ -111,8 +107,8 @@ fn shared_documents_survive_concurrent_use() {
 fn last_reference_can_drop_on_any_thread() {
     const THREADS: usize = 8;
 
-    let sources: Vec<Document> = (0..3).map(entity_doc).collect();
-    let compositions: Vec<(Document, Vec<u8>)> = (0..THREADS)
+    let sources: Vec<Value> = (0..3).map(entity_doc).collect();
+    let compositions: Vec<(Value, Vec<u8>)> = (0..THREADS)
         .map(|round| {
             let composed = compose(&sources, round);
             let bytes = composed.to_vec();

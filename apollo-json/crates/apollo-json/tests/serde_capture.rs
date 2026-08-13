@@ -1,5 +1,5 @@
 //! Capture and adoption semantics: struct fields typed [`Value`] or
-//! [`Document`] cross serde by reference — shared subtrees on deserialize,
+//! [`Value`] cross serde by reference — shared subtrees on deserialize,
 //! foreign references on serialize — and reserialize byte-identically.
 //! Sharing is asserted through public observables: borrowed leaves pointing
 //! into the source arena's input bytes, and raw literal spellings that
@@ -9,9 +9,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
-use apollo_json::{
-    Document, DocumentBuilder, JsonError, Value, ValueRef, from_document, to_document,
-};
+use apollo_json::{DocumentBuilder, JsonError, Value, ValueRef, from_value, to_value};
 use serde::{Deserialize, Serialize};
 
 mod common;
@@ -40,9 +38,9 @@ fn captured_value_fields_share_the_source_arena() {
     }
 
     let doc = parse(r#"{"id":7,"payload":{"n":1e2,"s":"plain"}}"#);
-    let source = doc.root().get("payload").unwrap();
+    let source = doc.value().get("payload").unwrap();
 
-    let envelope: Envelope = from_document(&doc).unwrap();
+    let envelope: Envelope = from_value(&doc).unwrap();
 
     assert_eq!(envelope.id, 7);
     let captured = envelope.payload.value();
@@ -68,7 +66,7 @@ fn captured_fields_reserialize_byte_identically() {
     let payload_json = r#"{"n":1e2,"f":1.50,"big":9007199254740993,"s":"A\n","list":[1E-005,"x"]}"#;
     let doc = parse(format!(r#"{{"payload":{payload_json}}}"#));
 
-    let envelope: Envelope = from_document(&doc).unwrap();
+    let envelope: Envelope = from_value(&doc).unwrap();
 
     assert_eq!(envelope.payload.to_vec(), payload_json.as_bytes());
     let payload = envelope.payload.value();
@@ -77,24 +75,24 @@ fn captured_fields_reserialize_byte_identically() {
 }
 
 #[test]
-fn captured_document_fields_share_and_reserialize_byte_identically() {
+fn captured_fields_are_views_into_the_parse_arena() {
     #[derive(Deserialize)]
     struct Envelope {
-        payload: Document,
+        payload: Value,
     }
 
     let doc = parse(r#"{"payload":{"a":[true,null],"n":1.50e2,"s":"plain"}}"#);
 
-    let envelope: Envelope = from_document(&doc).unwrap();
+    let envelope: Envelope = from_value(&doc).unwrap();
 
     assert_eq!(
         envelope.payload.to_vec(),
         br#"{"a":[true,null],"n":1.50e2,"s":"plain"}"#
     );
     assert_eq!(
-        borrowed_str_ptr(envelope.payload.root().get("s").unwrap()),
-        borrowed_str_ptr(doc.root().get("payload").unwrap().get("s").unwrap()),
-        "the captured document must be a view into the parse arena"
+        borrowed_str_ptr(envelope.payload.value().get("s").unwrap()),
+        borrowed_str_ptr(doc.value().get("payload").unwrap().get("s").unwrap()),
+        "the captured field must be a view into the parse arena"
     );
 }
 
@@ -112,7 +110,7 @@ fn captures_nest_inside_vec_option_and_map_values() {
         r#"{"list":[{"n":1e2},"txt"],"present":{"deep":[1,2]},"absent":null,"by_key":{"a":[true],"b":"esc\n"}}"#,
     );
 
-    let containers: Containers = from_document(&doc).unwrap();
+    let containers: Containers = from_value(&doc).unwrap();
 
     assert_eq!(containers.list[0].to_vec(), br#"{"n":1e2}"#);
     assert_eq!(containers.list[1].to_vec(), br#""txt""#);
@@ -126,7 +124,7 @@ fn captures_nest_inside_vec_option_and_map_values() {
     assert_eq!(
         raw_number_ptr(containers.list[0].value().get("n").unwrap()),
         raw_number_ptr(
-            doc.root()
+            doc.value()
                 .get("list")
                 .and_then(|l| l.index(0))
                 .and_then(|e| e.get("n"))
@@ -152,7 +150,7 @@ fn captures_nest_inside_nested_structs() {
 
     let doc = parse(r#"{"meta":{"label":"m","payload":{"n":1.50e2}},"tail":9}"#);
 
-    let outer: Outer = from_document(&doc).unwrap();
+    let outer: Outer = from_value(&doc).unwrap();
 
     assert_eq!(outer.meta.label, "m");
     assert_eq!(outer.tail, 9);
@@ -160,7 +158,7 @@ fn captures_nest_inside_nested_structs() {
     assert_eq!(
         raw_number_ptr(outer.meta.payload.value().get("n").unwrap()),
         raw_number_ptr(
-            doc.root()
+            doc.value()
                 .get("meta")
                 .and_then(|m| m.get("payload"))
                 .and_then(|p| p.get("n"))
@@ -183,19 +181,19 @@ fn captures_work_alongside_a_flattened_sibling_field() {
 
     let doc = parse(r#"{"payload":{"n":1.50e2},"x":1,"y":2}"#);
 
-    let with_flatten: WithFlatten = from_document(&doc).unwrap();
+    let with_flatten: WithFlatten = from_value(&doc).unwrap();
 
     assert_eq!(with_flatten.payload.to_vec(), br#"{"n":1.50e2}"#);
     assert_eq!(with_flatten.rest["x"], 1);
     assert_eq!(with_flatten.rest["y"], 2);
     assert_eq!(
         raw_number_ptr(with_flatten.payload.value().get("n").unwrap()),
-        raw_number_ptr(doc.root().get("payload").and_then(|p| p.get("n")).unwrap()),
+        raw_number_ptr(doc.value().get("payload").and_then(|p| p.get("n")).unwrap()),
     );
 }
 
 #[test]
-fn to_document_adopts_value_fields_by_reference() {
+fn to_value_adopts_value_fields_by_reference() {
     #[derive(Serialize)]
     struct Envelope {
         id: u64,
@@ -205,14 +203,14 @@ fn to_document_adopts_value_fields_by_reference() {
     let source = parse(r#"{"payload":{"n":1.50e2,"s":"plain"}}"#);
     let source_str = borrowed_str_ptr(
         source
-            .root()
+            .value()
             .get("payload")
             .and_then(|p| p.get("s"))
             .unwrap(),
     );
-    let payload = source.root_handle().get("payload").unwrap();
+    let payload = source.get("payload").unwrap();
 
-    let doc = to_document(&Envelope { id: 7, payload }).unwrap();
+    let doc = to_value(&Envelope { id: 7, payload }).unwrap();
 
     // A foreign reference, not a copy: the built document does not own the
     // subtree, and the raw literal spelling — which cannot cross serde's
@@ -222,7 +220,7 @@ fn to_document_adopts_value_fields_by_reference() {
         doc.to_vec(),
         br#"{"id":7,"payload":{"n":1.50e2,"s":"plain"}}"#
     );
-    let adopted = doc.root_handle().get("payload").unwrap();
+    let adopted = doc.get("payload").unwrap();
     assert_eq!(
         borrowed_str_ptr(adopted.value().get("s").unwrap()),
         source_str,
@@ -247,7 +245,7 @@ fn a_capturing_type_deserializes_at_the_parse_depth_cap() {
     }
     let doc = parse(&json);
 
-    let nest: Nest = from_document(&doc).unwrap();
+    let nest: Nest = from_value(&doc).unwrap();
 
     let mut cursor = &nest;
     let mut levels = 1;
@@ -268,11 +266,11 @@ fn a_capturing_type_past_the_depth_cap_errors_instead_of_recursing() {
     let mut doc = parse(r#"{"p":1e2}"#);
     for _ in 0..140 {
         let mut builder = DocumentBuilder::new();
-        builder.set("c", doc.root_handle()).unwrap();
+        builder.set("c", doc).unwrap();
         doc = builder.seal();
     }
 
-    let error = from_document::<Nest>(&doc).unwrap_err();
+    let error = from_value::<Nest>(&doc).unwrap_err();
 
     assert!(
         matches!(error, JsonError::DepthLimitExceeded { .. }),

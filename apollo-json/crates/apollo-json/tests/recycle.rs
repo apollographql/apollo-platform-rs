@@ -2,7 +2,7 @@
 //! byte-identical output, same cap enforcement, same acceptance — and only
 //! reclaimable from the last reference.
 
-use apollo_json::{Document, JsonError, ParseBuffers, ParseOptions};
+use apollo_json::{JsonError, ParseBuffers, ParseOptions, Value};
 
 /// Documents of very different shapes and sizes, cycled twice through one
 /// set of buffers; every parse must match a fresh parse byte-for-byte.
@@ -31,8 +31,8 @@ fn recycled_parses_match_fresh_parses() {
     let mut buffers = ParseBuffers::new();
     for round in 0..2 {
         for case in &cases {
-            let fresh = Document::parse(case.to_vec()).expect("fresh parse succeeds");
-            let recycled = Document::parse_with_buffers(case.to_vec(), &options, &mut buffers)
+            let fresh = Value::parse(case.to_vec()).expect("fresh parse succeeds");
+            let recycled = Value::parse_with_buffers(case.to_vec(), &options, &mut buffers)
                 .expect("recycled parse succeeds");
             assert_eq!(
                 recycled.to_vec(),
@@ -50,13 +50,13 @@ fn recycled_parses_match_fresh_parses() {
 #[test]
 fn recycle_requires_the_last_reference() {
     let mut buffers = ParseBuffers::new();
-    let doc = Document::parse(br#"{"a":1}"#.to_vec()).unwrap();
+    let doc = Value::parse(br#"{"a":1}"#.to_vec()).unwrap();
     let clone = doc.clone();
     assert!(!doc.recycle(&mut buffers), "shared arena must not recycle");
     assert!(clone.recycle(&mut buffers), "last reference recycles");
 
-    let doc = Document::parse(br#"{"a":[1,2]}"#.to_vec()).unwrap();
-    let handle = doc.root_handle().get("a").unwrap();
+    let doc = Value::parse(br#"{"a":[1,2]}"#.to_vec()).unwrap();
+    let handle = doc.get("a").unwrap();
     assert!(
         !doc.recycle(&mut buffers),
         "a subtree handle keeps the arena un-recyclable"
@@ -75,16 +75,16 @@ fn caps_apply_to_recycled_parses() {
     let mut buffers = ParseBuffers::new();
 
     let small = br#"{"a":[1,2]}"#.to_vec();
-    let doc = Document::parse_with_buffers(small.clone(), &options, &mut buffers).unwrap();
+    let doc = Value::parse_with_buffers(small.clone(), &options, &mut buffers).unwrap();
     doc.recycle(&mut buffers);
 
     let big = format!("[{}]", vec!["1"; 30_000].join(","));
     assert!(matches!(
-        Document::parse_with_buffers(big.into_bytes(), &options, &mut buffers),
+        Value::parse_with_buffers(big.into_bytes(), &options, &mut buffers),
         Err(JsonError::ArenaLimitExceeded { .. })
     ));
     assert!(matches!(
-        Document::parse_with_buffers(b"[[[[[1]]]]]".to_vec(), &options, &mut buffers),
+        Value::parse_with_buffers(b"[[[[[1]]]]]".to_vec(), &options, &mut buffers),
         Err(JsonError::DepthLimitExceeded { .. })
     ));
 
@@ -92,9 +92,9 @@ fn caps_apply_to_recycled_parses() {
     // grow the buffers past 64 KiB, then parse under the tight cap again.
     let generous = ParseOptions::default();
     let filler = format!("[{}]", vec!["12345"; 40_000].join(","));
-    let doc = Document::parse_with_buffers(filler.into_bytes(), &generous, &mut buffers).unwrap();
+    let doc = Value::parse_with_buffers(filler.into_bytes(), &generous, &mut buffers).unwrap();
     doc.recycle(&mut buffers);
-    let doc = Document::parse_with_buffers(small.clone(), &options, &mut buffers)
+    let doc = Value::parse_with_buffers(small.clone(), &options, &mut buffers)
         .expect("oversized recycled storage is discarded, not fatal");
     assert_eq!(doc.to_vec(), small);
 }
@@ -107,10 +107,9 @@ fn failed_parses_leave_buffers_reusable() {
     let mut buffers = ParseBuffers::new();
     for _ in 0..2 {
         assert!(
-            Document::parse_with_buffers(br#"{"a":[1,2,"#.to_vec(), &options, &mut buffers)
-                .is_err()
+            Value::parse_with_buffers(br#"{"a":[1,2,"#.to_vec(), &options, &mut buffers).is_err()
         );
-        let doc = Document::parse_with_buffers(br#"{"a":[1,2]}"#.to_vec(), &options, &mut buffers)
+        let doc = Value::parse_with_buffers(br#"{"a":[1,2]}"#.to_vec(), &options, &mut buffers)
             .expect("buffers stay usable after a failed parse");
         assert_eq!(doc.to_vec(), br#"{"a":[1,2]}"#);
         doc.recycle(&mut buffers);
@@ -121,11 +120,9 @@ fn failed_parses_leave_buffers_reusable() {
 /// content stays reachable through their own documents.
 #[test]
 fn recycling_a_composition_releases_its_pins() {
-    let source = Document::parse(br#"{"sub":{"k":"v"}}"#.to_vec()).unwrap();
+    let source = Value::parse(br#"{"sub":{"k":"v"}}"#.to_vec()).unwrap();
     let mut builder = apollo_json::DocumentBuilder::new();
-    builder
-        .set("adopted", source.root_handle().get("sub").unwrap())
-        .unwrap();
+    builder.set("adopted", source.get("sub").unwrap()).unwrap();
     let composed = builder.seal();
     assert!(!composed.is_self_contained());
 
@@ -133,7 +130,7 @@ fn recycling_a_composition_releases_its_pins() {
     assert!(composed.recycle(&mut buffers));
     assert_eq!(source.to_vec(), br#"{"sub":{"k":"v"}}"#);
 
-    let doc = Document::parse_with_buffers(
+    let doc = Value::parse_with_buffers(
         br#"{"fresh":true}"#.to_vec(),
         &ParseOptions::default(),
         &mut buffers,

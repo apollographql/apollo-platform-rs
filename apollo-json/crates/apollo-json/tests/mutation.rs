@@ -2,19 +2,19 @@
 //! non-finite float rejection — including copy-on-write isolation when the
 //! mutated document is shared.
 
-use apollo_json::{Document, DocumentBuilder, JsonError, NewValue, PathSegment};
+use apollo_json::{DocumentBuilder, JsonError, NewValue, PathSegment, Value};
 
 mod common;
 use common::parse;
 
-fn text(doc: &Document) -> String {
+fn text(doc: &Value) -> String {
     doc.to_string()
 }
 
 #[test]
 fn remove_object_members_and_array_elements() {
     let doc = parse(r#"{"a":1,"b":[10,20,30],"c":{"x":true}}"#);
-    let mut builder = DocumentBuilder::from_document(doc);
+    let mut builder = DocumentBuilder::from_value(doc);
 
     assert!(builder.remove_path(&[PathSegment::Key("a")]).unwrap());
     // Array removal shifts later elements left.
@@ -42,7 +42,7 @@ fn remove_object_members_and_array_elements() {
 
 #[test]
 fn remove_of_the_root_is_an_error() {
-    let mut builder = DocumentBuilder::from_document(parse(r#"{"a":1}"#));
+    let mut builder = DocumentBuilder::from_value(parse(r#"{"a":1}"#));
     assert!(matches!(
         builder.remove_path(&[]),
         Err(JsonError::PathNotFound { segment: 0 })
@@ -51,7 +51,7 @@ fn remove_of_the_root_is_an_error() {
 
 #[test]
 fn push_appends_to_arrays_only() {
-    let mut builder = DocumentBuilder::from_document(parse(r#"{"tags":["x"],"n":1}"#));
+    let mut builder = DocumentBuilder::from_value(parse(r#"{"tags":["x"],"n":1}"#));
     builder
         .push_path(&[PathSegment::Key("tags")], NewValue::String("y".into()))
         .unwrap();
@@ -72,7 +72,7 @@ fn push_appends_to_arrays_only() {
 /// `set` past the end of an array is an error; exactly at the end appends.
 #[test]
 fn set_beyond_array_length_is_an_error() {
-    let mut builder = DocumentBuilder::from_document(parse(r#"{"items":[1]}"#));
+    let mut builder = DocumentBuilder::from_value(parse(r#"{"items":[1]}"#));
     builder
         .set_path(
             &[PathSegment::Key("items"), PathSegment::Index(1)],
@@ -116,7 +116,7 @@ fn remove_and_push_isolate_from_shared_documents() {
     let original = parse(r#"{"keep":{"a":1,"b":2},"list":[1,2,3]}"#);
     let before = text(&original);
 
-    let mut builder = DocumentBuilder::from_document(original.clone());
+    let mut builder = DocumentBuilder::from_value(original.clone());
     builder
         .remove_path(&[PathSegment::Key("keep"), PathSegment::Key("a")])
         .unwrap();
@@ -140,7 +140,7 @@ fn remove_after_merge_leaves_the_source_untouched() {
     let patch = parse(r#"{"data":{"b":{"x":1,"y":2}}}"#);
     let before = text(&patch);
 
-    let mut builder = DocumentBuilder::from_document(base);
+    let mut builder = DocumentBuilder::from_value(base);
     builder.merge(&patch);
     assert!(
         builder
@@ -171,7 +171,7 @@ fn wide_object_lookups_survive_mutation() {
     assert!(builder.remove("key10"));
     let sealed = builder.seal();
 
-    let root = sealed.root();
+    let root = sealed.value();
     assert_eq!(root.len(), Some(64));
     assert_eq!(root.get("key3").and_then(|v| v.as_i64()), Some(333));
     assert_eq!(root.get("added").and_then(|v| v.as_i64()), Some(1000));
@@ -254,7 +254,7 @@ fn pending_objects_keep_the_first_position_of_a_repeated_key() {
 /// structure without copying them.
 #[test]
 fn pending_trees_adopt_nested_handles() {
-    let source = parse(r#"{"kept":{"deep":[1,2,3]}}"#).root_handle();
+    let source = parse(r#"{"kept":{"deep":[1,2,3]}}"#);
     let kept = source.get("kept").unwrap();
 
     let mut builder = DocumentBuilder::new();
@@ -294,8 +294,6 @@ fn non_finite_floats_nested_in_a_pending_tree_are_rejected() {
 /// depth, not only at the root of what they were handed.
 #[test]
 fn constructors_coerce_non_finite_floats_at_any_depth() {
-    use apollo_json::Value;
-
     assert_eq!(Value::array([f64::NAN]).to_string(), "[null]");
     assert_eq!(
         Value::object([(
@@ -321,7 +319,7 @@ fn deep_pending_trees_do_not_recurse_into_the_stack() {
     let doc = builder.seal();
     // Serializing is a separate concern from writing; just confirm the write
     // completed and the shape survived at full depth.
-    let mut cursor = doc.root_handle().get("deep").unwrap();
+    let mut cursor = doc.get("deep").unwrap();
     for _ in 0..DEPTH {
         cursor = cursor.index(0).expect("every level is a one-element array");
     }

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use apollo_json::{from_document, from_str, to_document};
+use apollo_json::{from_str, from_value, to_value};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -26,9 +26,7 @@ where
 
 /// Serializes `value` through both crates and asserts identical output.
 fn ser_both<T: Serialize>(value: &T) -> String {
-    let ours = to_document(value)
-        .expect("to_document succeeds")
-        .to_string();
+    let ours = to_value(value).expect("to_document succeeds").to_string();
     let reference = serde_json::to_string(value).expect("serde_json serializes");
     assert_eq!(ours, reference, "serialization diverged");
     ours
@@ -255,7 +253,7 @@ fn flatten_alongside_a_captured_value_field() {
 
     let input = r#"{"payload":{"n":1.50e2,"s":"A"},"a":2}"#;
     let doc = parse(input);
-    let ours: Envelope = from_document(&doc).expect("apollo-json deserializes");
+    let ours: Envelope = from_value(&doc).expect("apollo-json deserializes");
     let reference: ReferenceEnvelope =
         serde_json::from_str(input).expect("serde_json deserializes");
 
@@ -326,19 +324,19 @@ fn borrowed_str_fields_point_into_the_document_input() {
 
     let input = r#"{"token":"abc123","name":"ada","id":7}"#;
     let doc = parse(input);
-    let ours: Session<'_> = from_document(&doc).expect("apollo-json deserializes");
+    let ours: Session<'_> = from_value(&doc).expect("apollo-json deserializes");
     let reference: Session<'_> = serde_json::from_str(input).expect("serde_json deserializes");
     assert_eq!(ours, reference);
 
     // The document's own view of an escape-free string borrows the arena
     // input; the deserialized &str must be that exact span, not a copy.
-    let Cow::Borrowed(token_span) = doc.root().get("token").unwrap().as_str().unwrap() else {
+    let Cow::Borrowed(token_span) = doc.value().get("token").unwrap().as_str().unwrap() else {
         panic!("escape-free string should borrow the input");
     };
     assert_eq!(ours.token.as_ptr(), token_span.as_ptr());
     assert_eq!(ours.token.len(), token_span.len());
     assert!(matches!(ours.name, Cow::Borrowed(_)));
-    let Cow::Borrowed(name_span) = doc.root().get("name").unwrap().as_str().unwrap() else {
+    let Cow::Borrowed(name_span) = doc.value().get("name").unwrap().as_str().unwrap() else {
         panic!("escape-free string should borrow the input");
     };
     assert_eq!(ours.name.as_ptr(), name_span.as_ptr());

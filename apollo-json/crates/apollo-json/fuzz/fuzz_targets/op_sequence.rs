@@ -15,8 +15,7 @@
 #![no_main]
 
 use apollo_json::{
-    Document, DocumentBuilder, NewValue, ParseBuffers, ParseOptions, PathSegment, Value,
-    ValueMut,
+    DocumentBuilder, NewValue, ParseBuffers, ParseOptions, PathSegment, Value, ValueMut,
 };
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
@@ -58,7 +57,7 @@ enum Edit {
 }
 
 /// A pool entry: the document and the bytes it serialized to when stored.
-type Entry = (Document, Vec<u8>);
+type Entry = (Value, Vec<u8>);
 
 fn options() -> ParseOptions {
     ParseOptions::default()
@@ -68,8 +67,8 @@ fn options() -> ParseOptions {
 
 /// Deterministic walk to a handle: each step consumes two selector bits to
 /// decide whether to stop and the rest to pick a child.
-fn handle_at(doc: &Document, mut sel: u16) -> Value {
-    let mut handle = doc.root_handle();
+fn handle_at(doc: &Value, mut sel: u16) -> Value {
+    let mut handle = doc.clone();
     for _ in 0..8 {
         if sel & 0x03 == 0 {
             break;
@@ -136,17 +135,17 @@ fn navigate<'b>(
     Some(cursor)
 }
 
-fn value_for(sel: u8) -> NewValue {
+fn value_for(sel: u8) -> NewValue<'static> {
     match sel % 5 {
         0 => NewValue::Null,
         1 => NewValue::Bool(sel & 0x80 != 0),
         2 => NewValue::Int(i64::from(sel) - 128),
         3 => NewValue::Float(f64::from(sel) / 8.0),
-        _ => NewValue::String(format!("v{sel}")),
+        _ => NewValue::String(format!("v{sel}").into()),
     }
 }
 
-fn store(pool: &mut [Option<Entry>], slot: u8, doc: Document) {
+fn store(pool: &mut [Option<Entry>], slot: u8, doc: Value) {
     let bytes = doc.to_vec();
     if bytes.len() <= MAX_DOC_BYTES {
         pool[slot as usize % SLOTS] = Some((doc, bytes));
@@ -177,7 +176,7 @@ fuzz_target!(|ops: Vec<Op>| {
         match op {
             Op::Parse { slot, seed } => {
                 let json = SEEDS[seed as usize % SEEDS.len()].to_vec();
-                let doc = Document::parse_with_buffers(json, &options(), &mut buffers)
+                let doc = Value::parse_with_buffers(json, &options(), &mut buffers)
                     .expect("seeds parse");
                 store(&mut pool, slot, doc);
             }
@@ -199,7 +198,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 builder.set("b", handle).expect("root is an object");
                 let composed = builder.seal();
                 // Both references expand to the fragment's exact bytes.
-                let root = composed.root();
+                let root = composed.value();
                 for member in ["a", "b"] {
                     assert_eq!(
                         root.get(member).expect("member exists").to_vec(),
@@ -270,7 +269,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 };
                 let handle = handle_at(doc, path_sel);
                 let fragment = handle.to_vec();
-                let detached = handle.detach();
+                let detached = handle.compact();
                 assert!(detached.is_self_contained());
                 assert_eq!(detached.to_vec(), fragment, "detach must preserve bytes");
                 store(&mut pool, dst, detached);

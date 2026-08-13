@@ -379,9 +379,9 @@ impl DocumentBuilder {
         }
     }
 
-    /// Freezes the builder into an immutable, shareable document, flattening
+    /// Freezes the builder into an immutable, shareable value, flattening
     /// every mutable overlay into packed arena slabs.
-    pub fn seal(mut self) -> Document {
+    pub fn seal(mut self) -> Value {
         for (id, items) in std::mem::take(&mut self.array_overlays) {
             let slab = self.arena.alloc_children(&items);
             self.arena.set_node(id, Node::Array(slab));
@@ -391,15 +391,15 @@ impl DocumentBuilder {
             self.arena.set_node(id, Node::Object(slab));
         }
         match self.root.as_local() {
-            Some(id) => Document::rooted(self.arena, id),
-            // Never mutated: the sealed document is the adopted one.
+            Some(id) => Value::rooted(self.arena, id),
+            // Never mutated: the sealed value is the adopted one.
             None => {
                 let fref = self
                     .arena
                     .foreign_ref(self.root.as_foreign().expect("root is foreign"));
-                Document {
+                Value {
                     arena: Arc::clone(&fref.arena),
-                    root: fref.node,
+                    node: fref.node,
                 }
             }
         }
@@ -669,16 +669,16 @@ impl DocumentBuilder {
     /// array elements merge index-wise (extras appended), scalars and
     /// mismatched shapes replace. Subtrees taken from `other` are adopted by
     /// reference, never copied.
-    pub fn merge(&mut self, other: &Document) {
+    pub fn merge(&mut self, other: &Value) {
         let src = Arc::clone(&other.arena);
-        let src_shape = shape_of(src.node(other.root));
+        let src_shape = shape_of(src.node(other.node));
         let root_shape = self.child_shape(self.root);
         if src_shape == Shape::Scalar || src_shape != root_shape {
-            self.root = self.import_child(src, other.root);
+            self.root = self.import_child(src, other.node);
             return;
         }
         let root = self.localize_root();
-        let mut stack: Vec<(NodeId, Arc<Arena>, NodeId)> = vec![(root, src, other.root)];
+        let mut stack: Vec<(NodeId, Arc<Arena>, NodeId)> = vec![(root, src, other.node)];
         while let Some((target, src, source)) = stack.pop() {
             match src.node(source) {
                 Node::Object(slab) => {

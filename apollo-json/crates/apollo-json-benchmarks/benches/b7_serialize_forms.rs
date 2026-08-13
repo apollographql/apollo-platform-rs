@@ -22,7 +22,7 @@ fn register(
     variant: &str,
     shape: Shape,
     size: Size,
-    routine: impl Fn(&apollo_json::Document) -> usize,
+    routine: impl Fn(&apollo_json::Value) -> usize,
 ) {
     support::tune(group, size);
     let json = fixtures::generate(shape, size);

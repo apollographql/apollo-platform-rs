@@ -8,7 +8,7 @@ mod support;
 
 use std::hint::black_box;
 
-use apollo_json::{Document, PathSegment};
+use apollo_json::{PathSegment, Value};
 use apollo_json_benchmarks::baselines::{ApolloJson, Baseline};
 use apollo_json_benchmarks::fixtures::{self, Shape, Size};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -31,7 +31,7 @@ fn benches(c: &mut Criterion) {
             |b, doc| {
                 b.iter_batched(
                     || doc.clone(),
-                    |doc: Document| {
+                    |doc: Value| {
                         let mut builder = doc.edit();
                         for field in FIELDS {
                             builder
@@ -62,7 +62,7 @@ fn benches(c: &mut Criterion) {
             |b, doc| {
                 b.iter_batched(
                     || doc.clone(),
-                    |doc: Document| {
+                    |doc: Value| {
                         let mut builder = doc.edit();
                         let mut entity = builder
                             .get_mut("data")

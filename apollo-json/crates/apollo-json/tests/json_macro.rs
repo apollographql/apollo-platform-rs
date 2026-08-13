@@ -97,8 +97,8 @@ fn duplicate_keys_collapse_like_parsing() {
 
 #[test]
 fn value_handles_are_adopted_by_reference() {
-    let source = apollo_json::Document::parse(br#"{"payload":{"n":1.50}}"#.to_vec()).unwrap();
-    let payload = source.root_handle().get("payload").unwrap();
+    let source = apollo_json::Value::parse(br#"{"payload":{"n":1.50}}"#.to_vec()).unwrap();
+    let payload = source.get("payload").unwrap();
     let composed = json!({"data": payload, "ok": true});
     drop(source);
     // The raw literal spelling survives: the subtree was adopted, not copied.
@@ -134,8 +134,8 @@ fn output_matches_parsing_the_same_text() {
         "tags": ["a", "b"],
         "meta": {"empty": {}, "none": null, "xs": [0.5, false]}
     });
-    let parsed = apollo_json::Document::parse(built.to_vec()).unwrap();
-    assert_eq!(built.value(), parsed.root(), "round-trips structurally");
+    let parsed = apollo_json::Value::parse(built.to_vec()).unwrap();
+    assert_eq!(built.value(), parsed.value(), "round-trips structurally");
     assert_eq!(built.to_vec(), parsed.to_vec());
 }
 

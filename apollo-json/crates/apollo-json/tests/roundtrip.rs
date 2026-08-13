@@ -1,7 +1,7 @@
 //! Serialization fidelity: untouched documents round-trip byte-identically,
 //! leaves decode lazily, and detach/convert preserve content.
 
-use apollo_json::Document;
+use apollo_json::Value;
 
 mod common;
 use common::parse;
@@ -32,16 +32,19 @@ fn untouched_documents_round_trip_byte_identically() {
 #[test]
 fn debug_output_renders_the_json() {
     let doc = parse(br#"{"a":1}"#);
-    assert_eq!(format!("{doc:?}"), r#"Document({"a":1})"#);
-    assert_eq!(format!("{:?}", doc.root_handle()), r#"Value({"a":1})"#);
-    assert_eq!(format!("{:?}", doc.root().get("a").unwrap()), "ValueRef(1)");
+    assert_eq!(format!("{doc:?}"), r#"Value({"a":1})"#);
+    assert_eq!(format!("{:?}", doc), r#"Value({"a":1})"#);
+    assert_eq!(
+        format!("{:?}", doc.value().get("a").unwrap()),
+        "ValueRef(1)"
+    );
 }
 
 /// Lazy leaf decoding: numbers parse and strings unescape on access.
 #[test]
 fn leaves_decode_lazily_on_access() {
     let doc = parse(r#"{"i":-42,"u":18446744073709551615,"f":1.5e2,"s":"passé"}"#.as_bytes());
-    let root = doc.root();
+    let root = doc.value();
     assert_eq!(root.get("i").and_then(|v| v.as_i64()), Some(-42));
     assert_eq!(root.get("i").and_then(|v| v.as_u64()), None);
     assert_eq!(root.get("u").and_then(|v| v.as_u64()), Some(u64::MAX));
@@ -63,7 +66,7 @@ fn get_path_resolves_keys_and_indexes() {
     use apollo_json::PathSegment;
 
     let doc = parse(r#"{"items":[{"id":7,"tags":["a"]}],"n":1}"#.as_bytes());
-    let root = doc.root();
+    let root = doc.value();
     let path = |segments: &[PathSegment<'_>]| root.get_path(segments);
 
     assert_eq!(
@@ -88,7 +91,7 @@ fn get_path_resolves_keys_and_indexes() {
     assert!(path(&[0.into()]).is_none(), "index on an object");
 
     // The owned walk agrees with the borrowed one.
-    let handle = doc.root_handle();
+    let handle = doc;
     assert_eq!(
         handle
             .get_path(&["items".into(), 0.into(), "id".into()])
@@ -106,7 +109,7 @@ fn values_compare_against_rust_scalars() {
     let doc = parse(
         r#"{"s":"passé","b":true,"i":-42,"u":18446744073709551615,"f":1.5e2,"z":-0}"#.as_bytes(),
     );
-    let root = doc.root();
+    let root = doc.value();
     let field = |key: &str| root.get(key).unwrap();
 
     assert_eq!(field("s"), "passé");
@@ -127,7 +130,7 @@ fn values_compare_against_rust_scalars() {
     assert_ne!(field("i"), "-42");
 
     // Owned handles compare identically, in both directions.
-    let handle = doc.root_handle();
+    let handle = doc;
     let owned = |key: &str| handle.get(key).unwrap();
     assert_eq!(owned("s"), "passé");
     assert_eq!("passé", owned("s"));
@@ -143,7 +146,7 @@ fn values_compare_against_rust_scalars() {
 #[test]
 fn contains_key_checks_object_membership() {
     let doc = parse(r#"{"present":null,"esc\naped":1,"list":[1]}"#.as_bytes());
-    let root = doc.root();
+    let root = doc.value();
     assert!(root.contains_key("present"));
     assert!(root.contains_key("esc\naped"));
     assert!(!root.contains_key("absent"));
@@ -153,7 +156,7 @@ fn contains_key_checks_object_membership() {
     );
     assert!(!root.get("list").unwrap().contains_key("0"));
 
-    let handle = doc.root_handle();
+    let handle = doc;
     assert!(handle.contains_key("present"));
     assert!(!handle.contains_key("absent"));
 }
@@ -164,8 +167,7 @@ fn contains_key_checks_object_membership() {
 fn object_iter_borrows_escape_free_keys() {
     use std::borrow::Cow;
 
-    let doc = parse(r#"{"plain":1,"esc\naped":2}"#.as_bytes());
-    let root = doc.root_handle();
+    let root = parse(r#"{"plain":1,"esc\naped":2}"#.as_bytes());
     let members: Vec<(Cow<'_, str>, apollo_json::Value)> = root.object_iter().collect();
     assert!(matches!(&members[0].0, Cow::Borrowed("plain")));
     assert!(matches!(&members[1].0, Cow::Owned(key) if key == "esc\naped"));
@@ -175,7 +177,7 @@ fn object_iter_borrows_escape_free_keys() {
     // The values are owned handles: they stay readable after the iteration
     // source is gone.
     let values: Vec<apollo_json::Value> = root.object_iter().map(|(_, v)| v).collect();
-    drop((root, doc));
+    drop(root);
     assert_eq!(values[1].as_i64(), Some(2));
 }
 
@@ -188,7 +190,7 @@ fn wide_object_lookups_resolve_every_key() {
     let members: Vec<String> = (0..100).map(|i| format!(r#""key{i}":{i}"#)).collect();
     let json = format!(r#"{{{},"esc\naped":-1,"key5":505}}"#, members.join(","));
     let doc = parse(json.as_bytes());
-    let root = doc.root();
+    let root = doc.value();
 
     assert_eq!(root.len(), Some(101), "the duplicate collapsed");
     for i in 0..100 {
@@ -201,7 +203,7 @@ fn wide_object_lookups_resolve_every_key() {
     assert_eq!(root.get("esc\naped").and_then(|v| v.as_i64()), Some(-1));
     assert!(root.get("key100").is_none());
     assert!(root.get("key").is_none());
-    assert_eq!(doc.root_handle().get("key99").unwrap(), 99i64);
+    assert_eq!(doc.get("key99").unwrap(), 99i64);
     assert_eq!(
         root.get_path(&["key7".into()]).and_then(|v| v.as_i64()),
         Some(7)
@@ -229,7 +231,7 @@ fn legacy_conversions_round_trip_semantically() {
     let direct: serde_json::Value = serde_json::from_slice(input).unwrap();
     assert_eq!(via_legacy, direct);
 
-    let back = Document::from_legacy(&legacy);
+    let back = Value::from_legacy(&legacy);
     let reparsed: serde_json::Value = serde_json::from_slice(&back.to_vec()).unwrap();
     assert_eq!(reparsed, direct);
 }
@@ -240,7 +242,7 @@ fn legacy_conversions_preserve_key_order() {
     let input: &[u8] = br#"{"z":1,"a":2,"m":3}"#;
     let doc = parse(input);
     let legacy = doc.to_legacy();
-    assert_eq!(Document::from_legacy(&legacy).to_vec(), input);
+    assert_eq!(Value::from_legacy(&legacy).to_vec(), input);
 }
 
 /// Every serialization form emits the same bytes as `to_vec`, at chunk
@@ -256,7 +258,7 @@ fn serialization_forms_agree_with_to_vec() {
     builder
         .set_path(
             &[PathSegment::Key("adopted")],
-            NewValue::Node(parsed.root_handle().get("long").unwrap()),
+            NewValue::Node(parsed.get("long").unwrap()),
         )
         .unwrap();
     builder

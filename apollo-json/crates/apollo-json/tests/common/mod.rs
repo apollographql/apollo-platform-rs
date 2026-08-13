@@ -2,12 +2,12 @@
 // Not every helper is used in every test binary.
 #![allow(dead_code)]
 
-use apollo_json::Document;
+use apollo_json::Value;
 use proptest::prelude::*;
 
 /// Parses a test fixture, panicking on failure.
-pub fn parse(json: impl AsRef<[u8]>) -> Document {
-    Document::parse(json.as_ref().to_vec()).expect("test document parses")
+pub fn parse(json: impl AsRef<[u8]>) -> Value {
+    Value::parse(json.as_ref().to_vec()).expect("test document parses")
 }
 
 /// Short strings over the full char space: escapes, control characters, and

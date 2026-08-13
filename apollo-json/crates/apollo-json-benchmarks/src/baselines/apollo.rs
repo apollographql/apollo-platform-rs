@@ -5,7 +5,7 @@
 //! with the bench setup, so assembly starts on the copy-on-write path, and
 //! everything after mutates builder-owned state in place.
 
-use apollo_json::{Document, DocumentBuilder, JsonKind, NewValue, PathSegment, ValueRef};
+use apollo_json::{DocumentBuilder, JsonKind, NewValue, PathSegment, Value, ValueRef};
 
 use super::{Baseline, MUTATED, PathSeg, SPARSE_MUTATION_COUNT, TRACE_KEY};
 
@@ -14,21 +14,21 @@ pub struct ApolloJson;
 impl Baseline for ApolloJson {
     const NAME: &'static str = "apollo_json";
 
-    type Doc = Document;
+    type Doc = Value;
 
-    fn parse(input: Vec<u8>) -> Document {
-        Document::parse(input).expect("fixture must parse")
+    fn parse(input: Vec<u8>) -> Value {
+        Value::parse(input).expect("fixture must parse")
     }
 
-    fn serialize(doc: &Document) -> Vec<u8> {
+    fn serialize(doc: &Value) -> Vec<u8> {
         doc.to_vec()
     }
 
-    fn sparse_mutate(doc: &mut Document) {
-        let paths = collect_string_leaf_paths(doc.root(), SPARSE_MUTATION_COUNT);
-        let is_object = matches!(doc.root().kind(), JsonKind::Object);
-        let taken = std::mem::replace(doc, Document::null());
-        let mut builder = DocumentBuilder::from_document(taken);
+    fn sparse_mutate(doc: &mut Value) {
+        let paths = collect_string_leaf_paths(doc.value(), SPARSE_MUTATION_COUNT);
+        let is_object = matches!(doc.value().kind(), JsonKind::Object);
+        let taken = std::mem::replace(doc, Value::null());
+        let mut builder = DocumentBuilder::from_value(taken);
         if is_object {
             builder
                 .set_path(
@@ -45,29 +45,29 @@ impl Baseline for ApolloJson {
         *doc = builder.seal();
     }
 
-    fn merge(chunks: Vec<Document>) -> Document {
+    fn merge(chunks: Vec<Value>) -> Value {
         // One builder session for the whole fold — the execution-merge shape
         // the builder API is designed for: mutable overlays stay open across
         // chunks and flatten to packed slabs once, at seal.
         let mut chunks = chunks.into_iter();
         let first = chunks.next().expect("at least one chunk");
-        let mut builder = DocumentBuilder::from_document(first);
+        let mut builder = DocumentBuilder::from_value(first);
         for chunk in chunks {
             builder.merge(&chunk);
         }
         builder.seal()
     }
 
-    fn to_legacy(doc: &Document) -> serde_json_bytes::Value {
+    fn to_legacy(doc: &Value) -> serde_json_bytes::Value {
         doc.to_legacy()
     }
 
-    fn from_legacy(legacy: &serde_json_bytes::Value) -> Document {
-        Document::from_legacy(legacy)
+    fn from_legacy(legacy: &serde_json_bytes::Value) -> Value {
+        Value::from_legacy(legacy)
     }
 
-    fn read_field(doc: &Document, path: &[PathSeg]) -> String {
-        let value = path.iter().fold(doc.root(), |value, seg| {
+    fn read_field(doc: &Value, path: &[PathSeg]) -> String {
+        let value = path.iter().fold(doc.value(), |value, seg| {
             match seg {
                 PathSeg::Key(key) => value.get(key),
                 PathSeg::Index(index) => value.index(*index),
@@ -84,12 +84,12 @@ impl Baseline for ApolloJson {
         }
     }
 
-    fn compose(cached: &[Document], fragments: &[(usize, Vec<PathSeg>)]) -> Document {
+    fn compose(cached: &[Value], fragments: &[(usize, Vec<PathSeg>)]) -> Value {
         let mut builder = DocumentBuilder::new();
         for (k, (doc, path)) in fragments.iter().enumerate() {
             let handle = path
                 .iter()
-                .try_fold(cached[*doc].root_handle(), |handle, seg| match seg {
+                .try_fold(cached[*doc].clone(), |handle, seg| match seg {
                     PathSeg::Key(key) => handle.get(key),
                     PathSeg::Index(index) => handle.index(*index),
                 })
@@ -105,9 +105,9 @@ impl Baseline for ApolloJson {
         builder.seal()
     }
 
-    fn write_field(doc: &mut Document, path: &[PathSeg], new: &str) {
-        let taken = std::mem::replace(doc, Document::null());
-        let mut builder = DocumentBuilder::from_document(taken);
+    fn write_field(doc: &mut Value, path: &[PathSeg], new: &str) {
+        let taken = std::mem::replace(doc, Value::null());
+        let mut builder = DocumentBuilder::from_value(taken);
         builder
             .set_path(&to_segments(path), NewValue::String(new.into()))
             .expect("path resolves");

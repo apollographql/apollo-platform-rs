@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use std::borrow::Cow;
 
-use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+use apollo_json::{DocumentBuilder, NewValue, PathSegment, Value};
 
 mod common;
 use common::parse;
@@ -94,7 +94,6 @@ fn arena_stays_alive_until_last_subtree_handle_drops() {
 
     // Hold one ~60-byte entity from the middle, then drop the document.
     let one_item = doc
-        .root_handle()
         .get("items")
         .and_then(|items| items.index(2500))
         .expect("entity exists");
@@ -131,13 +130,12 @@ fn detach_severs_the_arena_pin() {
     let doc = parse(&json);
     let arena_size = live() - baseline;
     let handle = doc
-        .root_handle()
         .get("items")
         .and_then(|items| items.index(2500))
         .expect("entity exists");
     let expected = handle.to_vec();
 
-    let detached = handle.detach();
+    let detached = handle.compact();
     drop((handle, doc));
 
     let after_detach = live() - baseline;
@@ -157,13 +155,12 @@ fn composition_pins_and_releases_all_source_arenas() {
     let json = large_doc_json();
     let baseline = live();
 
-    let sources: Vec<Document> = (0..3).map(|_| parse(&json)).collect();
+    let sources: Vec<Value> = (0..3).map(|_| parse(&json)).collect();
     let per_arena = (live() - baseline) / 3;
 
     let mut builder = DocumentBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let entity = source
-            .root_handle()
             .get("items")
             .and_then(|items| items.index(i * 100))
             .expect("entity exists");
@@ -213,20 +210,20 @@ fn recycled_parses_reach_allocation_steady_state() {
 
     let before = ALLOCS.load(Ordering::Relaxed);
     for input in inputs.drain(..) {
-        drop(Document::parse(input).expect("fixture parses"));
+        drop(Value::parse(input).expect("fixture parses"));
     }
     let fresh_per_parse = (ALLOCS.load(Ordering::Relaxed) - before) / ROUNDS;
 
     let mut buffers = ParseBuffers::new();
     let mut inputs: Vec<Vec<u8>> = (0..ROUNDS + 1).map(|_| json.clone().into_bytes()).collect();
     // Warm-up parse fills the buffers.
-    Document::parse_with_buffers(inputs.pop().expect("warm-up input"), &options, &mut buffers)
+    Value::parse_with_buffers(inputs.pop().expect("warm-up input"), &options, &mut buffers)
         .expect("fixture parses")
         .recycle(&mut buffers);
 
     let before = ALLOCS.load(Ordering::Relaxed);
     for input in inputs.drain(..) {
-        let doc = Document::parse_with_buffers(input, &options, &mut buffers).expect("parses");
+        let doc = Value::parse_with_buffers(input, &options, &mut buffers).expect("parses");
         assert!(doc.recycle(&mut buffers));
     }
     let recycled_per_parse = (ALLOCS.load(Ordering::Relaxed) - before) / ROUNDS;
@@ -268,8 +265,7 @@ fn into_self_contained_is_the_retention_boundary() {
         .set_path(
             &[PathSegment::Key("kept")],
             NewValue::Node(
-                doc.root_handle()
-                    .get("items")
+                doc.get("items")
                     .and_then(|items| items.index(2500))
                     .expect("entity exists"),
             ),
@@ -303,7 +299,7 @@ fn pending_trees_do_not_allocate_per_container() {
     const CONTAINERS: usize = 200;
 
     /// One pending tree of `CONTAINERS` objects, written through one builder.
-    fn pending(keys: &[String]) -> Document {
+    fn pending(keys: &[String]) -> Value {
         let members = keys
             .iter()
             .map(|key| {
@@ -320,15 +316,15 @@ fn pending_trees_do_not_allocate_per_container() {
 
     /// The same shape, sealing a document per object and adopting each into its
     /// parent — what the API forced before pending trees existed.
-    fn per_container(keys: &[String]) -> Document {
+    fn per_container(keys: &[String]) -> Value {
         let mut outer = DocumentBuilder::new();
         let mut items = DocumentBuilder::new();
         for key in keys {
             let mut inner = DocumentBuilder::new();
             inner.set("n", key.as_str()).unwrap();
-            items.set(key.as_str(), inner.seal().root_handle()).unwrap();
+            items.set(key.as_str(), inner.seal()).unwrap();
         }
-        outer.set("items", items.seal().root_handle()).unwrap();
+        outer.set("items", items.seal()).unwrap();
         outer.seal()
     }
 
@@ -351,7 +347,7 @@ fn pending_trees_do_not_allocate_per_container() {
     let per_container_allocs = ALLOCS.load(Ordering::Relaxed) - before;
 
     // Both produce the same members, so this is a like-for-like comparison.
-    let members = |doc: &Document| doc.root_handle().get("items").unwrap().len();
+    let members = |doc: &Value| doc.get("items").unwrap().len();
     assert_eq!(members(&pending_doc), Some(CONTAINERS));
     assert_eq!(members(&per_container_doc), Some(CONTAINERS));
 
@@ -416,7 +412,7 @@ fn writing_numbers_does_not_allocate_per_number() {
 
     // Sanity-check the numbers actually landed, and that floats and integers
     // are formatted the way serde_json formats them.
-    let numbers = doc.root_handle().get("n").expect("members were written");
+    let numbers = doc.get("n").expect("members were written");
     assert_eq!(numbers.get("k0").and_then(|v| v.as_i64()), Some(0));
     assert_eq!(numbers.get("k1").and_then(|v| v.as_f64()), Some(1.5));
     assert!(

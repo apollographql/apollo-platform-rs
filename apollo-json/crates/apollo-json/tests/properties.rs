@@ -9,7 +9,7 @@
 // stress, so this suite is native-only.
 #![cfg(not(miri))]
 
-use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+use apollo_json::{DocumentBuilder, NewValue, PathSegment};
 use proptest::prelude::*;
 use serde_json::Value;
 
@@ -123,8 +123,8 @@ fn value_at_mut<'a>(value: &'a mut Value, path: &[Seg]) -> &'a mut Value {
 }
 
 // The reference model's `serde_json::Value` owns the plain `Value` name here.
-fn handle_at(doc: &Document, path: &[Seg]) -> apollo_json::Value {
-    path.iter().fold(doc.root_handle(), |h, seg| match seg {
+fn handle_at(doc: &apollo_json::Value, path: &[Seg]) -> apollo_json::Value {
+    path.iter().fold(doc.clone(), |h, seg| match seg {
         Seg::Key(key) => h.get(key).expect("path resolves in the document"),
         Seg::Index(index) => h.index(*index).expect("path resolves in the document"),
     })
@@ -143,8 +143,8 @@ fn to_new_value(scalar: &Value) -> NewValue<'_> {
     }
 }
 
-fn parse_model(model: &Value) -> Document {
-    Document::parse(serde_json::to_vec(model).expect("model serializes"))
+fn parse_model(model: &Value) -> apollo_json::Value {
+    apollo_json::Value::parse(serde_json::to_vec(model).expect("model serializes"))
         .expect("model JSON parses")
 }
 
@@ -324,7 +324,7 @@ proptest! {
         let doc = parse_model(&model);
         let first = doc.to_vec();
         prop_assert_eq!(&semantic(&first), &model);
-        let second = Document::parse(first.clone()).expect("own output reparses").to_vec();
+        let second = apollo_json::Value::parse(first.clone()).expect("own output reparses").to_vec();
         prop_assert_eq!(first, second);
     }
 
@@ -354,7 +354,7 @@ proptest! {
         builder.set("first", handle.clone()).expect("root is an object");
         builder.set("second", handle).expect("root is an object");
         let composed = builder.seal();
-        let composed_root = composed.root();
+        let composed_root = composed.value();
         for member in ["first", "second"] {
             let got = composed_root.get(member).expect("member exists").to_vec();
             prop_assert_eq!(&got, &fragment_bytes);
@@ -404,8 +404,8 @@ proptest! {
         path_sels in prop::collection::vec(any::<u16>(), 3),
         ops in arb_ops(),
     ) {
-        let sources: Vec<Document> = models.iter().map(parse_model).collect();
-        let source_bytes: Vec<Vec<u8>> = sources.iter().map(Document::to_vec).collect();
+        let sources: Vec<apollo_json::Value> = models.iter().map(parse_model).collect();
+        let source_bytes: Vec<Vec<u8>> = sources.iter().map(apollo_json::Value::to_vec).collect();
 
         // Compose one fragment of each source, then mutate the composition.
         let mut composition_model = Value::Object(serde_json::Map::new());
@@ -468,7 +468,7 @@ proptest! {
         models in prop::collection::vec(arb_value(), 3),
         path_sels in prop::collection::vec(any::<u16>(), 3),
     ) {
-        let sources: Vec<Document> = models.iter().map(parse_model).collect();
+        let sources: Vec<apollo_json::Value> = models.iter().map(parse_model).collect();
 
         let mut builder = DocumentBuilder::new();
         let mut fragment_bytes = Vec::new();
@@ -482,7 +482,7 @@ proptest! {
                 .expect("root is an object");
 
             // detach: equal bytes, independent of the source arena.
-            let detached = handle.detach();
+            let detached = handle.compact();
             prop_assert!(detached.is_self_contained());
             prop_assert_eq!(detached.to_vec(), fragment_bytes[i].clone());
         }

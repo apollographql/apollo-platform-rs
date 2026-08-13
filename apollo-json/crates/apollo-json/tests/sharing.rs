@@ -1,11 +1,11 @@
 //! Cross-document sharing and mutation-isolation behavior.
 
-use apollo_json::{Document, DocumentBuilder, NewValue, PathSegment};
+use apollo_json::{DocumentBuilder, NewValue, PathSegment, Value};
 
 mod common;
 use common::parse;
 
-fn text(doc: &Document) -> String {
+fn text(doc: &Value) -> String {
     doc.to_string()
 }
 
@@ -14,7 +14,7 @@ fn text(doc: &Document) -> String {
 /// arenas alive and serializes all three subtrees.
 #[test]
 fn three_documents_compose_into_one() {
-    let sources: Vec<Document> = (0..3)
+    let sources: Vec<Value> = (0..3)
         .map(|i| {
             parse(format!(
                 r#"{{"data":{{"payload{i}":{{"id":{i},"tag":"src-{i}"}}}}}}"#
@@ -25,7 +25,6 @@ fn three_documents_compose_into_one() {
     let mut builder = DocumentBuilder::new();
     for (i, source) in sources.iter().enumerate() {
         let subtree = source
-            .root_handle()
             .get("data")
             .and_then(|d| d.get(&format!("payload{i}")))
             .expect("payload exists");
@@ -58,21 +57,15 @@ fn get_path_resolves_through_a_composed_subtree() {
     let source = parse(r#"{"data":{"items":[{"id":7},{"id":8}]}}"#);
     let mut builder = DocumentBuilder::new();
     builder
-        .set(
-            "adopted",
-            source.root_handle().get("data").expect("present"),
-        )
+        .set("adopted", source.get("data").expect("present"))
         .expect("key applies");
     let composed = builder.seal();
     drop(source);
 
     let path: &[PathSegment<'_>] = &["adopted".into(), "items".into(), 1.into(), "id".into()];
-    let leaf = composed
-        .root_handle()
-        .get_path(path)
-        .expect("path resolves");
+    let leaf = composed.get_path(path).expect("path resolves");
     assert_eq!(
-        composed.root().get_path(path).and_then(|v| v.as_i64()),
+        composed.value().get_path(path).and_then(|v| v.as_i64()),
         Some(8)
     );
     drop(composed);
@@ -84,7 +77,7 @@ fn get_path_resolves_through_a_composed_subtree() {
 #[test]
 fn shared_subtree_expands_on_serialize() {
     let source = parse(r#"{"sub":{"k":"v"}}"#);
-    let sub = source.root_handle().get("sub").expect("sub exists");
+    let sub = source.get("sub").expect("sub exists");
 
     let mut builder = DocumentBuilder::new();
     builder
@@ -104,7 +97,7 @@ fn shared_subtree_expands_on_serialize() {
 #[test]
 fn subtree_handle_crosses_threads() {
     let source = parse(r#"{"payload":{"n":42,"s":"moved"}}"#);
-    let handle = source.root_handle().get("payload").expect("payload exists");
+    let handle = source.get("payload").expect("payload exists");
     drop(source);
 
     let out = std::thread::spawn(move || {
@@ -126,7 +119,7 @@ fn mutation_in_composition_does_not_leak_into_source() {
     builder
         .set_path(
             &[PathSegment::Key("adopted")],
-            NewValue::Node(source.root_handle().get("shared").unwrap()),
+            NewValue::Node(source.get("shared").unwrap()),
         )
         .unwrap();
     builder
@@ -139,14 +132,14 @@ fn mutation_in_composition_does_not_leak_into_source() {
 
     assert_eq!(
         source
-            .root()
+            .value()
             .get("shared")
             .and_then(|s| s.get("x"))
             .and_then(|x| x.as_i64()),
         Some(1),
         "the source must not observe the composition's mutation"
     );
-    let adopted = composed.root().get("adopted").expect("adopted exists");
+    let adopted = composed.value().get("adopted").expect("adopted exists");
     assert_eq!(adopted.get("x").and_then(|x| x.as_i64()), Some(99));
     assert_eq!(adopted.get("y").and_then(|y| y.as_i64()), Some(2));
 }
@@ -161,14 +154,14 @@ fn mutating_source_does_not_leak_into_composition() {
     builder
         .set_path(
             &[PathSegment::Key("adopted")],
-            NewValue::Node(source.root_handle().get("shared").unwrap()),
+            NewValue::Node(source.get("shared").unwrap()),
         )
         .unwrap();
     let composed = builder.seal();
 
     // The source arena is shared with the composition, so this builder takes
     // the copy-on-write path.
-    let mut mutator = DocumentBuilder::from_document(source);
+    let mut mutator = DocumentBuilder::from_value(source);
     mutator
         .set_path(
             &[PathSegment::Key("shared"), PathSegment::Key("x")],
@@ -179,7 +172,7 @@ fn mutating_source_does_not_leak_into_composition() {
 
     assert_eq!(
         mutated
-            .root()
+            .value()
             .get("shared")
             .and_then(|s| s.get("x"))
             .and_then(|x| x.as_i64()),
@@ -187,7 +180,7 @@ fn mutating_source_does_not_leak_into_composition() {
     );
     assert_eq!(
         composed
-            .root()
+            .value()
             .get("adopted")
             .and_then(|s| s.get("x"))
             .and_then(|x| x.as_i64()),
@@ -205,9 +198,9 @@ fn merge_composes_chunks() {
         r#"{"data":{"_entities":[{"b":10},{"b":20}]}}"#,
         r#"{"data":{"extra":{"note":"n"}}}"#,
     ];
-    let docs: Vec<Document> = chunks.iter().map(parse).collect();
+    let docs: Vec<Value> = chunks.iter().map(parse).collect();
 
-    let mut builder = DocumentBuilder::from_document(docs[0].clone());
+    let mut builder = DocumentBuilder::from_value(docs[0].clone());
     for doc in &docs[1..] {
         builder.merge(doc);
     }
@@ -225,7 +218,7 @@ fn merge_composes_chunks() {
 #[test]
 fn untouched_builder_seals_to_the_same_document() {
     let doc = parse(r#"{"a":[1,2,3]}"#);
-    let sealed = DocumentBuilder::from_document(doc.clone()).seal();
+    let sealed = DocumentBuilder::from_value(doc.clone()).seal();
     assert_eq!(text(&doc), text(&sealed));
 }
 
@@ -239,31 +232,28 @@ fn equal_values_hash_equal_regardless_of_key_order_or_composition() {
     let hasher = RandomState::new();
     let a = parse(r#"{"x":1,"y":{"b":2,"a":[1,"s"]}}"#);
     let b = parse(r#"{"y":{"a":[1,"s"],"b":2},"x":1}"#);
-    assert_eq!(a.root_handle(), b.root_handle());
+    assert_eq!(a, b);
     assert_eq!(
-        hasher.hash_one(a.root_handle()),
-        hasher.hash_one(b.root_handle()),
+        hasher.hash_one(&a),
+        hasher.hash_one(&b),
         "key order must not affect the hash"
     );
 
     let mut builder = DocumentBuilder::new();
     builder.set("x", 1_i64).unwrap();
-    builder.set("y", b.root_handle().get("y").unwrap()).unwrap();
+    builder.set("y", b.get("y").unwrap()).unwrap();
     let composed = builder.seal();
-    assert_eq!(composed.root_handle(), a.root_handle());
+    assert_eq!(composed, a);
     assert_eq!(
-        hasher.hash_one(composed.root_handle()),
-        hasher.hash_one(a.root_handle()),
+        hasher.hash_one(&composed),
+        hasher.hash_one(&a),
         "a composition equal to a parsed document must hash equal"
     );
 
     let collapsed = parse(r#"{"k":0,"k":7}"#);
     let plain = parse(r#"{"k":7}"#);
-    assert_eq!(collapsed.root_handle(), plain.root_handle());
-    assert_eq!(
-        hasher.hash_one(collapsed.root_handle()),
-        hasher.hash_one(plain.root_handle()),
-    );
+    assert_eq!(collapsed, plain);
+    assert_eq!(hasher.hash_one(&collapsed), hasher.hash_one(&plain),);
 }
 
 /// `0` and `-0` compare equal (numbers compare as `f64`), so they must hash
@@ -275,12 +265,9 @@ fn zero_and_negative_zero_hash_equal() {
     let hasher = RandomState::new();
     let zero = parse("0");
     let negative_zero = parse("-0");
-    assert_eq!(zero.root_handle(), negative_zero.root_handle());
-    assert_eq!(
-        hasher.hash_one(zero.root_handle()),
-        hasher.hash_one(negative_zero.root_handle()),
-    );
-    assert!(negative_zero.root().as_f64().unwrap().is_sign_negative());
+    assert_eq!(zero, negative_zero);
+    assert_eq!(hasher.hash_one(&zero), hasher.hash_one(&negative_zero),);
+    assert!(negative_zero.value().as_f64().unwrap().is_sign_negative());
 }
 
 /// Container hashes are framed by kind and length, so different nestings of
@@ -294,10 +281,10 @@ fn distinct_nestings_of_the_same_leaves_hash_differently() {
     for (left, right) in cases {
         let left = parse(left);
         let right = parse(right);
-        assert_ne!(left.root_handle(), right.root_handle());
+        assert_ne!(left, right);
         assert_ne!(
-            hasher.hash_one(left.root_handle()),
-            hasher.hash_one(right.root_handle()),
+            hasher.hash_one(&left),
+            hasher.hash_one(&right),
             "{left:?} and {right:?} must not collide"
         );
     }
@@ -308,10 +295,10 @@ fn distinct_nestings_of_the_same_leaves_hash_differently() {
 /// stay shared with the original document.
 #[test]
 fn into_document_shares_the_arena_and_edits_without_copying() {
-    let source = Document::parse(br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec()).unwrap();
-    let subtree = source.root_handle().get("edit").unwrap();
+    let source = Value::parse(br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#.to_vec()).unwrap();
+    let subtree = source.get("edit").unwrap();
 
-    let mut builder = subtree.into_document().edit();
+    let mut builder = subtree.edit();
     builder.set("n", 2_i64).unwrap();
     let edited = builder.seal();
 
@@ -325,9 +312,8 @@ fn into_document_shares_the_arena_and_edits_without_copying() {
     assert!(!subtree_document_is_self_contained(&source));
 }
 
-fn subtree_document_is_self_contained(source: &Document) -> bool {
+fn subtree_document_is_self_contained(source: &Value) -> bool {
     source
-        .root_handle()
         .get("edit")
         .unwrap()
         .into_document()

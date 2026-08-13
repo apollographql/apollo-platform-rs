@@ -1,7 +1,7 @@
 //! Adversarial inputs: depth and arena caps, malformed documents, and the
 //! behavior of deep documents in every iterative path.
 
-use apollo_json::{Document, JsonError, ParseOptions};
+use apollo_json::{JsonError, ParseOptions, Value};
 
 fn nested_arrays(depth: usize) -> Vec<u8> {
     let mut json = Vec::with_capacity(depth * 2 + 1);
@@ -13,16 +13,16 @@ fn nested_arrays(depth: usize) -> Vec<u8> {
 
 #[test]
 fn depth_at_the_cap_parses_and_over_it_fails() {
-    assert!(Document::parse(nested_arrays(128)).is_ok());
+    assert!(Value::parse(nested_arrays(128)).is_ok());
     assert!(matches!(
-        Document::parse(nested_arrays(129)),
+        Value::parse(nested_arrays(129)),
         Err(JsonError::DepthLimitExceeded { limit: 128 })
     ));
 
     let options = ParseOptions::default().with_max_depth(16);
-    assert!(Document::parse_with_options(nested_arrays(16), &options).is_ok());
+    assert!(Value::parse_with_options(nested_arrays(16), &options).is_ok());
     assert!(matches!(
-        Document::parse_with_options(nested_arrays(17), &options),
+        Value::parse_with_options(nested_arrays(17), &options),
         Err(JsonError::DepthLimitExceeded { limit: 16 })
     ));
 }
@@ -34,7 +34,7 @@ fn pathological_nesting_is_rejected_not_overflowed() {
     let mut json = vec![b'['; 100_000];
     json.push(b'1');
     assert!(matches!(
-        Document::parse(json),
+        Value::parse(json),
         Err(JsonError::DepthLimitExceeded { .. })
     ));
 }
@@ -44,7 +44,7 @@ fn pathological_nesting_is_rejected_not_overflowed() {
 #[test]
 fn deep_document_survives_all_walks() {
     let input = nested_arrays(128);
-    let doc = Document::parse(input.clone()).unwrap();
+    let doc = Value::parse(input.clone()).unwrap();
     assert_eq!(doc.to_vec(), input);
     let streamed: Vec<u8> = doc
         .clone()
@@ -54,7 +54,7 @@ fn deep_document_survives_all_walks() {
     assert_eq!(streamed, input);
     assert_eq!(doc.compact().to_vec(), input);
     let legacy = doc.to_legacy();
-    assert_eq!(Document::from_legacy(&legacy).to_vec(), input);
+    assert_eq!(Value::from_legacy(&legacy).to_vec(), input);
 }
 
 /// The depth cap counts object frames and mixed nesting the same way it
@@ -80,10 +80,10 @@ fn deep_objects_and_mixed_nesting_hit_the_same_cap() {
     }
     for build in [nested_objects, mixed] {
         let at_cap = build(128);
-        let doc = Document::parse(at_cap.clone()).unwrap();
+        let doc = Value::parse(at_cap.clone()).unwrap();
         assert_eq!(doc.to_vec(), at_cap);
         assert!(matches!(
-            Document::parse(build(129)),
+            Value::parse(build(129)),
             Err(JsonError::DepthLimitExceeded { limit: 128 })
         ));
     }
@@ -94,12 +94,10 @@ fn deep_objects_and_mixed_nesting_hit_the_same_cap() {
 #[test]
 fn long_cross_arena_chains_drop_iteratively() {
     let depth = if cfg!(miri) { 64 } else { 50_000 };
-    let mut doc = Document::parse(br#"{"leaf":1}"#.to_vec()).unwrap();
+    let mut doc = Value::parse(br#"{"leaf":1}"#.to_vec()).unwrap();
     for _ in 0..depth {
         let mut builder = apollo_json::DocumentBuilder::new();
-        builder
-            .set("next", doc.root_handle())
-            .expect("root is an object");
+        builder.set("next", doc).expect("root is an object");
         doc = builder.seal();
     }
     // Dropping the head releases every arena in the chain; a recursive drop
@@ -112,12 +110,12 @@ fn arena_cap_aborts_the_parse() {
     let options = ParseOptions::default().with_max_arena_bytes(1024);
     let big = format!(r#"{{"items":[{}]}}"#, vec!["1"; 2000].join(","));
     assert!(matches!(
-        Document::parse_with_options(big.into_bytes(), &options),
+        Value::parse_with_options(big.into_bytes(), &options),
         Err(JsonError::ArenaLimitExceeded { .. })
     ));
     // Input alone larger than the cap fails before parsing starts.
     assert!(matches!(
-        Document::parse_with_options(vec![b' '; 2048], &options),
+        Value::parse_with_options(vec![b' '; 2048], &options),
         Err(JsonError::ArenaLimitExceeded { .. })
     ));
 }
@@ -131,7 +129,7 @@ fn arena_cap_aborts_wide_object_parses() {
     let members: Vec<String> = (0..400).map(|i| format!(r#""key{i}":{i}"#)).collect();
     let wide = format!("{{{}}}", members.join(","));
     assert!(matches!(
-        Document::parse_with_options(wide.into_bytes(), &options),
+        Value::parse_with_options(wide.into_bytes(), &options),
         Err(JsonError::ArenaLimitExceeded { .. })
     ));
 }
@@ -168,10 +166,7 @@ fn malformed_documents_are_rejected() {
     ];
     for case in cases {
         assert!(
-            matches!(
-                Document::parse(case.to_vec()),
-                Err(JsonError::Syntax { .. })
-            ),
+            matches!(Value::parse(case.to_vec()), Err(JsonError::Syntax { .. })),
             "expected rejection of {:?}",
             String::from_utf8_lossy(case)
         );
@@ -192,7 +187,7 @@ fn valid_documents_are_accepted() {
     ];
     for case in cases {
         assert!(
-            Document::parse(case.to_vec()).is_ok(),
+            Value::parse(case.to_vec()).is_ok(),
             "expected acceptance of {:?}",
             String::from_utf8_lossy(case)
         );
@@ -208,7 +203,7 @@ fn long_runs_of_whitespace_and_digits_parse() {
             let number = "9".repeat(digits);
             let pad = " \t\n\r ".repeat(ws);
             let json = format!("{pad}[{pad}{number}{pad},{pad}1{pad}]{pad}");
-            let doc = Document::parse(json.into_bytes())
+            let doc = Value::parse(json.into_bytes())
                 .unwrap_or_else(|e| panic!("ws={ws} digits={digits}: {e}"));
             assert_eq!(doc.to_vec(), format!("[{number},1]").as_bytes());
         }
@@ -219,11 +214,11 @@ fn long_runs_of_whitespace_and_digits_parse() {
 /// first position, first spelling, last value.
 #[test]
 fn duplicate_keys_keep_first_position_and_last_value() {
-    let doc = Document::parse(br#"{"a":1,"b":2,"a":3}"#.to_vec()).unwrap();
+    let doc = Value::parse(br#"{"a":1,"b":2,"a":3}"#.to_vec()).unwrap();
     assert_eq!(doc.to_vec(), br#"{"a":3,"b":2}"#);
 
     // Keys match by logical text, not spelling: `\u0061` is `a`.
-    let doc = Document::parse(br#"{"a":1,"\u0061":2}"#.to_vec()).unwrap();
+    let doc = Value::parse(br#"{"a":1,"\u0061":2}"#.to_vec()).unwrap();
     assert_eq!(doc.to_vec(), br#"{"a":2}"#);
 }
 
@@ -239,7 +234,7 @@ fn duplicate_keys_collapse_identically_in_wide_objects() {
     members.push("\"\\u006bey7\":700".to_owned()); // logical text `key7`
     members.push(r#""late":1"#.to_owned());
     members.push(r#""late":2"#.to_owned());
-    let doc = Document::parse(format!("{{{}}}", members.join(",")).into_bytes()).unwrap();
+    let doc = Value::parse(format!("{{{}}}", members.join(",")).into_bytes()).unwrap();
 
     let mut expected: Vec<String> = (0..40)
         .map(|i| match i {
@@ -259,13 +254,13 @@ fn duplicate_keys_collapse_identically_in_wide_objects() {
 /// there is exactly one member to remove or edit.
 #[test]
 fn duplicate_keys_collapse_before_mutation() {
-    let doc = Document::parse(br#"{"a":1,"a":2,"b":3}"#.to_vec()).unwrap();
+    let doc = Value::parse(br#"{"a":1,"a":2,"b":3}"#.to_vec()).unwrap();
     let mut builder = doc.edit();
     assert!(builder.remove("a"));
     assert!(!builder.remove("a"), "only the collapsed member exists");
     assert_eq!(builder.seal().to_vec(), br#"{"b":3}"#);
 
-    let doc = Document::parse(br#"{"a":{"x":1},"a":{"y":2}}"#.to_vec()).unwrap();
+    let doc = Value::parse(br#"{"a":{"x":1},"a":{"y":2}}"#.to_vec()).unwrap();
     let mut builder = doc.edit();
     let mut cursor = builder.get_mut("a").unwrap();
     cursor.set("z", 3).unwrap();
@@ -290,10 +285,7 @@ fn truncated_escapes_are_rejected() {
     ];
     for case in cases {
         assert!(
-            matches!(
-                Document::parse(case.to_vec()),
-                Err(JsonError::Syntax { .. })
-            ),
+            matches!(Value::parse(case.to_vec()), Err(JsonError::Syntax { .. })),
             "expected rejection of {:?}",
             String::from_utf8_lossy(case)
         );
@@ -319,10 +311,7 @@ fn invalid_utf8_is_rejected_everywhere() {
         outside_string,
     ] {
         assert!(
-            matches!(
-                Document::parse(case.to_vec()),
-                Err(JsonError::Syntax { .. })
-            ),
+            matches!(Value::parse(case.to_vec()), Err(JsonError::Syntax { .. })),
             "expected rejection of {case:?}"
         );
     }
@@ -333,7 +322,7 @@ fn invalid_utf8_is_rejected_everywhere() {
 #[test]
 fn extreme_number_literals_survive_every_path() {
     let input: &[u8] = br#"[1e999999,-1e999999,1e-999999,9007199254740993,3.14159265358979323846264338327950288419716939937510582097494459]"#;
-    let doc = Document::parse(input.to_vec()).unwrap();
+    let doc = Value::parse(input.to_vec()).unwrap();
     assert_eq!(doc.to_vec(), input, "literals pass through verbatim");
     assert_eq!(doc.compact().to_vec(), input);
 
@@ -344,5 +333,5 @@ fn extreme_number_literals_survive_every_path() {
     assert_eq!(items[2].as_f64(), Some(0.0), "underflow rounds to zero");
     assert_eq!(items[3].as_u64(), Some(9007199254740993));
     // Round-tripping the saturated values must not panic either.
-    Document::from_legacy(&legacy);
+    Value::from_legacy(&legacy);
 }

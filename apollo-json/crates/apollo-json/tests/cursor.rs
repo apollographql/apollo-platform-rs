@@ -1,7 +1,7 @@
 //! The cursor mutation API: chaining, conversions, and copy-on-write
 //! isolation when editing shared documents through cursors.
 
-use apollo_json::{Document, JsonError};
+use apollo_json::{JsonError, Value};
 
 mod common;
 use common::parse;
@@ -53,7 +53,7 @@ fn index_segments_and_array_cursors() {
 
 #[test]
 fn get_mut_creates_missing_objects_and_rejects_bad_indexes() {
-    let mut builder = Document::parse(b"{}".to_vec()).unwrap().edit();
+    let mut builder = Value::parse(b"{}".to_vec()).unwrap().edit();
     let mut fresh = builder.get_mut("created").unwrap();
     fresh.set("inner", 1).unwrap();
     assert!(matches!(
@@ -66,7 +66,7 @@ fn get_mut_creates_missing_objects_and_rejects_bad_indexes() {
 #[test]
 fn conversions_cover_scalars_handles_and_null() {
     let fragment = parse(r#"{"sub":{"k":"v"}}"#);
-    let mut builder = Document::parse(b"{}".to_vec()).unwrap().edit();
+    let mut builder = Value::parse(b"{}".to_vec()).unwrap().edit();
     builder.set("s", "text").unwrap();
     builder.set("owned", String::from("owned")).unwrap();
     builder.set("i", -3i64).unwrap();
@@ -74,7 +74,7 @@ fn conversions_cover_scalars_handles_and_null() {
     builder.set("b", true).unwrap();
     builder.set("n", ()).unwrap();
     builder
-        .set("adopted", fragment.root_handle().get("sub").unwrap())
+        .set("adopted", fragment.get("sub").unwrap())
         .unwrap();
     assert!(matches!(
         builder.set("bad", f64::NAN),

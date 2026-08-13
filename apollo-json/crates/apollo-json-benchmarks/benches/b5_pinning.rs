@@ -196,8 +196,7 @@ fn main() {
             &json,
             count,
             |doc, i| {
-                doc.root_handle()
-                    .get("data")
+                doc.get("data")
                     .and_then(|d| d.get("_entities"))
                     .and_then(|e| e.index(i))
                     .expect("entity exists")
@@ -212,12 +211,11 @@ fn main() {
             &json,
             count,
             |doc, i| {
-                doc.root_handle()
-                    .get("data")
+                doc.get("data")
                     .and_then(|d| d.get("_entities"))
                     .and_then(|e| e.index(i))
                     .expect("entity exists")
-                    .detach()
+                    .compact()
             },
             |detached| detached.to_vec().len(),
         )

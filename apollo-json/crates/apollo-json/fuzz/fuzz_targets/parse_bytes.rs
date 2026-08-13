@@ -4,7 +4,7 @@
 
 #![no_main]
 
-use apollo_json::{Document, ParseOptions};
+use apollo_json::{ParseOptions, Value};
 use libfuzzer_sys::fuzz_target;
 
 const DEPTHS: [usize; 4] = [1, 8, 128, 4096];
@@ -18,7 +18,7 @@ fuzz_target!(|data: &[u8]| {
         .with_max_depth(DEPTHS[(selector & 0x03) as usize])
         .with_max_arena_bytes(CAPS[((selector >> 2) & 0x03) as usize]);
 
-    let Ok(doc) = Document::parse_with_options(json.to_vec(), &options) else {
+    let Ok(doc) = Value::parse_with_options(json.to_vec(), &options) else {
         return;
     };
 
@@ -34,7 +34,7 @@ fuzz_target!(|data: &[u8]| {
     // The serializer's output is a fixpoint: it reparses (under the same
     // caps — output is never deeper or larger than the accepted input) and
     // reserializes byte-identically.
-    let again = Document::parse_with_options(out.clone(), &options)
+    let again = Value::parse_with_options(out.clone(), &options)
         .expect("serializer output must reparse");
     assert_eq!(again.to_vec(), out, "reparse must be byte-identical");
 });

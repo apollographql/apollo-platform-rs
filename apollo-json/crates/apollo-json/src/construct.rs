@@ -35,7 +35,7 @@ impl Value {
                 "an array root accepts elements, and the builder coerces non-finite floats",
             );
         }
-        builder.seal().root_handle()
+        builder.seal()
     }
 
     /// An object holding `entries`, in iteration order. A repeated key keeps
@@ -65,7 +65,7 @@ impl Value {
                 "an object root accepts any key, and the builder coerces non-finite floats",
             );
         }
-        builder.seal().root_handle()
+        builder.seal()
     }
 }
 
@@ -83,7 +83,7 @@ impl From<NewValue<'_>> for Value {
                 builder
                     .set_path(&[], pending)
                     .expect("the builder coerces non-finite floats");
-                builder.seal().root_handle()
+                builder.seal()
             }
         }
     }

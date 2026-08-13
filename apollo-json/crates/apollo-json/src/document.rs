@@ -26,14 +26,6 @@ pub struct Document {
 }
 
 impl Document {
-    /// Finalizes a freshly built arena into a document, recording `root` as
-    /// the arena's canonical root so subtree-rooted views of it (serde
-    /// captures, adopted fragments) can be told apart from the document
-    /// itself.
-    pub(crate) fn rooted(arena: Arena, root: NodeId) -> Self {
-        Value::rooted(arena, root).into_document()
-    }
-
     /// The document's root as an owned handle, without touching the
     /// refcount.
     pub(crate) fn into_value(self) -> Value {

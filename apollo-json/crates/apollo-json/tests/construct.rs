@@ -61,7 +61,7 @@ fn empty_array_constructor_produces_an_array_not_an_object() {
 #[test]
 fn array_and_object_constructors_nest_and_adopt_values() {
     let doc = parse(r#"{"tags":["x","y"]}"#);
-    let tags = doc.root_handle().get("tags").expect("tags is present");
+    let tags = doc.get("tags").expect("tags is present");
 
     let value = Value::object([("tags", tags), ("counts", Value::array([1i64, 2]))]);
 
@@ -91,7 +91,7 @@ fn array_builder_root_accepts_elements() {
 #[test]
 fn owned_string_accessor_reads_through_a_temporary_handle() {
     let doc = parse(r#"{"outer":{"name":"ada","escaped":"a\nb"}}"#);
-    let root = doc.root_handle();
+    let root = doc;
 
     // The Cow that `as_str` returns borrows its receiver, so this chain only
     // compiles against the owned accessor.
@@ -113,7 +113,7 @@ fn owned_string_accessor_reads_through_a_temporary_handle() {
 #[test]
 fn owned_container_accessors_materialize_members() {
     let doc = parse(r#"{"a":[1,"two"],"b":{"c":true}}"#);
-    let root = doc.root_handle();
+    let root = doc;
 
     let elements = root
         .get("a")
@@ -138,7 +138,7 @@ fn owned_container_accessors_materialize_members() {
 #[test]
 fn shape_predicates_answer_for_one_shape_each() {
     let doc = parse(r#"{"object":{},"array":[],"string":"s","number":1,"bool":true,"null":null}"#);
-    let root = doc.root_handle();
+    let root = doc;
     let shapes = ["object", "array", "string", "number", "bool", "null"];
 
     for shape in shapes {

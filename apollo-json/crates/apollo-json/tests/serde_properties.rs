@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use apollo_json::{JsonError, from_document, from_slice, to_document};
+use apollo_json::{JsonError, from_slice, from_value, to_value};
 use proptest::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -216,8 +216,8 @@ proptest! {
 
     #[test]
     fn derive_types_round_trip_through_a_document(input in arb_menagerie()) {
-        let doc = to_document(&input).expect("derive types build a document");
-        let back: Menagerie = from_document(&doc).expect("built document deserializes");
+        let doc = to_value(&input).expect("derive types build a document");
+        let back: Menagerie = from_value(&doc).expect("built document deserializes");
         prop_assert_eq!(back, input);
     }
 
@@ -239,8 +239,8 @@ proptest! {
     /// unchanged, covering deep container nesting beyond the derive shapes.
     #[test]
     fn arbitrary_values_round_trip_through_a_document(model in arb_json()) {
-        let doc = to_document(&model).expect("values build a document");
-        let back: serde_json::Value = from_document(&doc).expect("built document deserializes");
+        let doc = to_value(&model).expect("values build a document");
+        let back: serde_json::Value = from_value(&doc).expect("built document deserializes");
         prop_assert_eq!(back, model);
     }
 
@@ -252,8 +252,8 @@ proptest! {
         let from_text: f64 = from_slice(&bytes).expect("float literal deserializes");
         prop_assert_eq!(from_text.to_bits(), f.to_bits());
 
-        let doc = to_document(&f).expect("floats build a document");
-        let from_doc: f64 = from_document(&doc).expect("built document deserializes");
+        let doc = to_value(&f).expect("floats build a document");
+        let from_doc: f64 = from_value(&doc).expect("built document deserializes");
         prop_assert_eq!(from_doc.to_bits(), f.to_bits());
     }
 }
@@ -304,27 +304,21 @@ fn negative_zero_reads_as_a_float_in_both_stacks() {
 
 #[test]
 fn integer_boundaries_round_trip_through_a_document() {
-    let doc = to_document(&i64::MIN).expect("i64 builds");
-    assert_eq!(
-        from_document::<i64>(&doc).expect("i64 reads back"),
-        i64::MIN
-    );
+    let doc = to_value(&i64::MIN).expect("i64 builds");
+    assert_eq!(from_value::<i64>(&doc).expect("i64 reads back"), i64::MIN);
 
-    let doc = to_document(&u64::MAX).expect("u64 builds");
-    assert_eq!(
-        from_document::<u64>(&doc).expect("u64 reads back"),
-        u64::MAX
-    );
+    let doc = to_value(&u64::MAX).expect("u64 builds");
+    assert_eq!(from_value::<u64>(&doc).expect("u64 reads back"), u64::MAX);
 
-    let doc = to_document(&i128::MIN).expect("i128 builds");
+    let doc = to_value(&i128::MIN).expect("i128 builds");
     assert_eq!(
-        from_document::<i128>(&doc).expect("i128 reads back"),
+        from_value::<i128>(&doc).expect("i128 reads back"),
         i128::MIN
     );
 
-    let doc = to_document(&u128::MAX).expect("u128 builds");
+    let doc = to_value(&u128::MAX).expect("u128 builds");
     assert_eq!(
-        from_document::<u128>(&doc).expect("u128 reads back"),
+        from_value::<u128>(&doc).expect("u128 reads back"),
         u128::MAX
     );
 }
