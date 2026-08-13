@@ -59,7 +59,7 @@ pub(crate) struct Arena {
     /// The node this arena was built to represent, recorded when the owning
     /// document is finalized. A document rooted anywhere else is a subtree
     /// view that retains more than it can reach (see
-    /// `Document::is_self_contained`).
+    /// `Value::is_self_contained`).
     root: NodeId,
 }
 

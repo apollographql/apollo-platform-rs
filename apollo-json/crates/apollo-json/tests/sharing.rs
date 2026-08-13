@@ -309,13 +309,5 @@ fn into_document_shares_the_arena_and_edits_without_copying() {
         br#"{"keep":{"big":[1,2,3]},"edit":{"n":1}}"#
     );
     // Sharing the arena means the view is not self-contained until compacted.
-    assert!(!subtree_document_is_self_contained(&source));
-}
-
-fn subtree_document_is_self_contained(source: &Value) -> bool {
-    source
-        .get("edit")
-        .unwrap()
-        .into_document()
-        .is_self_contained()
+    assert!(!source.get("edit").unwrap().is_self_contained());
 }

@@ -21,7 +21,7 @@ where
         "serde_json decoded {json} differently"
     );
 
-    let ours = apollo_json::to_document(expected)
+    let ours = apollo_json::to_value(expected)
         .expect("apollo-json serializes the value")
         .to_vec();
     let reference = serde_json::to_vec(expected).expect("serde_json serializes the value");

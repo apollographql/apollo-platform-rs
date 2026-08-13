@@ -10,7 +10,7 @@
 //! Nesting spends the same budget the parser enforces
 //! ([`DEFAULT_MAX_DEPTH`]), so the recursion through serde's data model is
 //! stack-bounded by the cap. A capture (a field typed
-//! [`Value`](crate::Value) or [`Document`]) delimits its subtree in the
+//! [`Value`](crate::Value)) delimits its subtree in the
 //! stream and parses just those bytes into a dedicated arena, so the capture
 //! pins only its own slice of the input.
 
@@ -329,7 +329,7 @@ impl<'de> StreamDeserializer<'de> {
 
     /// Fulfils a capture request: parses the one value at the cursor into a
     /// dedicated arena and hands it over for the
-    /// [`Value`](crate::Value)/[`Document`] visitor to take.
+    /// [`Value`](crate::Value) visitor to take.
     ///
     /// The capture's arena holds a copy of only the subtree's bytes, so it
     /// pins nothing beyond the subtree itself.

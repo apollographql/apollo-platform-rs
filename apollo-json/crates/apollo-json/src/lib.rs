@@ -1,39 +1,38 @@
 //! Arena-backed JSON document model with structural sharing and zero-copy
 //! pass-through serialization.
 //!
-//! A parsed [`Document`] keeps its input bytes and all nodes in one arena
+//! A parsed [`Value`] keeps its input bytes and all nodes in one arena
 //! behind a single atomic refcount. Leaf scalars are spans into the input —
 //! numbers parse and strings unescape lazily on access, and serializing an
-//! untouched document emits the original bytes verbatim. Subtrees can be
-//! shared across documents by reference through [`Value`] handles; a
+//! untouched value emits the original bytes verbatim. Subtrees are
+//! themselves [`Value`] handles, shared across documents by reference; a
 //! [`Value`] keeps its arena alive and is `Send + Sync + 'static`. Mutation goes
 //! through [`DocumentBuilder`]: in place for nodes the builder owns, copy-on-
-//! write path copying for nodes shared with other documents.
+//! write path copying for nodes shared with other handles.
 //!
 //! Parsing, serialization, conversion, and drop are all iterative with
 //! explicit stacks, and parsing enforces configurable depth and arena-size
 //! limits ([`ParseOptions`]).
 //!
-//! Typed access goes through serde in both directions: [`from_document`]
-//! and [`from_value`] deserialize any `T: serde::Deserialize` straight off
-//! the parsed nodes, borrowing escape-free strings zero-copy;
-//! [`from_slice`] and [`from_str`] deserialize in a single streaming pass
-//! without building a document; and [`to_document`] builds a document from
-//! any `T: serde::Serialize`. Fields typed [`Value`] or [`Document`] cross
-//! serde without a rebuild — captured on deserialize, adopted on serialize —
-//! and reserialize byte-identically.
+//! Typed access goes through serde in both directions: [`from_value`]
+//! deserializes any `T: serde::Deserialize` straight off the parsed nodes,
+//! borrowing escape-free strings zero-copy; [`from_slice`] and [`from_str`]
+//! deserialize in a single streaming pass without building a document; and
+//! [`to_value`] builds a value from any `T: serde::Serialize`. Fields typed
+//! [`Value`] cross serde without a rebuild — captured on deserialize,
+//! adopted on serialize — and reserialize byte-identically.
 //!
 //! # Example
 //! ```
-//! use apollo_json::{Document, DocumentBuilder};
+//! use apollo_json::{DocumentBuilder, Value};
 //!
-//! let a = Document::parse(br#"{"user":{"id":1,"name":"ada"}}"#.to_vec())?;
-//! let b = Document::parse(br#"{"labels":["x","y"]}"#.to_vec())?;
+//! let a = Value::parse(br#"{"user":{"id":1,"name":"ada"}}"#.to_vec())?;
+//! let b = Value::parse(br#"{"labels":["x","y"]}"#.to_vec())?;
 //!
 //! // Compose a response that references subtrees of both documents.
 //! let mut builder = DocumentBuilder::new();
-//! builder.set("user", a.root_handle().get("user").unwrap())?;
-//! builder.set("labels", b.root_handle().get("labels").unwrap())?;
+//! builder.set("user", a.get("user").unwrap())?;
+//! builder.set("labels", b.get("labels").unwrap())?;
 //! let composed = builder.seal();
 //! drop((a, b)); // the composition keeps both arenas alive
 //!
@@ -67,10 +66,9 @@
 //!
 //! Sharing pins whole arenas: retaining one handle keeps everything parsed
 //! alongside it resident. The retention boundary is
-//! [`Document::into_self_contained`] — free for documents that already own
-//! everything they reference — which anything storing documents beyond the
-//! request lifecycle (caches, subscriptions) must call or require. Use
-//! [`Value::detach`] to extract a single fragment the same way.
+//! [`Value::into_self_contained`] — free for values that already own
+//! everything they reference — which anything storing values beyond the
+//! request lifecycle (caches, subscriptions) must call or require.
 //!
 //! # Limitations
 //!
@@ -107,13 +105,12 @@
 //! serde buys with buffering), and the payload subtree is captured from the
 //! same arena by reference:
 //! ```
-//! use apollo_json::Document;
+//! use apollo_json::Value;
 //!
 //! let bytes = br#"{"payload":{"n":1.50},"type":"next"}"#.to_vec();
-//! let message = Document::parse(bytes)?;
-//! let root = message.root_handle();
-//! assert_eq!(root.get("type").unwrap().as_string().as_deref(), Some("next"));
-//! let payload = root.get("payload").unwrap(); // shares the arena — no copy
+//! let message = Value::parse(bytes)?;
+//! assert_eq!(message.get("type").unwrap().as_string().as_deref(), Some("next"));
+//! let payload = message.get("payload").unwrap(); // shares the arena — no copy
 //! assert_eq!(payload.to_vec(), br#"{"n":1.50}"#);
 //! # Ok::<(), apollo_json::JsonError>(())
 //! ```
@@ -129,7 +126,7 @@
 //! subtree it names — the same failure mode as slicing a large buffer with
 //! `bytes::Bytes`. Request-scoped values are fine; anything stored past the
 //! request (caches, subscriptions, deduplication state) must sever the pin
-//! with [`Value::detach`] or [`Document::into_self_contained`], which
+//! with [`Value::into_self_contained`] or [`Value::compact`], which
 //! deep-copy into a minimal arena.
 //!
 //! ## Reading a document under construction requires [`BuilderRef`]
@@ -172,11 +169,11 @@ mod utf8;
 
 pub use builder::{DocumentBuilder, NewValue, PathSegment};
 pub use cursor::ValueMut;
-pub use de::{from_document, from_slice, from_slice_with_buffers, from_str, from_value};
-pub use document::{Document, JsonKind, Value, ValueRef};
+pub use de::{from_slice, from_slice_with_buffers, from_str, from_value};
+pub use document::{JsonKind, Value, ValueRef};
 pub use error::JsonError;
 pub use options::ParseOptions;
 pub use parse::ParseBuffers;
 pub use peek::BuilderRef;
-pub use ser::{to_document, to_value};
+pub use ser::to_value;
 pub use stream::Chunks;

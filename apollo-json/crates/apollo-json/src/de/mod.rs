@@ -10,16 +10,16 @@ use std::sync::Arc;
 use serde::de::{self, Expected, Unexpected, Visitor};
 
 use crate::arena::Arena;
-use crate::document::{Document, Value, ValueRef};
+use crate::document::{Value, ValueRef};
 use crate::error::JsonError;
 use crate::node::{Node, NodeId};
 use crate::options::DEFAULT_MAX_DEPTH;
 use crate::slab::SlabRef;
 
-/// Deserializes a `T` from a parsed document.
+/// Deserializes a `T` from a parsed [`Value`].
 ///
 /// Escape-free strings deserialize zero-copy: `&str` fields borrow the
-/// document's arena directly.
+/// value's arena directly.
 ///
 /// Numbers deserialize at their natural width — `i64` for negative integer
 /// literals, `u64` for non-negative ones, `f64` otherwise — and integer
@@ -39,22 +39,10 @@ use crate::slab::SlabRef;
 /// stream instead, see both entries, and reject duplicate struct fields
 /// exactly as `serde_json` does.
 ///
-/// Documents nested deeper than the default parse depth limit (128 levels,
-/// reachable only by composing documents with
+/// Values nested deeper than the default parse depth limit (128 levels,
+/// reachable only by composing values with
 /// [`DocumentBuilder`](crate::DocumentBuilder)) fail with
 /// [`JsonError::DepthLimitExceeded`] instead of recursing unboundedly.
-///
-/// # Errors
-/// Returns [`JsonError`] when the document's shape does not match `T`.
-pub fn from_document<'de, T>(document: &'de Document) -> Result<T, JsonError>
-where
-    T: de::Deserialize<'de>,
-{
-    T::deserialize(ValueDeserializer::new(&document.arena, document.root))
-}
-
-/// Deserializes a `T` from a subtree handle; see [`from_document`] for the
-/// data-model semantics.
 ///
 /// # Errors
 /// Returns [`JsonError`] when the value's shape does not match `T`.
@@ -66,11 +54,11 @@ where
 }
 
 /// Deserializes a `T` from JSON bytes in a single pass, without building a
-/// document; see [`from_document`] for the shared data-model semantics
+/// document; see [`from_value`] for the shared data-model semantics
 /// (numbers, map keys, borrowing).
 ///
 /// Because the stream sees every object entry, duplicate struct fields are
-/// rejected exactly as `serde_json` rejects them — unlike [`from_document`],
+/// rejected exactly as `serde_json` rejects them — unlike [`from_value`],
 /// where parsing has already collapsed duplicates to first position, last
 /// value. Nesting beyond the default parse depth limit (128 levels) fails
 /// with [`JsonError::DepthLimitExceeded`], which also bounds the stack the
@@ -79,7 +67,7 @@ where
 /// where `serde_json`'s recursion limit stops at 127, and the budget covers
 /// ignored fields, whose content `serde_json` skips without any depth bound.
 ///
-/// A field typed [`Value`] or [`Document`] captures its subtree by
+/// A field typed [`Value`] captures its subtree by
 /// delimiting it in the stream and parsing just those bytes into a dedicated
 /// arena: the capture owns a copy of only that slice of the input, and
 /// pinning it retains nothing else. Because a capture builds a document, the
@@ -103,7 +91,7 @@ where
 }
 
 /// Deserializes a `T` from a JSON string in a single pass; see
-/// [`from_slice`] for the streaming semantics and [`from_document`] for the
+/// [`from_slice`] for the streaming semantics and [`from_value`] for the
 /// shared data model.
 ///
 /// # Errors
@@ -117,7 +105,7 @@ where
 }
 
 /// Parses JSON bytes into a document, deserializes a `T` from it, and
-/// reclaims the document's storage into `buffers`; see [`from_document`]
+/// reclaims the document's storage into `buffers`; see [`from_value`]
 /// for the data-model semantics — including its duplicate-key collapse,
 /// which this document-based entry point keeps where [`from_slice`]
 /// rejects duplicates.
@@ -126,12 +114,12 @@ where
 /// request): the parse draws its arena and scratch storage from `buffers`,
 /// and once `T` is built the storage is reclaimed for the next call. Keep
 /// one `ParseBuffers` per loop and steady state stays nearly
-/// allocation-free, exactly like [`Document::parse_with_buffers`] followed
-/// by [`Document::recycle`]. Prefer [`from_slice`] unless the loop also
+/// allocation-free, exactly like [`Value::parse_with_buffers`] followed
+/// by [`Value::recycle`]. Prefer [`from_slice`] unless the loop also
 /// needs the document itself.
 ///
-/// When `T` captures part of the document — a [`Value`] or [`Document`]
-/// field — the captured subtree keeps the arena alive, so the arena cannot
+/// When `T` captures part of the document — a [`Value`] field — the
+/// captured subtree keeps the arena alive, so the arena cannot
 /// be reclaimed and the next call allocates a fresh one; only the parser
 /// scratch is reused. Recycling pays off for fully typed `T`.
 ///

@@ -142,8 +142,8 @@ fn output_matches_parsing_the_same_text() {
 /// The result is a plain self-contained document unless a handle was adopted.
 #[test]
 fn literal_only_results_are_self_contained() {
-    assert!(json!({"a": [1]}).into_document().is_self_contained());
+    assert!(json!({"a": [1]}).is_self_contained());
 
     let adopted = json!({"a": Value::from("x")});
-    assert!(!adopted.into_document().is_self_contained());
+    assert!(!adopted.is_self_contained());
 }

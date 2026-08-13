@@ -16,7 +16,7 @@ use std::borrow::Cow;
 use crate::arena::{Arena, resolve};
 use crate::builder::DocumentBuilder;
 use crate::document::JsonKind;
-use crate::document::{Document, Value};
+use crate::document::Value;
 use crate::node::{Child, Entry, Node, NodeId};
 
 /// A read-only view of one value in a document under construction.
@@ -205,12 +205,6 @@ impl<'b> BuilderRef<'b> {
         raw.parse().ok()
     }
 
-    /// Deep-copies this subtree into a fresh, minimal document, reading
-    /// through any open overlays; see [`BuilderRef::to_value`].
-    pub fn to_document(&self) -> Document {
-        self.to_value().into_document()
-    }
-
     /// Deep-copies this subtree into a fresh, minimal owned handle, reading
     /// through any open overlays. The copy retains only its own bytes; see
     /// [`Value::compact`](crate::Value::compact), which does the same for a
@@ -316,7 +310,7 @@ impl std::fmt::Debug for BuilderRef<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Document, DocumentBuilder};
+    use crate::{DocumentBuilder, Value};
 
     #[test]
     fn a_grown_object_reads_back_its_new_members() {
@@ -344,7 +338,7 @@ mod tests {
 
     #[test]
     fn a_grown_array_reads_back_its_length() {
-        let doc = Document::parse(br#"{"xs":[1]}"#.to_vec()).unwrap();
+        let doc = Value::parse(br#"{"xs":[1]}"#.to_vec()).unwrap();
         let mut builder = doc.edit();
         let mut xs = builder.get_mut("xs").unwrap();
         xs.push(2_i64).unwrap();
@@ -361,7 +355,7 @@ mod tests {
         // shared arena until a write localizes it. The view resolved the
         // foreign node id but read it against the builder's own (empty)
         // arena, which panicked on any access.
-        let doc = Document::parse(br#"{"a":1,"xs":[true]}"#.to_vec()).unwrap();
+        let doc = Value::parse(br#"{"a":1,"xs":[true]}"#.to_vec()).unwrap();
         let shared = doc.clone();
         let builder = shared.edit();
 
@@ -375,28 +369,26 @@ mod tests {
                 .and_then(|v| v.as_bool()),
             Some(true),
         );
-        assert_eq!(root.to_document().to_vec(), br#"{"a":1,"xs":[true]}"#);
+        assert_eq!(root.to_value().to_vec(), br#"{"a":1,"xs":[true]}"#);
     }
 
     #[test]
-    fn to_document_copies_through_overlays() {
+    fn to_value_copies_through_overlays() {
         let mut builder = DocumentBuilder::new();
         builder.set("kept", "yes").unwrap();
         let copy = builder
             .value()
             .get("kept")
             .is_some()
-            .then(|| builder.value().to_document());
+            .then(|| builder.value().to_value());
         assert_eq!(copy.unwrap().to_vec(), br#"{"kept":"yes"}"#);
     }
 
     #[test]
     fn reads_reach_through_an_adopted_subtree() {
-        let source = Document::parse(br#"{"deep":{"kept":true}}"#.to_vec()).unwrap();
+        let source = Value::parse(br#"{"deep":{"kept":true}}"#.to_vec()).unwrap();
         let mut builder = DocumentBuilder::new();
-        builder
-            .set("adopted", source.root_handle().get("deep").unwrap())
-            .unwrap();
+        builder.set("adopted", source.get("deep").unwrap()).unwrap();
 
         let adopted = builder.value().get("adopted").expect("member is present");
         assert_eq!(adopted.get("kept").and_then(|v| v.as_bool()), Some(true));

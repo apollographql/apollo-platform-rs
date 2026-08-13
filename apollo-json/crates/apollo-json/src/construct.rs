@@ -14,7 +14,7 @@ impl Value {
     /// An array holding `items`, in order.
     ///
     /// A [`Value`] item is adopted by reference, so the array pins the arena
-    /// that item came from; [`Value::detach`] severs that before retention.
+    /// that item came from; [`Value::compact`] severs that before retention.
     /// Non-finite floats land as `null`.
     ///
     /// # Example
@@ -43,7 +43,7 @@ impl Value {
     /// `{"a":1,"a":2}` produces.
     ///
     /// A [`Value`] entry is adopted by reference, so the object pins the arena
-    /// that value came from; [`Value::detach`] severs that before retention.
+    /// that value came from; [`Value::compact`] severs that before retention.
     /// Non-finite floats land as `null`.
     ///
     /// # Example

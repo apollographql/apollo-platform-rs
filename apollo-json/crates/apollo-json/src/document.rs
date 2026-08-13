@@ -1,4 +1,4 @@
-//! Immutable documents and the handles used to read and share them.
+//! Owned and borrowed handles for reading and sharing parsed JSON.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -15,198 +15,21 @@ use crate::stream::Chunks;
 /// Chunk size used by `write_to`.
 const WRITE_CHUNK_SIZE: usize = 16 * 1024;
 
-/// An immutable, shareable JSON document.
-///
-/// Cloning is one atomic increment — the underlying arena is shared. Use a
-/// [`DocumentBuilder`](crate::DocumentBuilder) to modify a document.
-#[derive(Clone)]
-pub struct Document {
-    pub(crate) arena: Arc<Arena>,
-    pub(crate) root: NodeId,
-}
-
-impl Document {
-    /// The document's root as an owned handle, without touching the
-    /// refcount.
-    pub(crate) fn into_value(self) -> Value {
-        Value {
-            arena: self.arena,
-            node: self.root,
-        }
-    }
-
-    /// Parses a document with default [`ParseOptions`].
-    ///
-    /// Takes anything convertible to [`Bytes`](bytes::Bytes): a `Vec<u8>` is
-    /// taken over in place, and a caller already holding `Bytes` — an HTTP
-    /// body, say — hands over a refcount rather than copying the input.
-    ///
-    /// # Errors
-    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
-    /// configured depth or arena-size limits.
-    pub fn parse(input: impl Into<bytes::Bytes>) -> Result<Self, JsonError> {
-        Value::parse(input).map(Value::into_document)
-    }
-
-    /// Parses a document with explicit limits.
-    ///
-    /// # Errors
-    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
-    /// configured depth or arena-size limits.
-    pub fn parse_with_options(
-        input: impl Into<bytes::Bytes>,
-        options: &ParseOptions,
-    ) -> Result<Self, JsonError> {
-        Value::parse_with_options(input, options).map(Value::into_document)
-    }
-
-    /// Parses a document, reusing storage recycled into `buffers`; see
-    /// [`ParseBuffers`](crate::ParseBuffers).
-    ///
-    /// # Errors
-    /// Returns [`JsonError`] when the input is not valid JSON or exceeds the
-    /// configured depth or arena-size limits.
-    pub fn parse_with_buffers(
-        input: impl Into<bytes::Bytes>,
-        options: &ParseOptions,
-        buffers: &mut crate::ParseBuffers,
-    ) -> Result<Self, JsonError> {
-        Value::parse_with_buffers(input, options, buffers).map(Value::into_document)
-    }
-
-    /// Reclaims the document's storage into `buffers` for the next
-    /// [`Document::parse_with_buffers`] call, returning whether anything was
-    /// reclaimed; see [`Value::recycle`].
-    pub fn recycle(self, buffers: &mut crate::ParseBuffers) -> bool {
-        self.into_value().recycle(buffers)
-    }
-
-    /// A document holding a single `null` value.
-    pub fn null() -> Self {
-        Value::null().into_document()
-    }
-
-    /// Opens the document for mutation; see [`Value::edit`].
-    pub fn edit(self) -> crate::DocumentBuilder {
-        crate::DocumentBuilder::from_value(self.into_value())
-    }
-
-    /// A borrowed view of the root value.
-    pub fn root(&self) -> ValueRef<'_> {
-        ValueRef {
-            arena: &self.arena,
-            node: self.root,
-        }
-    }
-
-    /// An owned handle to the root value.
-    pub fn root_handle(&self) -> Value {
-        Value {
-            arena: Arc::clone(&self.arena),
-            node: self.root,
-        }
-    }
-
-    /// Serializes the document to JSON bytes. Untouched input spans are
-    /// emitted verbatim; shared subtrees are expanded at every reference.
-    pub fn to_vec(&self) -> Vec<u8> {
-        // A parsed document serializes to roughly its input size; documents
-        // assembled from other arenas grow the buffer as needed.
-        let hint = self.arena.input().len().max(64);
-        crate::serialize::serialize(self.root(), hint)
-    }
-
-    /// Serializes the document to a JSON string.
-    ///
-    /// The output is UTF-8 by construction — string spans were validated at
-    /// parse, owned text is written from `str`, and everything the
-    /// serializer adds is ASCII — so this only checks the bytes, it never
-    /// copies or re-encodes them.
-    // `Display` would route the serialized output through the formatter and
-    // copy it a second time; serialization output warrants the direct path.
-    #[expect(clippy::inherent_to_string)]
-    pub fn to_string(&self) -> String {
-        String::from_utf8(self.to_vec()).expect("serializer output is UTF-8 by construction")
-    }
-
-    /// Serializes the document to a shareable byte buffer.
-    pub fn to_bytes(&self) -> Bytes {
-        Bytes::from(self.to_vec())
-    }
-
-    /// Writes the serialized document to `writer` in chunks, without
-    /// materializing one contiguous buffer.
-    ///
-    /// # Errors
-    /// Returns any error from the writer.
-    pub fn write_to<W: std::io::Write>(&self, writer: &mut W) -> std::io::Result<()> {
-        for chunk in self.clone().into_chunks(WRITE_CHUNK_SIZE) {
-            writer.write_all(&chunk)?;
-        }
-        Ok(())
-    }
-
-    /// Streams the serialized document as [`Bytes`] chunks of roughly
-    /// `target_chunk_size` bytes, suitable as an HTTP response body. Large
-    /// untouched input spans are yielded as zero-copy slices sharing the
-    /// arena's buffer, so a held chunk can keep that buffer alive.
-    pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
-        Chunks::new(self.arena, self.root, target_chunk_size)
-    }
-
-    /// Whether the document's memory footprint is bounded by its own
-    /// content; see [`Value::is_self_contained`].
-    pub fn is_self_contained(&self) -> bool {
-        !self.arena.has_foreign() && self.root == self.arena.root()
-    }
-
-    /// The retention boundary; see [`Value::into_self_contained`].
-    pub fn into_self_contained(self) -> Document {
-        if self.is_self_contained() {
-            self
-        } else {
-            self.compact()
-        }
-    }
-
-    /// Unconditionally deep-copies the document into a fresh, minimal
-    /// arena; see [`Value::compact`].
-    pub fn compact(&self) -> Document {
-        crate::detach::detach(self.root()).into_document()
-    }
-
-    /// Converts to the legacy `serde_json_bytes::Value` in a single walk.
-    pub fn to_legacy(&self) -> serde_json_bytes::Value {
-        crate::convert::to_legacy(self.root())
-    }
-
-    /// Builds a document from the legacy `serde_json_bytes::Value` in a
-    /// single walk.
-    pub fn from_legacy(value: &serde_json_bytes::Value) -> Document {
-        Value::from_legacy(value).into_document()
-    }
-}
-
-impl std::fmt::Debug for Document {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Document({})", self.to_string())
-    }
-}
-
-/// An owned handle to a value inside a document.
+/// An immutable, shareable JSON value: the owned handle to a parsed
+/// document or to any subtree of one.
 ///
 /// `Value` is to [`ValueRef`] what `String` is to `&str`: the owned form. It
 /// is `Send + Sync + 'static`, clones with one atomic increment, and can
-/// outlive the [`Document`] it came from.
+/// outlive the handle it was read out of. Mutation goes through
+/// [`Value::edit`], which never disturbs other handles.
 ///
 /// # Pinning
-/// A `Value` shares its document's arena rather than copying anything, so it
-/// keeps that arena — and every arena it references — fully resident for as
-/// long as the `Value` lives. Retaining one small value pins everything
-/// parsed alongside it. For retention beyond the source document's lifecycle,
-/// sever the pin first: [`Value::detach`] deep-copies the fragment, and code
-/// that stores whole documents must route them through
-/// [`Document::into_self_contained`].
+/// A `Value` shares its arena rather than copying anything, so it keeps
+/// that arena — and every arena it references — fully resident for as long
+/// as the `Value` lives. Retaining one small subtree handle pins everything
+/// parsed alongside it. Before storing a value beyond the request that
+/// produced it, sever the pin with [`Value::into_self_contained`] — free
+/// when there is nothing external to release — or [`Value::compact`].
 #[derive(Clone)]
 pub struct Value {
     pub(crate) arena: Arc<Arena>,
@@ -399,10 +222,10 @@ impl Value {
     /// temporary handle:
     ///
     /// ```
-    /// use apollo_json::Document;
+    /// use apollo_json::Value;
     ///
-    /// let doc = Document::parse(br#"{"name":"ada"}"#.to_vec())?;
-    /// let name = doc.root_handle().get("name").and_then(|v| v.as_string());
+    /// let doc = Value::parse(br#"{"name":"ada"}"#.to_vec())?;
+    /// let name = doc.get("name").and_then(|v| v.as_string());
     /// assert_eq!(name.as_deref(), Some("ada"));
     /// # Ok::<(), apollo_json::JsonError>(())
     /// ```
@@ -505,10 +328,10 @@ impl Value {
     /// per step:
     ///
     /// ```
-    /// use apollo_json::Document;
+    /// use apollo_json::Value;
     ///
-    /// let doc = Document::parse(br#"{"items":[{"id":7}]}"#.to_vec())?;
-    /// let id = doc.root_handle().get_path(&["items".into(), 0.into(), "id".into()]);
+    /// let doc = Value::parse(br#"{"items":[{"id":7}]}"#.to_vec())?;
+    /// let id = doc.get_path(&["items".into(), 0.into(), "id".into()]);
     /// assert_eq!(id.and_then(|v| v.as_i64()), Some(7));
     /// # Ok::<(), apollo_json::JsonError>(())
     /// ```
@@ -585,30 +408,6 @@ impl Value {
     /// arena's buffer, so a held chunk can keep that buffer alive.
     pub fn into_chunks(self, target_chunk_size: usize) -> Chunks {
         Chunks::new(self.arena, self.node, target_chunk_size)
-    }
-
-    /// Views this subtree as a document, sharing the source arena rather than
-    /// copying — one atomic increment, like cloning the handle.
-    ///
-    /// The result is not self-contained: it keeps the whole source arena
-    /// resident, so [`Document::is_self_contained`] reports `false` and
-    /// anything retaining it past the current request must route it through
-    /// [`Document::into_self_contained`]. Reach for this to open a subtree for
-    /// mutation with [`Document::edit`], where the builder adopts it by
-    /// reference and copies only the path it writes; use [`Value::detach`]
-    /// instead when the copy is the point.
-    pub fn into_document(self) -> Document {
-        Document {
-            arena: self.arena,
-            root: self.node,
-        }
-    }
-
-    /// Deep-copies the subtree into a fresh, minimal arena, severing the pin
-    /// on the source arena. Required for any retention beyond the source
-    /// document's lifecycle.
-    pub fn detach(&self) -> Document {
-        self.compact().into_document()
     }
 }
 

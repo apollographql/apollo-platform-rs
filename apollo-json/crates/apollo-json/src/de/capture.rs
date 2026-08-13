@@ -1,4 +1,4 @@
-//! Capture of subtrees into [`Value`] and [`Document`] fields.
+//! Capture of subtrees into [`Value`] fields.
 //!
 //! The `Deserialize` impls below request `deserialize_newtype_struct` with
 //! the private marker name from [`crate::handoff`]; the crate's
@@ -22,17 +22,17 @@ use std::sync::Arc;
 use serde::de::{self, Visitor};
 
 use crate::arena::Arena;
-use crate::document::{Document, Value};
+use crate::document::Value;
 use crate::error::JsonError;
 use crate::handoff;
 use crate::node::NodeId;
 
 /// Error text for a capture request served by anything other than this
 /// crate's deserializers.
-const CANNOT_CAPTURE: &str = "apollo_json::Value and apollo_json::Document can only be \
+const CANNOT_CAPTURE: &str = "apollo_json::Value can only be \
      deserialized from apollo-json deserializers, and not through serde's internal \
      buffering (flatten, or tagged and untagged enums). The compiled code can never \
-     succeed here: parse with apollo_json::from_slice/from_str/from_document, or keep \
+     succeed here: parse with apollo_json::from_slice/from_str/from_value, or keep \
      arena values out of buffered containers";
 
 struct CaptureVisitor;
@@ -67,12 +67,11 @@ impl<'de> Visitor<'de> for CaptureVisitor {
 
 impl<'de> de::Deserialize<'de> for Value {
     /// Captures the value's subtree when driven by this crate's
-    /// deserializers: [`from_document`](crate::from_document) and
-    /// [`from_value`](crate::from_value) share the source arena — one
-    /// refcount bump, no copy — while [`from_slice`](crate::from_slice) and
-    /// [`from_str`](crate::from_str) give the handle its own arena holding
-    /// just the subtree's bytes. Both reserialize byte-identically. Panics
-    /// on any other deserializer,
+    /// deserializers: [`from_value`](crate::from_value) shares the source
+    /// arena — one refcount bump, no copy — while
+    /// [`from_slice`](crate::from_slice) and [`from_str`](crate::from_str)
+    /// give the handle its own arena holding just the subtree's bytes. Both
+    /// reserialize byte-identically. Panics on any other deserializer,
     /// including serde's internal buffering: `flatten`, untagged and
     /// internally tagged enums, and adjacently tagged enums whenever the
     /// content member precedes the tag in the input (so those captures
@@ -86,19 +85,6 @@ impl<'de> de::Deserialize<'de> for Value {
         let (arena, node) =
             deserializer.deserialize_newtype_struct(handoff::TOKEN, CaptureVisitor)?;
         Ok(Value { arena, node })
-    }
-}
-
-impl<'de> de::Deserialize<'de> for Document {
-    /// Captures the value's subtree as a document sharing the source arena;
-    /// see [`Value`]'s `Deserialize` impl.
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: de::Deserializer<'de>,
-    {
-        let (arena, node) =
-            deserializer.deserialize_newtype_struct(handoff::TOKEN, CaptureVisitor)?;
-        Ok(Document { arena, root: node })
     }
 }
 

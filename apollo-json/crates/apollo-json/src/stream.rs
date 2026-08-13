@@ -5,7 +5,7 @@
 //! slices sharing the arena's input buffer — the streaming form of the
 //! verbatim-span pass-through. Holding a yielded chunk can therefore keep a
 //! source arena's input buffer alive. The walk is iterative and the output
-//! is byte-identical to [`Document::to_vec`](crate::Document::to_vec).
+//! is byte-identical to [`Value::to_vec`](crate::Value::to_vec).
 
 use std::sync::Arc;
 

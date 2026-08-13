@@ -15,9 +15,9 @@ use crate::node::{Child, NodeId};
 ///
 /// # Example
 /// ```
-/// use apollo_json::Document;
+/// use apollo_json::Value;
 ///
-/// let doc = Document::parse(br#"{"person":{"age":18,"tags":[]}}"#.to_vec()).unwrap();
+/// let doc = Value::parse(br#"{"person":{"age":18,"tags":[]}}"#.to_vec()).unwrap();
 /// let mut builder = doc.edit();
 /// let mut person = builder.get_mut("person")?;
 /// person.set("age", 19)?;

@@ -18,7 +18,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::arena::Arena;
-use crate::document::{Document, Value};
+use crate::document::Value;
 use crate::error::JsonError;
 use crate::node::{Child, Entry, KeyRef, Node, NodeId};
 use crate::slab::SlabRef;
@@ -250,13 +250,13 @@ fn shape_of(node: Node) -> Shape {
 }
 
 /// A mutable document. Sealing produces an immutable, shareable
-/// [`Document`].
+/// [`Value`].
 ///
 /// # Example
 /// ```
-/// use apollo_json::Document;
+/// use apollo_json::Value;
 ///
-/// let doc = Document::parse(br#"{"a":1,"tags":["x"],"tmp":true}"#.to_vec()).unwrap();
+/// let doc = Value::parse(br#"{"a":1,"tags":["x"],"tmp":true}"#.to_vec()).unwrap();
 /// let mut builder = doc.edit();
 /// builder.set("b", 2)?;
 /// builder.remove("tmp");
@@ -340,11 +340,6 @@ impl DocumentBuilder {
     pub(crate) fn coercing_non_finite(mut self) -> Self {
         self.non_finite = NonFinite::AsNull;
         self
-    }
-
-    /// Opens a document for mutation; see [`DocumentBuilder::from_value`].
-    pub fn from_document(doc: Document) -> Self {
-        Self::from_value(doc.into_value())
     }
 
     /// Opens a value for mutation.

@@ -6,13 +6,13 @@ use ahash::AHashMap;
 use serde::ser::{self, Impossible, Serialize};
 
 use crate::arena::Arena;
-use crate::document::{Document, Value};
+use crate::document::Value;
 use crate::error::JsonError;
 use crate::handoff;
 use crate::node::{Child, Entry, KeyRef, Node};
 use crate::slab::SlabRef;
 
-/// Serializes `value` into a new [`Document`].
+/// Serializes `value` into a new [`Value`].
 ///
 /// The mapping follows `serde_json`: structs and maps become objects,
 /// sequences and tuples become arrays, enum variants use the externally
@@ -24,11 +24,11 @@ use crate::slab::SlabRef;
 /// number literals, and non-finite floats become `null`, as `serde_json`
 /// writes them.
 ///
-/// Fields of type [`Value`](crate::Value) or [`Document`] are **adopted by
+/// Fields of type [`Value`] are **adopted by
 /// reference**: the subtree is shared into the output document — one
 /// refcount bump, no copy — and reserializes byte-identically, raw literal
 /// spellings intact. The output then pins the source arena like any other
-/// composition (see [`Document::into_self_contained`]). A serializer
+/// composition (see [`Value::into_self_contained`]). A serializer
 /// wrapper that records and replays the serialization stream cannot carry
 /// the shared handle across the replay; such values land as structural
 /// copies instead — equal content, no sharing, never an error.
@@ -40,7 +40,7 @@ use crate::slab::SlabRef;
 ///
 /// # Example
 /// ```
-/// use apollo_json::to_document;
+/// use apollo_json::to_value;
 /// use serde::Serialize;
 ///
 /// #[derive(Serialize)]
@@ -48,26 +48,12 @@ use crate::slab::SlabRef;
 ///     hello: String,
 /// }
 ///
-/// let doc = to_document(&Greeting {
+/// let doc = to_value(&Greeting {
 ///     hello: "world".into(),
 /// })?;
 /// assert_eq!(doc.to_vec(), br#"{"hello":"world"}"#);
 /// # Ok::<(), apollo_json::JsonError>(())
 /// ```
-pub fn to_document<T>(value: &T) -> Result<Document, JsonError>
-where
-    T: Serialize + ?Sized,
-{
-    to_value(value).map(Value::into_document)
-}
-
-/// Serializes `value` into a new owned [`Value`]; see [`to_document`] for
-/// the mapping and adoption semantics.
-///
-/// # Errors
-/// [`JsonError::NonFiniteNumber`] for a non-finite float used as a map key,
-/// and [`JsonError::Serialization`] for a map key that is not a string-like
-/// type or a custom error from a `Serialize` implementation.
 pub fn to_value<T>(value: &T) -> Result<Value, JsonError>
 where
     T: Serialize + ?Sized,
@@ -123,7 +109,7 @@ impl Sink {
 
     fn push_f64(&mut self, value: f64) -> Child {
         // serde_json's serializers write null for NaN and the infinities —
-        // JSON has no representation for them — and to_document matches.
+        // JSON has no representation for them — and to_value matches.
         match serde_json::Number::from_f64(value) {
             Some(number) => self.push_number(&number.to_string()),
             None => self.push_node(Node::Null),
@@ -255,7 +241,7 @@ impl<'a> ser::Serializer for &'a mut Sink {
         T: ?Sized + Serialize,
     {
         if name == handoff::TOKEN {
-            // A Value or Document field: adopt the stashed subtree by
+            // A Value field: adopt the stashed subtree by
             // reference. An empty slot means a wrapper replayed the marker
             // without the hand-off — serialize the content as a plain copy.
             if let Some((arena, node)) = handoff::take() {

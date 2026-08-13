@@ -4,9 +4,8 @@
 //! directions use the same side channel (the `serde_json` `RawValue`
 //! technique): a newtype-struct request or value tagged with a private
 //! marker name, plus a thread-local slot holding the `(Arc<Arena>, NodeId)`
-//! pair. Deserialization captures shared subtrees into `Value` and
-//! `Document` fields; serialization adopts them by reference into the
-//! document being built.
+//! pair. Deserialization captures shared subtrees into `Value` fields;
+//! serialization adopts them by reference into the document being built.
 
 use std::cell::Cell;
 use std::sync::Arc;

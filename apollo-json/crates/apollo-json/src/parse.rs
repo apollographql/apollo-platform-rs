@@ -35,17 +35,17 @@ pub(crate) struct Parsed {
 ///
 /// A parse allocates arena chunks and scratch buffers; recycling them
 /// through a `ParseBuffers` makes steady-state parses nearly allocation-
-/// free. Pass the buffers to [`Document::parse_with_buffers`] and hand a
-/// finished document's storage back with [`Document::recycle`]:
+/// free. Pass the buffers to [`Value::parse_with_buffers`] and hand a
+/// finished document's storage back with [`Value::recycle`]:
 ///
 /// ```
-/// use apollo_json::{Document, ParseBuffers, ParseOptions};
+/// use apollo_json::{ParseBuffers, ParseOptions, Value};
 ///
 /// let options = ParseOptions::default();
 /// let mut buffers = ParseBuffers::new();
 /// for _ in 0..3 {
 ///     let input = br#"{"user":{"id":1}}"#.to_vec();
-///     let doc = Document::parse_with_buffers(input, &options, &mut buffers)?;
+///     let doc = Value::parse_with_buffers(input, &options, &mut buffers)?;
 ///     let response = doc.to_vec();
 ///     doc.recycle(&mut buffers); // storage backs the next iteration
 ///     assert_eq!(response, br#"{"user":{"id":1}}"#);
@@ -57,8 +57,8 @@ pub(crate) struct Parsed {
 /// arena-size cap of the parses that filled it; drop the buffers to release
 /// it.
 ///
-/// [`Document::parse_with_buffers`]: crate::Document::parse_with_buffers
-/// [`Document::recycle`]: crate::Document::recycle
+/// [`Value::parse_with_buffers`]: crate::Value::parse_with_buffers
+/// [`Value::recycle`]: crate::Value::recycle
 #[derive(Default)]
 pub struct ParseBuffers {
     pub(crate) arena: Option<Arena>,
