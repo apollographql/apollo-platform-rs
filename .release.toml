@@ -6,6 +6,7 @@ license = "Elastic-2.0"
 mit_crates = [
   "apollo-http-client",
   "apollo-http-shared",
+  "apollo-http-server-telemetry",
   "apollo-healthcheck",
   "apollo-configuration",
   "apollo-configuration-macros",
