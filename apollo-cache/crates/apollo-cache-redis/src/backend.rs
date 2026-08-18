@@ -33,6 +33,11 @@ impl RedisCache {
         }
     }
 
+    /// Returns the cache name supplied at construction.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     fn full_key(&self, key: &[u8]) -> Vec<u8> {
         let mut full = self.key_prefix.clone();
         full.extend_from_slice(key);
@@ -70,10 +75,6 @@ fn backend_err(e: impl std::error::Error + Send + Sync + 'static) -> Error {
 }
 
 impl Cache for RedisCache {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
     async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let full_key = self.full_key(key);
         let mut conn = self.client.get().await.map_err(backend_err)?;

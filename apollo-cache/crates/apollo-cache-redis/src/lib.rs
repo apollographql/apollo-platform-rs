@@ -5,7 +5,7 @@
 //! extractor and a value encoder/decoder pair:
 //!
 //! ```no_run
-//! use apollo_cache_redis::{RedisCacheConfig, ServiceBuilderExt as _, key_extractors, value_encoders};
+//! use apollo_cache_redis::{RedisCacheConfig, RedisCacheService, ServiceBuilderExt as _, key_extractors, value_encoders};
 //! use tower::ServiceBuilder;
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,7 +20,7 @@
 //!
 //! let cache = config.build().await?;
 //!
-//! let svc = ServiceBuilder::new()
+//! let svc: RedisCacheService<_, _, _, _, _, u32, String> = ServiceBuilder::new()
 //!     .cache_in_redis(
 //!         "my_cache",
 //!         cache,

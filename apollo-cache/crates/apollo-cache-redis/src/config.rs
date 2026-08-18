@@ -16,7 +16,7 @@ use crate::backend::{RedisCache, build_key_prefix};
 /// # Example
 ///
 /// ```no_run
-/// use apollo_cache_redis::{RedisCacheConfig, RedisCacheService, key_extractors};
+/// use apollo_cache_redis::{RedisCacheConfig, RedisCacheService, key_extractors, value_encoders};
 /// use apollo_cache_redis::ServiceBuilderExt as _;
 /// use tower::ServiceBuilder;
 /// use std::convert::Infallible;
@@ -34,8 +34,14 @@ use crate::backend::{RedisCache, build_key_prefix};
 ///
 /// let cache = config.build().await?;
 ///
-/// let _svc: RedisCacheService<_, _, _, u32, String> = ServiceBuilder::new()
-///     .cache_in_redis(cache, key_extractors::serialize_sha3)
+/// let _svc: RedisCacheService<_, _, _, _, _, u32, String> = ServiceBuilder::new()
+///     .cache_in_redis(
+///         "my_cache",
+///         cache,
+///         key_extractors::serialize_sha3,
+///         value_encoders::json_encode,
+///         value_encoders::json_decode,
+///     )
 ///     .service(tower::service_fn(|req: u32| async move {
 ///         Ok::<String, Infallible>(req.to_string())
 ///     }));
