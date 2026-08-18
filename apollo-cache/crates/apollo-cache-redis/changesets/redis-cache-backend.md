@@ -10,7 +10,7 @@ Parse the config from YAML with `apollo-configuration` and call `build()` to get
 ready to pass to `ServiceBuilderExt::cache_in_redis`:
 
 ```rust
-use apollo_cache_redis::{RedisCacheConfig, ServiceBuilderExt as _, key_extractors};
+use apollo_cache_redis::{RedisCacheConfig, ServiceBuilderExt as _, key_extractors, value_encoders};
 use apollo_configuration::parse_yaml;
 use tower::ServiceBuilder;
 
@@ -18,7 +18,13 @@ let config = parse_yaml::<RedisCacheConfig>(yaml, &Default::default())?;
 let cache = config.build().await?;
 
 let svc = ServiceBuilder::new()
-    .cache_in_redis(cache, key_extractors::serialize_sha3)
+    .cache_in_redis(
+        "my_cache",
+        cache,
+        key_extractors::serialize_sha3,
+        value_encoders::json_encode,
+        value_encoders::json_decode,
+    )
     .service(inner);
 ```
 

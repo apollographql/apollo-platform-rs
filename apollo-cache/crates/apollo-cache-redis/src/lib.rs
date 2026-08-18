@@ -11,6 +11,7 @@
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! let config = apollo_configuration::parse_yaml::<RedisCacheConfig>(
 //!     r#"
+//!     name: my_cache
 //!     ttl: 5m
 //!     redis:
 //!       url: redis://localhost:6379
