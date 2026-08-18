@@ -40,7 +40,7 @@ impl<C, K, E, D, Req, Res> RedisCacheLayer<C, K, E, D, Req, Res> {
     /// value encoder, value decoder, and name.
     ///
     /// `name` is reported as the `cache.name` attribute on all telemetry emitted by this layer.
-    pub fn new(cache: C, key_fn: K, encode_fn: E, decode_fn: D, name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>, cache: C, key_fn: K, encode_fn: E, decode_fn: D) -> Self {
         let duration =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
                 .f64_histogram(LOOKUP_DURATION)
@@ -312,11 +312,11 @@ mod tests {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 FakeCache::new(),
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             ))
             .service(inner.clone());
 
@@ -339,11 +339,11 @@ mod tests {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 FakeCache::new(),
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             ))
             .service(inner.clone());
 
@@ -369,11 +369,11 @@ mod tests {
         let inner = CountingService::new();
         let svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 FakeCache::new(),
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             ))
             .service(inner.clone());
 
@@ -396,11 +396,11 @@ mod tests {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 FailingCache,
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             ))
             .service(inner.clone());
 
@@ -446,12 +446,12 @@ mod tests {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 FakeCache::new(),
                 // Custom extractor: only the id is part of the key.
                 |req: &RawRequest| req.id.to_le_bytes().to_vec(),
                 json_encode::<String>,
                 json_decode::<String>,
-                "test",
             ))
             .service(tower::service_fn({
                 let calls = inner.calls.clone();
@@ -499,11 +499,11 @@ mod tests {
         let inner = CountingService::new();
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "test",
                 cache,
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             ))
             .service(inner.clone());
 
@@ -525,11 +525,11 @@ mod tests {
 
         let mut svc = ServiceBuilder::new()
             .layer(RedisCacheLayer::new(
+                "my_cache",
                 FakeCache::new(),
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "my_cache",
             ))
             .service(CountingService::new());
 

@@ -42,11 +42,11 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// # let cache = MyCache;
     /// let _svc: RedisCacheService<MyCache, _, _, _, _, u32, String> = ServiceBuilder::new()
     ///     .cache_in_redis(
+    ///         "my_cache",
     ///         cache,
     ///         key_extractors::serialize_sha3,
     ///         value_encoders::json_encode,
     ///         value_encoders::json_decode,
-    ///         "my_cache",
     ///     )
     ///     .service(tower::service_fn(|req: u32| async move {
     ///         Ok::<String, Infallible>(req.to_string())
@@ -54,11 +54,11 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// ```
     fn cache_in_redis<C, K, E, D, Req, Res>(
         self,
+        name: impl Into<String>,
         cache: C,
         key_fn: K,
         encode_fn: E,
         decode_fn: D,
-        name: impl Into<String>,
     ) -> RedisCacheStack<C, K, E, D, Req, Res, L>
     where
         C: Cache,
@@ -76,11 +76,11 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
 impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
     fn cache_in_redis<C, K, E, D, Req, Res>(
         self,
+        name: impl Into<String>,
         cache: C,
         key_fn: K,
         encode_fn: E,
         decode_fn: D,
-        name: impl Into<String>,
     ) -> RedisCacheStack<C, K, E, D, Req, Res, L>
     where
         C: Cache,
@@ -95,7 +95,7 @@ impl<L> ServiceBuilderExt<L> for ServiceBuilder<L> {
         Res: Send + 'static,
     {
         self.layer(RedisCacheLayer::new(
-            cache, key_fn, encode_fn, decode_fn, name,
+            name, cache, key_fn, encode_fn, decode_fn,
         ))
     }
 }
@@ -140,11 +140,11 @@ mod tests {
     async fn cache_in_redis_hit_and_miss() {
         let mut svc = ServiceBuilder::new()
             .cache_in_redis(
+                "test",
                 FakeCache::new(),
                 serialize_sha3,
                 json_encode,
                 json_decode,
-                "test",
             )
             .service(tower::service_fn(|req: u32| async move {
                 Ok::<String, Infallible>(req.to_string())

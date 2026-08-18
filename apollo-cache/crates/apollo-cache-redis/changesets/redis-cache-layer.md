@@ -14,11 +14,11 @@ use tower::ServiceBuilder;
 
 let svc = ServiceBuilder::new()
     .cache_in_redis(
+        "my_cache",
         cache,
         key_extractors::serialize_sha3,
         value_encoders::json_encode,
         value_encoders::json_decode,
-        "my_cache",
     )
     .service(inner);
 ```

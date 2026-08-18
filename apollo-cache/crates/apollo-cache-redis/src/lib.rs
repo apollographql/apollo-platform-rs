@@ -18,11 +18,11 @@
 //! # let cache = MyCache;
 //! let _svc: RedisCacheService<MyCache, _, _, _, _, u32, String> = ServiceBuilder::new()
 //!     .cache_in_redis(
+//!         "my_cache",
 //!         cache,
 //!         key_extractors::serialize_sha3,
 //!         value_encoders::json_encode,
 //!         value_encoders::json_decode,
-//!         "my_cache",
 //!     )
 //!     .service(tower::service_fn(|req: u32| async move {
 //!         Ok::<String, Infallible>(req.to_string())
