@@ -100,6 +100,25 @@ async fn build_with_required_to_start_true_succeeds() {
 }
 
 #[tokio::test]
+async fn build_with_required_to_start_false_succeeds_when_redis_unreachable() {
+    // required_to_start defaults to false, so build() does not probe Redis and
+    // succeeds even when the URL points at nothing.
+    let config = parse_config(
+        indoc! {r#"
+            name: test_cache
+            ttl: 1m
+            redis:
+              url: redis://127.0.0.1:1
+        "#},
+        &[],
+    );
+
+    config.build().await.expect(
+        "build should succeed when required_to_start is false, regardless of Redis availability",
+    );
+}
+
+#[tokio::test]
 async fn build_with_required_to_start_true_fails_when_redis_unreachable() {
     // Port 1 on localhost is a system port that refuses connections.
     // A short connection timeout bounds the wait time.
