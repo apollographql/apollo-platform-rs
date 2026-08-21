@@ -161,6 +161,9 @@
 //!     println!("{}", json);
 //! }
 //! ```
+//!
+//! To act on one specific error rather than render whatever arrived, borrow it out of the chain
+//! by type with [`find_in`].
 
 // Re-export the derive macro
 pub use apollo_errors_derive::Error;
@@ -174,6 +177,7 @@ pub use http;
 mod catalog;
 mod error;
 mod ext;
+mod find;
 mod html;
 mod metadata;
 mod registry;
@@ -183,6 +187,7 @@ pub use catalog::CatalogVariantEntry as ErrorVariantMetadata;
 pub use catalog::error_catalog;
 pub use error::Error;
 pub use ext::{ErrorExt, HeapErrorExt};
+pub use find::find_in;
 pub use metadata::{
     CodeCase, CodeMetadata, FieldCase, FieldMetadata as ErrorFieldMetadata, FormatConfig,
 };
