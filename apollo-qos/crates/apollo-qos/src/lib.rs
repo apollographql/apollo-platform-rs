@@ -100,6 +100,8 @@ pub mod rate_limit;
 mod response;
 pub mod timeout;
 
+pub use error::QosError;
+
 /// Retry layer - automatic retries with backoff
 pub mod retry {
     // TODO: Implement retry layer with exponential backoff
