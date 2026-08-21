@@ -55,8 +55,9 @@ pub struct ExpandError {
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::validation))]
 pub struct ValidationError {
+    /// Absent when the configuration did not come from YAML, so there is nothing to point at.
     #[label("{message}")]
-    pub(crate) label: SourceSpan,
+    pub(crate) label: Option<SourceSpan>,
     pub(crate) message: String,
 }
 
@@ -98,7 +99,9 @@ pub(crate) struct Located {
 #[error("schema validation error")]
 #[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
-    pub(crate) source_code: Arc<str>,
+    /// Absent when the configuration was not parsed from a document, so there is nothing for a
+    /// reported failure to point into.
+    pub(crate) source_code: Option<Arc<str>>,
     pub(crate) errors: Vec<Located>,
 }
 
@@ -112,7 +115,9 @@ impl Diagnostic for ValidationErrors {
     }
 
     fn source_code(&self) -> Option<&dyn miette::SourceCode> {
-        Some(&self.source_code)
+        self.source_code
+            .as_ref()
+            .map(|source| source as &dyn miette::SourceCode)
     }
 
     /// The failures as they were reported, so a caller still recognises an error it raised itself.

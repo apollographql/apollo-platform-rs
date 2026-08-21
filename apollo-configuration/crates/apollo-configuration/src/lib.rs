@@ -583,8 +583,6 @@ fn resolve_schema_error_span(
     location_data: &YamlLocationData,
     err: &jsonschema::ValidationError<'_>,
 ) -> SourceSpan {
-    let fallback = || SourceSpan::new(0.into(), 0);
-
     // For AdditionalProperties errors, highlight the unexpected key name
     if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
         && let Some(first_unexpected) = unexpected.first()
@@ -600,7 +598,7 @@ fn resolve_schema_error_span(
     // Default: highlight the value at the instance path
     location_data
         .resolve_instance_span(err.instance_path())
-        .unwrap_or_else(fallback)
+        .unwrap_or_else(empty_span)
 }
 
 /// The location a schema failure is reported at.
@@ -641,14 +639,14 @@ pub fn parse_yaml<T: Configuration>(
         .map(|err| errors::Located {
             path: resolve_schema_error_path(&err),
             diagnostic: Box::new(errors::ValidationError {
-                label: resolve_schema_error_span(&location_data, &err),
+                label: Some(resolve_schema_error_span(&location_data, &err)),
                 message: err.to_string(),
             }),
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: Some(location_data.source_code.clone()),
             errors,
         }));
     }
@@ -669,7 +667,7 @@ pub fn parse_yaml<T: Configuration>(
     instance.validate(ErrorCollector::new(&location_data, &mut errors));
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: Some(location_data.source_code.clone()),
             errors,
         }));
     }

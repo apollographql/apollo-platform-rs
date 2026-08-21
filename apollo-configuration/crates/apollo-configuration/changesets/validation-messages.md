@@ -10,3 +10,8 @@ against.
 
 `ValidationErrors::reported` hands back each failure as the diagnostic the rule reported, so a
 caller can downcast one it raised itself and act on it rather than only render it.
+
+A failure reported against a value with no YAML behind it no longer renders an empty snippet
+frame; it renders as the message alone. `ErrorCollector::span_in_source` reports the location the
+same way for a rule reporting its own diagnostic: `None` where `span` falls back to the start of
+the document, for a label the diagnostic can leave absent.

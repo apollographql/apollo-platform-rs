@@ -10,7 +10,6 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use std::fmt::Display;
-use std::sync::Arc;
 
 /// Error collector for custom validation rules.
 ///
@@ -59,11 +58,22 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
-    /// Return the current location.
+    /// The current location, falling back to the start of the document when the value it points
+    /// at is not in there — a value left to its default, or a configuration that was not parsed
+    /// from a document at all.
+    ///
+    /// Prefer [`ErrorCollector::span_in_source`] for a diagnostic whose label can be absent: a
+    /// label that falls back points at whatever the document happens to begin with.
     pub fn span(&self) -> miette::SourceSpan {
-        self.location_data
-            .resolve_instance_span(&self.path)
-            .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
+        self.span_in_source().unwrap_or_else(crate::empty_span)
+    }
+
+    /// The current location, or `None` when the value it points at is not in the document.
+    ///
+    /// Report this as the label of a diagnostic that holds an `Option<SourceSpan>`, so a failure
+    /// about a value the document does not contain renders without pointing anywhere.
+    pub fn span_in_source(&self) -> Option<miette::SourceSpan> {
+        self.location_data.resolve_instance_span(&self.path)
     }
 
     /// Report a validation error at the current location.
@@ -84,7 +94,7 @@ impl<'e> ErrorCollector<'e> {
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
         self.report(ValidationError {
-            label: self.span(),
+            label: self.span_in_source(),
             message: message.to_string(),
         });
     }
@@ -186,7 +196,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
         Ok(value)
     } else {
         Err(ValidationErrors {
-            source_code: Arc::from(""),
+            source_code: None,
             errors,
         })
     }
