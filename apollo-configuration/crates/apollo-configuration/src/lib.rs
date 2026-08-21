@@ -342,7 +342,6 @@ use std::sync::Arc;
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::paths::LazyLocation;
 use jsonschema::paths::Location;
-use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
@@ -604,6 +603,20 @@ fn resolve_schema_error_span(
         .unwrap_or_else(fallback)
 }
 
+/// The location a schema failure is reported at.
+///
+/// For an `additionalProperties` failure this names the unexpected property rather than the object
+/// holding it, matching the key that [`resolve_schema_error_span`] highlights.
+fn resolve_schema_error_path(err: &jsonschema::ValidationError<'_>) -> Location {
+    if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
+        && let Some(first_unexpected) = unexpected.first()
+    {
+        return err.instance_path().join(first_unexpected.as_str());
+    }
+
+    err.instance_path().clone()
+}
+
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
@@ -625,11 +638,12 @@ pub fn parse_yaml<T: Configuration>(
     let errors = jsonschema::validator_for(&schema)
         .expect("schema is known to be valid")
         .iter_errors(&instance)
-        .map(|err| {
-            Box::new(errors::ValidationError {
+        .map(|err| errors::Located {
+            path: resolve_schema_error_path(&err),
+            diagnostic: Box::new(errors::ValidationError {
                 label: resolve_schema_error_span(&location_data, &err),
                 message: err.to_string(),
-            }) as Box<dyn Diagnostic + Send + Sync + 'static>
+            }),
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {

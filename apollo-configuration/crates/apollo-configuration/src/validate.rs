@@ -4,6 +4,7 @@ use apollo_redaction::Redacted;
 
 use crate::ValidationErrors;
 use crate::YamlLocationData;
+use crate::errors::Located;
 use crate::errors::ValidationError;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
@@ -23,15 +24,12 @@ use std::sync::Arc;
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
-    errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
+    errors: &'e mut Vec<Located>,
     path: Location,
 }
 
 impl<'e> ErrorCollector<'e> {
-    pub(crate) fn new(
-        location_data: &'e YamlLocationData,
-        errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
-    ) -> Self {
+    pub(crate) fn new(location_data: &'e YamlLocationData, errors: &'e mut Vec<Located>) -> Self {
         Self {
             location_data,
             errors,
@@ -73,7 +71,10 @@ impl<'e> ErrorCollector<'e> {
     /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
     /// Apollo products is to use [`apollo_errors`], for its error code support.
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        self.errors.push(Box::new(diag));
+        self.errors.push(Located {
+            path: self.path.clone(),
+            diagnostic: Box::new(diag),
+        });
     }
 
     /// Report a validation error at the current location. This is intended for one-off, simple,

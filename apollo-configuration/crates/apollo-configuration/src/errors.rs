@@ -1,4 +1,5 @@
 use apollo_errors::Error;
+use jsonschema::paths::Location;
 use miette::Diagnostic;
 use miette::SourceSpan;
 use std::sync::Arc;
@@ -59,15 +60,144 @@ pub struct ValidationError {
     pub(crate) message: String,
 }
 
+/// One rule that a configuration broke, phrased for the user whose configuration broke it.
+#[derive(Debug)]
+pub struct ValidationMessage {
+    path: String,
+    message: String,
+    help: Option<String>,
+}
+
+impl ValidationMessage {
+    /// The JSON pointer to the value that broke the rule, empty at the document root.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// What the rule requires.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// The rule's help text, where it carries one.
+    pub fn help(&self) -> Option<&str> {
+        self.help.as_deref()
+    }
+}
+
+/// A reported diagnostic and the JSON pointer to the value it was reported at, empty at the
+/// document root.
+#[derive(Debug)]
+pub(crate) struct Located {
+    pub(crate) path: Location,
+    pub(crate) diagnostic: Box<dyn Diagnostic + Send + Sync + 'static>,
+}
+
 /// A list of JSON schema validation errors.
-#[derive(Debug, Error, Diagnostic)]
+#[derive(Debug, Error)]
 #[error("schema validation error")]
 #[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
-    #[source_code]
     pub(crate) source_code: Arc<str>,
-    #[related]
-    pub(crate) errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
+    pub(crate) errors: Vec<Located>,
+}
+
+/// Kept in step with the `#[diagnostic(code(...))]` attribute above, which the `Error` derive
+/// reads for the error catalog, by `the_reported_code_matches_the_catalog`.
+const SCHEMA_ERROR_CODE: &str = "apollo::configuration::schema";
+
+impl Diagnostic for ValidationErrors {
+    fn code(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
+        Some(Box::new(SCHEMA_ERROR_CODE))
+    }
+
+    fn source_code(&self) -> Option<&dyn miette::SourceCode> {
+        Some(&self.source_code)
+    }
+
+    /// The failures as they were reported, so a caller still recognises an error it raised itself.
+    fn related<'a>(&'a self) -> Option<Box<dyn Iterator<Item = &'a dyn Diagnostic> + 'a>> {
+        Some(Box::new(
+            self.errors
+                .iter()
+                .map(|error| error.diagnostic.as_ref() as &dyn Diagnostic),
+        ))
+    }
+}
+
+impl ValidationErrors {
+    /// One entry per rule the configuration broke.
+    ///
+    /// Read the failures this way when there is no YAML to render them against — a configuration
+    /// built in code, or one a host parsed itself.
+    ///
+    /// # Example
+    /// ```rust
+    /// # use apollo_configuration::{configuration, ErrorCollector};
+    /// # #[configuration(validate = validate_ports)]
+    /// # struct Config {
+    /// #     #[config(default = 80)]
+    /// #     port: u16,
+    /// # }
+    /// # fn validate_ports(config: &Config, mut errors: ErrorCollector<'_>) {
+    /// #     if config.port < 1024 {
+    /// #         errors.report_simple("port must be 1024 or above");
+    /// #     }
+    /// # }
+    /// let errors = apollo_configuration::validate(Config { port: 80 })
+    ///     .expect_err("80 is below 1024");
+    ///
+    /// let reported: Vec<String> = errors
+    ///     .messages()
+    ///     .map(|failure| failure.message().to_owned())
+    ///     .collect();
+    /// assert_eq!(reported, ["port must be 1024 or above"]);
+    /// ```
+    pub fn messages(&self) -> impl Iterator<Item = ValidationMessage> + '_ {
+        self.errors.iter().map(|error| ValidationMessage {
+            path: error.path.as_str().to_owned(),
+            message: error.diagnostic.to_string(),
+            help: error.diagnostic.help().map(|help| help.to_string()),
+        })
+    }
+
+    /// The failures as the rules reported them.
+    ///
+    /// Downcast an entry, as an [`Error`](std::error::Error), to act on a failure a rule of yours
+    /// raised rather than only render it.
+    ///
+    /// # Example
+    /// ```rust
+    /// # use apollo_configuration::{configuration, ErrorCollector};
+    /// # #[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+    /// # #[error("ports below 1024 are reserved")]
+    /// # #[diagnostic(code(example::reserved_port))]
+    /// # struct Reserved {
+    /// #     lowest_allowed: u16,
+    /// # }
+    /// # #[configuration(validate = validate_ports)]
+    /// # struct Config {
+    /// #     #[config(default = 80)]
+    /// #     port: u16,
+    /// # }
+    /// # fn validate_ports(config: &Config, mut errors: ErrorCollector<'_>) {
+    /// #     if config.port < 1024 {
+    /// #         errors.report(Reserved { lowest_allowed: 1024 });
+    /// #     }
+    /// # }
+    /// let errors = apollo_configuration::validate(Config { port: 80 })
+    ///     .expect_err("80 is below 1024");
+    ///
+    /// let lowest: Vec<u16> = errors
+    ///     .reported()
+    ///     .filter_map(|failure| (failure as &dyn std::error::Error).downcast_ref::<Reserved>())
+    ///     .map(|reserved| reserved.lowest_allowed)
+    ///     .collect();
+    /// assert_eq!(lowest, [1024]);
+    /// ```
+    pub fn reported(&self) -> impl Iterator<Item = &(dyn Diagnostic + Send + Sync + 'static)> {
+        self.errors.iter().map(|error| error.diagnostic.as_ref())
+    }
 }
 
 /// Errors that can occur when transforming the YAML input to a JSON-compatible value.
@@ -147,4 +277,23 @@ pub enum ConfigError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     ExpansionError(#[from] ExpandError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SCHEMA_ERROR_CODE;
+
+    /// The code is written out twice: as the attribute the `Error` derive registers in the error
+    /// catalog, and as the one `ValidationErrors` renders with.
+    #[test]
+    fn the_reported_code_matches_the_catalog() {
+        let registered = apollo_errors::error_catalog()
+            .iter()
+            .filter(|entry| entry.type_name == "ValidationErrors")
+            .flat_map(|entry| entry.variants.iter())
+            .map(|variant| variant.code.default)
+            .collect::<Vec<_>>();
+
+        assert_eq!(registered, [SCHEMA_ERROR_CODE]);
+    }
 }

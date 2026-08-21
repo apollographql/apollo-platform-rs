@@ -1,12 +1,34 @@
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
+use apollo_configuration::ValidationErrors;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
 use miette::EyreContext as _;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
+
+fn validation_errors(err: apollo_configuration::ConfigError) -> ValidationErrors {
+    match err {
+        apollo_configuration::ConfigError::ValidationError(errors) => errors,
+        other => panic!("expected validation errors, got: {other:?}"),
+    }
+}
+
+/// Every failure as the `(path, message, help)` a host reads it in.
+fn reported_parts(errors: &ValidationErrors) -> Vec<(String, String, Option<String>)> {
+    errors
+        .messages()
+        .map(|failure| {
+            (
+                failure.path().to_owned(),
+                failure.message().to_owned(),
+                failure.help().map(str::to_owned),
+            )
+        })
+        .collect()
+}
 
 fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
     struct F<'a>(&'a dyn miette::Diagnostic);
@@ -631,3 +653,173 @@ e: { invalid: { erroring_field: 0 } }
        ╰────
     ");
 }
+
+/// A host that deserializes configuration through its own system has no YAML for a diagnostic to
+/// point into, and reads the failures as messages instead.
+#[test]
+fn validation_failures_are_readable_as_messages() {
+    #[configuration(validate = validate_window)]
+    struct Config {
+        #[config(default = 100)]
+        window_size: usize,
+        #[config(default = 10)]
+        min_requests: usize,
+    }
+
+    fn validate_window(config: &Config, mut errors: ErrorCollector<'_>) {
+        if config.min_requests > config.window_size {
+            errors.report_simple("min_requests must not exceed window_size");
+        }
+        if config.window_size == 0 {
+            errors.report_simple("a window of no requests can never be evaluated");
+        }
+    }
+
+    let errors = apollo_configuration::validate(Config {
+        window_size: 0,
+        min_requests: 10,
+    })
+    .expect_err("min_requests exceeds a window of zero");
+
+    assert_eq!(
+        reported_parts(&errors),
+        [
+            (
+                String::new(),
+                "min_requests must not exceed window_size".to_owned(),
+                None
+            ),
+            (
+                String::new(),
+                "a window of no requests can never be evaluated".to_owned(),
+                None
+            ),
+        ]
+    );
+}
+
+/// Schema-level failures reach `messages` too, so a host reading a `parse_yaml` failure sees
+/// every rule that was broken rather than only the ones a custom rule raised.
+#[test]
+fn schema_failures_are_readable_as_messages() {
+    let err =
+        parse_yaml::<ApqSubgraphConfig>("{ enabled: true, cache_size: 2048 }", &Default::default())
+            .expect_err("2048 is out of range");
+    let errors = validation_errors(err);
+
+    assert_eq!(
+        reported_parts(&errors),
+        [(
+            "/cache_size".to_owned(),
+            "2048 is greater than the maximum of 1024".to_owned(),
+            None
+        )]
+    );
+}
+
+/// An unknown field is reported against the field itself, not the object holding it, so a host
+/// reading the messages can name what it rejected.
+#[test]
+fn an_unknown_field_is_reported_against_the_field() {
+    let err = parse_yaml::<ApqSubgraphConfig>(
+        "{ enabled: true, cache_size: 10, unknown: should_error }",
+        &Default::default(),
+    )
+    .expect_err("unknown is not a field");
+    let errors = validation_errors(err);
+
+    assert_eq!(
+        reported_parts(&errors),
+        [(
+            "/unknown".to_owned(),
+            "Additional properties are not allowed ('unknown' was unexpected)".to_owned(),
+            None
+        )]
+    );
+}
+
+/// A rule's own diagnostic reaches the caller as the type it reported, so a host can act on a
+/// failure it raised itself instead of only rendering it.
+#[test]
+fn a_reported_diagnostic_keeps_its_type() {
+    #[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+    #[error("the timeout is too long")]
+    #[diagnostic(code(example::too_long))]
+    struct TooLong {
+        limit: u64,
+    }
+
+    fn check_timeout(_seconds: &usize, mut errors: ErrorCollector<'_>) {
+        errors.report(TooLong { limit: 60 });
+    }
+
+    #[configuration]
+    struct Config {
+        #[config(validate = check_timeout)]
+        #[allow(unused)]
+        timeout: usize,
+    }
+
+    let errors = validation_errors(
+        parse_yaml::<Config>("timeout: 90", &Default::default()).expect_err("90 breaks the rule"),
+    );
+
+    let limits: Vec<u64> = errors
+        .reported()
+        .filter_map(|failure| (failure as &dyn std::error::Error).downcast_ref::<TooLong>())
+        .map(|too_long| too_long.limit)
+        .collect();
+    assert_eq!(limits, [60]);
+}
+
+/// A message names the value it is about however the rule reported it, so a host reading them
+/// can tell two failures apart wherever in the document they came from.
+#[test]
+fn messages_name_the_value_a_nested_rule_reported_on() {
+    #[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+    #[error("the timeout must be under a minute")]
+    #[diagnostic(code(example::timeout))]
+    #[diagnostic(help("try 30s"))]
+    struct TooLong;
+
+    // The recommended style is an apollo-errors diagnostic through `report`; `report_simple` is
+    // the shorthand. Both are reported against the same nested value here.
+    fn check_timeout(_seconds: &usize, mut errors: ErrorCollector<'_>) {
+        errors.report(TooLong);
+        errors.report_simple("plain rule at the same place");
+    }
+
+    #[configuration]
+    struct Subgraph {
+        #[config(validate = check_timeout)]
+        #[allow(unused)]
+        timeout: usize,
+    }
+
+    #[configuration]
+    struct Config {
+        #[allow(unused)]
+        products: Subgraph,
+    }
+
+    let err = parse_yaml::<Config>("products: { timeout: 90 }", &Default::default())
+        .expect_err("90 breaks both rules");
+    let errors = validation_errors(err);
+
+    assert_eq!(
+        reported_parts(&errors),
+        [
+            (
+                "/products/timeout".to_owned(),
+                "the timeout must be under a minute".to_owned(),
+                Some("try 30s".to_owned())
+            ),
+            (
+                "/products/timeout".to_owned(),
+                "plain rule at the same place".to_owned(),
+                None
+            ),
+        ]
+    );
+}
+
