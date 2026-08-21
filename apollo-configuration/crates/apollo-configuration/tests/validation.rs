@@ -874,3 +874,14 @@ fn messages_name_the_value_a_nested_rule_reported_on() {
     );
 }
 
+/// `validate` runs the custom rules only. Constraints that live in the JSON schema need an
+/// instance to check, which a Rust value cannot supply, so a host that validates a value it
+/// built itself gets less than `parse_yaml` gives it.
+#[test]
+fn validate_does_not_enforce_schema_constraints() {
+    apollo_configuration::validate(ApqSubgraphConfig {
+        enabled: true,
+        cache_size: 2048,
+    })
+    .expect("schema constraints are only checked by parse_yaml");
+}

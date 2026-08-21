@@ -176,16 +176,20 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
     }
 }
 
-/// Validate a programmatically created value.
+/// Run the custom validation rules against a value built in code rather than parsed from YAML.
 ///
-/// This is intended for use in testing custom validation rules, so you can
-/// create a Rust value and just run the validator.
+/// This covers only the rules written as [`Validate`] implementations — `#[configuration(validate
+/// = …)]` and `#[config(validate = …)]`. Constraints expressed in the JSON schema are **not**
+/// checked: `#[config(range(…))]`, `#[config(length(…))]`, `#[config(pattern(…))]`, unknown
+/// fields, and missing required values all pass here and are caught only by [`crate::parse_yaml`].
 ///
-/// In the real world, configurations should be deserialized with [`crate::parse_yaml`], and
-/// validation will be done by the apollo-configuration crate.
+/// So prefer `parse_yaml` wherever the configuration comes from a file, including in tests. Reach
+/// for this only when there is no YAML: a value assembled in code, or one a host deserialized
+/// through its own configuration system.
 ///
-/// We also recommend using YAML configurations in tests as much as possible, to make sure
-/// that you're testing configurations that your users can actually write.
+/// # Errors
+///
+/// Returns the rules the value broke, to be read with [`ValidationErrors::messages`].
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
 

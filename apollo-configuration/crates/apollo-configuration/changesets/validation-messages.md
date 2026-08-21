@@ -15,3 +15,7 @@ A failure reported against a value with no YAML behind it no longer renders an e
 frame; it renders as the message alone. `ErrorCollector::span_in_source` reports the location the
 same way for a rule reporting its own diagnostic: `None` where `span` falls back to the start of
 the document, for a label the diagnostic can leave absent.
+
+The docs for `validate` now state that it runs the rules written as `Validate` implementations
+only; constraints expressed in the JSON schema — `range`, `length`, `pattern`, unknown fields,
+missing required values — need a JSON instance to check against and pass unchecked.
