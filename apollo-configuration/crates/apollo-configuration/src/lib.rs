@@ -35,6 +35,10 @@
 //! ## YAML Parsing
 //! Use [`parse_yaml`] to parse and validate YAML text into a [`Configuration`] struct.
 //!
+//! ## JSON Parsing
+//! Use [`parse_json`] to run the same checks against a [`serde_json::Value`], for configuration
+//! that reached the process through something other than a YAML document.
+//!
 //! ## Validation
 //! Configuration structs are validated using JSON Schema, and each field is validated according to
 //! its own [validation rules](#field-validation). It's common for configuration structures to
@@ -628,6 +632,11 @@ pub fn parse_yaml<T: Configuration>(
 /// constraints expressed in the JSON schema are checked too — `#[config(range(…))]`,
 /// `#[config(length(…))]`, `#[config(pattern(…))]`, and unknown fields.
 ///
+/// A constraint is checked against the value given. Every field of a configuration type has a
+/// default, so a field the value leaves out is taken at that default without being checked against
+/// one; a `null` value is read as the empty object and yields every default that way, as an empty
+/// YAML document does. The custom validation rules run on the result either way.
+///
 /// `${env.…}` expansion is not run here. Reach for [`parse_yaml`] where the configuration comes
 /// from a document users write.
 ///
@@ -635,6 +644,11 @@ pub fn parse_yaml<T: Configuration>(
 ///
 /// Returns the constraints and rules the value broke. They render as messages alone, since there
 /// is no document to point into.
+///
+/// # Panics
+///
+/// Panics if the JSON schema generated for `T` is itself invalid, which can happen only if
+/// [`schemars::JsonSchema`] was implemented incorrectly for `T` or one of its fields.
 pub fn parse_json<T: Configuration>(instance: serde_json::Value) -> Result<T, errors::ConfigError> {
     check_instance(instance, None)
 }
