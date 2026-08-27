@@ -622,41 +622,74 @@ pub fn parse_yaml<T: Configuration>(
         expansion::expand(&mut instance, variables, &location_data)?;
     }
 
+    check_instance(instance, Some(&location_data))
+}
+
+/// Check a JSON value against a configuration type's schema and its validation rules.
+///
+/// Use this when the configuration did not come from a YAML document: a host that deserializes
+/// through its own configuration system, or a value assembled in code. Unlike [`validate`], the
+/// constraints expressed in the JSON schema are checked too — `#[config(range(…))]`,
+/// `#[config(length(…))]`, `#[config(pattern(…))]`, and unknown fields.
+///
+/// `${env.…}` expansion is not run here. Reach for [`parse_yaml`] where the configuration comes
+/// from a document users write.
+///
+/// # Errors
+///
+/// Returns the constraints and rules the value broke. They render as messages alone, since there
+/// is no document to point into.
+pub fn parse_json<T: Configuration>(instance: serde_json::Value) -> Result<T, errors::ConfigError> {
+    check_instance(instance, None)
+}
+
+/// Check an instance against `T`'s schema and its validation rules, then deserialize it.
+///
+/// `location_data` is the document the instance was parsed from, so failures can point into it.
+/// Pass `None` when the instance did not come from one.
+fn check_instance<T: Configuration>(
+    instance: serde_json::Value,
+    location_data: Option<&YamlLocationData>,
+) -> Result<T, errors::ConfigError> {
+    let source_code = location_data.map(|data| data.source_code.clone());
+
     let schema = export_json_schema::<T>();
     let errors = jsonschema::validator_for(&schema)
         .expect("schema is known to be valid")
         .iter_errors(&instance)
         .map(|err| {
             Box::new(errors::ValidationError {
-                label: resolve_schema_error_span(Some(&location_data), &err),
+                label: resolve_schema_error_span(location_data, &err),
                 message: err.to_string(),
             }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: Some(location_data.source_code.clone()),
+            source_code,
             errors,
         }));
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let instance: T = match serde_path_to_error::deserialize(&instance) {
+    let instance: T = match serde_path_to_error::deserialize(instance) {
         Ok(instance) => instance,
         Err(err) => {
             return Err(ConfigError::InvalidValue {
-                source_code: location_data.source_code.clone(),
-                label: location_data.resolve_error_path(err.path()),
+                source_code: source_code.unwrap_or_else(|| Arc::from("")),
+                // Absent when the configuration was not parsed from a document: with no label,
+                // there is no snippet frame to draw.
+                label: location_data.and_then(|data| data.resolve_error_path(err.path())),
                 error: err.into_inner(),
             });
         }
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(Some(&location_data), &mut errors));
+    instance.validate(ErrorCollector::new(location_data, &mut errors));
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: Some(location_data.source_code.clone()),
+            source_code,
             errors,
         }));
     }

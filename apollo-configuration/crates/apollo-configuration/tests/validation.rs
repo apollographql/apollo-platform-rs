@@ -694,3 +694,101 @@ fn validate_does_not_enforce_schema_constraints() {
     })
     .expect("schema constraints are only checked by parse_yaml");
 }
+
+/// A host that deserializes configuration through its own system hands the JSON value over and
+/// gets everything `parse_yaml` checks, without a document behind it.
+#[test]
+fn parse_json_enforces_schema_constraints() {
+    let err = apollo_configuration::parse_json::<ApqSubgraphConfig>(serde_json::json!({
+        "enabled": true,
+        "cache_size": 2048,
+    }))
+    .expect_err("2048 is out of range");
+
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × 2048 is greater than the maximum of 1024
+    ");
+}
+
+/// The custom rules still run on the JSON path, after the schema constraints pass.
+#[test]
+fn parse_json_runs_custom_rules() {
+    let err = apollo_configuration::parse_json::<PortConfig>(serde_json::json!({ "port": 80 }))
+        .expect_err("80 is below 1024");
+
+    // The messages match `programmatic_validation_renders_without_a_snippet`; what this pins is
+    // the `ConfigError` wrapper the JSON path adds, and that no snippet frame is drawn.
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × the configuration is unusable
+
+    Error: apollo::configuration::validation
+
+      × port must be 1024 or above
+
+    Error: example::reserved_port
+
+      × ports below 1024 are reserved
+    ");
+}
+
+/// An unknown field is rejected on the JSON path too.
+#[test]
+fn parse_json_rejects_unknown_fields() {
+    let err = apollo_configuration::parse_json::<ApqSubgraphConfig>(serde_json::json!({
+        "enabled": true,
+        "unknown": "should_error",
+    }))
+    .expect_err("unknown is not a field");
+
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × Additional properties are not allowed ('unknown' was unexpected)
+    ");
+}
+
+/// A value the schema accepts but `Deserialize` rejects reports the parse failure as a message
+/// alone, with no snippet of a document that does not exist.
+#[test]
+fn parse_json_reports_a_deserialize_failure() {
+    let err = apollo_configuration::parse_json::<NonZeroConfig>(serde_json::json!({ "value": 0 }))
+        .expect_err("Oops never deserializes");
+
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::parse
+
+      × failed to parse value: always fails
+    ");
+}
+
+/// A value that breaks nothing comes back deserialized.
+#[test]
+fn parse_json_returns_the_configuration() {
+    let config = apollo_configuration::parse_json::<ApqSubgraphConfig>(serde_json::json!({
+        "enabled": true,
+        "cache_size": 512,
+    }))
+    .expect("512 is in range");
+
+    assert!(config.enabled);
+    assert_eq!(config.cache_size, 512);
+}
