@@ -9,7 +9,6 @@ use miette::SourceSpan;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::env::VarError;
-use std::sync::Arc;
 
 /// Trait for resolving `${env.VAR_NAME}` style expansions.
 pub trait VariableProvider {
@@ -46,7 +45,7 @@ impl VariableProvider for MapVariables {
 
 fn expand_variable<'v>(
     variable: &str,
-    span: SourceSpan,
+    span: Option<SourceSpan>,
     vars: &'v dyn VariableProvider,
 ) -> Result<Cow<'v, str>, ExpandErrorKind> {
     let Some((kind, argument)) = variable.split_once('.') else {
@@ -90,9 +89,7 @@ fn expand_inner(
             let location = Location::from(&path);
             // XXX(@goto-bus-stop): ideally this would point to the actual variable, not the whole
             // string
-            let span = location_data
-                .resolve_instance_span(&location)
-                .unwrap_or_else(|| SourceSpan::new(0.into(), 0));
+            let span = location_data.resolve_instance_span(&location);
             match shellexpand::env_with_context(string, |name| {
                 // XXX(@goto-bus-stop): we could allow using variable expansion on numeric fields
                 // if we used schema type information here
@@ -114,25 +111,16 @@ fn expand_inner(
 pub(crate) fn expand(
     value: &mut serde_json::Value,
     vars: &dyn VariableProvider,
-    location_data: Option<&YamlLocationData>,
+    location_data: &YamlLocationData,
 ) -> Result<(), ExpandError> {
-    let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
-    expand_inner(
-        value,
-        vars,
-        location_data.unwrap_or(&no_yaml),
-        LazyLocation::new(),
-        &mut errors,
-    );
+    expand_inner(value, vars, location_data, LazyLocation::new(), &mut errors);
 
     if errors.is_empty() {
         Ok(())
     } else {
         Err(ExpandError {
-            source_code: location_data
-                .map(|data| data.source_code.clone())
-                .unwrap_or_else(|| Arc::from("")),
+            source_code: location_data.source_code.clone(),
             errors,
         })
     }
@@ -151,22 +139,26 @@ mod tests {
     #[test]
     fn expand_env_variable() {
         let mut json = json!("${env.REPLACE}");
+        let source_code = "'${env.REPLACE}'\n";
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::from([(
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, &location_data).expect("should succeed");
         assert_eq!(json.as_str(), Some("value"));
     }
 
     #[test]
     fn expand_env_variable_inside_string() {
         let mut json = json!("this will be ${env.REPLACE}");
+        let source_code = "'this will be ${env.REPLACE}'\n";
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::from([(
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, &location_data).expect("should succeed");
         assert_eq!(json.as_str(), Some("this will be value"));
     }
 
@@ -177,11 +169,17 @@ mod tests {
                 "array": ["${env.REPLACE}"],
             }
         });
+        let source_code = r#"
+object:
+  array:
+    - ${env.REPLACE}
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::from([(
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, &location_data).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("value"));
     }
 
@@ -192,9 +190,29 @@ mod tests {
                 "array": ["${env.REPLACE}"],
             }
         });
+        let source_code = r#"
+object:
+  array:
+    - ${env.REPLACE}
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
-        println!("{:?}", err);
+        let err = expand(&mut json, &vars, &location_data).expect_err("should fail");
+        insta::assert_snapshot!(print_miette(&err), @r"
+        apollo::configuration::expansion
+
+          × could not expand configuration values
+
+        Error: apollo::configuration::env_missing
+
+          × environment variable not present
+           ╭─[4:7]
+         3 │   array:
+         4 │     - ${env.REPLACE}
+           ·       ───────┬──────
+           ·              ╰── environment variable not present
+           ╰────
+        ");
     }
 
     #[test]
@@ -204,8 +222,14 @@ mod tests {
                 "array": ["${env.REPLACE:-default}"],
             }
         });
+        let source_code = r#"
+object:
+  array:
+    - ${env.REPLACE:-default}
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::new());
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, &location_data).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("default"));
     }
 
@@ -216,9 +240,29 @@ mod tests {
                 "array": ["$REPLACE"],
             }
         });
+        let source_code = r#"
+object:
+  array:
+    - $REPLACE
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
-        println!("{:?}", miette::Report::new(err));
+        let err = expand(&mut json, &vars, &location_data).expect_err("should fail");
+        insta::assert_snapshot!(print_miette(&err), @r"
+        apollo::configuration::expansion
+
+          × could not expand configuration values
+
+        Error: apollo::configuration::env_invalid
+
+          × invalid bare expansion
+           ╭─[4:7]
+         3 │   array:
+         4 │     - $REPLACE
+           ·       ────┬───
+           ·           ╰── change this to `${env.REPLACE}`
+           ╰────
+        ");
     }
 
     #[test]
@@ -228,9 +272,30 @@ mod tests {
                 "array": ["${other.REPLACE}"],
             }
         });
+        let source_code = r#"
+object:
+  array:
+    - ${other.REPLACE}
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
-        println!("{:?}", miette::Report::new(err));
+        let err = expand(&mut json, &vars, &location_data).expect_err("should fail");
+        insta::assert_snapshot!(print_miette(&err), @r"
+        apollo::configuration::expansion
+
+          × could not expand configuration values
+
+        Error: apollo::configuration::env_invalid
+
+          × invalid expansion kind
+           ╭─[4:7]
+         3 │   array:
+         4 │     - ${other.REPLACE}
+           ·       ────────┬───────
+           ·               ╰── invalid expansion kind
+           ╰────
+          help: only `env.` expansions are supported
+        ");
     }
 
     #[test]
@@ -240,12 +305,26 @@ mod tests {
             { "works": "${env.REPLACE}" },
             { "nested": "${env.DOESNOTEXIST}" },
         ]);
+        let source_code = r#"
+- '$REPLACE ${other.REPLACE}'
+- works: ${env.REPLACE}
+- { nested: "${env.DOESNOTEXIST}" }
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MapVariables(HashMap::from([(
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
-        println!("{:?}", miette::Report::new(err));
+        let err = expand(&mut json, &vars, &location_data).expect_err("should fail");
+
+        // Both failures are reported, each pointing at its own place in the document.
+        assert_eq!(err.errors.len(), 2);
+        assert!(err.errors.iter().all(|error| match error {
+            super::ExpandErrorKind::UnprefixedExpansion { span, .. }
+            | super::ExpandErrorKind::NotPresent { span } =>
+                span.is_some_and(|span| !span.is_empty()),
+            other => panic!("unexpected error: {other:?}"),
+        }));
     }
 
     #[test]
@@ -265,7 +344,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, Some(&marked_yaml)).expect_err("should fail");
+        let err = expand(&mut json, &vars, &marked_yaml).expect_err("should fail");
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::expansion
 
@@ -315,8 +394,13 @@ mod tests {
             "UTF8": "${env.UTF8}",
             "NON_UTF8": "${env.NON_UTF8}",
         });
+        let source_code = r#"
+UTF8: ${env.UTF8}
+NON_UTF8: ${env.NON_UTF8}
+"#;
+        let location_data = crate::YamlLocationData::parse(source_code).expect("valid yaml");
         let vars = MockNonUtf8Variables;
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, &location_data).expect_err("should fail");
         assert!(matches!(
             err.errors.as_slice(),
             [super::ExpandErrorKind::NotUnicode { .. }]

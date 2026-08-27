@@ -581,27 +581,28 @@ impl ParseYamlOptions {
 /// For `AdditionalProperties` errors, this returns the span of the unexpected key name,
 /// which provides better error highlighting.
 fn resolve_schema_error_span(
-    location_data: &YamlLocationData,
+    location_data: Option<&YamlLocationData>,
     err: &jsonschema::ValidationError<'_>,
-) -> SourceSpan {
-    let fallback = || SourceSpan::new(0.into(), 0);
+) -> Option<SourceSpan> {
+    // Without a document there is nothing to point into.
+    let location_data = location_data?;
 
     // For AdditionalProperties errors, highlight the unexpected key name
     if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
         && let Some(first_unexpected) = unexpected.first()
         && let Some(span) = location_data.resolve_key_span(err.instance_path(), first_unexpected)
     {
-        return span;
+        return Some(span);
     }
 
     // TODO(@goto-bus-stop): We can further special case;
     // in particular for `anyOf` constraints, we can pick the most suitable error to
     // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
 
-    // Default: highlight the value at the instance path
-    location_data
-        .resolve_instance_span(err.instance_path())
-        .unwrap_or_else(fallback)
+    // Default: highlight the value at the instance path. With a document behind it this always
+    // resolves: the instance mirrors the document, and `#[configuration]` defaults every field, so
+    // no schema error is ever reported against a path the document does not contain.
+    location_data.resolve_instance_span(err.instance_path())
 }
 
 pub fn parse_yaml<T: Configuration>(
@@ -618,7 +619,7 @@ pub fn parse_yaml<T: Configuration>(
     };
 
     if let Some(variables) = options.variables.as_deref() {
-        expansion::expand(&mut instance, variables, Some(&location_data))?;
+        expansion::expand(&mut instance, variables, &location_data)?;
     }
 
     let schema = export_json_schema::<T>();
@@ -627,14 +628,14 @@ pub fn parse_yaml<T: Configuration>(
         .iter_errors(&instance)
         .map(|err| {
             Box::new(errors::ValidationError {
-                label: resolve_schema_error_span(&location_data, &err),
+                label: resolve_schema_error_span(Some(&location_data), &err),
                 message: err.to_string(),
             }) as Box<dyn Diagnostic + Send + Sync + 'static>
         })
         .collect::<Vec<_>>();
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: Some(location_data.source_code.clone()),
             errors,
         }));
     }
@@ -652,10 +653,10 @@ pub fn parse_yaml<T: Configuration>(
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(&location_data, &mut errors));
+    instance.validate(ErrorCollector::new(Some(&location_data), &mut errors));
     if !errors.is_empty() {
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: Some(location_data.source_code.clone()),
             errors,
         }));
     }

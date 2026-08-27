@@ -9,7 +9,6 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use std::fmt::Display;
-use std::sync::Arc;
 
 /// Error collector for custom validation rules.
 ///
@@ -22,14 +21,14 @@ use std::sync::Arc;
 //  - `at(JSONPointer)`
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
-    location_data: &'e YamlLocationData,
+    location_data: Option<&'e YamlLocationData>,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
-        location_data: &'e YamlLocationData,
+        location_data: Option<&'e YamlLocationData>,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
@@ -62,10 +61,19 @@ impl<'e> ErrorCollector<'e> {
     }
 
     /// Return the current location.
+    ///
+    /// Returns an empty span when there is nothing to point into, so prefer
+    /// [`ErrorCollector::report_simple`] for a failure that just marks the current value: it
+    /// leaves the label off entirely in that case.
     pub fn span(&self) -> miette::SourceSpan {
-        self.location_data
-            .resolve_instance_span(&self.path)
+        self.resolve_span()
             .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
+    }
+
+    /// Return the current location, or `None` when there is no document to point into.
+    fn resolve_span(&self) -> Option<miette::SourceSpan> {
+        self.location_data
+            .and_then(|data| data.resolve_instance_span(&self.path))
     }
 
     /// Report a validation error at the current location.
@@ -83,7 +91,7 @@ impl<'e> ErrorCollector<'e> {
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
         self.report(ValidationError {
-            label: self.span(),
+            label: self.resolve_span(),
             message: message.to_string(),
         });
     }
@@ -176,16 +184,14 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 /// We also recommend using YAML configurations in tests as much as possible, to make sure
 /// that you're testing configurations that your users can actually write.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
-    let location_data = YamlLocationData::empty();
-
     let mut errors = vec![];
-    value.validate(ErrorCollector::new(&location_data, &mut errors));
+    value.validate(ErrorCollector::new(None, &mut errors));
 
     if errors.is_empty() {
         Ok(value)
     } else {
         Err(ValidationErrors {
-            source_code: Arc::from(""),
+            source_code: None,
             errors,
         })
     }

@@ -107,6 +107,33 @@ struct NonZeroConfig {
     value: Oops,
 }
 
+/// A port below 1024, reported with the reporter's own diagnostic type.
+#[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+#[error("ports below 1024 are reserved")]
+#[diagnostic(code(example::reserved_port))]
+struct Reserved {
+    #[label("reserved")]
+    span: miette::SourceSpan,
+}
+
+#[configuration(validate = check_port)]
+struct PortConfig {
+    #[config(default = 80)]
+    port: u16,
+}
+
+/// Every way a rule can report: at the root, at a nested value, and carrying its own label.
+fn check_port(config: &PortConfig, mut errors: ErrorCollector<'_>) {
+    if config.port < 1024 {
+        errors.report_simple("the configuration is unusable");
+
+        let mut port = errors.nest("port");
+        port.report_simple("port must be 1024 or above");
+        let span = port.span();
+        port.report(Reserved { span });
+    }
+}
+
 #[test]
 fn correct_schema_type_but_not_deserializable() {
     let err = parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
@@ -629,4 +656,41 @@ e: { invalid: { erroring_field: 0 } }
      3 │     
        ╰────
     ");
+}
+
+/// A value built in code has no YAML to point into, so its failures render as plain messages
+/// rather than as a snippet of a document that does not exist — however a rule reported them.
+#[test]
+fn programmatic_validation_renders_without_a_snippet() {
+    let errors =
+        apollo_configuration::validate(PortConfig { port: 80 }).expect_err("80 is below 1024");
+    insta::assert_snapshot!(print_miette(&errors), @"
+    apollo::configuration::schema
+
+      × schema validation error
+
+    Error: apollo::configuration::validation
+
+      × the configuration is unusable
+
+    Error: apollo::configuration::validation
+
+      × port must be 1024 or above
+
+    Error: example::reserved_port
+
+      × ports below 1024 are reserved
+    ");
+}
+
+/// `validate` runs the custom rules only. Constraints that live in the JSON schema need an
+/// instance to check, which a Rust value cannot supply, so a host that validates a value it
+/// built itself gets less than `parse_yaml` gives it.
+#[test]
+fn validate_does_not_enforce_schema_constraints() {
+    apollo_configuration::validate(ApqSubgraphConfig {
+        enabled: true,
+        cache_size: 2048,
+    })
+    .expect("schema constraints are only checked by parse_yaml");
 }

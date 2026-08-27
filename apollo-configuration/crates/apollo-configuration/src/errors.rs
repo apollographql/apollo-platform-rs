@@ -10,14 +10,14 @@ pub(crate) enum ExpandErrorKind {
     #[diagnostic(code(apollo::configuration::env_missing))]
     NotPresent {
         #[label("environment variable not present")]
-        span: SourceSpan,
+        span: Option<SourceSpan>,
     },
     #[error("invalid expansion kind")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
     #[diagnostic(help("only `env.` expansions are supported"))]
     InvalidExpansion {
         #[label("invalid expansion kind")]
-        span: SourceSpan,
+        span: Option<SourceSpan>,
     },
     #[error("expanded value contains invalid characters")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
@@ -26,13 +26,13 @@ pub(crate) enum ExpandErrorKind {
     ))]
     NotUnicode {
         #[label("could not expand this value")]
-        span: SourceSpan,
+        span: Option<SourceSpan>,
     },
     #[error("invalid bare expansion")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
     UnprefixedExpansion {
         #[label("change this to `${{env.{name}}}`")]
-        span: SourceSpan,
+        span: Option<SourceSpan>,
         name: String,
     },
 }
@@ -54,8 +54,10 @@ pub struct ExpandError {
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::validation))]
 pub struct ValidationError {
+    /// Absent when the configuration was not parsed from a document, so there is nothing for the
+    /// failure to point into.
     #[label("{message}")]
-    pub(crate) label: SourceSpan,
+    pub(crate) label: Option<SourceSpan>,
     pub(crate) message: String,
 }
 
@@ -64,8 +66,10 @@ pub struct ValidationError {
 #[error("schema validation error")]
 #[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
+    /// Absent when the configuration was not parsed from a document, so there is nothing for a
+    /// reported failure to point into.
     #[source_code]
-    pub(crate) source_code: Arc<str>,
+    pub(crate) source_code: Option<Arc<str>>,
     #[related]
     pub(crate) errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
 }
