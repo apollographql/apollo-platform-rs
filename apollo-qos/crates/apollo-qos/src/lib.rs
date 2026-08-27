@@ -11,6 +11,10 @@
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
 //!   RAM usage
 //!
+//! [CircuitBreakerLayer] sits outside this set: it protects the calls a service *makes*, so it
+//! goes on the client stack for each dependency and is configured per dependency rather than
+//! through [QosConfig].
+//!
 //! # Layer placement
 //! Security-critical layers must usually be applied early in your service stack. See the
 //! documentation of the individual layers for specific guidance.
@@ -80,6 +84,7 @@
 //! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
 //! [RequestBodyReadTimeoutLayer]: crate::body_read_timeout::RequestBodyReadTimeoutLayer
 //! [ResponseBodyReadTimeoutLayer]: crate::body_read_timeout::ResponseBodyReadTimeoutLayer
+//! [CircuitBreakerLayer]: crate::circuit_breaker::CircuitBreakerLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer

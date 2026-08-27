@@ -1,9 +1,123 @@
+//! Provides a circuit breaking tower layer.
+//!
+//! [`CircuitBreakerLayer`] stops sending requests to a downstream service that is failing and
+//! rejects them with `503 Service Unavailable` until it recovers, so a struggling dependency
+//! does not drag its callers down with it.
+//!
+//! Its primary use is outbound: wrapping the client that calls a subgraph, database, or external
+//! API. The layer is direction-agnostic and can wrap inbound server traffic too — see
+//! [`CircuitBreakerLayer`] for when that is worthwhile.
+//!
+//! # Example
+//!
+//! ```rust
+//! use apollo_errors::tower_http::ErrorLayer;
+//! use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, classifiers};
+//! use http::Request;
+//! use tower::ServiceBuilder;
+//!
+//! # // The layer samples its state gauge from a background task, so it is built on a runtime.
+//! # let rt = tokio::runtime::Runtime::new().expect("runtime");
+//! # let _guard = rt.enter();
+//! let config: CircuitBreakerConfig = apollo_configuration::parse_yaml(r#"
+//!     failure_rate_threshold: 0.5 # open once half of the window fails
+//!     window_size: 100
+//!     min_requests: 10
+//!     open_duration: 30s
+//!     consecutive_failures: 5
+//! "#, &Default::default()).expect("it's valid yaml");
+//!
+//! // Stands in for the HTTP client that talks to the dependency.
+//! let http_client = tower::service_fn(async |_req: Request<()>| {
+//!     Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
+//! });
+//!
+//! let service = ServiceBuilder::new()
+//!     .layer(ErrorLayer::new())
+//!     .layer(CircuitBreakerLayer::new(
+//!         "payments-subgraph",
+//!         config,
+//!         classifiers::http_server_errors(),
+//!     ))
+//!     .service(http_client);
+//! ```
+
 use std::num::NonZeroU32;
 
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
+
+mod classify;
+mod error;
+mod future;
+mod layer;
 pub(crate) mod state;
+
+pub use classify::{ClassifyFailure, classifiers};
+pub use error::CircuitOpen;
+pub use future::ResponseFuture;
+pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
+
+/// Whether `error` is the [`CircuitOpen`] rejection an open circuit raises.
+///
+/// [`CircuitBreakerService`] turns a request it will not send into a rejection of its own, which
+/// reaches the caller as the same `BoxError` a failing dependency would produce. A caller that
+/// wants to answer a rejected request differently — with a cached response, or with an error
+/// naming the circuit rather than blaming a dependency for a call it never received — asks with
+/// this.
+///
+/// The whole source chain is searched, not `error` alone, so an adapter between the layer and the
+/// caller that wraps the rejection in an error of its own does not hide it. That search is the
+/// only reason to reach for this over `error.downcast_ref::<CircuitOpen>()`; where the error came
+/// straight from the layer the two are the same, and the downcast also hands you the
+/// [`retry_after`](CircuitOpen::retry_after).
+///
+/// # Example
+/// ```rust
+/// use apollo_qos::circuit_breaker::{
+///     CircuitBreakerConfig, CircuitBreakerLayer, classifiers, is_circuit_open,
+/// };
+/// use tower::{BoxError, Service, ServiceBuilder, ServiceExt};
+///
+/// # // The layer samples its state gauge from a background task, so it needs a runtime.
+/// # let rt = tokio::runtime::Runtime::new().expect("runtime");
+/// # rt.block_on(async {
+/// let config: CircuitBreakerConfig =
+///     apollo_configuration::parse_yaml("consecutive_failures: 1", &Default::default())
+///         .expect("it's valid yaml");
+///
+/// // Stands in for a dependency that is down.
+/// let dependency = tower::service_fn(async |_req: ()| {
+///     Err::<(), BoxError>("the dependency is down".into())
+/// });
+/// let mut service = ServiceBuilder::new()
+///     .layer(CircuitBreakerLayer::new(
+///         "payments",
+///         config,
+///         classifiers::errors_only(),
+///     ))
+///     .service(dependency);
+///
+/// // The first call reaches the dependency and fails, which trips the circuit.
+/// let from_dependency = service.ready().await.unwrap().call(()).await.unwrap_err();
+/// assert!(!is_circuit_open(&*from_dependency));
+///
+/// // The second never leaves the circuit.
+/// let rejected = service.ready().await.unwrap().call(()).await.unwrap_err();
+/// assert!(is_circuit_open(&*rejected));
+/// # });
+/// ```
+pub fn is_circuit_open(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut error = Some(error);
+    while let Some(current) = error {
+        if current.is::<CircuitOpen>() {
+            return true;
+        }
+        error = current.source();
+    }
+    false
+}
 
 /// Attribute naming the circuit, carried by every signal it emits.
 pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
@@ -33,6 +147,7 @@ pub struct CircuitBreakerConfig {
     ///
     /// Evaluated only once the window holds at least `min_requests`. Must be in the range
     /// (0.0, 1.0]: a value of `1.0` trips on 100% failure; a value of `0.5` trips on 50%.
+    /// Defaults to `0.5`.
     #[config(default = 0.5, validate = validate_failure_rate_threshold)]
     pub failure_rate_threshold: f64,
 
