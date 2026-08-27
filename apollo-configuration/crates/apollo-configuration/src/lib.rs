@@ -612,11 +612,7 @@ pub fn parse_yaml<T: Configuration>(
     let location_data = YamlLocationData::parse(text)?;
 
     let instance = serde_yaml::from_str(text)?;
-    let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
-        serde_json::Value::Object(Default::default())
-    } else {
-        yaml_to_json(&location_data, LazyLocation::new(), instance)?
-    };
+    let mut instance = yaml_to_json(&location_data, LazyLocation::new(), instance)?;
 
     if let Some(variables) = options.variables.as_deref() {
         expansion::expand(&mut instance, variables, &location_data)?;
@@ -652,6 +648,14 @@ fn check_instance<T: Configuration>(
     location_data: Option<&YamlLocationData>,
 ) -> Result<T, errors::ConfigError> {
     let source_code = location_data.map(|data| data.source_code.clone());
+
+    // An absent configuration arrives as `null`; read it as the empty object, so a type whose
+    // fields all have defaults parses from a missing section the same way it does from a document
+    // that sets nothing.
+    let instance = match instance {
+        serde_json::Value::Null => serde_json::Value::Object(Default::default()),
+        instance => instance,
+    };
 
     let schema = export_json_schema::<T>();
     let errors = jsonschema::validator_for(&schema)

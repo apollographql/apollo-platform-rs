@@ -780,6 +780,49 @@ fn parse_json_reports_a_deserialize_failure() {
     ");
 }
 
+/// An absent configuration arrives as `null`, and parses to the same defaults an empty YAML
+/// document gives.
+#[test]
+fn parse_json_treats_null_as_an_empty_object() {
+    #[configuration]
+    struct Defaulted {
+        #[config(default = 8080)]
+        port: u16,
+    }
+
+    let from_json = apollo_configuration::parse_json::<Defaulted>(serde_json::Value::Null)
+        .expect("every field has a default");
+    let from_yaml =
+        parse_yaml::<Defaulted>("", &Default::default()).expect("every field has a default");
+
+    assert_eq!(from_json.port, from_yaml.port);
+    assert_eq!(from_json.port, 8080);
+}
+
+/// A null value still runs the custom rules, which see the defaults. The constraints in the schema
+/// do not fire, because the value has no field for them to check.
+#[test]
+fn parse_json_checks_a_null_value_against_the_rules_only() {
+    // `check_port` rejects the default port, so the rules ran on the value the defaults produced.
+    apollo_configuration::parse_json::<PortConfig>(serde_json::Value::Null)
+        .expect_err("the default port is below 1024");
+
+    #[configuration]
+    struct OutOfRange {
+        #[config(range(min = 1, max = 10))]
+        size: usize,
+    }
+
+    // `size` defaults to 0, below its own minimum: a constraint is checked against a value that is
+    // present, and an absent field is taken at its default instead.
+    let config = apollo_configuration::parse_json::<OutOfRange>(serde_json::Value::Null)
+        .expect("an absent field is not range checked");
+    assert_eq!(config.size, 0);
+
+    apollo_configuration::parse_json::<OutOfRange>(serde_json::json!({ "size": 0 }))
+        .expect_err("a present field is range checked");
+}
+
 /// A value that breaks nothing comes back deserialized.
 #[test]
 fn parse_json_returns_the_configuration() {
