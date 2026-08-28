@@ -606,6 +606,24 @@ fn resolve_schema_error_span(
     location_data.resolve_instance_span(err.instance_path())
 }
 
+/// Parse a YAML document into a configuration type, checking it against `T`'s schema and its
+/// validation rules.
+///
+/// `${env.…}` references in the document are expanded before it is checked; by default they
+/// resolve against the environment of the process, and [`ParseYamlOptions::variables`] points
+/// them somewhere else. A field the document leaves out is taken at its default. Reach for
+/// [`parse_json`] where the configuration did not come from a document users write.
+///
+/// # Errors
+///
+/// Returns the first of: a YAML syntax error, a variable that could not be expanded, or the
+/// constraints and rules the document broke. They render with the part of the document at fault
+/// highlighted.
+///
+/// # Panics
+///
+/// Panics if the JSON schema generated for `T` is itself invalid, which can happen only if
+/// [`schemars::JsonSchema`] was implemented incorrectly for `T` or one of its fields.
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
