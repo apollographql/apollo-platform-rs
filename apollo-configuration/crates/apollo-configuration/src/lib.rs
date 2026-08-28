@@ -691,9 +691,7 @@ fn check_instance<T: Configuration>(
         Ok(instance) => instance,
         Err(err) => {
             return Err(ConfigError::InvalidValue {
-                source_code: source_code.unwrap_or_else(|| Arc::from("")),
-                // Absent when the configuration was not parsed from a document: with no label,
-                // there is no snippet frame to draw.
+                source_code,
                 label: location_data.and_then(|data| data.resolve_error_path(err.path())),
                 error: err.into_inner(),
             });
