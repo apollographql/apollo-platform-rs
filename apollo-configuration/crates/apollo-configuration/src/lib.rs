@@ -39,6 +39,25 @@
 //! Use [`parse_json`] to run the same checks against a [`serde_json::Value`], for configuration
 //! that reached the process through something other than a YAML document.
 //!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::parse_json;
+//! use serde_json::json;
+//!
+//! #[configuration]
+//! struct CacheConfig {
+//!     #[config(default = true)]
+//!     enabled: bool,
+//!     #[config(default = 100)]
+//!     capacity: usize,
+//! }
+//!
+//! let config: CacheConfig = parse_json(json!({ "capacity": 500 })).unwrap();
+//!
+//! assert!(config.enabled);
+//! assert_eq!(config.capacity, 500);
+//! ```
+//!
 //! ## Validation
 //! Configuration structs are validated using JSON Schema, and each field is validated according to
 //! its own [validation rules](#field-validation). It's common for configuration structures to
