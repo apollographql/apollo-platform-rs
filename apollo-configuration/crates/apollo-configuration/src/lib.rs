@@ -603,9 +603,6 @@ fn resolve_schema_error_span(
     // in particular for `anyOf` constraints, we can pick the most suitable error to
     // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
 
-    // Default: highlight the value at the instance path. With a document behind it this always
-    // resolves: the instance mirrors the document, and `#[configuration]` defaults every field, so
-    // no schema error is ever reported against a path the document does not contain.
     location_data.resolve_instance_span(err.instance_path())
 }
 

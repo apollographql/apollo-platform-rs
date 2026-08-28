@@ -8,8 +8,8 @@ then deserializes it — everything `parse_yaml` checks, for a host that deseria
 through its own system rather than from a document.
 
 Unlike `validate`, the constraints expressed in the JSON schema are checked: `range`, `length`,
-`pattern`, and unknown fields. A constraint is checked against the value given, so a field the
-value leaves out is taken at its default without being checked against one.
+`pattern`, and unknown fields. Each constraint is checked against the value given. A field the
+value leaves out takes its default, which `parse_json` does not check.
 
 A `null` value is read as the empty object rather than rejected, so an absent configuration section
 parses to every default; the custom validation rules still run on the result. A host that would

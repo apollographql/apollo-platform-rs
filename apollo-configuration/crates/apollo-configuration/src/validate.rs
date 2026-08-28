@@ -62,9 +62,9 @@ impl<'e> ErrorCollector<'e> {
 
     /// Return the current location.
     ///
-    /// Returns an empty span when there is nothing to point into, so prefer
-    /// [`ErrorCollector::report_simple`] for a failure that just marks the current value: it
-    /// leaves the label off entirely in that case.
+    /// Returns an empty span when there is nothing to point into. Prefer
+    /// [`ErrorCollector::report_simple`] for a failure that just marks the current value. That
+    /// leaves the label off entirely.
     pub fn span(&self) -> miette::SourceSpan {
         self.resolve_span()
             .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))

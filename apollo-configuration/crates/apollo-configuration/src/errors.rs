@@ -131,10 +131,10 @@ pub enum ConfigError {
     #[error("failed to parse value: {error}")]
     #[diagnostic(code(apollo::configuration::parse))]
     InvalidValue {
-        /// The document the value was parsed from, or empty when it did not come from one — in
-        /// which case `label` is `None`, so nothing is rendered against it.
+        /// The document the value was parsed from, or empty when it did not come from one.
         #[source_code]
         source_code: Arc<str>,
+        /// Absent when the value did not come from a document.
         #[label("this value could not be parsed")]
         label: Option<SourceSpan>,
         // XXX(@goto-bus-stop): this should really be annotated with `#[source]`, but then it

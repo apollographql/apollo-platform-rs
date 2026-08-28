@@ -658,8 +658,8 @@ e: { invalid: { erroring_field: 0 } }
     ");
 }
 
-/// A value built in code has no YAML to point into, so its failures render as plain messages
-/// rather than as a snippet of a document that does not exist — however a rule reported them.
+/// A value built in code has no YAML to point into. Its failures render as plain messages,
+/// whichever rule reported them.
 #[test]
 fn programmatic_validation_renders_without_a_snippet() {
     let errors =
@@ -684,8 +684,8 @@ fn programmatic_validation_renders_without_a_snippet() {
 }
 
 /// `validate` runs the custom rules only. Constraints that live in the JSON schema need an
-/// instance to check, which a Rust value cannot supply, so a host that validates a value it
-/// built itself gets less than `parse_yaml` gives it.
+/// instance to check. A Rust value cannot supply one, so a host that validates a value it built
+/// itself gets less than `parse_yaml` gives it.
 #[test]
 fn validate_does_not_enforce_schema_constraints() {
     apollo_configuration::validate(ApqSubgraphConfig {
