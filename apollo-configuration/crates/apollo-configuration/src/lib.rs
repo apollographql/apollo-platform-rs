@@ -661,23 +661,16 @@ pub fn parse_yaml<T: Configuration>(
 
 /// Check a JSON value against a configuration type's schema and its validation rules.
 ///
-/// Use this when the configuration did not come from a YAML document: a host that deserializes
-/// through its own configuration system, or a value assembled in code. Unlike [`validate`], the
-/// constraints expressed in the JSON schema are checked too — `#[config(range(…))]`,
-/// `#[config(length(…))]`, `#[config(pattern(…))]`, and unknown fields.
-///
-/// A constraint is checked against the value given. Every field of a configuration type has a
-/// default, so a field the value leaves out is taken at that default without being checked against
-/// one; a `null` value is read as the empty object and yields every default that way, as an empty
-/// YAML document does. The custom validation rules run on the result either way.
-///
-/// `${env.…}` expansion is not run here. Reach for [`parse_yaml`] where the configuration comes
-/// from a document users write.
+/// Use this where the configuration did not come from a document users write: a host that
+/// deserializes through its own configuration system, or a value assembled in code. `${env.…}`
+/// references are not expanded. A field the value leaves out is taken at its default, and a
+/// default is never checked against the field's own constraints — a field declared
+/// `range(min = 1)` and left out yields `0`. A `null` value sets no fields at all, so it yields
+/// every default. Reach for [`parse_yaml`] where the configuration comes from a document.
 ///
 /// # Errors
 ///
-/// Returns the constraints and rules the value broke. They render as messages alone, since there
-/// is no document to point into.
+/// Returns the constraints and rules the value broke, rendered as messages alone.
 ///
 /// # Panics
 ///
