@@ -194,21 +194,21 @@ pub(crate) enum CorsConfigError {
     )]
     TrailingSlashInOrigin {
         #[label("origin must not have a trailing slash")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist")]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithWildcard {
         #[label("Access-Control-Allow-Credentials enabled here")]
-        credentials: miette::SourceSpan,
+        credentials: Option<miette::SourceSpan>,
         #[label("conflicting wildcard configured here")]
-        conflict: miette::SourceSpan,
+        conflict: Option<miette::SourceSpan>,
     },
     #[error(r#"Origin could not be parsed as a header value."#)]
     #[diagnostic(code(cors::config::allow_origins))]
     InvalidOrigin {
         #[label("not a valid header value")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error(r#"wildcard "*" value not allowed in a list"#)]
     #[diagnostic(
@@ -217,25 +217,25 @@ pub(crate) enum CorsConfigError {
     )]
     WildcardInList {
         #[label("wildcard value not allowed")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value must not be empty.")]
     #[diagnostic(code(cors::config::pna_name))]
     EmptyPrivateNetworkAccessName {
         #[label("must not be empty")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value must be no longer than 248 characters.")]
     #[diagnostic(code(cors::config::pna_name))]
     LengthyPrivateNetworkAccessName {
         #[label("name is too long")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value can only contain the characters a-z0-9_-.")]
     #[diagnostic(code(cors::config::pna_name))]
     InvalidPrivateNetworkAccessName {
         #[label("invalid access name")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error(
         "`Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
@@ -243,7 +243,7 @@ pub(crate) enum CorsConfigError {
     #[diagnostic(code(cors::config::pna_id))]
     InvalidPrivateNetworkAccessId {
         #[label("invalid access ID")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
 }
 
