@@ -113,7 +113,7 @@ struct NonZeroConfig {
 #[diagnostic(code(example::reserved_port))]
 struct Reserved {
     #[label("reserved")]
-    span: miette::SourceSpan,
+    span: Option<miette::SourceSpan>,
 }
 
 #[configuration(validate = check_port)]
@@ -472,13 +472,15 @@ fn cross_field_custom_validation() {
 
     fn validate_everything(config: &Config, mut errors: ErrorCollector<'_>) {
         if config.nested == config.other_nested {
-            let labels = vec![
-                miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),
-                miette::LabeledSpan::at(
-                    errors.nest("other_nested").span(),
-                    "other value specified here",
-                ),
-            ];
+            let nested = errors.nest("nested").span();
+            let other_nested = errors.nest("other_nested").span();
+            let labels = [
+                (nested, "one value specified here"),
+                (other_nested, "other value specified here"),
+            ]
+            .into_iter()
+            .filter_map(|(span, label)| Some(miette::LabeledSpan::at(span?, label)))
+            .collect::<Vec<_>>();
             errors.report(miette::diagnostic!(
                 code = "test::conflicting_nested",
                 labels = labels,
@@ -655,6 +657,37 @@ e: { invalid: { erroring_field: 0 } }
        ·                                 ╰── you're cooked
      3 │     
        ╰────
+    ");
+}
+
+/// A field the document leaves at its default never appears in it, so a rule reporting on that
+/// field has nothing to point at. The label is dropped rather than pointing at the start of the
+/// document.
+#[test]
+fn defaulted_field_reports_without_a_label() {
+    let err = parse_yaml::<PortConfig>("{}", &Default::default()).expect_err("80 is below 1024");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × the configuration is unusable
+       ╭────
+     1 │ {}
+       · ┬
+       · ╰── the configuration is unusable
+       ╰────
+
+    Error: apollo::configuration::validation
+
+      × port must be 1024 or above
+
+    Error: example::reserved_port
+
+      × ports below 1024 are reserved
     ");
 }
 

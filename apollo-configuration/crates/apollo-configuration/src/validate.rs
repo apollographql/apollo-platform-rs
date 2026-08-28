@@ -60,18 +60,14 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
-    /// Return the current location.
+    /// Return the current location, or `None` when there is nothing to point into: the
+    /// configuration did not come from a document, or the value took its default and so never
+    /// appeared in one.
     ///
-    /// Returns an empty span when there is nothing to point into. Prefer
-    /// [`ErrorCollector::report_simple`] for a failure that just marks the current value. That
-    /// leaves the label off entirely.
-    pub fn span(&self) -> miette::SourceSpan {
-        self.resolve_span()
-            .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
-    }
-
-    /// Return the current location, or `None` when there is no document to point into.
-    fn resolve_span(&self) -> Option<miette::SourceSpan> {
+    /// Use it to label your own [`miette::Diagnostic`] before handing it to
+    /// [`ErrorCollector::report`]. Leave the label off when this returns `None`, rather than
+    /// substituting a span of your own; [`ErrorCollector::report_simple`] does that for you.
+    pub fn span(&self) -> Option<miette::SourceSpan> {
         self.location_data
             .and_then(|data| data.resolve_instance_span(&self.path))
     }
@@ -91,7 +87,7 @@ impl<'e> ErrorCollector<'e> {
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
         self.report(ValidationError {
-            label: self.resolve_span(),
+            label: self.span(),
             message: message.to_string(),
         });
     }
