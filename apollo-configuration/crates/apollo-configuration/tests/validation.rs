@@ -3,24 +3,12 @@ use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
-use miette::EyreContext as _;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 
-fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
-    struct F<'a>(&'a dyn miette::Diagnostic);
-    impl std::fmt::Display for F<'_> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            miette::MietteHandlerOpts::new()
-                .color(false)
-                .build()
-                .debug(self.0, f)
-        }
-    }
-
-    F(diagnostic).to_string()
-}
+mod common;
+use common::print_miette;
 
 /// Subgraph level Automatic Persisted Queries (APQ) configuration
 #[configuration]

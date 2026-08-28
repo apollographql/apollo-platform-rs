@@ -1,0 +1,496 @@
+//! End-to-end: values injected from outside the document coexist with span-based diagnostics.
+
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::ParseYamlOptions;
+use apollo_configuration::configuration;
+use apollo_configuration::expansion::MapVariables;
+use apollo_configuration::provenance::Injection;
+use serde_json::json;
+use std::collections::HashMap;
+
+mod common;
+use common::print_miette;
+
+#[configuration]
+struct ApolloTelemetry {
+    /// Where usage reporting is sent.
+    #[allow(unused)]
+    endpoint: String,
+}
+
+#[configuration]
+struct Telemetry {
+    #[allow(unused)]
+    apollo: ApolloTelemetry,
+}
+
+#[configuration]
+struct Root {
+    #[allow(unused)]
+    telemetry: Telemetry,
+}
+
+/// A bad value *in the document* keeps its span label — the regression guard for adding
+/// provenance. A document value never appears in the provenance map, so this path is unchanged.
+#[test]
+fn a_bad_document_value_keeps_its_span_label() {
+    let err = ParseYamlOptions::default()
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: 42
+"#,
+        )
+        .expect_err("42 is not a string");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("endpoint: 42"),
+        "expected the document span to be quoted, got:\n{report}"
+    );
+    assert!(
+        !report.contains("environment variable"),
+        "a document value must not be attributed to the environment:\n{report}"
+    );
+}
+
+/// A bad *injected* value names the environment variable that set it, instead of labelling byte 0
+/// — there is nothing in the document at that path to point at.
+#[test]
+fn a_bad_injected_value_names_its_source() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!(42),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("42 is not a string");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
+        "expected the env var to be named, got:\n{report}"
+    );
+    assert!(
+        report.contains("not by your configuration file"),
+        "expected the diagnostic to say the file is not at fault, got:\n{report}"
+    );
+    // The operator's own line is correct, so it must not be quoted as the problem.
+    assert!(
+        !report.contains("https://from-the-file/"),
+        "the operator's correct value must not be blamed:\n{report}"
+    );
+}
+
+/// A bad injected value from a *CLI flag* names the flag, mirroring the environment-variable case
+/// above.
+#[test]
+fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::cli_flag(
+            &["telemetry", "apollo", "endpoint"],
+            json!(42),
+            "--apollo-endpoint",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("42 is not a string");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("--apollo-endpoint"),
+        "expected the flag to be named, got:\n{report}"
+    );
+    assert!(
+        report.contains("command-line flag"),
+        "expected the diagnostic to say a command-line flag set it, got:\n{report}"
+    );
+}
+
+/// An injected value may itself reference the environment, because injection happens before
+/// expansion. This is the router's ordering, and compatibility depends on it.
+#[test]
+fn an_injected_value_is_still_expanded() {
+    let config: Root = ParseYamlOptions::default()
+        .variables(MapVariables(HashMap::from([(
+            "REPLACE".into(),
+            "https://expanded/".into(),
+        )])))
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("${env.REPLACE}"),
+            "SOME_VAR",
+        )])
+        .parse(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect("valid");
+
+    assert_eq!(config.telemetry.apollo.endpoint, "https://expanded/");
+}
+
+/// An injected path that contradicts the document's structure is refused rather than clobbering
+/// the operator's value: writing an object underneath a path the document made a plain string
+/// would otherwise silently replace what the operator wrote. Parsing fails instead of silently
+/// dropping the override, so whatever built the injection finds out.
+#[test]
+fn an_injection_contradicting_the_document_is_refused() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint", "nested"],
+            json!("https://from-the-env/"),
+            "SOME_VAR",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("the injection conflicts with the document, so it cannot be applied");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_VAR"),
+        "expected the env var to be named as the source of the conflict, got:\n{report}"
+    );
+    // The document's non-object value sits at `telemetry.apollo.endpoint`, one level up from
+    // the injected path `telemetry.apollo.endpoint.nested` — the message must name the level
+    // that's actually occupied, not the injection's own (empty) path.
+    assert!(
+        report.contains("at `telemetry.apollo.endpoint`"),
+        "expected the conflicting document value's own path to be named, got:\n{report}"
+    );
+}
+
+/// An injection with an empty path is a caller bug — there is nowhere in the document to write
+/// it — and is refused the same way a path that contradicts the document's structure is, rather
+/// than being dropped with no diagnostic at all.
+#[test]
+fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &[],
+            json!("https://from-the-env/"),
+            "SOME_VAR",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("an empty injection path has nowhere to write, so it must be refused");
+
+    assert!(
+        matches!(
+            err,
+            apollo_configuration::ConfigError::InjectionRefused { .. }
+        ),
+        "expected InjectionRefused, got: {err:?}"
+    );
+}
+
+/// A custom `#[config(validate = fn)]` failure on an injected value also names its source,
+/// instead of labelling byte 0 — the same guarantee schema errors already have.
+#[test]
+fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
+    #[configuration]
+    struct Endpoint {
+        #[config(validate = must_be_https)]
+        #[allow(unused)]
+        value: String,
+    }
+
+    fn must_be_https(value: &str, mut errors: ErrorCollector<'_>) {
+        if !value.starts_with("https://") {
+            errors.report_simple("must use https");
+        }
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["value"],
+            json!("http://from-the-env/"),
+            "SOME_ENDPOINT",
+        )])
+        .parse::<Endpoint>("value: https://from-the-file/")
+        .expect_err("http:// fails the custom validator");
+
+    let report = print_miette(&err);
+    // Collapse miette's line-wrapping so the assertions below don't depend on terminal width.
+    let flat = report.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("SOME_ENDPOINT"),
+        "expected the env var to be named, got:\n{report}"
+    );
+    assert!(
+        flat.contains("not by your configuration file"),
+        "expected the diagnostic to say the file is not at fault, got:\n{report}"
+    );
+    // The operator's own line is correct, so it must not be quoted as the problem.
+    assert!(
+        !report.contains("https://from-the-file/"),
+        "the operator's correct value must not be blamed:\n{report}"
+    );
+}
+
+/// A custom `#[config(validate = fn)]` callback can format the invalid value directly into its
+/// message — [`ErrorCollector::report_simple`] must scrub it out anyway when the value was
+/// injected, the same as a JSON-schema or deserialize error would. The callback here does exactly
+/// what a careless implementation might: it interpolates the secret straight into the message.
+#[test]
+fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
+    #[configuration]
+    struct Endpoint {
+        #[config(validate = must_be_https)]
+        #[allow(unused)]
+        value: String,
+    }
+
+    fn must_be_https(value: &str, mut errors: ErrorCollector<'_>) {
+        if !value.starts_with("https://") {
+            errors.report_simple(format!("`{value}` must start with `https://`"));
+        }
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["value"],
+            json!("http://super-secret-endpoint/"),
+            "SOME_ENDPOINT",
+        )])
+        .parse::<Endpoint>("value: https://from-the-file/")
+        .expect_err("http:// fails the custom validator");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_ENDPOINT"),
+        "expected the env var to be named, got:\n{report}"
+    );
+    assert!(
+        !report.contains("super-secret-endpoint"),
+        "the injected value must not reach the diagnostic even though the validator formatted \
+         it into the message itself:\n{report}"
+    );
+}
+
+/// A bad injected value can also fail at deserialization rather than JSON-schema validation —
+/// `types::Regex` accepts any string per the schema, but rejects one the `regex` crate can't
+/// compile. This still names its source, and — unlike JSON-schema errors, which `.masked()`
+/// already covers — the invalid pattern itself must not reach the diagnostic either.
+#[test]
+fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leaking_it() {
+    #[configuration]
+    struct PatternConfig {
+        #[config(required)]
+        #[allow(unused)]
+        pattern: apollo_configuration::types::Regex,
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["pattern"],
+            json!("[super-secret-unclosed-class"),
+            "SOME_PATTERN",
+        )])
+        .parse::<PatternConfig>("pattern: '.*'")
+        .expect_err("an unclosed character class is not a valid regex");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_PATTERN"),
+        "expected the env var to be named, got:\n{report}"
+    );
+    assert!(
+        !report.contains("super-secret-unclosed-class"),
+        "the injected pattern must not be echoed in the diagnostic:\n{report}"
+    );
+}
+
+/// A future `Deserialize` impl might embed the raw value directly in its error, the way
+/// `regex::Error` does before `types::Regex` sanitizes it. This is the crate's other line of
+/// defense: even when a type's own error text isn't sanitized, the generic deserialize-error path
+/// never lets an injected value's raw text through.
+#[test]
+fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
+    use apollo_configuration::Validate;
+    use serde::Deserialize;
+    use std::borrow::Cow;
+
+    #[derive(Debug, Clone)]
+    struct LeakyType(#[allow(unused)] String);
+
+    impl<'de> Deserialize<'de> for LeakyType {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            let s = String::deserialize(deserializer)?;
+            Err(serde::de::Error::custom(format!(
+                "not a valid leaky type: {s}"
+            )))
+        }
+    }
+
+    impl schemars::JsonSchema for LeakyType {
+        fn schema_name() -> Cow<'static, str> {
+            Cow::Borrowed("LeakyType")
+        }
+        fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+            String::json_schema(generator)
+        }
+    }
+
+    impl Validate for LeakyType {}
+
+    #[configuration]
+    struct LeakyConfig {
+        #[config(required)]
+        #[allow(unused)]
+        value: LeakyType,
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["value"],
+            json!("super-secret-value"),
+            "SOME_SECRET",
+        )])
+        .parse::<LeakyConfig>("value: fine")
+        .expect_err("LeakyType always rejects its input");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_SECRET"),
+        "expected the env var to be named, got:\n{report}"
+    );
+    assert!(
+        !report.contains("super-secret-value"),
+        "the raw injected value must not reach the diagnostic even though the type's own error \
+         message embeds it:\n{report}"
+    );
+}
+
+/// An injected value can itself be an unrecognized key next to a document field that's otherwise
+/// fine. JSON-schema reports this as `AdditionalProperties` against the *parent* container, not
+/// the key itself — so the parent's own path is what's in the document, and the injected key's
+/// path is one level deeper, a descendant `ProvenanceMap::lookup` never walks down to on its own.
+/// The diagnostic must still name the injection, not fall back to a byte-0 span as if the key had
+/// no known source.
+#[test]
+fn an_injected_unexpected_key_names_its_source() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "unexpected"],
+            json!(1),
+            "SOME_VAR",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("`unexpected` is not a recognized field");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_VAR"),
+        "expected the env var to be named as the source of the unrecognized key, got:\n{report}"
+    );
+}
+
+/// When both an injected key and a document key are unrecognized in the same object, jsonschema
+/// reports them as one combined error. The injected source must be named even when it isn't the
+/// first unexpected key in that combined error.
+#[test]
+fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["zzz_unexpected_from_env"],
+            json!("from-env"),
+            "SOME_VAR",
+        )])
+        .parse::<Root>(
+            r#"
+aaa_unexpected_from_document: 1
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect_err("both top-level keys are unrecognized");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("SOME_VAR"),
+        "expected the injected source to be named even though its key sorts after the \
+         document's unrecognized key, got:\n{report}"
+    );
+}
+
+/// [`ParseYamlOptions::parse_with_provenance`] hands back the injected paths alongside a
+/// successful parse — the "which `${env.X}` line would make this override explicit in the
+/// document" scenario its doc comment describes.
+#[test]
+fn parse_with_provenance_reports_the_injected_paths_on_success() {
+    let (config, provenance): (Root, _) = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("https://from-the-env/"),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .parse_with_provenance(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect("valid configuration");
+
+    assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
+    assert!(!provenance.is_empty());
+    assert_eq!(
+        provenance.paths().collect::<Vec<_>>(),
+        vec!["/telemetry/apollo/endpoint"]
+    );
+}
+
+/// A parse with nothing injected comes back with an empty [`ProvenanceMap`].
+#[test]
+fn parse_with_provenance_is_empty_without_injections() {
+    let (_config, provenance): (Root, _) = ParseYamlOptions::default()
+        .parse_with_provenance(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect("valid configuration");
+
+    assert!(provenance.is_empty());
+    assert_eq!(provenance.paths().count(), 0);
+}

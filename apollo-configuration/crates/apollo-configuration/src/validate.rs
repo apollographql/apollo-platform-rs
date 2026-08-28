@@ -4,7 +4,10 @@ use apollo_redaction::Redacted;
 
 use crate::ValidationErrors;
 use crate::YamlLocationData;
+use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
+use crate::provenance::Provenance;
+use crate::provenance::ProvenanceMap;
 use crate::secrets::Redaction;
 use crate::secrets::strip_matching_quotes;
 use jsonschema::paths::Location;
@@ -26,6 +29,7 @@ use std::sync::Arc;
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
+    injected: &'e ProvenanceMap,
     json_instance: &'e Value,
     redaction: &'e Redaction,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
@@ -35,12 +39,14 @@ pub struct ErrorCollector<'e> {
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
+        injected: &'e ProvenanceMap,
         json_instance: &'e Value,
         redaction: &'e Redaction,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
             location_data,
+            injected,
             json_instance,
             redaction,
             errors,
@@ -53,6 +59,7 @@ impl<'e> ErrorCollector<'e> {
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
             location_data: self.location_data,
+            injected: self.injected,
             json_instance: self.json_instance,
             redaction: self.redaction,
             errors: self.errors,
@@ -67,6 +74,7 @@ impl<'e> ErrorCollector<'e> {
     ) -> ErrorCollector<'s> {
         ErrorCollector {
             location_data: self.location_data,
+            injected: self.injected,
             json_instance: self.json_instance,
             redaction: self.redaction,
             errors: self.errors,
@@ -103,8 +111,20 @@ impl<'e> ErrorCollector<'e> {
 
     /// The current location's span, resolved against the document that the resulting diagnostic
     /// carries. Use it to build a diagnostic of your own and hand it to [`Self::report`].
+    ///
+    /// The span is meaningless when the current value did not come from the document at all —
+    /// [`crate::ParseYamlOptions::inject`] wrote it directly, so there is no document location to
+    /// point at, and this falls back to an empty span at byte 0. Use
+    /// [`ErrorCollector::report_simple`] instead where possible; it already accounts for this.
     pub fn span(&self) -> miette::SourceSpan {
         self.redaction.map_span(self.raw_span())
+    }
+
+    /// Where the value at the current location came from: the document, or an injection recorded
+    /// before parsing (see [`crate::ParseYamlOptions::inject`]).
+    fn provenance(&self) -> Provenance {
+        self.injected
+            .resolve(&self.path.to_string(), || self.raw_span())
     }
 
     /// Report a validation error at the current location.
@@ -122,29 +142,46 @@ impl<'e> ErrorCollector<'e> {
     /// Report a validation error at the current location. This is intended for one-off, simple,
     /// single-field errors pointing at the current value.
     ///
+    /// When the value came from the document, the error labels its span. When it was injected by
+    /// [`crate::ParseYamlOptions::inject`] instead, the error names the environment variable or
+    /// CLI flag that set it, since there is no document span to label. In that case, the current
+    /// value's own text is also scrubbed out of `message` — the same masking a JSON-schema or
+    /// deserialize error gets — even if you formatted the value into `message` yourself.
+    ///
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
-        let raw_span = self.raw_span();
-        let message = message.to_string();
-        // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
-        // message (`format!("{value} is not allowed", value = field.unredact())`) is the one way
-        // a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing withholds it
-        // from the deserialization error `parse_yaml` produces instead. Only replace the message
-        // when it actually contains that value: a validator is free to describe *something about*
-        // a secret field (its scheme, its length) without quoting the field itself, and that
-        // description isn't what this is guarding against.
-        let message = if self.redaction.is_secret(raw_span)
-            && self.message_quotes_secret(raw_span, &message)
-        {
-            "value failed custom validation".to_string()
-        } else {
-            message
-        };
-        self.report(ValidationError {
-            label: self.redaction.map_span(raw_span),
-            message,
-        });
+        match self.provenance() {
+            Provenance::Yaml { span: raw_span } => {
+                let message = message.to_string();
+                // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into
+                // its message (`format!("{value} is not allowed", value = field.unredact())`) is
+                // the one way a secret can still reach a diagnostic after `Redacted<T>`'s own
+                // scrubbing withholds it from the deserialization error `parse_yaml` produces
+                // instead. Only replace the message when it actually contains that value: a
+                // validator is free to describe *something about* a secret field (its scheme, its
+                // length) without quoting the field itself, and that description isn't what this
+                // is guarding against.
+                let message = if self.redaction.is_secret(raw_span)
+                    && self.message_quotes_secret(raw_span, &message)
+                {
+                    "value failed custom validation".to_string()
+                } else {
+                    message
+                };
+                self.report(ValidationError {
+                    label: self.redaction.map_span(raw_span),
+                    message,
+                })
+            }
+            source => {
+                let raw_value = self.json_instance.pointer(&self.path.to_string());
+                self.report(InjectedValueError {
+                    message: crate::mask_injected_value(message.to_string(), raw_value),
+                    provenance: source.to_string(),
+                })
+            }
+        }
     }
 
     /// Whether `message` quotes the value at `raw_span`. Checked two ways: against the document
@@ -297,10 +334,12 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     // annotation, and the empty document has no node for one to sit on.
     let empty = Value::Object(Default::default());
     let redaction = Redaction::compute(&location_data, &empty);
+    let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
     value.validate(ErrorCollector::new(
         &location_data,
+        &injected,
         &empty,
         &redaction,
         &mut errors,

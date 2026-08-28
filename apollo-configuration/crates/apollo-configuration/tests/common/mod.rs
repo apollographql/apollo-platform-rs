@@ -1,9 +1,11 @@
 //! Helpers shared by this crate's integration tests.
+#![allow(dead_code)]
 
 use apollo_configuration::ConfigError;
 use apollo_configuration::Configuration;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
+use miette::EyreContext as _;
 
 /// Parse `yaml` with `${env.NAME}` references resolved from `vars` rather than from the process
 /// environment.
@@ -22,4 +24,19 @@ pub fn parse_config_with_vars<T: Configuration>(
     ParseYamlOptions::default()
         .variables(MapVariables(map))
         .parse(yaml)
+}
+
+/// Renders a diagnostic the way `miette`'s default reporter would print it to a terminal,
+/// without ANSI color codes, so the output is stable in a snapshot or assertion.
+pub fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
+    struct F<'a>(&'a dyn miette::Diagnostic);
+    impl std::fmt::Display for F<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            miette::MietteHandlerOpts::new()
+                .color(false)
+                .build()
+                .debug(self.0, f)
+        }
+    }
+    F(diagnostic).to_string()
 }

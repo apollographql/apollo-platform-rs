@@ -140,6 +140,25 @@ pub enum ConfigError {
     #[diagnostic(transparent)]
     ValidationError(#[from] ValidationErrors),
 
+    /// A value written outside the document (an environment variable or a command-line flag)
+    /// failed validation: a JSON schema mismatch, a type it could not be parsed into, or a
+    /// custom `#[config(validate = fn)]` check. It has no document span to report, since the
+    /// value never appeared in the document.
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    InjectedValue(InjectedValueError),
+
+    /// One or more values passed to
+    /// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject) could not be written. Each
+    /// one's path conflicted with a non-object value already there, either the document's own
+    /// structure or an earlier injection in the same call.
+    #[error("one or more overrides could not be applied")]
+    #[diagnostic(code(apollo::configuration::injection_refused))]
+    InjectionRefused {
+        #[related]
+        errors: Vec<InjectionRefusedError>,
+    },
+
     #[error(transparent)]
     #[diagnostic(transparent)]
     JsonConversionError(#[from] YamlToJsonError),
@@ -147,4 +166,26 @@ pub enum ConfigError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     ExpansionError(#[from] ExpandError),
+}
+
+/// A value injected from outside the document (an environment variable or a command-line flag)
+/// failed validation: a JSON schema mismatch, a type it could not be parsed into, or a custom
+/// `#[config(validate = fn)]` check. It has no span to label, since the value never appeared in
+/// the document.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::injected_value))]
+pub struct InjectedValueError {
+    pub(crate) message: String,
+    #[help]
+    pub(crate) provenance: String,
+}
+
+/// An override could not be written because its path conflicts with a non-object value already
+/// there — the document's own structure, or an earlier injection in the same call.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::injection_refused))]
+pub struct InjectionRefusedError {
+    pub(crate) message: String,
 }
