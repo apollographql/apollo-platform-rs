@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::Overridable;
+use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
+use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::parse_yaml;
 use miette::EyreContext as _;
 use schemars::JsonSchema;
@@ -854,6 +858,33 @@ fn parse_json_checks_a_null_value_against_the_rules_only() {
 
     apollo_configuration::parse_json::<OutOfRange>(serde_json::json!({ "size": 0 }))
         .expect_err("a present field is range checked");
+}
+
+/// `${env.…}` references are expanded on the document path only. A value handed to `parse_json`
+/// is taken as it is, so a string that looks like a reference stays one.
+#[test]
+fn parse_json_does_not_expand_variables() {
+    #[configuration]
+    struct EndpointConfig {
+        url: String,
+    }
+
+    let from_json = apollo_configuration::parse_json::<EndpointConfig>(
+        serde_json::json!({ "url": "${env.ENDPOINT}" }),
+    )
+    .expect("the reference is just a string here");
+    assert_eq!(from_json.url, "${env.ENDPOINT}");
+
+    let variables = MapVariables(HashMap::from([(
+        "ENDPOINT".to_string(),
+        "https://example.com".to_string(),
+    )]));
+    let from_yaml = parse_yaml::<EndpointConfig>(
+        "url: ${env.ENDPOINT}",
+        &ParseYamlOptions::default().variables(variables),
+    )
+    .expect("ENDPOINT is provided");
+    assert_eq!(from_yaml.url, "https://example.com");
 }
 
 /// A value that breaks nothing comes back deserialized.
