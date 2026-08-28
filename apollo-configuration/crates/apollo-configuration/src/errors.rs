@@ -54,8 +54,7 @@ pub struct ExpandError {
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::validation))]
 pub struct ValidationError {
-    /// Absent when the configuration was not parsed from a document, so there is nothing for the
-    /// failure to point into.
+    /// Absent for the same reason as the source code on [`ConfigError::InvalidValue`].
     #[label("{message}")]
     pub(crate) label: Option<SourceSpan>,
     pub(crate) message: String,
@@ -66,8 +65,7 @@ pub struct ValidationError {
 #[error("schema validation error")]
 #[diagnostic(code(apollo::configuration::schema))]
 pub struct ValidationErrors {
-    /// Absent when the configuration was not parsed from a document, so there is nothing for a
-    /// reported failure to point into.
+    /// Absent for the same reason as the source code on [`ConfigError::InvalidValue`].
     #[source_code]
     pub(crate) source_code: Option<Arc<str>>,
     #[related]
