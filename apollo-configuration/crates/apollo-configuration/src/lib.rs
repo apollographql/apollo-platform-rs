@@ -337,6 +337,7 @@
 //! }
 //! ```
 //!
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use jsonschema::error::ValidationErrorKind;
@@ -355,8 +356,12 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+mod secrets;
 pub mod types;
 mod validate;
+
+use secrets::Redaction;
+use secrets::is_secret_schema_path;
 
 pub use apollo_configuration_macros::configuration;
 pub use errors::*;
@@ -460,6 +465,33 @@ fn yaml_to_json<'a, 'b>(
                 .collect::<Result<_, _>>()?,
         ),
     })
+}
+
+/// Approximate the shape of a raw YAML node as a JSON value: an object with the same keys for
+/// every mapping, an array of the same length for every sequence, and `Value::Null` for every
+/// scalar leaf.
+///
+/// Used to walk a schema for secret paths when `yaml_to_json` itself has failed, so no typed JSON
+/// instance exists yet to walk instead. `secrets::walk` never inspects a leaf's actual value, only
+/// whether it recurses into an object, an array, or neither, so this lossy, infallible conversion
+/// gives it everything it needs.
+fn yaml_shape(yaml: &MarkedYamlOwned) -> serde_json::Value {
+    if let Some(mapping) = yaml.data.as_mapping() {
+        serde_json::Value::Object(
+            mapping
+                .iter()
+                .filter_map(|(key, value)| {
+                    key.data
+                        .as_str()
+                        .map(|key| (key.to_string(), yaml_shape(value)))
+                })
+                .collect(),
+        )
+    } else if let Some(sequence) = yaml.data.as_sequence() {
+        serde_json::Value::Array(sequence.iter().map(yaml_shape).collect())
+    } else {
+        serde_json::Value::Null
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -580,18 +612,20 @@ impl ParseYamlOptions {
 /// For most errors, this returns the span of the value that failed validation.
 /// For `AdditionalProperties` errors, this returns the span of the unexpected key name,
 /// which provides better error highlighting.
+///
+/// Returns `None` when no span could be resolved at all, rather than a zero-length fallback: the
+/// caller needs to tell "resolved to an empty span" apart from "didn't resolve", since only the
+/// latter needs a schema-only fallback to check whether the error is still secret.
 fn resolve_schema_error_span(
     location_data: &YamlLocationData,
     err: &jsonschema::ValidationError<'_>,
-) -> SourceSpan {
-    let fallback = || SourceSpan::new(0.into(), 0);
-
+) -> Option<SourceSpan> {
     // For AdditionalProperties errors, highlight the unexpected key name
     if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
         && let Some(first_unexpected) = unexpected.first()
         && let Some(span) = location_data.resolve_key_span(err.instance_path(), first_unexpected)
     {
-        return span;
+        return Some(span);
     }
 
     // TODO(@goto-bus-stop): We can further special case;
@@ -599,9 +633,7 @@ fn resolve_schema_error_span(
     // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
 
     // Default: highlight the value at the instance path
-    location_data
-        .resolve_instance_span(err.instance_path())
-        .unwrap_or_else(fallback)
+    location_data.resolve_instance_span(err.instance_path())
 }
 
 pub fn parse_yaml<T: Configuration>(
@@ -609,53 +641,135 @@ pub fn parse_yaml<T: Configuration>(
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
+    // `export_json_schema::<T>()` only depends on `T`, not on anything parsed from `text`, so it
+    // can run up front: every branch below, including the two that run before a JSON instance
+    // exists, needs it to find secret paths.
+    let schema = export_json_schema::<T>();
 
     let instance = serde_yaml::from_str(text)?;
     let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
         serde_json::Value::Object(Default::default())
     } else {
-        yaml_to_json(&location_data, LazyLocation::new(), instance)?
+        yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
+            // No JSON instance exists yet to walk — producing one is what just failed — so
+            // approximate its shape from the raw YAML tree instead, well enough for `walk` to
+            // still find every secret path.
+            let shape = yaml_shape(&location_data.marked_yaml);
+            let redaction = Redaction::compute(&location_data, &schema, &shape);
+            let (source_code, label) = match &mut err {
+                YamlToJsonError::InvalidNumberError { source_code, label }
+                | YamlToJsonError::InvalidMappingError { source_code, label } => {
+                    (source_code, label)
+                }
+            };
+            *source_code = redaction.source_code();
+            *label = redaction.map_span(*label);
+            err
+        })?
     };
 
-    if let Some(variables) = options.variables.as_deref() {
-        expansion::expand(&mut instance, variables, Some(&location_data))?;
+    if let Some(variables) = options.variables.as_deref()
+        && let Err(mut err) = expansion::expand(&mut instance, variables, Some(&location_data))
+    {
+        // `instance` is already the real, fully-shaped JSON value here — expansion only rewrites
+        // string leaves, it never adds or removes keys — so the same instance-based `Redaction`
+        // the later branches use applies to this error too.
+        let redaction = Redaction::compute(&location_data, &schema, &instance);
+        err.source_code = redaction.source_code();
+        for kind in &mut err.errors {
+            let span = match kind {
+                ExpandErrorKind::NotPresent { span }
+                | ExpandErrorKind::InvalidExpansion { span }
+                | ExpandErrorKind::NotUnicode { span }
+                | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
+            };
+            *span = redaction.map_span(*span);
+        }
+        return Err(err.into());
     }
 
-    let schema = export_json_schema::<T>();
-    let errors = jsonschema::validator_for(&schema)
-        .expect("schema is known to be valid")
-        .iter_errors(&instance)
-        .map(|err| {
-            Box::new(errors::ValidationError {
-                label: resolve_schema_error_span(&location_data, &err),
-                message: err.to_string(),
-            }) as Box<dyn Diagnostic + Send + Sync + 'static>
-        })
-        .collect::<Vec<_>>();
-    if !errors.is_empty() {
+    // Collected before checking whether there were any, so `Redaction::compute` — which walks the
+    // whole schema and instance — only runs on the error path.
+    let validator = jsonschema::validator_for(&schema).expect("schema is known to be valid");
+    let schema_errors = validator.iter_errors(&instance).collect::<Vec<_>>();
+    if !schema_errors.is_empty() {
+        // Schema validation runs on the untyped `instance`, before any field has become a
+        // `Redacted<T>`. `Redaction` is what stands in for it here: it finds the same secret
+        // paths from the schema annotation `Redacted<T>`'s `JsonSchema` impl adds, so a secret
+        // value is scrubbed from both the message and the document snippet even though no
+        // `Redacted<T>` exists yet to do it itself.
+        let redaction = Redaction::compute(&location_data, &schema, &instance);
+        let errors = schema_errors
+            .into_iter()
+            .map(|err| {
+                let resolved = resolve_schema_error_span(&location_data, &err);
+                let label = resolved.unwrap_or_else(empty_span);
+                // `resolved.is_none()` means the label never resolved to a real span at all, so
+                // `redaction.is_secret(label)` — which only checks spans `walk` actually
+                // recorded — has nothing to compare against and would wrongly say "not secret".
+                // Fall back to walking the schema along the error's own path directly.
+                let is_secret = redaction.is_secret(label)
+                    || (resolved.is_none() && is_secret_schema_path(&schema, err.instance_path()));
+                let message = if is_secret {
+                    format!("value failed schema validation ({})", err.kind().keyword())
+                } else {
+                    err.to_string()
+                };
+                Box::new(errors::ValidationError {
+                    label: redaction.map_span(label),
+                    message,
+                }) as Box<dyn Diagnostic + Send + Sync + 'static>
+            })
+            .collect::<Vec<_>>();
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: redaction.source_code(),
             errors,
         }));
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let instance: T = match serde_path_to_error::deserialize(&instance) {
+    // `instance` is about to be shadowed by the typed value below. Keep this binding to the
+    // untyped value around under its own name, so the final `validate` branch can still compute
+    // a `Redaction` from it.
+    let json_instance = instance;
+    let instance: T = match serde_path_to_error::deserialize(&json_instance) {
         Ok(instance) => instance,
         Err(err) => {
+            // `Redacted<T>` already scrubs this error's message (`err`); it can't scrub
+            // `source_code`, the whole document attached for the snippet miette renders around
+            // `label`. Redact that here instead, so the value the message withheld doesn't
+            // reappear a few lines down in the same report.
+            let redaction = Redaction::compute(&location_data, &schema, &json_instance);
+            let label = location_data.resolve_error_path(err.path());
             return Err(ConfigError::InvalidValue {
-                source_code: location_data.source_code.clone(),
-                label: location_data.resolve_error_path(err.path()),
+                source_code: redaction.source_code(),
+                label: redaction.map_span_option(label),
                 error: err.into_inner(),
             });
         }
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(&location_data, &mut errors));
+    // `redaction` is computed lazily, inside `ErrorCollector`, the first time a validation
+    // function actually asks for a span: nothing here forces it before it's known to be needed.
+    let redaction = OnceCell::new();
+    instance.validate(ErrorCollector::new(
+        &location_data,
+        &schema,
+        &json_instance,
+        &redaction,
+        &mut errors,
+    ));
     if !errors.is_empty() {
+        // Every reported error already carries a span mapped onto the redacted document —
+        // `ErrorCollector::span()` does that at the point the error is built, whether the caller
+        // used `report_simple` or built their own diagnostic via `report` — and `report_simple`
+        // additionally scrubs its own message when it quotes a secret value. Only the batch's
+        // shared `source_code` remains to attach here.
+        let redaction =
+            redaction.get_or_init(|| Redaction::compute(&location_data, &schema, &json_instance));
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: redaction.source_code(),
             errors,
         }));
     }

@@ -153,7 +153,8 @@ expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
         },
         "secret_access_key": {
           "description": "AWS secret access key. Redacted from `Debug`, `Display`, and serde output.",
-          "type": "string"
+          "type": "string",
+          "x-apollo-secret": true
         }
       },
       "required": [

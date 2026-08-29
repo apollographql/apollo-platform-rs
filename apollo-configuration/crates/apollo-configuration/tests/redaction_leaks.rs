@@ -1,0 +1,530 @@
+//! A `Redacted<T>` field's value must never reach a rendered diagnostic — not in the message, and
+//! not in the snippet `miette` prints around a label.
+//!
+//! The message is scrubbed by `Redacted<T>`'s own `Deserialize` impl once a field has become a
+//! typed `Redacted<T>`. Two other places produce a message from a secret value before that ever
+//! happens: JSON Schema validation, which runs on the untyped document and quotes the offending
+//! value in its own message, and `miette`'s snippet rendering, which prints a slice of the whole
+//! document `source_code` around a label regardless of what the diagnostic is actually about.
+//! Both are covered by the schema annotation `Redacted<T>`'s `JsonSchema` impl adds and by the
+//! redacted copy of the document `apollo_configuration` attaches in place of the real one.
+//!
+//! An env-sourced secret (`${env.X}`) is the one case none of this needs to touch: `source_code`
+//! is the document as written, captured before expansion, so it already holds the reference
+//! rather than the resolved value.
+
+use apollo_configuration::ErrorCollector;
+use apollo_configuration::ParseYamlOptions;
+use apollo_configuration::configuration;
+use apollo_configuration::expansion::EnvVariables;
+use apollo_configuration::types::Url;
+use apollo_redaction::Redacted;
+use miette::EyreContext as _;
+use std::collections::HashMap;
+
+fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
+    struct F<'a>(&'a dyn miette::Diagnostic);
+    impl std::fmt::Display for F<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            miette::MietteHandlerOpts::new()
+                .color(false)
+                .build()
+                .debug(self.0, f)
+        }
+    }
+    F(diagnostic).to_string()
+}
+
+#[configuration]
+struct Redis {
+    #[config(required)]
+    password: Redacted<String>,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[configuration]
+struct Root {
+    #[config(required)]
+    redis: Redis,
+}
+
+#[test]
+fn inline_secret_does_not_leak_via_the_snippet_of_an_unrelated_error() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password: hunter2-inline-secret
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-inline-secret"),
+        "the neighbouring field's secret must not appear in the report; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+    assert!(
+        report.contains("pool_size"),
+        "the actual error, on the unrelated field, should still be reported; report was:\n{report}"
+    );
+}
+
+#[test]
+fn schema_validation_message_does_not_contain_the_secret_value() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password: [hunter2-as-a-list]
+  pool_size: 5
+"#,
+        )
+        .expect_err("password is a list, not a string");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-as-a-list"),
+        "the secret must not appear in the validation message or its snippet; report was:\n{report}"
+    );
+}
+
+#[test]
+fn env_sourced_secrets_still_do_not_leak_into_the_snippet() {
+    unsafe { std::env::set_var("REDACTION_LEAKS_REDIS_PASSWORD", "hunter2-from-env") };
+
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password: ${env.REDACTION_LEAKS_REDIS_PASSWORD}
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-from-env"),
+        "an env-sourced secret must never reach a diagnostic; report was:\n{report}"
+    );
+    assert!(
+        report.contains("REDACTION_LEAKS_REDIS_PASSWORD"),
+        "the unexpanded reference is not sensitive and should still be shown; report was:\n{report}"
+    );
+}
+
+#[test]
+fn expansion_error_does_not_leak_a_neighboring_secret() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password: hunter2-expansion-neighbor
+  pool_size: ${env.REDACTION_LEAKS_MISSING_VAR}
+"#,
+        )
+        .expect_err("the env var is not present");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-expansion-neighbor"),
+        "an expansion error must not leak an unrelated secret elsewhere in the document; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithSecretAndBadNumber {
+    #[config(required)]
+    password: Redacted<String>,
+    #[config(required)]
+    count: u32,
+}
+
+#[test]
+fn yaml_structural_error_does_not_leak_a_neighboring_secret() {
+    // `yaml_to_json` rejects NaN/Infinity while converting the raw YAML value into JSON, before
+    // any field's declared type is even consulted — `count`'s being `u32` isn't what's tested
+    // here.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithSecretAndBadNumber>(
+            r#"
+password: hunter2-yaml-structural
+count: .nan
+"#,
+        )
+        .expect_err("NaN is not supported");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-yaml-structural"),
+        "a YAML structural-conversion error must not leak an unrelated secret; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithOptionalSecret {
+    secret: Option<Redacted<String>>,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn optional_secret_field_does_not_leak_via_the_snippet_of_an_unrelated_error() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithOptionalSecret>(
+            r#"
+secret: hunter2-optional-secret
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-optional-secret"),
+        "the optional field's secret must not appear in the report; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+    assert!(
+        report.contains("pool_size"),
+        "the actual error, on the unrelated field, should still be reported; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithUrl {
+    #[config(required)]
+    endpoint: Redacted<Url>,
+}
+
+#[test]
+fn scrubbed_message_is_not_undone_by_the_snippet() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithUrl>("endpoint: '://user:hunter2-in-url@host'")
+        .expect_err("not a valid URL");
+
+    // `Redacted<Url>`'s own `Deserialize` impl already withholds the value from the message.
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: failed to parse 'Url'"
+    );
+
+    let report = print_miette(&err);
+    assert!(
+        !report.contains("hunter2-in-url"),
+        "the snippet must not reintroduce what the message withheld; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithCustomValidatedSecret {
+    #[config(required, validate = reject_secret)]
+    password: Redacted<String>,
+}
+
+fn reject_secret(_password: &Redacted<String>, mut errors: ErrorCollector<'_>) {
+    errors.report_simple("password is not allowed");
+}
+
+#[test]
+fn custom_validation_failure_on_a_secret_field_does_not_leak_the_value() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatedSecret>(
+            r#"
+password: hunter2-custom-validated
+"#,
+        )
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-custom-validated"),
+        "a custom validation error on a secret field must not leak its value; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithCustomValidatorThatQuotesTheSecret {
+    #[config(required, validate = reject_and_quote_secret)]
+    password: Redacted<String>,
+}
+
+fn reject_and_quote_secret(password: &Redacted<String>, mut errors: ErrorCollector<'_>) {
+    // A `Validate` impl is Rust code with access to `unredact()`; nothing stops it from
+    // formatting the decoded value straight into its message, the one way a secret can still
+    // reach a diagnostic after `Redacted<T>`'s own scrubbing.
+    errors.report_simple(format!(
+        "{} is not an allowed password",
+        password.unredact()
+    ));
+}
+
+#[test]
+fn custom_validation_message_that_quotes_the_secret_is_replaced() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatorThatQuotesTheSecret>(
+            r#"
+password: hunter2-quoted-in-message
+"#,
+        )
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-quoted-in-message"),
+        "a message that quotes the raw secret value must be replaced; report was:\n{report}"
+    );
+}
+
+#[test]
+fn custom_validation_message_that_quotes_a_quoted_yaml_secret_is_replaced() {
+    // The YAML value itself is quoted here, unlike the sibling test above: the field's span
+    // covers the surrounding `"..."`, but `password.unredact()` yields the value with no quotes.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatorThatQuotesTheSecret>(
+            r#"
+password: "hunter2-quoted-yaml"
+"#,
+        )
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-quoted-yaml"),
+        "a message that quotes the raw secret value must be replaced even when the YAML scalar \
+         itself was quoted; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithCustomValidatorThatDescribesTheSecret {
+    #[config(required, validate = reject_short_password)]
+    password: Redacted<String>,
+}
+
+fn reject_short_password(password: &Redacted<String>, mut errors: ErrorCollector<'_>) {
+    let len = password.unredact().len();
+    if len < 40 {
+        errors.report_simple(format!(
+            "password must be at least 40 characters, got {len}"
+        ));
+    }
+}
+
+#[test]
+fn custom_validation_message_that_only_describes_the_secret_is_kept() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatorThatDescribesTheSecret>(
+            r#"
+password: too-short
+"#,
+        )
+        .expect_err("the password is shorter than the minimum");
+
+    let report = print_miette(&err);
+
+    // The message describes the secret (its length) without quoting it, so it's safe to keep:
+    // scrubbing every message on a secret field, whether or not it actually embeds the value,
+    // would throw away this kind of useful, non-leaking diagnostic.
+    assert!(
+        report.contains("must be at least 40 characters"),
+        "a message that only describes the secret, without quoting it, should be kept as written; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("too-short"),
+        "the secret's own snippet must still be redacted; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithCustomValidatedSecretViaReport {
+    #[config(required, validate = reject_secret_via_report)]
+    password: Redacted<String>,
+}
+
+fn reject_secret_via_report(_password: &Redacted<String>, mut errors: ErrorCollector<'_>) {
+    // Unlike `report_simple`, this builds its own diagnostic from `errors.span()` directly —
+    // exercising the same path `apollo-cors` and `apollo-opentelemetry` use for their own
+    // `ErrorCollector::report` diagnostics.
+    let label = errors.span();
+    errors.report(miette::diagnostic!(
+        code = "test::secret_rejected",
+        labels = vec![miette::LabeledSpan::at(label, "not allowed")],
+        "password is not allowed",
+    ));
+}
+
+#[test]
+fn custom_validation_via_report_on_a_secret_field_maps_the_label_onto_the_redacted_document() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatedSecretViaReport>(
+            r#"
+password: hunter2-via-report
+"#,
+        )
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-via-report"),
+        "a label built from `ErrorCollector::span()` must already point at the redacted document, \
+         not the original one; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct InnerCreds {
+    #[config(range(min = 1, max = 100))]
+    port: u32,
+}
+
+#[configuration]
+struct WithNestedSecretStruct {
+    #[config(required)]
+    creds: Redacted<InnerCreds>,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn nested_field_inside_a_secret_struct_redacts_the_whole_struct_span() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithNestedSecretStruct>(
+            r#"
+creds:
+  port: 99999999
+pool_size: 5
+"#,
+        )
+        .expect_err("port is out of range");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("99999999"),
+        "a field nested inside a Redacted<Struct> must not leak its own value; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the whole secret struct should be shown as one placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithSecretMap {
+    #[config(required)]
+    tokens: HashMap<String, Redacted<String>>,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn hashmap_of_secrets_does_not_leak_via_the_snippet_of_an_unrelated_error() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithSecretMap>(
+            r#"
+tokens:
+  service_a: hunter2-map-secret
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-map-secret"),
+        "a HashMap<String, Redacted<T>> value must not leak via an unrelated error; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithSecretList {
+    #[config(required)]
+    urls: Vec<Redacted<Url>>,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn vec_of_secrets_does_not_leak_via_the_snippet_of_an_unrelated_error() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithSecretList>(
+            r#"
+urls:
+  - "redis://user:hunter2-in-list@host:6379"
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-in-list"),
+        "a Vec<Redacted<T>> element must not leak via an unrelated error; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}

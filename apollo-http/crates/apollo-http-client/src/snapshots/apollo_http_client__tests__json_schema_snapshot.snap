@@ -10,11 +10,13 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "properties": {
         "certificate_chain": {
           "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nTypically loaded from disk with `${file:./certs/client.pem}`.",
-          "type": "string"
+          "type": "string",
+          "x-apollo-secret": true
         },
         "key": {
           "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nTypically loaded from disk with `${file:./certs/client.key}`.",
-          "type": "string"
+          "type": "string",
+          "x-apollo-secret": true
         }
       },
       "required": [
@@ -145,7 +147,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "Proxy server configuration.\n\nRoutes outbound `http://` and `https://` requests through a proxy server.\n`unix://` requests bypass the proxy and reach the socket directly.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
       "properties": {
         "url": {
-          "$ref": "#/$defs/Url",
+          "$ref": "#/$defs/Redacted_Url",
           "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`"
         }
       },
@@ -153,6 +155,11 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         "url"
       ],
       "type": "object"
+    },
+    "Redacted_Url": {
+      "format": "uri",
+      "type": "string",
+      "x-apollo-secret": true
     },
     "ResolutionStrategy": {
       "description": "Controls which IP address families to use when connecting.\n\nIn dual-stack (IPv4 + IPv6) environments a hostname may resolve to both\nA and AAAA records. This setting controls which are used for connection\nattempts and in what order.",
@@ -292,7 +299,8 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-apollo-secret": true
         },
         "client_authentication": {
           "anyOf": [
@@ -317,10 +325,6 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         }
       },
       "type": "object"
-    },
-    "Url": {
-      "format": "uri",
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -10,6 +10,7 @@ repository = { workspace = true }
 
 [dependencies]
 serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 url = {workspace = true}
 
@@ -20,4 +21,4 @@ url = { workspace = true, features = ["serde"] }
 
 [features]
 default = []
-schemars = ["dep:schemars"]
+schemars = ["dep:schemars", "dep:serde_json"]
