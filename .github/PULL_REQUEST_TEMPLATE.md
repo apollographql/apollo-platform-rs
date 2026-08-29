@@ -13,3 +13,4 @@ Delete this comment before submitting.
 
 - [ ] No changeset required (CI, docs, or internal tooling only)
 - [ ] Not a breaking change (cargo-semver-checks false positive)
+- [ ] Behavioral breaking change (no API-breaking change detected)

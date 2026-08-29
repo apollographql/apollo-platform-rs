@@ -20,6 +20,12 @@ const SEMVER_BYPASS_CHECKBOX_CHECKED: &str = "- [x] Not a breaking change";
 /// Checkbox pattern for semver bypass when unchecked
 const SEMVER_BYPASS_CHECKBOX_UNCHECKED: &str = "- [ ] Not a breaking change";
 
+/// Checkbox pattern that justifies a breaking `!` title when checked, for a change that is
+/// breaking behaviorally but produced no `cargo-semver-checks` API diff
+const BEHAVIORAL_BREAKING_CHECKBOX_CHECKED: &str = "- [x] Behavioral breaking change";
+/// Checkbox pattern for the behavioral-breaking justification when unchecked
+const BEHAVIORAL_BREAKING_CHECKBOX_UNCHECKED: &str = "- [ ] Behavioral breaking change";
+
 /// Validate changeset files exist for changed crates
 pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let base_ref = pr_info.base_ref();
@@ -495,6 +501,18 @@ pub(super) fn has_semver_bypass_checkbox_present(body: &str) -> bool {
     body.contains(SEMVER_BYPASS_CHECKBOX_CHECKED) || body.contains(SEMVER_BYPASS_CHECKBOX_UNCHECKED)
 }
 
+/// Check if PR body has the "Behavioral breaking change" checkbox checked.
+/// This justifies a `!` in the title when `cargo-semver-checks` found no API-breaking change.
+pub(super) fn has_behavioral_breaking_checkbox(body: &str) -> bool {
+    body.contains(BEHAVIORAL_BREAKING_CHECKBOX_CHECKED)
+}
+
+/// Check if PR body has the "Behavioral breaking change" checkbox present (checked or unchecked)
+pub(super) fn has_behavioral_breaking_checkbox_present(body: &str) -> bool {
+    body.contains(BEHAVIORAL_BREAKING_CHECKBOX_CHECKED)
+        || body.contains(BEHAVIORAL_BREAKING_CHECKBOX_UNCHECKED)
+}
+
 /// Check if this is a dependency update PR (Renovate/Dependabot)
 pub(super) fn is_dependency_update_pr(title: &str) -> bool {
     title.contains("chore(deps)") || title.contains("fix(deps)")
@@ -860,6 +878,27 @@ mod tests {
         let body = "Some text without checkbox";
         assert!(!has_semver_bypass_checkbox(body));
         assert!(!has_semver_bypass_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_behavioral_breaking_checkbox_checked() {
+        let body = "Some text\n- [x] Behavioral breaking change\nMore text";
+        assert!(has_behavioral_breaking_checkbox(body));
+        assert!(has_behavioral_breaking_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_behavioral_breaking_checkbox_unchecked() {
+        let body = "Some text\n- [ ] Behavioral breaking change\nMore text";
+        assert!(!has_behavioral_breaking_checkbox(body));
+        assert!(has_behavioral_breaking_checkbox_present(body));
+    }
+
+    #[test]
+    fn test_behavioral_breaking_checkbox_missing() {
+        let body = "Some text without checkbox";
+        assert!(!has_behavioral_breaking_checkbox(body));
+        assert!(!has_behavioral_breaking_checkbox_present(body));
     }
 
     #[test]
