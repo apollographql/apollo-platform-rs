@@ -186,6 +186,10 @@ pub enum ConfigError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     ExpansionError(#[from] ExpandError),
+
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    InvalidSchema(InvalidSchemaError),
 }
 
 /// A value injected from outside the document -- an environment variable or a command-line flag
@@ -271,5 +275,15 @@ impl Diagnostic for InjectedDiagnostic {
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injection_refused))]
 pub struct InjectionRefusedError {
+    pub(crate) message: String,
+}
+
+/// A schema could not be used to validate a document. Either a schema supplied to
+/// [`ParseYamlOptions::schema`](crate::ParseYamlOptions::schema) failed the JSON Schema
+/// meta-schema check, or no validator could be built from the schema under the draft in force.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::invalid_schema))]
+pub struct InvalidSchemaError {
     pub(crate) message: String,
 }
