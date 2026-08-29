@@ -192,15 +192,17 @@ pub enum ConfigError {
     InvalidSchema(InvalidSchemaError),
 }
 
-/// A value injected from outside the document -- an environment variable or a command-line flag
-/// -- could not be deserialized into the type the field declares.
+/// A value that did not come from the document as written -- injected by
+/// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject), or written by
+/// [`ParseYamlOptions::transform`](crate::ParseYamlOptions::transform) -- could not be
+/// deserialized into the type the field declares.
 ///
 /// Covers deserialization alone. A JSON-schema mismatch or a `#[config(validate = fn)]` check
-/// against an injected value reports through the validation path, which attributes the injection
-/// on the diagnostic it already built.
+/// against such a value reports through the validation path, which attributes the source on the
+/// diagnostic it already built.
 ///
-/// There is no span to label: the value never appeared in the document, so the provenance is all
-/// there is to point at.
+/// There is no span to label: the value never appeared at this path in the document, so the
+/// provenance is all there is to point at.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injected_value))]

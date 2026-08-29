@@ -106,6 +106,25 @@ impl Redaction {
     /// carries, so this is computable from the moment the document parses -- including on the
     /// paths that fail before any JSON instance could be built.
     pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
+        Self::compute_inner(location_data, schema, None)
+    }
+
+    /// [`Redaction::compute`], additionally blanking every secret value that
+    /// [`crate::ParseYamlOptions::transform`] moved to a path the document as written does not
+    /// have (see [`transformed_secret_spans`]).
+    pub(crate) fn compute_with_document(
+        location_data: &YamlLocationData,
+        schema: &Value,
+        instance: &Value,
+    ) -> Self {
+        Self::compute_inner(location_data, schema, Some(instance))
+    }
+
+    fn compute_inner(
+        location_data: &YamlLocationData,
+        schema: &Value,
+        instance: Option<&Value>,
+    ) -> Self {
         let mut collected = SecretSpans {
             to_blank: Vec::new(),
             all_locations: Vec::new(),
@@ -120,6 +139,23 @@ impl Redaction {
             &mut seen_refs,
             &mut collected,
         );
+        if let Some(instance) = instance {
+            for span in transformed_secret_spans(location_data, schema, instance) {
+                let secret_span = SecretSpan {
+                    start: span.offset(),
+                    end: span.offset() + span.len(),
+                };
+                let text = &location_data.source_code[secret_span.start..secret_span.end];
+                if !is_bare_expansion(text) {
+                    collected.to_blank.push(SecretSpan {
+                        start: secret_span.start,
+                        end: secret_span.end,
+                    });
+                }
+                collected.all_locations.push(secret_span);
+            }
+        }
+
         let SecretSpans {
             to_blank,
             all_locations,
@@ -600,6 +636,180 @@ fn walk(
     }
 }
 
+/// Recurse through `schema` and `instance` together, extending `location` at every step, and call
+/// `on_secret(location, value)` for any value whose (`$ref`-resolved) schema carries
+/// [`SECRET_SCHEMA_KEY`].
+///
+/// Instance-driven, unlike [`walk`]: it needs a JSON value at every step, so it only runs once a
+/// document has been converted, and it reports locations rather than document spans. `seen_refs`
+/// guards against a schema that refers back to itself, which would otherwise recurse forever.
+fn walk_schema(
+    root_schema: &Value,
+    schema: &Value,
+    instance: &Value,
+    location: &Location,
+    seen_refs: &mut HashSet<String>,
+    on_secret: &mut impl FnMut(&Location, &Value),
+) {
+    let reference = schema.get("$ref").and_then(Value::as_str);
+    if let Some(reference) = reference
+        && !seen_refs.insert(reference.to_string())
+    {
+        return;
+    }
+    let is_secret = marks_secret(root_schema, schema);
+    let schema = resolve_ref(root_schema, schema);
+
+    if is_secret {
+        on_secret(location, instance);
+    } else {
+        match instance {
+            Value::Object(map) => {
+                for (key, value) in map {
+                    let Some(subschema) = subschema_for_key(schema, key) else {
+                        continue;
+                    };
+                    walk_schema(
+                        root_schema,
+                        subschema,
+                        value,
+                        &location.join(key.as_str()),
+                        seen_refs,
+                        on_secret,
+                    );
+                }
+            }
+            Value::Array(items) => {
+                for (index, value) in items.iter().enumerate() {
+                    let Some(item_schema) = subschema_for_index(schema, index) else {
+                        continue;
+                    };
+                    walk_schema(
+                        root_schema,
+                        item_schema,
+                        value,
+                        &location.join(index),
+                        seen_refs,
+                        on_secret,
+                    );
+                }
+            }
+            _ => {}
+        }
+
+        for keyword in ["oneOf", "anyOf"] {
+            if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
+                for alternative in alternatives {
+                    walk_schema(
+                        root_schema,
+                        alternative,
+                        instance,
+                        location,
+                        seen_refs,
+                        on_secret,
+                    );
+                }
+            }
+        }
+    }
+
+    if let Some(reference) = reference {
+        seen_refs.remove(reference);
+    }
+}
+
+/// Every JSON pointer in `instance` whose (`$ref`-resolved) schema location carries
+/// [`SECRET_SCHEMA_KEY`].
+pub(crate) fn secret_pointers(root_schema: &Value, instance: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    walk_schema(
+        root_schema,
+        root_schema,
+        instance,
+        &Location::new(),
+        &mut HashSet::new(),
+        &mut |location, _value| out.push(location.to_string()),
+    );
+    out
+}
+
+/// Spans in the document holding a secret value that the document-driven [`walk`] cannot reach.
+///
+/// A secret that [`crate::ParseYamlOptions::transform`] wrote or moved has no node at its
+/// *current* path in the document as the user wrote it, so [`walk`] never visits it, but the value
+/// is still there verbatim at the old path the transform read it from. For a string value,
+/// [`find_literal_spans`] searches the document structurally for the same text and every
+/// occurrence is blanked. A non-string value is left alone: none of the secrets built into this
+/// crate wrap a type other than a string, and matching a number or boolean by value would blank
+/// ordinary configuration values that happen to share it.
+fn transformed_secret_spans(
+    location_data: &YamlLocationData,
+    schema: &Value,
+    instance: &Value,
+) -> Vec<SourceSpan> {
+    let mut out = Vec::new();
+    walk_schema(
+        schema,
+        schema,
+        instance,
+        &Location::new(),
+        &mut HashSet::new(),
+        &mut |location, value| {
+            if location_data.resolve_instance_span(location).is_some() {
+                return;
+            }
+            if let Some(text) = value.as_str() {
+                out.extend(find_literal_spans(
+                    location_data,
+                    &location_data.marked_yaml,
+                    text,
+                ));
+            }
+        },
+    );
+    out
+}
+
+/// Every span of a YAML scalar in `yaml` whose decoded value equals `needle`, searched
+/// structurally rather than by text so a value that happens to be a substring of unrelated text
+/// is never matched.
+///
+/// See [`walk`] for why this exists: it is the fallback for a secret value with no span at its
+/// current location, which happens when [`crate::ParseYamlOptions::transform`] moved it there
+/// from a path the current schema no longer recognizes. The document as written still holds the
+/// value verbatim at that old path; this finds every such occurrence by content instead of by
+/// location.
+fn find_literal_spans(
+    location_data: &YamlLocationData,
+    yaml: &MarkedYamlOwned,
+    needle: &str,
+) -> Vec<SourceSpan> {
+    let mut out = Vec::new();
+    find_literal_spans_into(location_data, yaml, needle, &mut out);
+    out
+}
+
+fn find_literal_spans_into(
+    location_data: &YamlLocationData,
+    yaml: &MarkedYamlOwned,
+    needle: &str,
+    out: &mut Vec<SourceSpan>,
+) {
+    if yaml.data.as_str() == Some(needle) {
+        out.push(location_data.to_miette_span(yaml.span));
+    }
+    if let Some(mapping) = yaml.data.as_mapping() {
+        for (key, value) in mapping {
+            find_literal_spans_into(location_data, key, needle, out);
+            find_literal_spans_into(location_data, value, needle, out);
+        }
+    } else if let Some(sequence) = yaml.data.as_sequence() {
+        for value in sequence.iter() {
+            find_literal_spans_into(location_data, value, needle, out);
+        }
+    }
+}
+
 /// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
 /// names a value that lies under a schema location marked secret. The fallback for when
 /// [`YamlLocationData::resolve_instance_span`] can't resolve `path`: with no span,
@@ -920,5 +1130,83 @@ mod tests {
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_pointers_finds_every_secret_path() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "password": { "type": "string", "x-apollo-secret": true },
+                "host": { "type": "string" },
+                "servers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "token": { "type": "string", "x-apollo-secret": true },
+                        },
+                    },
+                },
+            },
+        });
+        let instance = serde_json::json!({
+            "password": "hunter2",
+            "host": "example.com",
+            "servers": [{ "token": "abc" }, { "token": "def" }],
+        });
+
+        let mut pointers = secret_pointers(&schema, &instance);
+        pointers.sort();
+
+        assert_eq!(
+            pointers,
+            vec!["/password", "/servers/0/token", "/servers/1/token"]
+        );
+    }
+
+    #[test]
+    fn find_literal_spans_blanks_a_secret_value_moved_from_a_since_removed_key() {
+        // A transform renamed `legacy_password` to `password`, which the current schema marks
+        // secret. The original document still has `legacy_password` in it, verbatim, at a path
+        // the current schema no longer recognizes — `walk` never visits that path, so this is the
+        // only mechanism that finds it.
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "password": { "type": "string", "x-apollo-secret": true },
+            },
+        });
+        // Post-transform: `legacy_password` is gone, replaced by `password`.
+        let instance = serde_json::json!({ "password": "hunter2" });
+        let location_data =
+            YamlLocationData::parse("legacy_password: hunter2\n").expect("valid yaml");
+
+        let redaction = Redaction::compute_with_document(&location_data, &schema, &instance);
+
+        assert!(
+            !redaction.source_code().contains("hunter2"),
+            "the secret's old, unrecognized key must not leak its value: {}",
+            redaction.source_code()
+        );
+    }
+
+    #[test]
+    fn find_literal_spans_does_not_blank_an_unrelated_value_that_merely_looks_similar() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "password": { "type": "string", "x-apollo-secret": true },
+            },
+        });
+        let instance = serde_json::json!({ "password": "hunter2" });
+        let location_data = YamlLocationData::parse("password: hunter2\nusername: hunter2-fan\n")
+            .expect("valid yaml");
+
+        let redaction = Redaction::compute_with_document(&location_data, &schema, &instance);
+
+        // The value at `password` resolves to a real span, so the literal-search fallback in
+        // `walk` never runs; a value that merely contains the secret as a substring is untouched.
+        assert!(redaction.source_code().contains("hunter2-fan"));
     }
 }

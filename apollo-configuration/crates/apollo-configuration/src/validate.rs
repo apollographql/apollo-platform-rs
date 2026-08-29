@@ -30,7 +30,7 @@ use std::sync::Arc;
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
-    injected: &'e ProvenanceMap,
+    provenance_map: &'e ProvenanceMap,
     json_instance: &'e Value,
     /// The generated schema, for the secret check an injected value cannot make from a span.
     schema: &'e Value,
@@ -42,7 +42,7 @@ pub struct ErrorCollector<'e> {
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
-        injected: &'e ProvenanceMap,
+        provenance_map: &'e ProvenanceMap,
         json_instance: &'e Value,
         schema: &'e Value,
         redaction: &'e Redaction,
@@ -50,7 +50,7 @@ impl<'e> ErrorCollector<'e> {
     ) -> Self {
         Self {
             location_data,
-            injected,
+            provenance_map,
             json_instance,
             schema,
             redaction,
@@ -64,7 +64,7 @@ impl<'e> ErrorCollector<'e> {
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
             location_data: self.location_data,
-            injected: self.injected,
+            provenance_map: self.provenance_map,
             json_instance: self.json_instance,
             schema: self.schema,
             redaction: self.redaction,
@@ -80,7 +80,7 @@ impl<'e> ErrorCollector<'e> {
     ) -> ErrorCollector<'s> {
         ErrorCollector {
             location_data: self.location_data,
-            injected: self.injected,
+            provenance_map: self.provenance_map,
             json_instance: self.json_instance,
             schema: self.schema,
             redaction: self.redaction,
@@ -126,10 +126,11 @@ impl<'e> ErrorCollector<'e> {
     /// diagnostic carries. Use it to build a diagnostic of your own and hand it to
     /// [`Self::report`].
     ///
-    /// `None` when the value *in effect* did not come from the document —
-    /// [`crate::ParseYamlOptions::inject`] supplied it from an environment variable or a flag.
-    /// That includes a path the document does have a line for but an injection overrode: the line
-    /// is still there, and labelling it would point at a value no longer in effect.
+    /// `None` when the value *in effect* did not come from the document --
+    /// [`crate::ParseYamlOptions::inject`] supplied it from an environment variable or a flag, or
+    /// [`crate::ParseYamlOptions::transform`] wrote it while reshaping the document. That includes
+    /// a path the document does have a line for but an injection overrode: the line is still
+    /// there, and labelling it would point at a value no longer in effect.
     ///
     /// Give the label `None` too: `#[label]` on an `Option<SourceSpan>` renders no label at all,
     /// and [`Self::report`] names the source that supplied the value instead.
@@ -143,10 +144,11 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
-    /// Where the value at the current location came from: the document, or an injection recorded
-    /// before parsing (see [`crate::ParseYamlOptions::inject`]).
+    /// Where the value at the current location came from: the document, or an injection or
+    /// transform recorded before parsing (see [`crate::ParseYamlOptions::inject`] and
+    /// [`crate::ParseYamlOptions::transform`]).
     fn provenance(&self) -> Provenance {
-        self.injected
+        self.provenance_map
             .resolve(&self.path.to_string(), || self.raw_span())
     }
 
@@ -177,11 +179,15 @@ impl<'e> ErrorCollector<'e> {
     /// Report a validation error at the current location. This is intended for one-off, simple,
     /// single-field errors pointing at the current value.
     ///
-    /// When the value came from the document, the error labels its span. When it was injected by
-    /// [`crate::ParseYamlOptions::inject`] instead, the error names the environment variable or
-    /// CLI flag that set it, since there is no document span to label. In that case, the current
-    /// value's own text is also scrubbed out of `message` — the same masking a JSON-schema or
-    /// deserialize error gets — even if you formatted the value into `message` yourself.
+    /// When the value came from the document, the error labels its span, redacted the same way as
+    /// [`Self::span`] when the schema marks that path secret. When it was written by
+    /// [`crate::ParseYamlOptions::inject`] or [`crate::ParseYamlOptions::transform`] instead, the
+    /// error names the environment variable, CLI flag, or transform that set it, since there is no
+    /// document span to label; the current value's own text is also scrubbed out of `message` in
+    /// that case — the same masking a JSON-schema or deserialize error gets — even if you
+    /// formatted the value into `message` yourself. Such a value is masked this way regardless of
+    /// whether the schema separately marks its path secret: it never went through the document, so
+    /// nothing has vetted its content either way.
     ///
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
@@ -384,16 +390,16 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 /// that you're testing configurations that your users can actually write.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
+    let provenance_map = ProvenanceMap::default();
     // No YAML was ever parsed, so there is nothing to redact: an empty schema carries no secret
     // annotation, and the empty document has no node for one to sit on.
     let empty = Value::Object(Default::default());
     let redaction = Redaction::compute(&location_data, &empty);
-    let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
     value.validate(ErrorCollector::new(
         &location_data,
-        &injected,
+        &provenance_map,
         &empty,
         // Nothing is injected here, so the schema is only ever consulted for a value that came
         // from outside the document. An empty one is never reached.

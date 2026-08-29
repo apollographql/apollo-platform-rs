@@ -55,9 +55,12 @@ use std::collections::BTreeSet;
 ///
 /// [`Yaml`](Self::Yaml) covers a value the operator wrote. It carries the span to label.
 /// [`EnvVar`](Self::EnvVar) and [`CliFlag`](Self::CliFlag) cover one an injection wrote at that
-/// path instead. They name the source to blame, because there is no span.
+/// path instead. [`Transformed`](Self::Transformed) covers one a
+/// [`ParseYamlOptions::transform`](crate::ParseYamlOptions::transform) hook wrote or moved while
+/// reshaping the document. None of those three has a span, so each names its source to blame
+/// instead.
 ///
-/// [`CreatedBy`](Self::CreatedBy) answers a different question from the other three. They say who
+/// [`CreatedBy`](Self::CreatedBy) answers a different question from the other four. They say who
 /// set the value here. It says why this path is here at all, for a container an injection had to
 /// create on its way to somewhere deeper. Nothing set a value there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,13 +93,22 @@ pub(crate) enum Provenance {
     /// thing that set the value. `is_inherited_by_descendants` returns false for it too: a
     /// descendant looking for its nearest responsible ancestor walks straight past.
     CreatedBy { source: InjectionSource },
+    /// A [`ParseYamlOptions::transform`](crate::ParseYamlOptions::transform) hook wrote or moved
+    /// this value while reshaping the document, before injection, expansion, and validation ran.
+    ///
+    /// The document the user wrote may still hold this value's literal text somewhere else, under
+    /// whatever path the hook read it from -- there is no reliable way to point at that location
+    /// once the hook has run, so a diagnostic on a transformed value names the hook by `name`
+    /// instead of a span.
+    Transformed { name: String },
 }
 
 impl Provenance {
-    /// This value's [`InjectionSource`], or `None` for [`Provenance::Yaml`].
+    /// This value's [`InjectionSource`], or `None` for [`Provenance::Yaml`] and
+    /// [`Provenance::Transformed`].
     pub(crate) fn as_injection_source(&self) -> Option<InjectionSource> {
         match self {
-            Provenance::Yaml { .. } => None,
+            Provenance::Yaml { .. } | Provenance::Transformed { .. } => None,
             Provenance::EnvVar { name } => Some(InjectionSource::EnvVar { name: name.clone() }),
             Provenance::CliFlag { flag } => Some(InjectionSource::CliFlag { flag: flag.clone() }),
             Provenance::CreatedBy { source } => Some(source.clone()),
@@ -122,6 +134,11 @@ impl std::fmt::Display for Provenance {
                 "this section is here because {} set a value inside it; your configuration file \
                  does not mention it",
                 source.phrase()
+            ),
+            Provenance::Transformed { name } => write!(
+                f,
+                "this value was written by the configuration transform `{name}`, not read from \
+                 this location in your file"
             ),
             other => match other.as_injection_source() {
                 Some(source) => write!(
@@ -285,6 +302,71 @@ impl ProvenanceMap {
     pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
         self.requested.iter().map(|k| k.as_str())
     }
+
+    /// Add every entry of `other` to this map, in place. An entry present in both keeps `other`'s
+    /// value.
+    ///
+    /// Used to combine [`diff_transformed`]'s output with [`inject`]'s: injection runs after a
+    /// transform and writes directly at the paths it names, so it is the more specific and more
+    /// recent instruction for any path the two disagree about.
+    pub(crate) fn merge(&mut self, other: ProvenanceMap) {
+        self.responsible.extend(other.responsible);
+        self.requested.extend(other.requested);
+    }
+}
+
+/// Record [`Provenance::Transformed`] for every path in `new` that does not match what `old` had
+/// at the same path.
+///
+/// Stops descending once a path differs, the same shape [`inject`] leaves for an injected object:
+/// a validation error on any path beneath a changed one still attributes to `name`, through
+/// [`ProvenanceMap::lookup`]'s walk to the nearest recorded ancestor.
+///
+/// Only recurses through object keys present in both `old` and `new`. An array that differs at
+/// all is recorded as changed in full, at the array's own path: an element moving to a different
+/// index is indistinguishable from every following index shifting by one, so matching elements up
+/// pairwise would attribute unrelated array entries to the transform.
+pub(crate) fn diff_transformed(old: &Value, new: &Value, name: &str) -> ProvenanceMap {
+    let mut map = ProvenanceMap::default();
+    diff_transformed_into(old, new, &mut Vec::new(), name, &mut map);
+    map
+}
+
+fn diff_transformed_into(
+    old: &Value,
+    new: &Value,
+    path: &mut Vec<String>,
+    name: &str,
+    map: &mut ProvenanceMap,
+) {
+    match (old.as_object(), new.as_object()) {
+        (Some(old_fields), Some(new_fields)) => {
+            for (key, new_value) in new_fields {
+                path.push(key.clone());
+                match old_fields.get(key) {
+                    Some(old_value) => diff_transformed_into(old_value, new_value, path, name, map),
+                    None => mark_transformed(path, name, map),
+                }
+                path.pop();
+            }
+        }
+        _ if old != new => mark_transformed(path, name, map),
+        _ => {}
+    }
+}
+
+fn mark_transformed(path: &[String], name: &str, map: &mut ProvenanceMap) {
+    // A transformed path is somewhere a value deliberately came from outside the document, the
+    // same as an injected one -- not an incidental container created on the way to one -- so it
+    // belongs in both collections.
+    let pointer = pointer_of(path);
+    map.responsible.insert(
+        pointer.clone(),
+        Provenance::Transformed {
+            name: name.to_string(),
+        },
+    );
+    map.requested.insert(pointer);
 }
 
 /// Why [`inject`] left an injection unwritten.
@@ -638,5 +720,110 @@ mod tests {
         );
         assert!(map.is_empty());
         assert_eq!(refused.len(), 1);
+    }
+
+    #[test]
+    fn diff_transformed_marks_only_the_changed_leaf() {
+        let old = json!({ "a": { "b": 1, "c": 2 } });
+        let new = json!({ "a": { "b": 1, "c": 3 } });
+
+        let map = diff_transformed(&old, &new, "test-migration");
+
+        assert_eq!(
+            map.lookup("/a/c"),
+            Some(&Provenance::Transformed {
+                name: "test-migration".to_string()
+            })
+        );
+        // Unaffected sibling keeps no recorded provenance, so it still resolves from the document.
+        assert_eq!(map.lookup("/a/b"), None);
+    }
+
+    #[test]
+    fn diff_transformed_marks_a_renamed_key_at_its_new_path() {
+        let old = json!({ "legacy_password": "hunter2" });
+        let new = json!({ "password": "hunter2" });
+
+        let map = diff_transformed(&old, &new, "rename-password");
+
+        assert_eq!(
+            map.lookup("/password"),
+            Some(&Provenance::Transformed {
+                name: "rename-password".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn diff_transformed_marks_a_whole_changed_array_rather_than_matching_by_index() {
+        let old = json!({ "items": [1, 2, 3] });
+        let new = json!({ "items": [0, 1, 2, 3] });
+
+        let map = diff_transformed(&old, &new, "test-migration");
+
+        assert_eq!(
+            map.lookup("/items"),
+            Some(&Provenance::Transformed {
+                name: "test-migration".to_string()
+            })
+        );
+        // A descendant path resolves through the array's own recorded path, not by pretending the
+        // shifted indices still line up with the old array.
+        assert_eq!(
+            map.lookup("/items/2"),
+            Some(&Provenance::Transformed {
+                name: "test-migration".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn diff_transformed_finds_nothing_when_the_document_is_unchanged() {
+        let value = json!({ "a": { "b": 1 } });
+        assert!(diff_transformed(&value, &value, "no-op").is_empty());
+    }
+
+    /// Build a map the way `mark_transformed` does, for tests that assemble one by hand.
+    fn transformed_at(pointer: &str, name: &str) -> ProvenanceMap {
+        let mut map = ProvenanceMap::default();
+        map.responsible.insert(
+            pointer.to_string(),
+            Provenance::Transformed {
+                name: name.to_string(),
+            },
+        );
+        map.requested.insert(pointer.to_string());
+        map
+    }
+
+    #[test]
+    fn merge_prefers_the_argument_on_conflicting_paths() {
+        let mut base = transformed_at("/a", "migration");
+        base.merge(transformed_at("/untouched", "migration"));
+
+        let mut overlay = ProvenanceMap::default();
+        overlay.responsible.insert(
+            "/a".to_string(),
+            Provenance::EnvVar {
+                name: "MY_VAR".to_string(),
+            },
+        );
+        overlay.requested.insert("/a".to_string());
+
+        base.merge(overlay);
+
+        assert_eq!(
+            base.lookup("/a"),
+            Some(&Provenance::EnvVar {
+                name: "MY_VAR".to_string()
+            }),
+            "injection is more specific than a transform and should win"
+        );
+        assert_eq!(
+            base.lookup("/untouched"),
+            Some(&Provenance::Transformed {
+                name: "migration".to_string()
+            }),
+        );
     }
 }

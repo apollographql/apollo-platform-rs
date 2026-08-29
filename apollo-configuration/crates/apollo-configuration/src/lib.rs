@@ -173,6 +173,19 @@
 //! [`ParseYamlOptions::schema`] validates against a schema you supply, in place of the one
 //! generated for `T`. [`ParseYamlOptions::draft`] pins the draft it is validated under.
 //!
+//! # Reshaping the document before validation
+//!
+//! [`ParseYamlOptions::transform`] rewrites the parsed document before injection, expansion, and
+//! validation run — the seam a migration from an older configuration format needs, since its
+//! output has to be what gets validated, not the document that comes out the other end.
+//!
+//! # Reading the whole document
+//!
+//! [`parse_yaml_with_document`] returns the validated document as JSON alongside `T`, for a
+//! caller that needs to inspect configuration generically rather than field by field —
+//! [`Document::secret_paths`] names every path in it a [`apollo_redaction::Redacted`] field
+//! covers.
+//!
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
@@ -630,11 +643,15 @@ impl YamlLocationData {
     }
 }
 
+/// A [`ParseYamlOptions::transform`] hook, together with the name it is diagnosed under.
+type Transform = (String, Box<dyn Fn(serde_json::Value) -> serde_json::Value>);
+
 /// Options for parsing configuration from YAML.
 #[derive(Default)]
 pub struct ParseYamlOptions {
     variables: Option<Box<dyn expansion::VariableProvider>>,
     injected: Vec<provenance::Injection>,
+    transform: Option<Transform>,
     schema: Option<serde_json::Value>,
     draft: Option<Draft>,
 }
@@ -685,6 +702,29 @@ impl ParseYamlOptions {
         self
     }
 
+    /// Rewrite the parsed document before injection, expansion, and validation run, so
+    /// `transform`'s output — not the text the user wrote — is what gets validated.
+    ///
+    /// Use this for a migration that has to run *inside* the parsing pipeline rather than after
+    /// it: something that reshapes an older configuration format into the shape `T`'s schema
+    /// expects, before that schema ever sees the document. A consumer that only needs to inspect
+    /// the finished document, without changing what gets validated, wants
+    /// [`parse_with_document`](Self::parse_with_document) instead.
+    ///
+    /// `name` identifies the transform in a diagnostic on a value it wrote or moved, since that
+    /// value has no span in the document to point at instead.
+    ///
+    /// Only one transform can be set per parse; compose several migrations into a single closure
+    /// if a document needs more than one.
+    pub fn transform(
+        mut self,
+        name: impl Into<String>,
+        transform: impl Fn(serde_json::Value) -> serde_json::Value + 'static,
+    ) -> Self {
+        self.transform = Some((name.into(), Box::new(transform)));
+        self
+    }
+
     /// Validate against this schema instead of the one [`export_json_schema`] generates for `T`.
     ///
     /// Use this when `T`'s generated schema needs a change [`export_json_schema`] itself has no
@@ -727,6 +767,70 @@ impl ParseYamlOptions {
         text: &str,
     ) -> Result<(T, provenance::ProvenanceMap), errors::ConfigError> {
         parse_yaml_with_provenance(text, self)
+    }
+
+    /// Same as [`parse`](Self::parse), but also returns the document that was validated, as JSON.
+    ///
+    /// Use this when a caller needs to inspect the whole configuration generically — walking every
+    /// value with a JSONPath-style query, say — rather than reading it field by field through `T`.
+    ///
+    /// The document is the same JSON instance schema validation ran against: injected values,
+    /// transformed values, and `${...}` expansion are all applied, but a field's
+    /// `#[config(default = ...)]` is not — that default is filled in by `T`'s own `Deserialize`
+    /// impl, one step after this document is captured, so an omitted field is simply absent here
+    /// rather than holding the value `T` ends up with.
+    ///
+    /// ```rust
+    /// use apollo_configuration::ParseYamlOptions;
+    /// use apollo_configuration::configuration;
+    /// use serde_json::json;
+    ///
+    /// #[configuration]
+    /// struct Config {
+    ///     #[config(default = "https://default/".to_string())]
+    ///     endpoint: String,
+    /// }
+    ///
+    /// let (config, document): (Config, _) =
+    ///     ParseYamlOptions::default().parse_with_document("{}").unwrap();
+    ///
+    /// assert_eq!(config.endpoint, "https://default/");
+    /// // `endpoint` was never written, so the document doesn't have it either.
+    /// assert_eq!(document.value(), &json!({}));
+    /// ```
+    pub fn parse_with_document<T: Configuration>(
+        &self,
+        text: &str,
+    ) -> Result<(T, Document), errors::ConfigError> {
+        parse_yaml_with_document(text, self)
+    }
+}
+
+/// The document [`ParseYamlOptions::parse_with_document`] validated, as JSON.
+///
+/// Every path a [`apollo_redaction::Redacted`] field covers is named by [`Document::secret_paths`]
+/// — [`Document::value`] itself holds the real, unredacted values throughout, since redaction only
+/// ever applies to a diagnostic's own snippet, never to a successfully parsed document.
+#[derive(Debug, Clone)]
+pub struct Document {
+    value: serde_json::Value,
+    secret_pointers: Vec<String>,
+}
+
+impl Document {
+    /// The validated configuration, as JSON.
+    pub fn value(&self) -> &serde_json::Value {
+        &self.value
+    }
+
+    /// Every path in [`Document::value`] a [`apollo_redaction::Redacted`] field covers, as a JSON
+    /// pointer.
+    ///
+    /// Check a path a generic walk over [`Document::value`] is about to log, export, or display
+    /// against this list first — nothing about the document itself marks a value as sensitive
+    /// once it has been read out as plain JSON.
+    pub fn secret_paths(&self) -> impl Iterator<Item = &str> {
+        self.secret_pointers.iter().map(String::as_str)
     }
 }
 
@@ -846,10 +950,10 @@ fn split_additional_properties(
 }
 
 /// Resolve where the value a validation error points at came from: the document, at the span
-/// [`resolve_schema_error_span`] would otherwise report, or an injected source recorded before
-/// parsing.
+/// [`resolve_schema_error_span`] would otherwise report, or an injected or transformed source
+/// recorded before parsing.
 fn resolve_provenance(
-    injected: &provenance::ProvenanceMap,
+    provenance_map: &provenance::ProvenanceMap,
     err: &jsonschema::ValidationError<'_>,
     label: miette::SourceSpan,
 ) -> provenance::Provenance {
@@ -865,13 +969,13 @@ fn resolve_provenance(
                 err.instance_path(),
                 provenance::escape_pointer_segment(name)
             );
-            if let Some(source) = injected.lookup(&key_path) {
+            if let Some(source) = provenance_map.lookup(&key_path) {
                 return source.clone();
             }
         }
     }
 
-    injected.resolve(&err.instance_path().to_string(), || label)
+    provenance_map.resolve(&err.instance_path().to_string(), || label)
 }
 
 fn invalid_schema(err: impl ToString) -> ConfigError {
@@ -1008,15 +1112,63 @@ pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
-    parse_yaml_with_provenance(text, options).map(|(instance, _)| instance)
+    parse_yaml_inner(text, options).map(|parsed| parsed.value)
 }
 
-/// Same as [`parse_yaml`], but also returns every path a configuration value was injected at
-/// rather than read from the document.
+/// Same as [`parse_yaml`], but also returns every path a configuration value was injected or
+/// transformed at rather than read from the document.
+///
+/// Test-only, like [`ParseYamlOptions::parse_with_provenance`] which calls it: the provenance map
+/// is consumed inside `parse_yaml_inner` to build diagnostics, and nothing in the crate needs it
+/// handed back.
+#[cfg(test)]
 pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
 ) -> Result<(T, provenance::ProvenanceMap), errors::ConfigError> {
+    parse_yaml_inner(text, options).map(|parsed| (parsed.value, parsed.provenance))
+}
+
+/// Same as [`parse_yaml`], but also returns the document that was validated, as JSON — see
+/// [`ParseYamlOptions::parse_with_document`] for what it does and does not reflect.
+pub fn parse_yaml_with_document<T: Configuration>(
+    text: &str,
+    options: &ParseYamlOptions,
+) -> Result<(T, Document), errors::ConfigError> {
+    parse_yaml_inner(text, options).map(|parsed| {
+        let secret_pointers = secrets::secret_pointers(&parsed.schema, &parsed.document);
+        (
+            parsed.value,
+            Document {
+                value: parsed.document,
+                secret_pointers,
+            },
+        )
+    })
+}
+
+/// Everything one parse produces, so [`parse_yaml`], [`parse_yaml_with_provenance`], and
+/// [`parse_yaml_with_document`] can each keep only the piece their caller asked for, without
+/// running the parse itself more than once.
+struct Parsed<T> {
+    value: T,
+    /// The JSON instance schema validation and deserialization both ran against. See
+    /// [`ParseYamlOptions::parse_with_document`] for what it does and does not reflect.
+    document: serde_json::Value,
+    /// The schema `document` was validated against — `T`'s generated schema, or the one
+    /// [`ParseYamlOptions::schema`] supplied. Kept alongside `document` so
+    /// [`parse_yaml_with_document`] can find its secret paths without regenerating the schema.
+    schema: serde_json::Value,
+    /// Only read by the test-only [`parse_yaml_with_provenance`]; the diagnostics that need this
+    /// map consume it inside `parse_yaml_inner` before this value is built.
+    #[cfg_attr(not(test), allow(dead_code))]
+    provenance: provenance::ProvenanceMap,
+}
+
+fn parse_yaml_inner<T: Configuration>(
+    text: &str,
+    options: &ParseYamlOptions,
+) -> Result<Parsed<T>, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
     // The schema depends only on `T`, or on what the caller supplied, never on anything parsed
     // from `text`, so it can be settled up front: every branch below needs it to find secret
@@ -1055,8 +1207,32 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         })?
     };
 
-    // Injected values (from an environment variable or a CLI flag) are written before expansion.
-    // An injected value containing `${env.X}` is therefore still expanded.
+    // `ParseYamlOptions::transform` reshapes the document before anything else touches it, so its
+    // output — not the text the user wrote — is what injection, expansion, and validation all see.
+    // Diffing against the pre-transform instance is how a path the transform touched gets
+    // `Provenance::Transformed` instead of a span into a document that may no longer have anything
+    // at that path.
+    let transform_provenance = match &options.transform {
+        Some((name, transform)) => {
+            let before = raw_instance.clone();
+            raw_instance = transform(raw_instance);
+            provenance::diff_transformed(&before, &raw_instance, name)
+        }
+        None => provenance::ProvenanceMap::default(),
+    };
+    // A transform can move a secret to a path the document as written has nothing at, which the
+    // walk above — driven by the document — never visits. Recomputing against the transformed
+    // document finds those, by matching the value the transform carried over.
+    let redaction = match &options.transform {
+        Some(_) => Redaction::compute_with_document(&location_data, schema, &raw_instance),
+        None => redaction,
+    };
+
+    // Injected values (from an environment variable or a CLI flag) are written after the
+    // transform, directly at the paths the caller named — so an injection targets the document's
+    // current shape, not whatever shape a legacy document might have had before migrating.
+    // Injected values are written before expansion, so an injected value containing `${env.X}` is
+    // still expanded.
     let (injected, refused) = provenance::inject(&mut raw_instance, &options.injected);
     if !refused.is_empty() {
         return Err(ConfigError::InjectionRefused {
@@ -1068,13 +1244,19 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                 .collect(),
         });
     }
+    // An injection is the more specific, more recent instruction for any path it shares with the
+    // transform, so it must be layered on top rather than the other way around.
+    let mut provenance_map = transform_provenance;
+    provenance_map.merge(injected);
 
     if let Some(variables) = options.variables.as_deref()
         && let Err(mut err) = expansion::expand(
             &mut raw_instance,
             variables,
             Some(&location_data),
-            &injected,
+            // The merged map, so a failure inside a value a *transform* produced is attributed
+            // to the transform for the same reason an injected one is attributed to its variable.
+            &provenance_map,
         )
     {
         err.source_code = redaction.source_code();
@@ -1115,7 +1297,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     && let Some(split) = split_additional_properties(
                         &err,
                         unexpected,
-                        &injected,
+                        &provenance_map,
                         &location_data,
                         &redaction,
                     )
@@ -1124,7 +1306,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                 }
                 let resolved = resolve_schema_error_span(&location_data, &err);
                 let label = resolved.unwrap_or_else(empty_span);
-                let provenance = resolve_provenance(&injected, &err, label);
+                let provenance = resolve_provenance(&provenance_map, &err, label);
                 if matches!(provenance, provenance::Provenance::Yaml { .. }) {
                     // Only these kinds' `jsonschema` message serializes the whole instance at the
                     // label's own, possibly-ancestor path -- an `Option<T>` field's `anyOf` wrapper
@@ -1177,10 +1359,11 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     })
                         as Box<dyn Diagnostic + Send + Sync + 'static>]
                 } else {
-                    // An injected value never went through the document, so nothing has vetted its
-                    // content the way writing it into a YAML file would. `.masked()` drops the raw
-                    // value out of the message unconditionally here, for every injected value and not
-                    // only ones a schema marks secret.
+                    // A value written by injection or a transform never went through the document,
+                    // so nothing has vetted its content the way writing it into a YAML file would.
+                    // `.masked()` drops the raw value out of the message unconditionally, whether
+                    // or not the schema separately marks the path secret — such a value is exactly
+                    // as unvetted either way.
                     vec![Box::new(errors::InjectedValueError {
                         message: err.masked().to_string(),
                         provenance: provenance.to_string(),
@@ -1201,12 +1384,12 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         Err(err) => {
             // A type like `types::Url` or `types::Duration` fails here, at deserialization,
             // rather than at JSON-schema validation above — the schema only asserts `type:
-            // string` for these. An injected value at this path still needs its real source
-            // named, the same as a JSON-schema failure does.
+            // string` for these. A value written by injection or a transform at this path still
+            // needs its real source named, the same as a JSON-schema failure does.
             let pointer = provenance::pointer_of_error_path(err.path());
             let source = pointer
                 .as_deref()
-                .and_then(|pointer| injected.lookup(pointer))
+                .and_then(|pointer| provenance_map.lookup(pointer))
                 .cloned();
             return Err(match source {
                 Some(source) => {
@@ -1254,7 +1437,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
     let mut errors = vec![];
     instance.validate(ErrorCollector::new(
         &location_data,
-        &injected,
+        &provenance_map,
         &raw_instance,
         schema,
         &redaction,
@@ -1272,7 +1455,12 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         }));
     }
 
-    Ok((instance, injected))
+    Ok(Parsed {
+        value: instance,
+        document: raw_instance,
+        schema: schema.clone(),
+        provenance: provenance_map,
+    })
 }
 
 #[cfg(test)]
