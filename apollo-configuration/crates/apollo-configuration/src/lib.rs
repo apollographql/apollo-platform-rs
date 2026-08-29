@@ -166,6 +166,11 @@
 //! Use [`ParseYamlOptions::inject`] to supply configuration values from environment variables
 //! or command-line flags. See [`provenance`] for an example.
 //!
+//! # Overriding the generated schema
+//!
+//! [`ParseYamlOptions::schema`] validates against a schema you supply, in place of the one
+//! generated for `T`. [`ParseYamlOptions::draft`] pins the draft it is validated under.
+//!
 //! # Types for use as configuration values
 //!
 //! Primitive Rust types and several ecosystem types are supported as configuration values.
@@ -392,6 +397,35 @@ pub use validate::ErrorCollector;
 pub use validate::Validate;
 pub use validate::validate;
 
+/// A version of the JSON Schema specification. Pass one to [`ParseYamlOptions::draft`] to fix the
+/// draft a schema is validated under.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Draft {
+    /// JSON Schema Draft 4.
+    Draft4,
+    /// JSON Schema Draft 6.
+    Draft6,
+    /// JSON Schema Draft 7.
+    Draft7,
+    /// JSON Schema Draft 2019-09.
+    Draft201909,
+    /// JSON Schema Draft 2020-12.
+    Draft202012,
+}
+
+impl Draft {
+    fn to_jsonschema(self) -> jsonschema::Draft {
+        match self {
+            Draft::Draft4 => jsonschema::Draft::Draft4,
+            Draft::Draft6 => jsonschema::Draft::Draft6,
+            Draft::Draft7 => jsonschema::Draft::Draft7,
+            Draft::Draft201909 => jsonschema::Draft::Draft201909,
+            Draft::Draft202012 => jsonschema::Draft::Draft202012,
+        }
+    }
+}
+
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.
 pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> + Validate {}
@@ -593,6 +627,8 @@ impl YamlLocationData {
 pub struct ParseYamlOptions {
     variables: Option<Box<dyn expansion::VariableProvider>>,
     injected: Vec<provenance::Injection>,
+    schema: Option<serde_json::Value>,
+    draft: Option<Draft>,
 }
 
 impl ParseYamlOptions {
@@ -632,6 +668,32 @@ impl ParseYamlOptions {
     /// duplicate or overlapping paths.
     pub fn inject(mut self, injected: impl IntoIterator<Item = provenance::Injection>) -> Self {
         self.injected.extend(injected);
+        self
+    }
+
+    /// Validate against this schema instead of the one [`export_json_schema`] generates for `T`.
+    ///
+    /// Use this when `T`'s generated schema needs a change [`export_json_schema`] itself has no
+    /// option for — for example, patching `additionalProperties: false` onto a type that
+    /// flattens another struct with `#[serde(flatten)]`, which rules out `deny_unknown_fields`.
+    /// Call `export_json_schema::<T>()`, edit the result, and pass it here.
+    ///
+    /// # Errors
+    /// [`parse`](Self::parse) returns [`errors::ConfigError::InvalidSchema`] when the schema is
+    /// not valid against the JSON Schema meta-schema.
+    pub fn schema(mut self, schema: serde_json::Value) -> Self {
+        self.schema = Some(schema);
+        self
+    }
+
+    /// Validate against this JSON Schema draft.
+    ///
+    /// ## Default
+    /// By default the draft comes from the schema's own `$schema` keyword. A schema without that
+    /// keyword is validated as draft 2020-12. Set this when the schema needs a specific draft
+    /// whatever its `$schema` keyword says.
+    pub fn draft(mut self, draft: Draft) -> Self {
+        self.draft = Some(draft);
         self
     }
 
@@ -744,6 +806,12 @@ fn resolve_provenance<'p>(
     injected.lookup(err.instance_path().as_str())
 }
 
+fn invalid_schema(err: impl ToString) -> ConfigError {
+    ConfigError::InvalidSchema(errors::InvalidSchemaError {
+        message: err.to_string(),
+    })
+}
+
 /// Whether the message can serialize descendants of the error's instance path.
 fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
     matches!(
@@ -821,14 +889,25 @@ pub fn parse_yaml<T: Configuration>(
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
-    // `export_json_schema::<T>()` only depends on `T`, not on anything parsed from `text`, so it
-    // can run up front: every branch below needs it to find secret paths.
-    let schema = export_json_schema::<T>();
+    // The schema depends only on `T`, or on what the caller supplied, never on anything parsed
+    // from `text`, so it can be settled up front: every branch below needs it to find secret
+    // paths.
+    let generated;
+    let schema = match &options.schema {
+        Some(schema) => {
+            jsonschema::meta::validate(schema).map_err(invalid_schema)?;
+            schema
+        }
+        None => {
+            generated = export_json_schema::<T>();
+            &generated
+        }
+    };
 
     // Which spans hold secrets depends only on the schema and the parsed document, and both are
     // fixed by this point, so one `Redaction` serves every error path below -- including the ones
     // that report before a JSON instance exists.
-    let redaction = Redaction::compute(&location_data, &schema);
+    let redaction = Redaction::compute(&location_data, schema);
 
     let instance = serde_yaml::from_str(text)?;
     let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
@@ -883,7 +962,13 @@ pub fn parse_yaml<T: Configuration>(
         return Err(err.into());
     }
 
-    let validator = jsonschema::validator_for(&schema).expect("schema is known to be valid");
+    let validator = match options.draft {
+        Some(draft) => jsonschema::options()
+            .with_draft(draft.to_jsonschema())
+            .build(schema),
+        None => jsonschema::validator_for(schema),
+    }
+    .map_err(invalid_schema)?;
     let schema_errors = validator.iter_errors(&raw_instance).collect::<Vec<_>>();
     if !schema_errors.is_empty() {
         // Values are not yet wrapped in Redacted<T>; mask schema errors and YAML snippets here.
@@ -894,7 +979,7 @@ pub fn parse_yaml<T: Configuration>(
                     &err,
                     unexpected,
                     &injected,
-                    &schema,
+                    schema,
                     &location_data,
                     &redaction,
                 )
@@ -920,14 +1005,14 @@ pub fn parse_yaml<T: Configuration>(
                     } else {
                         withheld_injected_schema_message(
                             &err,
-                            &schema,
+                            schema,
                             instance_value(&raw_instance, err.instance_path()),
                         )
                     };
                     let diagnostic = document_validation_error(
                         &err,
                         err.instance_path(),
-                        &schema,
+                        schema,
                         &redaction,
                         resolve_schema_error_span(&location_data, &err),
                         message,
@@ -944,7 +1029,7 @@ pub fn parse_yaml<T: Configuration>(
                 Some(source) => errors.push(Box::new(errors::InjectedValueError {
                     message: withheld_injected_schema_message(
                         &err,
-                        &schema,
+                        schema,
                         instance_value(&raw_instance, err.instance_path()),
                     ),
                     provenance: source.to_string(),
@@ -972,7 +1057,7 @@ pub fn parse_yaml<T: Configuration>(
                     let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
                     let inner = err.inner().to_string();
                     let quotes_value = location.as_ref().is_some_and(|location| {
-                        secrets::injected_message_quotes_value(&schema, location, &inner, raw_value)
+                        secrets::injected_message_quotes_value(schema, location, &inner, raw_value)
                     });
                     ConfigError::InjectedValue(errors::InjectedValueError {
                         message: if quotes_value {
@@ -1001,7 +1086,7 @@ pub fn parse_yaml<T: Configuration>(
         location_data: &location_data,
         injected: &injected,
         json_instance: &raw_instance,
-        schema: &schema,
+        schema,
         redaction: &redaction,
     };
     instance.validate(ErrorCollector::new(&context, &mut errors));
@@ -1018,8 +1103,25 @@ pub fn parse_yaml<T: Configuration>(
 
 #[cfg(test)]
 mod tests {
+    use crate::Draft;
     use crate::YamlLocationData;
     use jsonschema::paths::Location;
+
+    /// Every variant maps to its `jsonschema` counterpart. A wrong arm here would silently
+    /// validate a document against a different specification than the caller pinned, which no
+    /// test asserting a successful parse would notice.
+    #[test]
+    fn every_draft_maps_to_its_jsonschema_counterpart() {
+        for (ours, theirs) in [
+            (Draft::Draft4, jsonschema::Draft::Draft4),
+            (Draft::Draft6, jsonschema::Draft::Draft6),
+            (Draft::Draft7, jsonschema::Draft::Draft7),
+            (Draft::Draft201909, jsonschema::Draft::Draft201909),
+            (Draft::Draft202012, jsonschema::Draft::Draft202012),
+        ] {
+            assert_eq!(ours.to_jsonschema(), theirs, "wrong mapping for {ours:?}");
+        }
+    }
 
     #[test]
     fn json_schema_instance_path() {
