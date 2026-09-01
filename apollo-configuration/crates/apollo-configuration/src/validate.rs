@@ -129,6 +129,10 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
     /// Apollo products is to use [`apollo_errors`], for its error code support.
+    ///
+    /// The diagnostic's message is reported as the caller wrote it. Unlike
+    /// [`Self::report_simple`], nothing here inspects it for a secret value, so a message built
+    /// from `unredact()` is printed in full -- see the note on secrets in [`Validate`].
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
         self.errors.push(Box::new(diag));
     }
@@ -226,6 +230,27 @@ fn json_scalar_as_text(value: &Value) -> Option<String> {
 /// a different field. This is similar to how fixing a function signature error in your Rust code
 /// can make your code reach the "next stage" of compilation, so after fixing the one error you
 /// might get dozens of new borrow-checker errors.
+///
+/// # Secrets
+///
+/// A field declared as [`apollo_redaction::Redacted`] is kept out of every diagnostic this crate
+/// produces on its own, and out of the document snippet printed around them. A message *you*
+/// compose is yours: if you format the output of `unredact()` into it, it is reported exactly as
+/// written.
+///
+/// [`ErrorCollector::report_simple`] applies one narrow backstop -- it blanks a message that
+/// quotes the field's own value verbatim -- but that is a safety net for the obvious mistake, not
+/// a guarantee. It cannot recognise a secret you have altered on the way into the message, by
+/// truncating it, changing its case, or interpolating it into a larger string.
+/// [`ErrorCollector::report`] applies no check at all, because the message belongs to a
+/// [`miette::Diagnostic`] the caller built.
+///
+/// Describe what is wrong instead of quoting what was given:
+///
+/// ```text
+/// good: password must be at least 16 characters
+/// bad:  password "hunter2" is too short
+/// ```
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&self, _errors: ErrorCollector<'a>) {}
