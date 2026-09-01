@@ -93,7 +93,7 @@
 //! [`FixedRedactor<N>`]: crate::strategy::FixedRedactor
 //!
 //! # Feature flags
-//! - `schemars` enables a [`schemars::JsonSchema`] implementation for `Redacted<T>` when `T`
+//! - `schemars` enables a `schemars::JsonSchema` implementation for `Redacted<T>` when `T`
 //!   implements `schemars::JsonSchema`. The generated schema matches `T`'s, with an added
 //!   `x-apollo-secret: true` annotation so a schema-level consumer (validation, diagnostics) can
 //!   tell a secret path apart from an ordinary one before any value has been deserialized into a
@@ -243,7 +243,7 @@ impl<T, R: RedactionStrategy<T>> Debug for Redacted<T, R> {
     }
 }
 
-/// The key of the schema annotation [`Redacted<T>`]'s [`schemars::JsonSchema`] impl adds to `T`'s
+/// The key of the schema annotation [`Redacted<T>`]'s `schemars::JsonSchema` impl adds to `T`'s
 /// generated schema, marking a path as one whose value must never reach a diagnostic message.
 pub const SECRET_SCHEMA_KEY: &str = "x-apollo-secret";
 

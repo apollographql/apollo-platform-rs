@@ -47,6 +47,6 @@ and now reports:
 
 A secret written as `${env.VAR}` is left readable, because the document never held the resolved value — the variable's name is what is printed, and that is what you need to see.
 
-Nothing is required to opt in: any field typed `Redacted<T>` is covered.
+Any field typed `Redacted<T>` is covered.
 
 One limitation is documented rather than fixed: a secret supplied through a YAML anchor is still printed at the anchor. See the crate docs.

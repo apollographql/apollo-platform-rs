@@ -702,8 +702,6 @@ pub fn parse_yaml<T: Configuration>(
         return Err(err.into());
     }
 
-    // Collected before checking whether there were any, so the redaction is only ever built on
-    // the error path.
     let validator = jsonschema::validator_for(&schema).expect("schema is known to be valid");
     let schema_errors = validator.iter_errors(&instance).collect::<Vec<_>>();
     if !schema_errors.is_empty() {

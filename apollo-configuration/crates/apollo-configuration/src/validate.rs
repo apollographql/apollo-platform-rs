@@ -101,10 +101,8 @@ impl<'e> ErrorCollector<'e> {
         Some(value)
     }
 
-    /// Return the current location, already mapped onto the redacted copy of the document that
-    /// the final error's `source_code` will carry. Every diagnostic built from this span —
-    /// whether via [`Self::report_simple`] or a caller's own [`Self::report`] — is therefore
-    /// correct by construction: there's no separate pass downstream that has to know to remap it.
+    /// The current location's span, resolved against the document that the resulting diagnostic
+    /// carries. Use it to build a diagnostic of your own and hand it to [`Self::report`].
     pub fn span(&self) -> miette::SourceSpan {
         self.redaction.map_span(self.raw_span())
     }
