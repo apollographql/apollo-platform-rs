@@ -625,6 +625,52 @@ redis:
     );
 }
 
+#[configuration]
+struct Node {
+    #[config(required)]
+    secret: Redacted<String>,
+    child: Option<Box<Node>>,
+    pool_size: u32,
+}
+
+#[configuration]
+struct NodeWrapper {
+    #[config(required)]
+    node: Node,
+}
+
+#[test]
+fn a_secret_nested_two_levels_deep_through_a_recursive_type_does_not_leak() {
+    // `Node`'s own field `child` schematizes as a `$ref` back to `Node`, wrapped in the `anyOf`
+    // that `Option<T>` produces. Walking into `/node/child` re-enters that same `$ref`, so a
+    // cycle guard keyed on the reference alone must not mistake this legitimate second level for
+    // the infinite `oneOf`/`anyOf` loop it exists to stop.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<NodeWrapper>(
+            r#"
+node:
+  secret: outer-secret
+  child:
+    secret: INNER-SECRET-LEAK
+    pool_size: "nope"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("INNER-SECRET-LEAK"),
+        "a secret nested through a second level of a recursive type must not leak; report \
+         was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
+
 #[test]
 fn custom_validation_message_with_an_env_sourced_secret_is_replaced() {
     // `Redacted<T>`'s own scrubbing withholds the secret from a deserialization error, but a

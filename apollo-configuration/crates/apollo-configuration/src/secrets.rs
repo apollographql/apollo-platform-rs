@@ -86,7 +86,7 @@ impl Redaction {
             to_blank: Vec::new(),
             all_locations: Vec::new(),
         };
-        let mut seen_refs = HashSet::new();
+        let mut seen_refs: HashSet<(Location, String)> = HashSet::new();
         walk(
             location_data,
             schema,
@@ -347,21 +347,28 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
 ///
 /// Recursion stops at the first secret schema on a path: `Redacted<T>` covers everything under
 /// it, so nothing nested inside needs its own check. `seen_refs` guards against a schema that
-/// refers back to itself, which would otherwise recurse forever.
+/// refers back to itself at the *same* location — the `oneOf`/`anyOf` loop below can revisit a
+/// `$ref` without `instance` or `location` changing, which is what would otherwise recurse
+/// forever. Descent through `properties`/`items` always advances `location` and follows a
+/// strictly smaller piece of `instance`, so it terminates on its own: a recursive type (a struct
+/// holding an `Option<Box<Self>>`) re-enters the same `$ref` at a new, deeper `location`, which
+/// this guard — keyed on the pair, not the reference alone — must tell apart from a true cycle.
 fn walk(
     location_data: &YamlLocationData,
     root_schema: &Value,
     schema: &Value,
     instance: &Value,
     location: &Location,
-    seen_refs: &mut HashSet<String>,
+    seen_refs: &mut HashSet<(Location, String)>,
     spans: &mut SecretSpans,
 ) {
     let reference = schema.get("$ref").and_then(Value::as_str);
-    if let Some(reference) = reference
-        && !seen_refs.insert(reference.to_string())
+    let ref_key = reference.map(|reference| (location.clone(), reference.to_string()));
+    if let Some(key) = &ref_key
+        && !seen_refs.insert(key.clone())
     {
-        // Already on this recursion path: a self-referential schema, not a secret leaf.
+        // Already on this recursion path at this same location: an alternation cycling back to
+        // itself without consuming any of `instance`, not a secret leaf.
         return;
     }
     let schema = resolve_ref(root_schema, schema);
@@ -457,8 +464,8 @@ fn walk(
         }
     }
 
-    if let Some(reference) = reference {
-        seen_refs.remove(reference);
+    if let Some(key) = &ref_key {
+        seen_refs.remove(key);
     }
 }
 
@@ -472,16 +479,23 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
         root_schema: &Value,
         schema: &Value,
         segments: std::vec::IntoIter<LocationSegment<'_>>,
-        seen_refs: &mut HashSet<String>,
+        seen_refs: &mut HashSet<(usize, String)>,
     ) -> bool {
+        // Keyed on the remaining segment count rather than the reference alone: consuming a
+        // `Property`/`Index` segment is this function's equivalent of `walk` advancing to a new
+        // `location`, so a recursive type re-entering the same `$ref` one segment further down
+        // `path` (`/child/child/secret`) must not be mistaken for the `oneOf`/`anyOf` loop
+        // cycling back to itself with no segment consumed at all.
         let reference = schema.get("$ref").and_then(Value::as_str);
-        if let Some(reference) = reference
-            && !seen_refs.insert(reference.to_string())
+        let ref_key = reference.map(|reference| (segments.as_slice().len(), reference.to_string()));
+        if let Some(key) = &ref_key
+            && !seen_refs.insert(key.clone())
         {
-            // Already on this recursion path: a self-referential schema, not a secret leaf.
-            // Without this guard a `$ref` cycling back through its own `oneOf`/`anyOf` (a
-            // schema `schemars` emits for a recursive type) recurses forever, since the loop
-            // below tries every alternative without consuming a path segment.
+            // Already on this recursion path at this same position in `path`: an alternation
+            // cycling back to itself without consuming a segment, not a secret leaf. Without
+            // this guard a `$ref` cycling back through its own `oneOf`/`anyOf` (a schema
+            // `schemars` emits for a recursive type) recurses forever, since the loop below
+            // tries every alternative without consuming a path segment.
             return false;
         }
         let schema = resolve_ref(root_schema, schema);
@@ -519,8 +533,8 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
                 }
             };
 
-        if let Some(reference) = reference {
-            seen_refs.remove(reference);
+        if let Some(key) = &ref_key {
+            seen_refs.remove(key);
         }
         found
     }
