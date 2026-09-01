@@ -738,6 +738,12 @@ pub fn parse_yaml<T: Configuration>(
                         | ValidationErrorKind::MaxProperties { .. }
                         | ValidationErrorKind::Not { .. }
                         | ValidationErrorKind::FalseSchema
+                        // Not reachable while every schema is 2020-12, where `additionalItems`
+                        // is not a keyword. Listed because it is the same shape as the others --
+                        // its message prints the offending array elements at a label that is the
+                        // array enclosing them -- and it becomes reachable as soon as a caller can
+                        // supply a draft-07 schema, where a tuple is `items` plus `additionalItems`.
+                        | ValidationErrorKind::AdditionalItems { .. }
                 );
                 // `resolved.is_none()` means the label never resolved to a real span at all, so
                 // `redaction.is_secret(label)` — which only checks spans `walk` actually
