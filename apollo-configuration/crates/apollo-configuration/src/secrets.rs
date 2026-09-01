@@ -107,6 +107,7 @@ impl Redaction {
             schema,
             schema,
             &location_data.marked_yaml,
+            0,
             &mut seen_refs,
             &mut collected,
         );
@@ -397,24 +398,27 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
 ///
 /// The document is a finite tree, so descending into a mapping's value or a sequence's element
 /// always terminates. What can loop is the schema: an alternation cycling back through a `$ref` to
-/// itself recurses on the *same* node. `seen_refs` guards exactly that, keyed on the node's
-/// identity alongside the reference, so a recursive type re-entering the same `$ref` one level
-/// further down the document -- a different node -- is not mistaken for a cycle.
+/// itself recurses on the *same* node, at the same `depth`. `seen_refs` guards exactly that, keyed
+/// on `depth` alongside the reference -- matching [`is_secret_schema_path`], which keys on how much
+/// of the path is left for the same reason. Entries are inserted on the way in and removed on the
+/// way out, so the set only ever holds the current path's ancestors and `depth` identifies a
+/// position along it unambiguously. A recursive type re-entering the same `$ref` one level further
+/// down the document arrives at a greater `depth`, and is not mistaken for a cycle.
 fn walk(
     source: &str,
     root_schema: &Value,
     schema: &Value,
     node: &MarkedYamlOwned,
+    depth: usize,
     seen_refs: &mut HashSet<(usize, String)>,
     spans: &mut SecretSpans,
 ) {
     let reference = schema.get("$ref").and_then(Value::as_str);
-    let ref_key =
-        reference.map(|reference| (std::ptr::from_ref(node) as usize, reference.to_string()));
+    let ref_key = reference.map(|reference| (depth, reference.to_string()));
     if let Some(key) = &ref_key
         && !seen_refs.insert(key.clone())
     {
-        // Already on this recursion path at this same node: an alternation cycling back to itself
+        // Already on this recursion path at this same depth: an alternation cycling back to itself
         // without descending into the document, not a secret leaf.
         return;
     }
@@ -434,7 +438,15 @@ fn walk(
                     let Some(subschema) = subschema_for_key(schema, key) else {
                         continue;
                     };
-                    walk(source, root_schema, subschema, value, seen_refs, spans);
+                    walk(
+                        source,
+                        root_schema,
+                        subschema,
+                        value,
+                        depth + 1,
+                        seen_refs,
+                        spans,
+                    );
                 }
             } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(source, node, spans);
@@ -445,7 +457,15 @@ fn walk(
                     .get("items")
                     .expect("`describes_sequence` checked for an object `items`");
                 for value in sequence {
-                    walk(source, root_schema, item_schema, value, seen_refs, spans);
+                    walk(
+                        source,
+                        root_schema,
+                        item_schema,
+                        value,
+                        depth + 1,
+                        seen_refs,
+                        spans,
+                    );
                 }
             } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(source, node, spans);
@@ -458,7 +478,15 @@ fn walk(
         for keyword in ["oneOf", "anyOf"] {
             if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
                 for alternative in alternatives {
-                    walk(source, root_schema, alternative, node, seen_refs, spans);
+                    walk(
+                        source,
+                        root_schema,
+                        alternative,
+                        node,
+                        depth,
+                        seen_refs,
+                        spans,
+                    );
                 }
             }
         }
