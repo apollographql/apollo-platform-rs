@@ -704,12 +704,31 @@ pub fn parse_yaml<T: Configuration>(
             .map(|err| {
                 let resolved = resolve_schema_error_span(&location_data, &err);
                 let label = resolved.unwrap_or_else(empty_span);
+                // Only these kinds' `jsonschema` message serializes the whole instance subtree
+                // at the label's own, possibly-ancestor path (an `Option<T>` field's `anyOf`
+                // wrapper embedding a secret nested inside it, say); everything else's message
+                // either names a field (`required`, `additionalProperties`) or quotes a scalar
+                // that's already at the label's own span, so only a label that sits inside a
+                // secret — never one a secret merely sits inside — needs scrubbing there.
+                let embeds_instance_subtree = matches!(
+                    err.kind(),
+                    ValidationErrorKind::AnyOf { .. }
+                        | ValidationErrorKind::OneOfNotValid { .. }
+                        | ValidationErrorKind::OneOfMultipleValid { .. }
+                        | ValidationErrorKind::Type { .. }
+                        | ValidationErrorKind::Enum { .. }
+                        | ValidationErrorKind::Constant { .. }
+                );
                 // `resolved.is_none()` means the label never resolved to a real span at all, so
                 // `redaction.is_secret(label)` — which only checks spans `walk` actually
                 // recorded — has nothing to compare against and would wrongly say "not secret".
                 // Fall back to walking the schema along the error's own path directly.
-                let is_secret = redaction.is_secret(label)
-                    || (resolved.is_none() && is_secret_schema_path(&schema, err.instance_path()));
+                let is_secret = if embeds_instance_subtree {
+                    redaction.is_secret_or_encloses_one(label)
+                } else {
+                    redaction.is_secret(label)
+                } || (resolved.is_none()
+                    && is_secret_schema_path(&schema, err.instance_path()));
                 let message = if is_secret {
                     format!("value failed schema validation ({})", err.kind().keyword())
                 } else {

@@ -142,21 +142,33 @@ impl Redaction {
         span.map(|span| self.map_span(span))
     }
 
-    /// Whether `span`, resolved against the original document, overlaps a value the schema
-    /// marked secret. A diagnostic whose own label overlaps a secret must have its message
-    /// scrubbed too: the snippet alone no longer shows the value, but the message text still
-    /// can. This checks every secret location, including a bare `${env.NAME}` reference the
-    /// snippet leaves visible — validation error messages can embed that variable's expanded
-    /// value even when its span was exempted from the blanked-out snippet.
-    ///
-    /// "Overlaps" runs both directions: `span` can sit inside a secret (an error on a nested
-    /// field of a `Redacted<Struct>`), and a secret can sit inside `span` (a `jsonschema`
-    /// message for an `anyOf`/`oneOf` failure serializes the whole instance subtree at its own,
-    /// ancestor path, embedding any secret nested under it). Endpoints are treated as touching
+    /// Whether `span`, resolved against the original document, falls inside a value the schema
+    /// marked secret. A diagnostic whose own label is secret must have its message scrubbed too:
+    /// the snippet alone no longer shows the value, but the message text still can — a custom
+    /// `Validate` impl formatting the field's own decoded value into its message, say. This
+    /// checks every secret location, including a bare `${env.NAME}` reference the snippet leaves
+    /// visible — validation error messages can embed that variable's expanded value even when
+    /// its span was exempted from the blanked-out snippet. Endpoints are treated as touching
     /// rather than strictly separate, which also makes a zero-length `span` — the point where a
     /// `null` field's own span collapses to nothing — match a secret it sits exactly at the edge
     /// of.
     pub(crate) fn is_secret(&self, span: SourceSpan) -> bool {
+        let start = span.offset();
+        let end = start + span.len();
+        self.secret_locations
+            .iter()
+            .any(|s| s.start <= start && end <= s.end)
+    }
+
+    /// [`Redaction::is_secret`], widened to also match when a secret sits inside `span` rather
+    /// than the other way around. Only call this for an error kind whose `jsonschema` message
+    /// serializes the whole instance subtree at its own path — `anyOf`, `oneOf`, `type`, `enum`,
+    /// `const` — since that's the shape that lets an ancestor's label (an `Option<T>` field's
+    /// `anyOf` wrapper, say) embed a descendant secret's value verbatim in its own message. A
+    /// `required` or `additionalProperties` error's label can be just as broad — it resolves to
+    /// the object a property is missing from, or the whole document — but its message only names
+    /// a field, so widening there would scrub a message that never risked exposing a value.
+    pub(crate) fn is_secret_or_encloses_one(&self, span: SourceSpan) -> bool {
         let start = span.offset();
         let end = start + span.len();
         self.secret_locations

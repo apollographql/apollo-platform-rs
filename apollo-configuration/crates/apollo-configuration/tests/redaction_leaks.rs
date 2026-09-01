@@ -701,3 +701,43 @@ password: ${env.REDACTION_LEAKS_ENV_SECRET_IN_MESSAGE}
          was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithSecretAndMissingRequiredField {
+    #[config(required)]
+    password: Redacted<String>,
+    #[config(required)]
+    pool_size: u32,
+    #[config(required)]
+    endpoint: String,
+}
+
+#[test]
+fn a_required_field_error_at_the_root_still_names_the_missing_field() {
+    // A `required` error's own `jsonschema` message names the missing property; it never
+    // serializes the document's other fields. Its label, though, resolves to the whole document
+    // — the object the property is missing from — which overlaps every secret in the file under
+    // the symmetric overlap check the anyOf/oneOf case needs. `required` must not be widened the
+    // same way, or the one message that would tell the user which field they forgot gets scrubbed
+    // into a useless generic one.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithSecretAndMissingRequiredField>(
+            r#"
+password: hunter2
+pool_size: 5
+"#,
+        )
+        .expect_err("endpoint is missing");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("endpoint"),
+        "a missing required field must still be named in the report; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("hunter2"),
+        "the unrelated secret must still not appear in the report; report was:\n{report}"
+    );
+}
