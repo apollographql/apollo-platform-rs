@@ -14,8 +14,8 @@ apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 jsonschema = { version = "0.45", default-features = false }
 miette = { workspace = true }
-saphyr = { package = "apollo-saphyr", version = "=0.0.7-apollo.0" }
-saphyr-parser = { package = "apollo-saphyr-parser", version = "=0.0.7-apollo.0" }
+saphyr = { version = "0.0.12" }
+saphyr-parser = { version = "0.0.12" }
 schemars = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
