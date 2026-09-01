@@ -1020,3 +1020,98 @@ struct RootWithName {
     #[config(required)]
     redis: Redis,
 }
+
+/// A custom configuration type whose hand-written schema wraps the secret in `allOf`. The crate
+/// documents `Debug + JsonSchema + Deserialize` as all a configuration value needs, so a schema
+/// shape the derive macro never emits still reaches the walk.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct AllOfSecret(Redacted<String>);
+
+impl schemars::JsonSchema for AllOfSecret {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Borrowed("AllOfSecret")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let inner = <Redacted<String> as schemars::JsonSchema>::json_schema(generator);
+        schemars::json_schema!({ "allOf": [inner] })
+    }
+}
+
+impl apollo_configuration::Validate for AllOfSecret {}
+
+#[configuration]
+struct AllOfRoot {
+    #[config(required)]
+    password: AllOfSecret,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn a_secret_behind_all_of_does_not_leak() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<AllOfRoot>(
+            r#"
+password: hunter2-allof-secret
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-allof-secret"),
+        "a secret reached through `allOf` must not leak; report was:\n{report}"
+    );
+}
+
+/// The same, for `prefixItems` -- the shape `schemars` gives every tuple.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct PrefixSecret(String, Redacted<String>);
+
+impl schemars::JsonSchema for PrefixSecret {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Borrowed("PrefixSecret")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let name = <String as schemars::JsonSchema>::json_schema(generator);
+        let secret = <Redacted<String> as schemars::JsonSchema>::json_schema(generator);
+        schemars::json_schema!({ "type": "array", "prefixItems": [name, secret] })
+    }
+}
+
+impl apollo_configuration::Validate for PrefixSecret {}
+
+#[configuration]
+struct PrefixRoot {
+    #[config(required)]
+    endpoint: PrefixSecret,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn a_secret_behind_prefix_items_does_not_leak() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<PrefixRoot>(
+            r#"
+endpoint:
+  - primary
+  - hunter2-prefix-secret
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-prefix-secret"),
+        "a secret reached through `prefixItems` must not leak; report was:\n{report}"
+    );
+}
