@@ -354,7 +354,6 @@
 //! }
 //! ```
 //!
-use std::cell::OnceCell;
 use std::sync::Arc;
 
 use jsonschema::error::ValidationErrorKind;
@@ -636,18 +635,15 @@ pub fn parse_yaml<T: Configuration>(
     let schema = export_json_schema::<T>();
 
     // Which spans hold secrets depends only on the schema and the parsed document, and both are
-    // fixed by this point, so every error path below wants the same `Redaction` -- including the
-    // ones that report before a JSON instance exists. Held in a cell so it is built at most once,
-    // by whichever path reports first, and never at all when parsing succeeds. Walking the whole
-    // schema and document is not work to do on the success path.
-    let redaction: OnceCell<Redaction> = OnceCell::new();
+    // fixed by this point, so one `Redaction` serves every error path below -- including the ones
+    // that report before a JSON instance exists.
+    let redaction = Redaction::compute(&location_data, &schema);
 
     let instance = serde_yaml::from_str(text)?;
     let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
         serde_json::Value::Object(Default::default())
     } else {
         yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
-            let redaction = redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
             let (source_code, label) = match &mut err {
                 YamlToJsonError::InvalidNumberError { source_code, label }
                 | YamlToJsonError::InvalidMappingError { source_code, label } => {
@@ -663,7 +659,6 @@ pub fn parse_yaml<T: Configuration>(
     if let Some(variables) = options.variables.as_deref()
         && let Err(mut err) = expansion::expand(&mut instance, variables, Some(&location_data))
     {
-        let redaction = redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
         err.source_code = redaction.source_code();
         for kind in &mut err.errors {
             let span = match kind {
@@ -687,7 +682,6 @@ pub fn parse_yaml<T: Configuration>(
         // paths from the schema annotation `Redacted<T>`'s `JsonSchema` impl adds, so a secret
         // value is scrubbed from both the message and the document snippet even though no
         // `Redacted<T>` exists yet to do it itself.
-        let redaction = redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
         let errors = schema_errors
             .into_iter()
             .map(|err| {
@@ -747,7 +741,6 @@ pub fn parse_yaml<T: Configuration>(
             // `source_code`, the whole document attached for the snippet miette renders around
             // `label`. Redact that here instead, so the value the message withheld doesn't
             // reappear a few lines down in the same report.
-            let redaction = redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
             let label = location_data.resolve_error_path(err.path());
             return Err(ConfigError::InvalidValue {
                 source_code: redaction.source_code(),
@@ -758,11 +751,8 @@ pub fn parse_yaml<T: Configuration>(
     };
 
     let mut errors = vec![];
-    // `ErrorCollector` shares the same cell, so a validation function asking for a span builds
-    // the redaction only if nothing above it already did.
     instance.validate(ErrorCollector::new(
         &location_data,
-        &schema,
         &json_instance,
         &redaction,
         &mut errors,
@@ -773,7 +763,6 @@ pub fn parse_yaml<T: Configuration>(
         // used `report_simple` or built their own diagnostic via `report` — and `report_simple`
         // additionally scrubs its own message when it quotes a secret value. Only the batch's
         // shared `source_code` remains to attach here.
-        let redaction = redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: redaction.source_code(),
             errors,

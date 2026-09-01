@@ -11,7 +11,6 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use serde_json::Value;
-use std::cell::OnceCell;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -27,9 +26,8 @@ use std::sync::Arc;
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
-    schema: &'e Value,
     json_instance: &'e Value,
-    redaction: &'e OnceCell<Redaction>,
+    redaction: &'e Redaction,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
@@ -37,14 +35,12 @@ pub struct ErrorCollector<'e> {
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
         location_data: &'e YamlLocationData,
-        schema: &'e Value,
         json_instance: &'e Value,
-        redaction: &'e OnceCell<Redaction>,
+        redaction: &'e Redaction,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
             location_data,
-            schema,
             json_instance,
             redaction,
             errors,
@@ -57,7 +53,6 @@ impl<'e> ErrorCollector<'e> {
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
             location_data: self.location_data,
-            schema: self.schema,
             json_instance: self.json_instance,
             redaction: self.redaction,
             errors: self.errors,
@@ -72,22 +67,11 @@ impl<'e> ErrorCollector<'e> {
     ) -> ErrorCollector<'s> {
         ErrorCollector {
             location_data: self.location_data,
-            schema: self.schema,
             json_instance: self.json_instance,
             redaction: self.redaction,
             errors: self.errors,
             path: self.path.join(segment),
         }
-    }
-
-    /// The [`Redaction`] for this parse, computed against the current location's schema and
-    /// document the first time any span is requested, and shared by every [`ErrorCollector`]
-    /// `nest`ed or `inner`-derived from this one. Computing it here rather than eagerly in
-    /// [`crate::parse_yaml`] keeps it off the success path: nothing calls [`Self::span`] or
-    /// [`Self::report_simple`] unless it's about to report an error.
-    fn redaction(&self) -> &Redaction {
-        self.redaction
-            .get_or_init(|| Redaction::compute(self.location_data, self.schema))
     }
 
     /// The current location's span in the original document, before any redaction remapping.
@@ -122,7 +106,7 @@ impl<'e> ErrorCollector<'e> {
     /// whether via [`Self::report_simple`] or a caller's own [`Self::report`] — is therefore
     /// correct by construction: there's no separate pass downstream that has to know to remap it.
     pub fn span(&self) -> miette::SourceSpan {
-        self.redaction().map_span(self.raw_span())
+        self.redaction.map_span(self.raw_span())
     }
 
     /// Report a validation error at the current location.
@@ -152,7 +136,7 @@ impl<'e> ErrorCollector<'e> {
         // when it actually contains that value: a validator is free to describe *something about*
         // a secret field (its scheme, its length) without quoting the field itself, and that
         // description isn't what this is guarding against.
-        let message = if self.redaction().is_secret(raw_span)
+        let message = if self.redaction.is_secret(raw_span)
             && self.message_quotes_secret(raw_span, &message)
         {
             "value failed custom validation".to_string()
@@ -160,7 +144,7 @@ impl<'e> ErrorCollector<'e> {
             message
         };
         self.report(ValidationError {
-            label: self.redaction().map_span(raw_span),
+            label: self.redaction.map_span(raw_span),
             message,
         });
     }
@@ -303,16 +287,14 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 /// that you're testing configurations that your users can actually write.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
-    // No YAML was ever parsed, so there is nothing to redact: the empty schema carries no secret
-    // annotation, and the empty document has no node for one to sit on. `empty` stands in for both
-    // the schema and the instance `ErrorCollector` expects.
+    // No YAML was ever parsed, so there is nothing to redact: an empty schema carries no secret
+    // annotation, and the empty document has no node for one to sit on.
     let empty = Value::Object(Default::default());
-    let redaction = OnceCell::new();
+    let redaction = Redaction::compute(&location_data, &empty);
 
     let mut errors = vec![];
     value.validate(ErrorCollector::new(
         &location_data,
-        &empty,
         &empty,
         &redaction,
         &mut errors,
