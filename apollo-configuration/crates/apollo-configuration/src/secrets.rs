@@ -399,7 +399,9 @@ fn walk(
                 end: span.offset() + span.len(),
             });
         }
-    } else if shape_diverges(schema, instance) {
+    } else if matches!(instance, Value::Object(_) | Value::Array(_))
+        && shape_diverges(schema, instance)
+    {
         // A YAML author's mistake — a mapping written as a one-item sequence, say — leaves
         // `instance`'s shape disagreeing with `schema`'s own, so there is no `properties` or
         // `items` lookup below that can walk into it: an object schema has no `items` for a
@@ -407,13 +409,24 @@ fn walk(
         // of `instance` at this location into its own "is not of type" message, so a secret
         // schema anywhere underneath has to blank this location's whole span rather than go
         // unrecorded.
+        //
+        // Restricted to an object or array `instance`: a scalar or `null` instance has no
+        // contents of its own for a nested secret to hide inside, so there is nothing here that
+        // blanking would protect. Blanking it anyway would hide a value that was never at risk —
+        // a typo, or the name of an env var whose reference didn't even expand to a secret at
+        // this path — and, for the empty value that resolves to a zero-length span, would splice
+        // the placeholder into the middle of the key that precedes it.
         if schema_subtree_has_secret(root_schema, schema)
             && let Some(span) = location_data.resolve_instance_span(location)
+            && !span.is_empty()
         {
-            spans.to_blank.push(SecretSpan {
-                start: span.offset(),
-                end: span.offset() + span.len(),
-            });
+            let text = &location_data.source_code[span.offset()..span.offset() + span.len()];
+            if !is_bare_expansion(text) {
+                spans.to_blank.push(SecretSpan {
+                    start: span.offset(),
+                    end: span.offset() + span.len(),
+                });
+            }
             spans.all_locations.push(SecretSpan {
                 start: span.offset(),
                 end: span.offset() + span.len(),

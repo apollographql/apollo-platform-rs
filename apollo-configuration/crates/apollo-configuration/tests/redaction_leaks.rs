@@ -741,3 +741,94 @@ pool_size: 5
         "the unrelated secret must still not appear in the report; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct Inner {
+    #[config(required)]
+    password: Redacted<String>,
+}
+
+#[configuration]
+struct WithScalarWhereAnObjectIsExpected {
+    #[config(required)]
+    inner: Inner,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn an_empty_value_where_an_object_is_expected_does_not_corrupt_the_snippet() {
+    // `inner`'s own span, with nothing written after the colon, is zero-length. Blanking a
+    // zero-length span still splices `[REDACTED]` into the text at that point, mangling the `inner:`
+    // key itself for a value that has nothing in it to blank.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithScalarWhereAnObjectIsExpected>(
+            r#"
+inner:
+pool_size: 5
+"#,
+        )
+        .expect_err("inner is null, not an object");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("inner:"),
+        "an empty value's key must stay intact in the snippet; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("[REDACTED]"),
+        "an empty value has nothing to blank; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_mistyped_scalar_where_an_object_is_expected_stays_visible() {
+    // `inner` is a plain (non-`Redacted`) struct whose only field happens to be a secret. Typing
+    // a scalar where the struct was expected is an ordinary mistake, and the scalar itself can't
+    // contain the nested `password` field's value — there's nothing under it to blank.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithScalarWhereAnObjectIsExpected>(
+            r#"
+inner: oops-i-typed-a-scalar
+pool_size: 5
+"#,
+        )
+        .expect_err("inner is a string, not an object");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("oops-i-typed-a-scalar"),
+        "a scalar typed where an object was expected must stay visible, so the user can see \
+         their mistake; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_bare_env_reference_where_an_object_is_expected_keeps_the_variable_name_visible() {
+    unsafe { std::env::set_var("REDACTION_LEAKS_SCALAR_MISMATCH_VAR", "irrelevant-value") };
+
+    // Same mismatch, but the scalar is a bare `${env.NAME}` reference rather than a literal. The
+    // secret branch a few lines above this one already keeps a bare reference's variable name
+    // visible for exactly this reason; this branch must not undo that by blanking the whole thing.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithScalarWhereAnObjectIsExpected>(
+            r#"
+inner: ${env.REDACTION_LEAKS_SCALAR_MISMATCH_VAR}
+pool_size: 5
+"#,
+        )
+        .expect_err("inner is a string, not an object");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("REDACTION_LEAKS_SCALAR_MISMATCH_VAR"),
+        "the env var name must stay visible so the user can tell which variable is at fault; \
+         report was:\n{report}"
+    );
+}
