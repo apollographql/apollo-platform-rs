@@ -407,12 +407,6 @@ pub fn export_json_schema<T: Configuration>() -> serde_json::Value {
     schema
 }
 
-fn to_miette_span(yaml_span: saphyr_parser::Span) -> SourceSpan {
-    let start = yaml_span.start.index();
-    let end = yaml_span.end.index();
-    SourceSpan::new(start.into(), end - start)
-}
-
 fn empty_span() -> SourceSpan {
     SourceSpan::new(0.into(), 0)
 }
@@ -487,18 +481,33 @@ fn yaml_to_json<'a, 'b>(
 struct YamlLocationData {
     source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
+    /// The byte offset of each character, for a document that is not all ASCII.
+    ///
+    /// `saphyr` counts its markers in characters, not bytes -- its `Marker::index` docstring says
+    /// "in bytes" but the field it returns is declared "The index (in chars)", and the scanner
+    /// advances it once per `char`. Every offset this crate uses is a byte offset, so the two have
+    /// to be reconciled somewhere. For an all-ASCII document the two are equal and this stays
+    /// `None`, which is the common case and costs nothing.
+    char_offsets: Option<Vec<usize>>,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
-        let source_code = Arc::from(text);
+        let source_code: Arc<str> = Arc::from(text);
         let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
+        let char_offsets = (!source_code.is_ascii()).then(|| {
+            source_code
+                .char_indices()
+                .map(|(offset, _)| offset)
+                .collect()
+        });
 
         match loaded.len() {
             0 => Ok(Self::empty()),
             _ => Ok(Self {
                 source_code,
                 marked_yaml: loaded.remove(0),
+                char_offsets,
             }),
         }
     }
@@ -507,12 +516,33 @@ impl YamlLocationData {
         Self {
             source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+            char_offsets: None,
         }
+    }
+
+    /// Convert one of `saphyr`'s character-counted markers to a byte offset into
+    /// [`Self::source_code`]. An index past the end of the document maps to its end, so a span
+    /// reported beyond the source cannot produce an out-of-bounds slice.
+    fn byte_offset(&self, char_index: usize) -> usize {
+        match &self.char_offsets {
+            None => char_index.min(self.source_code.len()),
+            Some(offsets) => offsets
+                .get(char_index)
+                .copied()
+                .unwrap_or(self.source_code.len()),
+        }
+    }
+
+    /// Convert a `saphyr` span to a [`miette::SourceSpan`] measured in bytes.
+    fn to_miette_span(&self, yaml_span: saphyr_parser::Span) -> SourceSpan {
+        let start = self.byte_offset(yaml_span.start.index());
+        let end = self.byte_offset(yaml_span.end.index());
+        SourceSpan::new(start.into(), end.saturating_sub(start))
     }
 
     /// Create a [`miette::SourceSpan`] for the YAML element pointed to by the given JSON pointer.
     fn resolve_instance_span(&self, location: &Location) -> Option<miette::SourceSpan> {
-        Some(to_miette_span(self.resolve_element(location)?.span))
+        Some(self.to_miette_span(self.resolve_element(location)?.span))
     }
 
     /// Navigate to the YAML element at the given location.
@@ -540,7 +570,7 @@ impl YamlLocationData {
         let mapping = element.data.as_mapping()?;
         for (k, _v) in mapping {
             if k.data.as_str() == Some(key) {
-                return Some(to_miette_span(k.span));
+                return Some(self.to_miette_span(k.span));
             }
         }
         None
@@ -563,7 +593,7 @@ impl YamlLocationData {
             }
         }
 
-        Some(to_miette_span(element.span))
+        Some(self.to_miette_span(element.span))
     }
 }
 

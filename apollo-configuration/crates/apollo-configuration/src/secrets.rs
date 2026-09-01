@@ -23,7 +23,6 @@ use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
-use crate::to_miette_span;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -103,7 +102,7 @@ impl Redaction {
         };
         let mut seen_refs: HashSet<(usize, String)> = HashSet::new();
         walk(
-            &location_data.source_code,
+            location_data,
             schema,
             schema,
             &location_data.marked_yaml,
@@ -357,13 +356,17 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
 /// `to_blank`, so the variable's name stays readable in the snippet -- the document never held
 /// the resolved value -- but is still recorded in `all_locations`, because a message built after
 /// expansion can quote what it expanded to.
-fn record_secret(source: &str, node: &MarkedYamlOwned, spans: &mut SecretSpans) {
-    let span = to_miette_span(node.span);
+fn record_secret(
+    location_data: &YamlLocationData,
+    node: &MarkedYamlOwned,
+    spans: &mut SecretSpans,
+) {
+    let span = location_data.to_miette_span(node.span);
     let span = SecretSpan {
         start: span.offset(),
         end: span.offset() + span.len(),
     };
-    if !is_bare_expansion(&source[span.start..span.end]) {
+    if !is_bare_expansion(&location_data.source_code[span.start..span.end]) {
         spans.to_blank.push(SecretSpan { ..span });
     }
     spans.all_locations.push(span);
@@ -405,7 +408,7 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
 /// position along it unambiguously. A recursive type re-entering the same `$ref` one level further
 /// down the document arrives at a greater `depth`, and is not mistaken for a cycle.
 fn walk(
-    source: &str,
+    location_data: &YamlLocationData,
     root_schema: &Value,
     schema: &Value,
     node: &MarkedYamlOwned,
@@ -425,7 +428,7 @@ fn walk(
     let schema = resolve_ref(root_schema, schema);
 
     if schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
-        record_secret(source, node, spans);
+        record_secret(location_data, node, spans);
     } else {
         let (describes_mapping, describes_sequence) = container_shapes(schema);
 
@@ -439,7 +442,7 @@ fn walk(
                         continue;
                     };
                     walk(
-                        source,
+                        location_data,
                         root_schema,
                         subschema,
                         value,
@@ -449,7 +452,7 @@ fn walk(
                     );
                 }
             } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
-                record_secret(source, node, spans);
+                record_secret(location_data, node, spans);
             }
         } else if let Some(sequence) = node.data.as_sequence() {
             if describes_sequence {
@@ -458,7 +461,7 @@ fn walk(
                     .expect("`describes_sequence` checked for an object `items`");
                 for value in sequence {
                     walk(
-                        source,
+                        location_data,
                         root_schema,
                         item_schema,
                         value,
@@ -468,7 +471,7 @@ fn walk(
                     );
                 }
             } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
-                record_secret(source, node, spans);
+                record_secret(location_data, node, spans);
             }
         }
 
@@ -479,7 +482,7 @@ fn walk(
             if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
                 for alternative in alternatives {
                     walk(
-                        source,
+                        location_data,
                         root_schema,
                         alternative,
                         node,

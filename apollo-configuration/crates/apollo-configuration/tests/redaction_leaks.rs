@@ -963,3 +963,60 @@ redis:
          anchor; report was:\n{report}"
     );
 }
+
+#[test]
+fn a_multibyte_character_in_a_secret_does_not_panic() {
+    // `saphyr`'s `Marker::index` counts chars, not bytes. Any non-ASCII character earlier in the
+    // document shifts every span that follows, and slicing the source at a shifted offset can land
+    // inside a multi-byte character.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password: "a🔑b"
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains('🔑'),
+        "the secret must not appear in the report; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_non_ascii_character_earlier_in_the_document_does_not_shift_the_secret_span() {
+    // The accented character in `name` is two bytes but one char, so every span after it is
+    // reported one lower than its true byte offset. Blanking then starts one byte early and stops
+    // one byte early, leaving the secret's last byte in the document.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<RootWithName>(
+            r#"
+name: café
+redis:
+  password: hunter2
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("password: [REDACTED]"),
+        "the whole secret, and only the secret, should be replaced; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct RootWithName {
+    #[config(required)]
+    name: String,
+    #[config(required)]
+    redis: Redis,
+}
