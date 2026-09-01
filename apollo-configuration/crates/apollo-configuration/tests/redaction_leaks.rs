@@ -1236,3 +1236,33 @@ fn a_block_scalar_secret_keeps_the_document_line_for_line() {
         "`extra` is on line 6 and must be reported there; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithTooManySecrets {
+    #[config(required, length(max = 1))]
+    keys: Vec<Redacted<String>>,
+}
+
+#[test]
+fn a_container_level_error_does_not_serialize_the_secrets_it_holds() {
+    // `maxItems` formats the whole array into its own message. The label resolves to the array,
+    // which *encloses* the secrets rather than being one, so the containment check says "not
+    // secret" and the message is used verbatim -- next to a snippet that correctly shows
+    // `[REDACTED]` for each element.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithTooManySecrets>(indoc! {r#"
+            keys:
+              - hunter2-first
+              - hunter2-second
+        "#})
+        .expect_err("keys has more than one item");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-first") && !report.contains("hunter2-second"),
+        "an error about the container must not serialize the secrets inside it; report \
+         was:\n{report}"
+    );
+}

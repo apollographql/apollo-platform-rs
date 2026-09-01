@@ -715,12 +715,13 @@ pub fn parse_yaml<T: Configuration>(
             .map(|err| {
                 let resolved = resolve_schema_error_span(&location_data, &err);
                 let label = resolved.unwrap_or_else(empty_span);
-                // Only these kinds' `jsonschema` message serializes the whole instance subtree
-                // at the label's own, possibly-ancestor path (an `Option<T>` field's `anyOf`
-                // wrapper embedding a secret nested inside it, say); everything else's message
-                // either names a field (`required`, `additionalProperties`) or quotes a scalar
-                // that's already at the label's own span, so only a label that sits inside a
-                // secret — never one a secret merely sits inside — needs scrubbing there.
+                // Only these kinds' `jsonschema` message serializes the whole instance at the
+                // label's own, possibly-ancestor path -- an `Option<T>` field's `anyOf` wrapper
+                // embedding a secret nested inside it, or a container-level constraint printing
+                // the whole array or object it rejected. Everything else's message either names a
+                // field (`required`, `additionalProperties`) or quotes a scalar that's already at
+                // the label's own span, so only a label sitting inside a secret -- never one a
+                // secret merely sits inside -- needs scrubbing there.
                 let embeds_instance_subtree = matches!(
                     err.kind(),
                     ValidationErrorKind::AnyOf { .. }
@@ -729,6 +730,14 @@ pub fn parse_yaml<T: Configuration>(
                         | ValidationErrorKind::Type { .. }
                         | ValidationErrorKind::Enum { .. }
                         | ValidationErrorKind::Constant { .. }
+                        | ValidationErrorKind::MinItems { .. }
+                        | ValidationErrorKind::MaxItems { .. }
+                        | ValidationErrorKind::UniqueItems
+                        | ValidationErrorKind::Contains
+                        | ValidationErrorKind::MinProperties { .. }
+                        | ValidationErrorKind::MaxProperties { .. }
+                        | ValidationErrorKind::Not { .. }
+                        | ValidationErrorKind::FalseSchema
                 );
                 // `resolved.is_none()` means the label never resolved to a real span at all, so
                 // `redaction.is_secret(label)` — which only checks spans `walk` actually
