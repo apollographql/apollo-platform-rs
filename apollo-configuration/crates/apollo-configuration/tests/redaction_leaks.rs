@@ -1118,3 +1118,44 @@ pool_size: "not a number"
         "a secret reached through `prefixItems` must not leak; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct NoteCreds {
+    note: Option<String>,
+    #[config(required)]
+    port: u32,
+}
+
+fn require_note(_creds: &Redacted<NoteCreds>, mut errors: ErrorCollector<'_>) {
+    errors.nest("note").report_simple("note must not be empty");
+}
+
+#[configuration]
+struct WithEmptyNestedNote {
+    #[config(required, validate = require_note)]
+    creds: Redacted<NoteCreds>,
+}
+
+#[test]
+fn a_message_about_an_empty_field_inside_a_secret_is_kept() {
+    // `note` is written with no value, so its span is empty and the text at that span is `""`.
+    // `message.contains("")` is true of every message, so the scrub that exists to catch a
+    // validator quoting a secret fires on a message that quotes nothing at all.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithEmptyNestedNote>(
+            r#"
+creds:
+  note:
+  port: 8080
+"#,
+        )
+        .expect_err("the note validator reports");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("note must not be empty"),
+        "a message that quotes no secret must survive; report was:\n{report}"
+    );
+}

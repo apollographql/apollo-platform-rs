@@ -155,13 +155,21 @@ impl<'e> ErrorCollector<'e> {
     /// quoted YAML source), and against the same value after environment-variable expansion. The
     /// second check is what catches a `${env.NAME}` reference: `field.unredact()` yields the
     /// expanded value, which never appears in the raw document text expansion runs before.
+    ///
+    /// An empty candidate never counts. A key written with no value -- inside a secret struct, so
+    /// still at a secret span -- yields `""`, and every message contains the empty string, so the
+    /// check would replace messages that quote nothing at all. Nothing is being protected there
+    /// either: a value that was never written cannot leak. A short value is a different matter and
+    /// still counts, because a one-character secret in a message is a one-character secret in a
+    /// message; that direction errs toward scrubbing, which is the safe way to be wrong here.
     fn message_quotes_secret(&self, raw_span: miette::SourceSpan, message: &str) -> bool {
-        if message.contains(strip_matching_quotes(self.raw_text(raw_span))) {
-            return true;
-        }
-        self.json_value()
-            .and_then(json_scalar_as_text)
-            .is_some_and(|expanded| !expanded.is_empty() && message.contains(&expanded))
+        let quoted = |candidate: &str| !candidate.is_empty() && message.contains(candidate);
+
+        quoted(strip_matching_quotes(self.raw_text(raw_span)))
+            || self
+                .json_value()
+                .and_then(json_scalar_as_text)
+                .is_some_and(|expanded| quoted(&expanded))
     }
 
     /// Returns the number of errors already reported.
