@@ -1,6 +1,5 @@
 ---
 source: apollo-redis-client/src/config.rs
-assertion_line: 308
 expression: schema
 ---
 {
@@ -16,7 +15,7 @@ expression: schema
         "urls": {
           "description": "URLs of the servers in the cluster.",
           "items": {
-            "$ref": "#/$defs/Url"
+            "$ref": "#/$defs/Redacted_Url"
           },
           "type": "array"
         }
@@ -95,6 +94,11 @@ expression: schema
         }
       ]
     },
+    "Redacted_Url": {
+      "format": "uri",
+      "type": "string",
+      "x-apollo-secret": true
+    },
     "SingleRedisConfig": {
       "additionalProperties": false,
       "description": "Configuration for a single Redis server connection.",
@@ -114,15 +118,11 @@ expression: schema
           "description": "Timeout waiting for responses to Redis commands."
         },
         "url": {
-          "$ref": "#/$defs/Url",
+          "$ref": "#/$defs/Redacted_Url",
           "description": "Redis connection URL."
         }
       },
       "type": "object"
-    },
-    "Url": {
-      "format": "uri",
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

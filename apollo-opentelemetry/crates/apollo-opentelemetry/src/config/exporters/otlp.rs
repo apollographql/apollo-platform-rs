@@ -250,7 +250,7 @@ impl JsonSchema for HeadersList {
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        String::json_schema(generator)
+        Redacted::<String>::json_schema(generator)
     }
 }
 
@@ -435,9 +435,9 @@ mod tests {
           × invalid header entry no-e****: missing '='
            ╭─[6:27]
          5 │           otlp_http:
-         6 │             headers_list: no-equals
-           ·                           ────┬────
-           ·                               ╰── invalid header entry no-e****: missing '='
+         6 │             headers_list: [REDACTED]
+           ·                           ─────┬────
+           ·                                ╰── invalid header entry no-e****: missing '='
            ╰────
         ");
     }
@@ -467,7 +467,7 @@ mod tests {
           × invalid header entry: name must not be empty
            ╭─[6:27]
          5 │           otlp_http:
-         6 │             headers_list: "=no-name"
+         6 │             headers_list: [REDACTED]
            ·                           ─────┬────
            ·                                ╰── invalid header entry: name must not be empty
            ╰────
@@ -515,9 +515,9 @@ mod tests {
           × invalid header name inva****
            ╭─[6:27]
          5 │           otlp_http:
-         6 │             headers_list: "invalid name=value"
-           ·                           ──────────┬─────────
-           ·                                     ╰── invalid header name inva****
+         6 │             headers_list: [REDACTED]
+           ·                           ─────┬────
+           ·                                ╰── invalid header name inva****
            ╰────
         "#);
     }
@@ -548,9 +548,9 @@ mod tests {
           × invalid header value for x-ap****
            ╭─[6:27]
          5 │           otlp_http:
-         6 │             headers_list: "x-api-key=%0A"
-           ·                           ───────┬───────
-           ·                                  ╰── invalid header value for x-ap****
+         6 │             headers_list: [REDACTED]
+           ·                           ─────┬────
+           ·                                ╰── invalid header value for x-ap****
            ╰────
         "#);
     }

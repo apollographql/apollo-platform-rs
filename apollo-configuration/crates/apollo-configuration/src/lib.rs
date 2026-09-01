@@ -204,6 +204,23 @@
 //!
 //! See the [`apollo-redaction`] crate for details.
 //!
+//! ## Limitation: secrets written as YAML anchors
+//!
+//! A secret's value is kept out of error messages and out of the document snippet printed
+//! around them. That protection is keyed on *where the value sits in the document*, so it does
+//! not follow a YAML alias back to its anchor:
+//!
+//! ```yaml
+//! defaults: &pw hunter2   # <- printed as written
+//! redis:
+//!   password: *pw         # <- printed as `[REDACTED]`
+//! ```
+//!
+//! The field itself is redacted, but the anchor that supplies its value is at an ordinary,
+//! non-secret path, and any error reported near that line prints it in full. Write secrets
+//! directly at the field that consumes them, or supply them through `${env.VAR}`, which is
+//! never resolved in the document at all.
+//!
 //! ## Other types
 //!
 //! To use a type as a configuration value, it must implement these traits:
@@ -355,8 +372,12 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+mod secrets;
 pub mod types;
 mod validate;
+
+use secrets::Redaction;
+use secrets::is_secret_schema_path;
 
 pub use apollo_configuration_macros::configuration;
 pub use errors::*;
@@ -384,12 +405,6 @@ pub fn export_json_schema<T: Configuration>() -> serde_json::Value {
     jsonschema::meta::validate(&schema).expect("generated schema is invalid");
 
     schema
-}
-
-fn to_miette_span(yaml_span: saphyr_parser::Span) -> SourceSpan {
-    let start = yaml_span.start.index();
-    let end = yaml_span.end.index();
-    SourceSpan::new(start.into(), end - start)
 }
 
 fn empty_span() -> SourceSpan {
@@ -466,18 +481,33 @@ fn yaml_to_json<'a, 'b>(
 struct YamlLocationData {
     source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
+    /// The byte offset of each character, for a document that is not all ASCII.
+    ///
+    /// `saphyr` counts its markers in characters, not bytes -- its `Marker::index` docstring says
+    /// "in bytes" but the field it returns is declared "The index (in chars)", and the scanner
+    /// advances it once per `char`. Every offset this crate uses is a byte offset, so the two have
+    /// to be reconciled somewhere. For an all-ASCII document the two are equal and this stays
+    /// `None`, which is the common case and costs nothing.
+    char_offsets: Option<Vec<usize>>,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
-        let source_code = Arc::from(text);
+        let source_code: Arc<str> = Arc::from(text);
         let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
+        let char_offsets = (!source_code.is_ascii()).then(|| {
+            source_code
+                .char_indices()
+                .map(|(offset, _)| offset)
+                .collect()
+        });
 
         match loaded.len() {
             0 => Ok(Self::empty()),
             _ => Ok(Self {
                 source_code,
                 marked_yaml: loaded.remove(0),
+                char_offsets,
             }),
         }
     }
@@ -486,12 +516,33 @@ impl YamlLocationData {
         Self {
             source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+            char_offsets: None,
         }
+    }
+
+    /// Convert one of `saphyr`'s character-counted markers to a byte offset into
+    /// [`Self::source_code`]. An index past the end of the document maps to its end, so a span
+    /// reported beyond the source cannot produce an out-of-bounds slice.
+    fn byte_offset(&self, char_index: usize) -> usize {
+        match &self.char_offsets {
+            None => char_index.min(self.source_code.len()),
+            Some(offsets) => offsets
+                .get(char_index)
+                .copied()
+                .unwrap_or(self.source_code.len()),
+        }
+    }
+
+    /// Convert a `saphyr` span to a [`miette::SourceSpan`] measured in bytes.
+    fn to_miette_span(&self, yaml_span: saphyr_parser::Span) -> SourceSpan {
+        let start = self.byte_offset(yaml_span.start.index());
+        let end = self.byte_offset(yaml_span.end.index());
+        SourceSpan::new(start.into(), end.saturating_sub(start))
     }
 
     /// Create a [`miette::SourceSpan`] for the YAML element pointed to by the given JSON pointer.
     fn resolve_instance_span(&self, location: &Location) -> Option<miette::SourceSpan> {
-        Some(to_miette_span(self.resolve_element(location)?.span))
+        Some(self.to_miette_span(self.resolve_element(location)?.span))
     }
 
     /// Navigate to the YAML element at the given location.
@@ -519,7 +570,7 @@ impl YamlLocationData {
         let mapping = element.data.as_mapping()?;
         for (k, _v) in mapping {
             if k.data.as_str() == Some(key) {
-                return Some(to_miette_span(k.span));
+                return Some(self.to_miette_span(k.span));
             }
         }
         None
@@ -542,7 +593,7 @@ impl YamlLocationData {
             }
         }
 
-        Some(to_miette_span(element.span))
+        Some(self.to_miette_span(element.span))
     }
 }
 
@@ -580,18 +631,20 @@ impl ParseYamlOptions {
 /// For most errors, this returns the span of the value that failed validation.
 /// For `AdditionalProperties` errors, this returns the span of the unexpected key name,
 /// which provides better error highlighting.
+///
+/// Returns `None` when no span could be resolved at all, rather than a zero-length fallback: the
+/// caller needs to tell "resolved to an empty span" apart from "didn't resolve", since only the
+/// latter needs a schema-only fallback to check whether the error is still secret.
 fn resolve_schema_error_span(
     location_data: &YamlLocationData,
     err: &jsonschema::ValidationError<'_>,
-) -> SourceSpan {
-    let fallback = || SourceSpan::new(0.into(), 0);
-
+) -> Option<SourceSpan> {
     // For AdditionalProperties errors, highlight the unexpected key name
     if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
         && let Some(first_unexpected) = unexpected.first()
         && let Some(span) = location_data.resolve_key_span(err.instance_path(), first_unexpected)
     {
-        return span;
+        return Some(span);
     }
 
     // TODO(@goto-bus-stop): We can further special case;
@@ -599,9 +652,7 @@ fn resolve_schema_error_span(
     // display based on its inner errors (eg. the inner error that is NOT `additionalProperties`)
 
     // Default: highlight the value at the instance path
-    location_data
-        .resolve_instance_span(err.instance_path())
-        .unwrap_or_else(fallback)
+    location_data.resolve_instance_span(err.instance_path())
 }
 
 pub fn parse_yaml<T: Configuration>(
@@ -609,53 +660,154 @@ pub fn parse_yaml<T: Configuration>(
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
+    // `export_json_schema::<T>()` only depends on `T`, not on anything parsed from `text`, so it
+    // can run up front: every branch below needs it to find secret paths.
+    let schema = export_json_schema::<T>();
+
+    // Which spans hold secrets depends only on the schema and the parsed document, and both are
+    // fixed by this point, so one `Redaction` serves every error path below -- including the ones
+    // that report before a JSON instance exists.
+    let redaction = Redaction::compute(&location_data, &schema);
 
     let instance = serde_yaml::from_str(text)?;
     let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
         serde_json::Value::Object(Default::default())
     } else {
-        yaml_to_json(&location_data, LazyLocation::new(), instance)?
+        yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
+            let (source_code, label) = match &mut err {
+                YamlToJsonError::InvalidNumberError { source_code, label }
+                | YamlToJsonError::InvalidMappingError { source_code, label } => {
+                    (source_code, label)
+                }
+            };
+            *source_code = redaction.source_code();
+            *label = redaction.map_span(*label);
+            err
+        })?
     };
 
-    if let Some(variables) = options.variables.as_deref() {
-        expansion::expand(&mut instance, variables, Some(&location_data))?;
+    if let Some(variables) = options.variables.as_deref()
+        && let Err(mut err) = expansion::expand(&mut instance, variables, Some(&location_data))
+    {
+        err.source_code = redaction.source_code();
+        for kind in &mut err.errors {
+            let span = match kind {
+                ExpandErrorKind::NotPresent { span }
+                | ExpandErrorKind::InvalidExpansion { span }
+                | ExpandErrorKind::NotUnicode { span }
+                | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
+            };
+            *span = redaction.map_span(*span);
+        }
+        return Err(err.into());
     }
 
-    let schema = export_json_schema::<T>();
-    let errors = jsonschema::validator_for(&schema)
-        .expect("schema is known to be valid")
-        .iter_errors(&instance)
-        .map(|err| {
-            Box::new(errors::ValidationError {
-                label: resolve_schema_error_span(&location_data, &err),
-                message: err.to_string(),
-            }) as Box<dyn Diagnostic + Send + Sync + 'static>
-        })
-        .collect::<Vec<_>>();
-    if !errors.is_empty() {
+    let validator = jsonschema::validator_for(&schema).expect("schema is known to be valid");
+    let schema_errors = validator.iter_errors(&instance).collect::<Vec<_>>();
+    if !schema_errors.is_empty() {
+        // Schema validation runs on the untyped `instance`, before any field has become a
+        // `Redacted<T>`. `Redaction` is what stands in for it here: it finds the same secret
+        // paths from the schema annotation `Redacted<T>`'s `JsonSchema` impl adds, so a secret
+        // value is scrubbed from both the message and the document snippet even though no
+        // `Redacted<T>` exists yet to do it itself.
+        let errors = schema_errors
+            .into_iter()
+            .map(|err| {
+                let resolved = resolve_schema_error_span(&location_data, &err);
+                let label = resolved.unwrap_or_else(empty_span);
+                // Only these kinds' `jsonschema` message serializes the whole instance at the
+                // label's own, possibly-ancestor path -- an `Option<T>` field's `anyOf` wrapper
+                // embedding a secret nested inside it, or a container-level constraint printing
+                // the whole array or object it rejected. Everything else's message either names a
+                // field (`required`, `additionalProperties`) or quotes a scalar that's already at
+                // the label's own span, so only a label sitting inside a secret -- never one a
+                // secret merely sits inside -- needs scrubbing there.
+                let embeds_instance_subtree = matches!(
+                    err.kind(),
+                    ValidationErrorKind::AnyOf { .. }
+                        | ValidationErrorKind::OneOfNotValid { .. }
+                        | ValidationErrorKind::OneOfMultipleValid { .. }
+                        | ValidationErrorKind::Type { .. }
+                        | ValidationErrorKind::Enum { .. }
+                        | ValidationErrorKind::Constant { .. }
+                        | ValidationErrorKind::MinItems { .. }
+                        | ValidationErrorKind::MaxItems { .. }
+                        | ValidationErrorKind::UniqueItems
+                        | ValidationErrorKind::Contains
+                        | ValidationErrorKind::MinProperties { .. }
+                        | ValidationErrorKind::MaxProperties { .. }
+                        | ValidationErrorKind::Not { .. }
+                        | ValidationErrorKind::FalseSchema
+                        // Not reachable while every schema is 2020-12, where `additionalItems`
+                        // is not a keyword. Listed because it is the same shape as the others --
+                        // its message prints the offending array elements at a label that is the
+                        // array enclosing them -- and it becomes reachable as soon as a caller can
+                        // supply a draft-07 schema, where a tuple is `items` plus `additionalItems`.
+                        | ValidationErrorKind::AdditionalItems { .. }
+                );
+                // `resolved.is_none()` means the label never resolved to a real span at all, so
+                // `redaction.is_secret(label)` — which only checks spans `walk` actually
+                // recorded — has nothing to compare against and would wrongly say "not secret".
+                // Fall back to walking the schema along the error's own path directly.
+                let is_secret = if embeds_instance_subtree {
+                    redaction.is_secret_or_encloses_one(label)
+                } else {
+                    redaction.is_secret(label)
+                } || (resolved.is_none()
+                    && is_secret_schema_path(&schema, err.instance_path()));
+                let message = if is_secret {
+                    format!("value failed schema validation ({})", err.kind().keyword())
+                } else {
+                    err.to_string()
+                };
+                Box::new(errors::ValidationError {
+                    label: redaction.map_span(label),
+                    message,
+                }) as Box<dyn Diagnostic + Send + Sync + 'static>
+            })
+            .collect::<Vec<_>>();
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: redaction.source_code(),
             errors,
         }));
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    let instance: T = match serde_path_to_error::deserialize(&instance) {
+    // `instance` is about to be shadowed by the typed value below. Keep this binding to the
+    // untyped value around under its own name, so the final `validate` branch can still compute
+    // a `Redaction` from it.
+    let json_instance = instance;
+    let instance: T = match serde_path_to_error::deserialize(&json_instance) {
         Ok(instance) => instance,
         Err(err) => {
+            // `Redacted<T>` already scrubs this error's message (`err`); it can't scrub
+            // `source_code`, the whole document attached for the snippet miette renders around
+            // `label`. Redact that here instead, so the value the message withheld doesn't
+            // reappear a few lines down in the same report.
+            let label = location_data.resolve_error_path(err.path());
             return Err(ConfigError::InvalidValue {
-                source_code: location_data.source_code.clone(),
-                label: location_data.resolve_error_path(err.path()),
+                source_code: redaction.source_code(),
+                label: redaction.map_span_option(label),
                 error: err.into_inner(),
             });
         }
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(&location_data, &mut errors));
+    instance.validate(ErrorCollector::new(
+        &location_data,
+        &json_instance,
+        &redaction,
+        &mut errors,
+    ));
     if !errors.is_empty() {
+        // Every reported error already carries a span mapped onto the redacted document —
+        // `ErrorCollector::span()` does that at the point the error is built, whether the caller
+        // used `report_simple` or built their own diagnostic via `report` — and `report_simple`
+        // additionally scrubs its own message when it quotes a secret value. Only the batch's
+        // shared `source_code` remains to attach here.
         return Err(ConfigError::ValidationError(ValidationErrors {
-            source_code: location_data.source_code.clone(),
+            source_code: redaction.source_code(),
             errors,
         }));
     }
