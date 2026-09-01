@@ -528,3 +528,130 @@ pool_size: "not a number"
         "the redacted region should still be visible as a placeholder; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithOptionalNestedSecretStruct {
+    redis: Option<Redis>,
+}
+
+#[test]
+fn anyof_error_on_the_optional_wrapper_does_not_embed_the_nested_secret() {
+    // `Option<Redis>` schematizes as `anyOf: [Redis, null]`. Neither alternative matches this
+    // instance (it's neither `null` nor a `Redis` with a valid `pool_size`), so `jsonschema`
+    // reports the `anyOf` failure at `/redis` itself, serializing the whole rejected value —
+    // including `password` — into its own message.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithOptionalNestedSecretStruct>(
+            r#"
+redis:
+  password: hunter2-anyof
+  pool_size: "nope"
+"#,
+        )
+        .expect_err("pool_size is not a number, so neither anyOf alternative matches");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-anyof"),
+        "an anyOf error at an ancestor of a secret must not embed the secret in its own \
+         message; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct RedisPasswordOnly {
+    #[config(required)]
+    password: Redacted<String>,
+}
+
+#[configuration]
+struct WithRedisPasswordOnlyObject {
+    #[config(required)]
+    redis: RedisPasswordOnly,
+}
+
+#[test]
+fn a_sequence_where_the_schema_expects_a_mapping_does_not_leak_the_secret_past_the_mismatch() {
+    // A common YAML slip: `redis` is written as a sequence of one mapping instead of a mapping.
+    // The schema for `redis` describes an object (`properties: { password }`), so the
+    // instance-driven walk that looks for `password`'s secret span never gets to run — the
+    // schema has no `items` for it to follow into the sequence.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithRedisPasswordOnlyObject>(
+            r#"
+redis:
+  - password: hunter2-parent-type
+"#,
+        )
+        .expect_err("redis is a sequence where a mapping was expected");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-parent-type"),
+        "a shape mismatch between the instance and its schema must not leak a secret nested \
+         past the mismatch; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithRedisPasswordOnlyArray {
+    #[config(required)]
+    redis: Vec<RedisPasswordOnly>,
+}
+
+#[test]
+fn a_mapping_where_the_schema_expects_a_sequence_does_not_leak_the_secret_past_the_mismatch() {
+    // The mirror case: `redis` is written as a single mapping instead of a sequence of them.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithRedisPasswordOnlyArray>(
+            r#"
+redis:
+  password: hunter2-array-parent-type
+"#,
+        )
+        .expect_err("redis is a mapping where a sequence was expected");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-array-parent-type"),
+        "a shape mismatch between the instance and its schema must not leak a secret nested \
+         past the mismatch; report was:\n{report}"
+    );
+}
+
+#[test]
+fn custom_validation_message_with_an_env_sourced_secret_is_replaced() {
+    // `Redacted<T>`'s own scrubbing withholds the secret from a deserialization error, but a
+    // `Validate` impl that formats `unredact()` into its own message bypasses that — and for an
+    // env-sourced secret, the *raw* document text is `${env.NAME}`, never the resolved value the
+    // message actually quotes.
+    unsafe {
+        std::env::set_var(
+            "REDACTION_LEAKS_ENV_SECRET_IN_MESSAGE",
+            "hunter2-from-env-in-message",
+        )
+    };
+
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithCustomValidatorThatQuotesTheSecret>(
+            r#"
+password: ${env.REDACTION_LEAKS_ENV_SECRET_IN_MESSAGE}
+"#,
+        )
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-from-env-in-message"),
+        "a message that quotes an env-sourced secret's expanded value must be replaced; report \
+         was:\n{report}"
+    );
+}

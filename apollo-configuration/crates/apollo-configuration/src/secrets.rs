@@ -142,18 +142,26 @@ impl Redaction {
         span.map(|span| self.map_span(span))
     }
 
-    /// Whether `span`, resolved against the original document, falls inside a value the schema
-    /// marked secret. A diagnostic whose own label is secret must have its message scrubbed too:
-    /// the snippet alone no longer shows the value, but the message text still can. This checks
-    /// every secret location, including a bare `${env.NAME}` reference the snippet leaves
-    /// visible — validation error messages can embed that variable's expanded value even when
-    /// its span was exempted from the blanked-out snippet.
+    /// Whether `span`, resolved against the original document, overlaps a value the schema
+    /// marked secret. A diagnostic whose own label overlaps a secret must have its message
+    /// scrubbed too: the snippet alone no longer shows the value, but the message text still
+    /// can. This checks every secret location, including a bare `${env.NAME}` reference the
+    /// snippet leaves visible — validation error messages can embed that variable's expanded
+    /// value even when its span was exempted from the blanked-out snippet.
+    ///
+    /// "Overlaps" runs both directions: `span` can sit inside a secret (an error on a nested
+    /// field of a `Redacted<Struct>`), and a secret can sit inside `span` (a `jsonschema`
+    /// message for an `anyOf`/`oneOf` failure serializes the whole instance subtree at its own,
+    /// ancestor path, embedding any secret nested under it). Endpoints are treated as touching
+    /// rather than strictly separate, which also makes a zero-length `span` — the point where a
+    /// `null` field's own span collapses to nothing — match a secret it sits exactly at the edge
+    /// of.
     pub(crate) fn is_secret(&self, span: SourceSpan) -> bool {
         let start = span.offset();
         let end = start + span.len();
         self.secret_locations
             .iter()
-            .any(|s| s.start <= start && end <= s.end)
+            .any(|s| start <= s.end && s.start <= end)
     }
 
     fn map_offset(&self, offset: usize) -> usize {
@@ -252,6 +260,87 @@ fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
         })
 }
 
+/// Whether `instance`'s own JSON type rules out following it into `schema`'s `properties` or
+/// `items`: an object instance where `schema` only offers `items`, an array instance where it
+/// only offers `properties`/`additionalProperties`/`patternProperties`, or any scalar instance
+/// where `schema` offers either. A schema that offers neither — expressing its shape entirely
+/// through `oneOf`/`anyOf` alternatives, for instance — never diverges here: `walk`'s existing
+/// alternative loop is what recurses into that case, unchanged by this check.
+fn shape_diverges(schema: &Value, instance: &Value) -> bool {
+    let object_shaped = schema.get("properties").is_some()
+        || schema
+            .get("additionalProperties")
+            .is_some_and(Value::is_object)
+        || schema.get("patternProperties").is_some();
+    let array_shaped = schema.get("items").is_some_and(Value::is_object);
+
+    match instance {
+        Value::Object(_) => array_shaped && !object_shaped,
+        Value::Array(_) => object_shaped && !array_shaped,
+        _ => object_shaped || array_shaped,
+    }
+}
+
+/// Whether a secret schema is reachable anywhere under `schema`, through `properties`, `items`,
+/// `additionalProperties`, `patternProperties`, `oneOf`/`anyOf`, or a `$ref` — used by [`walk`]
+/// once [`shape_diverges`] has already ruled out following `instance` into `schema` structurally,
+/// to decide whether the mismatched node still needs blanking as a whole.
+fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
+    fn inner(root_schema: &Value, schema: &Value, seen_refs: &mut HashSet<String>) -> bool {
+        let reference = schema.get("$ref").and_then(Value::as_str);
+        if let Some(reference) = reference
+            && !seen_refs.insert(reference.to_string())
+        {
+            // Already on this recursion path: a self-referential schema, not a secret leaf.
+            return false;
+        }
+        let schema = resolve_ref(root_schema, schema);
+
+        let found = schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true)
+            || schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .is_some_and(|properties| {
+                    properties
+                        .values()
+                        .any(|subschema| inner(root_schema, subschema, seen_refs))
+                })
+            || schema
+                .get("additionalProperties")
+                .filter(|value| value.is_object())
+                .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
+            || schema
+                .get("patternProperties")
+                .and_then(Value::as_object)
+                .is_some_and(|patterns| {
+                    patterns
+                        .values()
+                        .any(|subschema| inner(root_schema, subschema, seen_refs))
+                })
+            || schema
+                .get("items")
+                .filter(|value| value.is_object())
+                .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
+            || ["oneOf", "anyOf"].iter().any(|keyword| {
+                schema
+                    .get(*keyword)
+                    .and_then(Value::as_array)
+                    .is_some_and(|alternatives| {
+                        alternatives
+                            .iter()
+                            .any(|alternative| inner(root_schema, alternative, seen_refs))
+                    })
+            });
+
+        if let Some(reference) = reference {
+            seen_refs.remove(reference);
+        }
+        found
+    }
+
+    inner(root_schema, schema, &mut HashSet::new())
+}
+
 /// Recurse through `schema` and `instance` together, extending `location` at every step, and
 /// record the span of any value whose (`$ref`-resolved) schema carries [`SECRET_SCHEMA_KEY`]
 /// into `spans` (see [`SecretSpans`]).
@@ -286,6 +375,26 @@ fn walk(
                     end: span.offset() + span.len(),
                 });
             }
+            spans.all_locations.push(SecretSpan {
+                start: span.offset(),
+                end: span.offset() + span.len(),
+            });
+        }
+    } else if shape_diverges(schema, instance) {
+        // A YAML author's mistake — a mapping written as a one-item sequence, say — leaves
+        // `instance`'s shape disagreeing with `schema`'s own, so there is no `properties` or
+        // `items` lookup below that can walk into it: an object schema has no `items` for a
+        // sequence to recurse through, and vice versa. `jsonschema` still serializes the whole
+        // of `instance` at this location into its own "is not of type" message, so a secret
+        // schema anywhere underneath has to blank this location's whole span rather than go
+        // unrecorded.
+        if schema_subtree_has_secret(root_schema, schema)
+            && let Some(span) = location_data.resolve_instance_span(location)
+        {
+            spans.to_blank.push(SecretSpan {
+                start: span.offset(),
+                end: span.offset() + span.len(),
+            });
             spans.all_locations.push(SecretSpan {
                 start: span.offset(),
                 end: span.offset() + span.len(),
@@ -363,38 +472,60 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
         root_schema: &Value,
         schema: &Value,
         segments: std::vec::IntoIter<LocationSegment<'_>>,
+        seen_refs: &mut HashSet<String>,
     ) -> bool {
+        let reference = schema.get("$ref").and_then(Value::as_str);
+        if let Some(reference) = reference
+            && !seen_refs.insert(reference.to_string())
+        {
+            // Already on this recursion path: a self-referential schema, not a secret leaf.
+            // Without this guard a `$ref` cycling back through its own `oneOf`/`anyOf` (a
+            // schema `schemars` emits for a recursive type) recurses forever, since the loop
+            // below tries every alternative without consuming a path segment.
+            return false;
+        }
         let schema = resolve_ref(root_schema, schema);
-        if schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
-            return true;
-        }
 
-        // `oneOf`/`anyOf` are alternative schemas for this same location, not a further step down
-        // `path`; try each against the segments as they stand, mirroring `walk`'s instance-based
-        // recursion.
-        for keyword in ["oneOf", "anyOf"] {
-            if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array)
-                && alternatives
-                    .iter()
-                    .any(|alternative| walk_segments(root_schema, alternative, segments.clone()))
-            {
-                return true;
+        let found = schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true)
+            || {
+                // `oneOf`/`anyOf` are alternative schemas for this same location, not a further step
+                // down `path`; try each against the segments as they stand, mirroring `walk`'s
+                // instance-based recursion.
+                ["oneOf", "anyOf"].iter().any(|keyword| {
+                    schema
+                        .get(*keyword)
+                        .and_then(Value::as_array)
+                        .is_some_and(|alternatives| {
+                            alternatives.iter().any(|alternative| {
+                                walk_segments(root_schema, alternative, segments.clone(), seen_refs)
+                            })
+                        })
+                })
             }
-        }
+            || {
+                let mut segments = segments;
+                match segments.next() {
+                    None => false,
+                    Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
+                        .is_some_and(|subschema| {
+                            walk_segments(root_schema, subschema, segments, seen_refs)
+                        }),
+                    Some(LocationSegment::Index(_)) => schema
+                        .get("items")
+                        .filter(|value| value.is_object())
+                        .is_some_and(|items| {
+                            walk_segments(root_schema, items, segments, seen_refs)
+                        }),
+                }
+            };
 
-        let mut segments = segments;
-        match segments.next() {
-            None => false,
-            Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
-                .is_some_and(|subschema| walk_segments(root_schema, subschema, segments)),
-            Some(LocationSegment::Index(_)) => schema
-                .get("items")
-                .filter(|value| value.is_object())
-                .is_some_and(|items| walk_segments(root_schema, items, segments)),
+        if let Some(reference) = reference {
+            seen_refs.remove(reference);
         }
+        found
     }
 
-    walk_segments(root_schema, root_schema, path.iter())
+    walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
 }
 
 #[cfg(test)]
@@ -550,6 +681,48 @@ mod tests {
 
         let path = Location::new().join("auth").join("token");
         assert!(is_secret_schema_path(&schema, &path));
+    }
+
+    #[test]
+    fn is_secret_schema_path_does_not_overflow_on_a_ref_cycle_through_one_of() {
+        /// Set in the child process this test spawns below, so that invocation takes the direct
+        /// path instead of spawning a grandchild.
+        const CHILD_ENV_VAR: &str = "SECRETS_REF_CYCLE_CHILD";
+
+        if std::env::var_os(CHILD_ENV_VAR).is_some() {
+            let schema = serde_json::json!({
+                "$defs": { "W": { "anyOf": [ { "$ref": "#/$defs/W" }, { "type": "null" } ] } },
+                "type": "object",
+                "properties": { "w": { "$ref": "#/$defs/W" } },
+            });
+            let _ = is_secret_schema_path(&schema, &Location::new().join("w").join("inner"));
+            return;
+        }
+
+        // A stack overflow aborts the whole process, which `#[should_panic]` cannot observe and
+        // which would take every other test in this binary down with it if triggered here
+        // directly. Re-running this same test in a subprocess isolates the crash to that
+        // subprocess's own exit status.
+        let exe = std::env::current_exe().expect("test binary has a path");
+        let output = std::process::Command::new(exe)
+            .arg("is_secret_schema_path_does_not_overflow_on_a_ref_cycle_through_one_of")
+            .env(CHILD_ENV_VAR, "1")
+            .output()
+            .expect("failed to spawn the child process");
+
+        assert!(
+            output.status.success(),
+            "a $ref cycling back through its own anyOf/oneOf must not overflow the stack; child \
+             exited with {:?}; stderr was:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("1 passed"),
+            "expected the filter to select exactly the one test, to rule out a false green \
+             from a filter that matched nothing; child stdout was:\n{stdout}"
+        );
     }
 
     #[test]

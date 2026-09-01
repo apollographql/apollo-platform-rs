@@ -102,6 +102,21 @@ impl<'e> ErrorCollector<'e> {
         &self.location_data.source_code[span.offset()..span.offset() + span.len()]
     }
 
+    /// The current location's value in `json_instance`, navigating `self.path` one segment at a
+    /// time. `json_instance` is the document after environment-variable expansion, so this is
+    /// where a `${env.NAME}` reference's resolved value lives — `self.raw_text` only ever sees
+    /// the unexpanded `${env.NAME}` text.
+    fn json_value(&self) -> Option<&Value> {
+        let mut value = self.json_instance;
+        for segment in self.path.iter() {
+            value = match segment {
+                LocationSegment::Property(name) => value.get(name.as_ref())?,
+                LocationSegment::Index(index) => value.get(index)?,
+            };
+        }
+        Some(value)
+    }
+
     /// Return the current location, already mapped onto the redacted copy of the document that
     /// the final error's `source_code` will carry. Every diagnostic built from this span —
     /// whether via [`Self::report_simple`] or a caller's own [`Self::report`] — is therefore
@@ -132,11 +147,9 @@ impl<'e> ErrorCollector<'e> {
         // from the deserialization error `parse_yaml` produces instead. Only replace the message
         // when it actually contains that value: a validator is free to describe *something about*
         // a secret field (its scheme, its length) without quoting the field itself, and that
-        // description isn't what this is guarding against. The comparison strips a quoted
-        // scalar's surrounding quotes from the raw span first, since `field.unredact()` yields the
-        // decoded value with no quotes, but the span still covers the quoted YAML source.
+        // description isn't what this is guarding against.
         let message = if self.redaction().is_secret(raw_span)
-            && message.contains(strip_matching_quotes(self.raw_text(raw_span)))
+            && self.message_quotes_secret(raw_span, &message)
         {
             "value failed custom validation".to_string()
         } else {
@@ -146,6 +159,21 @@ impl<'e> ErrorCollector<'e> {
             label: self.redaction().map_span(raw_span),
             message,
         });
+    }
+
+    /// Whether `message` quotes the value at `raw_span`. Checked two ways: against the document
+    /// text exactly as written (a quoted scalar's surrounding quotes stripped first, since
+    /// `field.unredact()` yields the decoded value with no quotes, but the span still covers the
+    /// quoted YAML source), and against the same value after environment-variable expansion. The
+    /// second check is what catches a `${env.NAME}` reference: `field.unredact()` yields the
+    /// expanded value, which never appears in the raw document text expansion runs before.
+    fn message_quotes_secret(&self, raw_span: miette::SourceSpan, message: &str) -> bool {
+        if message.contains(strip_matching_quotes(self.raw_text(raw_span))) {
+            return true;
+        }
+        self.json_value()
+            .and_then(json_scalar_as_text)
+            .is_some_and(|expanded| !expanded.is_empty() && message.contains(&expanded))
     }
 
     /// Returns the number of errors already reported.
@@ -160,6 +188,19 @@ impl<'e> ErrorCollector<'e> {
     /// Returns true if any errors have been reported.
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
+    }
+}
+
+/// `value` as the text a `Display` impl would render it as, for the JSON scalar types
+/// `unredact()` can plausibly return: a string as itself, a number or bool as its literal.
+/// `None` for `Null`, an object, or an array — types [`ErrorCollector::message_quotes_secret`]
+/// has no comparable rendering for.
+fn json_scalar_as_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Null | Value::Object(_) | Value::Array(_) => None,
     }
 }
 
