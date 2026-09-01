@@ -13,12 +13,15 @@
 //! is the document as written, captured before expansion, so it already holds the reference
 //! rather than the resolved value.
 
+mod common;
+
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::EnvVariables;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
+use indoc::indoc;
 use miette::EyreContext as _;
 use std::collections::HashMap;
 
@@ -101,18 +104,15 @@ redis:
 
 #[test]
 fn env_sourced_secrets_still_do_not_leak_into_the_snippet() {
-    unsafe { std::env::set_var("REDACTION_LEAKS_REDIS_PASSWORD", "hunter2-from-env") };
-
-    let err = ParseYamlOptions::default()
-        .variables(EnvVariables)
-        .parse::<Root>(
-            r#"
-redis:
-  password: ${env.REDACTION_LEAKS_REDIS_PASSWORD}
-  pool_size: "not a number"
-"#,
-        )
-        .expect_err("pool_size is not a number");
+    let err = common::parse_config_with_vars::<Root>(
+        indoc! {r#"
+            redis:
+              password: ${env.REDIS_PASSWORD}
+              pool_size: "not a number"
+        "#},
+        &[("REDIS_PASSWORD", "hunter2-from-env")],
+    )
+    .expect_err("pool_size is not a number");
 
     let report = print_miette(&err);
 
@@ -121,7 +121,7 @@ redis:
         "an env-sourced secret must never reach a diagnostic; report was:\n{report}"
     );
     assert!(
-        report.contains("REDACTION_LEAKS_REDIS_PASSWORD"),
+        report.contains("REDIS_PASSWORD"),
         "the unexpanded reference is not sensitive and should still be shown; report was:\n{report}"
     );
 }
@@ -677,21 +677,13 @@ fn custom_validation_message_with_an_env_sourced_secret_is_replaced() {
     // `Validate` impl that formats `unredact()` into its own message bypasses that — and for an
     // env-sourced secret, the *raw* document text is `${env.NAME}`, never the resolved value the
     // message actually quotes.
-    unsafe {
-        std::env::set_var(
-            "REDACTION_LEAKS_ENV_SECRET_IN_MESSAGE",
-            "hunter2-from-env-in-message",
-        )
-    };
-
-    let err = ParseYamlOptions::default()
-        .variables(EnvVariables)
-        .parse::<WithCustomValidatorThatQuotesTheSecret>(
-            r#"
-password: ${env.REDACTION_LEAKS_ENV_SECRET_IN_MESSAGE}
-"#,
-        )
-        .expect_err("the custom validator always rejects the value");
+    let err = common::parse_config_with_vars::<WithCustomValidatorThatQuotesTheSecret>(
+        indoc! {r#"
+            password: ${env.ENV_SECRET_IN_MESSAGE}
+        "#},
+        &[("ENV_SECRET_IN_MESSAGE", "hunter2-from-env-in-message")],
+    )
+    .expect_err("the custom validator always rejects the value");
 
     let report = print_miette(&err);
 
@@ -809,25 +801,22 @@ pool_size: 5
 
 #[test]
 fn a_bare_env_reference_where_an_object_is_expected_keeps_the_variable_name_visible() {
-    unsafe { std::env::set_var("REDACTION_LEAKS_SCALAR_MISMATCH_VAR", "irrelevant-value") };
-
     // Same mismatch, but the scalar is a bare `${env.NAME}` reference rather than a literal. The
     // secret branch a few lines above this one already keeps a bare reference's variable name
     // visible for exactly this reason; this branch must not undo that by blanking the whole thing.
-    let err = ParseYamlOptions::default()
-        .variables(EnvVariables)
-        .parse::<WithScalarWhereAnObjectIsExpected>(
-            r#"
-inner: ${env.REDACTION_LEAKS_SCALAR_MISMATCH_VAR}
-pool_size: 5
-"#,
-        )
-        .expect_err("inner is a string, not an object");
+    let err = common::parse_config_with_vars::<WithScalarWhereAnObjectIsExpected>(
+        indoc! {r#"
+            inner: ${env.SCALAR_MISMATCH_VAR}
+            pool_size: 5
+        "#},
+        &[("SCALAR_MISMATCH_VAR", "irrelevant-value")],
+    )
+    .expect_err("inner is a string, not an object");
 
     let report = print_miette(&err);
 
     assert!(
-        report.contains("REDACTION_LEAKS_SCALAR_MISMATCH_VAR"),
+        report.contains("SCALAR_MISMATCH_VAR"),
         "the env var name must stay visible so the user can tell which variable is at fault; \
          report was:\n{report}"
     );

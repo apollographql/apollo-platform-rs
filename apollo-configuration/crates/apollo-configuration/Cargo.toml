@@ -62,6 +62,7 @@ regex = ["dep:regex"]
 url = ["schemars/url2", "dep:url"]
 
 [dev-dependencies]
+indoc = "2"
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
 tinystr = { version = "0.8.2", features = ["serde"] } # Just for a docs example!
