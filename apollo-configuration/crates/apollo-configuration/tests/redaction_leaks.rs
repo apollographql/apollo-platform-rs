@@ -1195,3 +1195,44 @@ fn a_secret_annotated_beside_a_ref_does_not_leak() {
          was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithBlockScalarSecret {
+    #[config(required)]
+    key: Redacted<String>,
+    #[config(required)]
+    note: String,
+}
+
+#[test]
+fn a_block_scalar_secret_keeps_the_document_line_for_line() {
+    // A block scalar's span runs to the start of the next token, taking the trailing newlines with
+    // it. Replacing all of that with the single-line placeholder removes lines from the redacted
+    // copy, so every line and column after the secret is reported against the wrong line.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithBlockScalarSecret>(indoc! {r#"
+            key: |
+              -----BEGIN PRIVATE KEY-----
+              AAAA
+              -----END PRIVATE KEY-----
+            note: hi
+            extra: 1
+        "#})
+        .expect_err("extra is not a known property");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("BEGIN PRIVATE KEY"),
+        "the block scalar's contents must not survive; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("[REDACTED]note"),
+        "the placeholder must not swallow the newline before the next key; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[6:1]"),
+        "`extra` is on line 6 and must be reported there; report was:\n{report}"
+    );
+}

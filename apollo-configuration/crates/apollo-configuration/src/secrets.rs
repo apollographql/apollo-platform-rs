@@ -44,6 +44,16 @@ struct SecretSpans {
     all_locations: Vec<SecretSpan>,
 }
 
+/// One blanked region: where it was in the original document, and how many bytes stand in its
+/// place in the redacted copy. The replacement is not a fixed width -- a secret spanning several
+/// lines keeps its newlines, so the two documents stay line for line -- so the length is recorded
+/// rather than assumed.
+struct Blanked {
+    start: usize,
+    end: usize,
+    replacement: usize,
+}
+
 /// The redactions computed for one parse of one document: a copy of the source with every secret
 /// value's span replaced by [`PLACEHOLDER`], and the means to carry a [`SourceSpan`] computed
 /// against the original document over to that copy.
@@ -53,7 +63,7 @@ pub(crate) struct Redaction {
     // `anyOf` — two variants of an untagged enum sharing a field name, say) can each mark the same
     // document location secret, and the blanking loop that builds `redacted_source` assumes
     // disjoint, non-decreasing spans.
-    spans: Vec<SecretSpan>,
+    spans: Vec<Blanked>,
     // Every secret value's span, including a bare `${env.NAME}` reference that `spans` leaves
     // out so its variable name stays visible in the snippet. `is_secret` must still catch those:
     // a schema-validation error can embed the env var's expanded value in its own message even
@@ -119,17 +129,31 @@ impl Redaction {
 
         let source = &location_data.source_code;
         let mut redacted_source = String::with_capacity(source.len());
+        let mut blanked = Vec::with_capacity(spans.len());
         let mut cursor = 0;
         for span in &spans {
             redacted_source.push_str(&source[cursor..span.start]);
+            let replacement_start = redacted_source.len();
             redacted_source.push_str(PLACEHOLDER);
+            // A secret written as a block scalar covers several lines. Collapsing them all into
+            // the one-line placeholder would shorten the document, and every line reported after
+            // the secret would name a line the reader does not have. The newlines carry no part of
+            // the value, so keeping them costs nothing and keeps the copy line for line.
+            for _ in 0..source[span.start..span.end].matches('\n').count() {
+                redacted_source.push('\n');
+            }
+            blanked.push(Blanked {
+                start: span.start,
+                end: span.end,
+                replacement: redacted_source.len() - replacement_start,
+            });
             cursor = span.end;
         }
         redacted_source.push_str(&source[cursor..]);
 
         Self {
             redacted_source: Arc::from(redacted_source),
-            spans,
+            spans: blanked,
             secret_locations,
         }
     }
@@ -194,7 +218,7 @@ impl Redaction {
         let mut shifted = offset;
         for span in &self.spans {
             if span.end <= offset {
-                shifted += PLACEHOLDER.len();
+                shifted += span.replacement;
                 shifted -= span.end - span.start;
             } else if span.start <= offset {
                 // `offset` lands inside this span rather than before or after it: a nested
@@ -205,7 +229,7 @@ impl Redaction {
                 // the old span onto the placeholder that replaced it, instead of onto bytes the
                 // redacted document no longer has.
                 let span_start_in_redacted = shifted - (offset - span.start);
-                let span_end_in_redacted = span_start_in_redacted + PLACEHOLDER.len();
+                let span_end_in_redacted = span_start_in_redacted + span.replacement;
                 return shifted.clamp(span_start_in_redacted, span_end_in_redacted);
             }
         }
@@ -413,11 +437,21 @@ fn record_secret(
     node: &MarkedYamlOwned,
     spans: &mut SecretSpans,
 ) {
-    let span = location_data.to_miette_span(node.span);
+    let raw = location_data.to_miette_span(node.span);
+    let start = raw.offset();
+    let end = raw.offset() + raw.len();
+
+    // A node's span runs to the start of the next token, so a block or folded scalar's takes the
+    // newlines after it along too. Replacing those with the single-line placeholder would delete
+    // lines from the redacted copy, and every line and column reported after the secret would name
+    // the wrong line. The trailing whitespace is not part of the value and does not need hiding, so
+    // leaving it in place keeps the two documents line for line.
+    let text = &location_data.source_code[start..end];
     let span = SecretSpan {
-        start: span.offset(),
-        end: span.offset() + span.len(),
+        start,
+        end: start + text.trim_end().len(),
     };
+
     if !is_bare_expansion(&location_data.source_code[span.start..span.end]) {
         spans.to_blank.push(SecretSpan { ..span });
     }
@@ -652,7 +686,11 @@ mod tests {
         redacted_source.push_str(&"x".repeat(document_len - end));
         Redaction {
             redacted_source: Arc::from(redacted_source),
-            spans: vec![SecretSpan { start, end }],
+            spans: vec![Blanked {
+                start,
+                end,
+                replacement: PLACEHOLDER.len(),
+            }],
             secret_locations: vec![SecretSpan { start, end }],
         }
     }
