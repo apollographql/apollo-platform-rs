@@ -933,3 +933,31 @@ pool_size: "not a number"
         "the redacted region should still be visible as a placeholder; report was:\n{report}"
     );
 }
+
+#[test]
+fn a_secret_reached_through_a_yaml_alias_does_not_leak_at_its_anchor() {
+    // At the secret path the walk finds an alias token, and blanks it -- `password: *pw` renders
+    // as `password: [REDACTED]`, which looks right. But the text the alias stands for lives at the
+    // anchor, under whatever path happens to declare it, and that path is not a secret one. The
+    // walk never marks it, so the value backing a `Redacted<String>` field prints in full from any
+    // error whose snippet window reaches the anchor's line.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+defaults: &pw ANCHORED-SECRET-VALUE
+redis:
+  password: *pw
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("ANCHORED-SECRET-VALUE"),
+        "a secret declared at an anchor and referenced from a secret field must not leak at the \
+         anchor; report was:\n{report}"
+    );
+}
