@@ -409,12 +409,8 @@ fn walk(
     spans: &mut SecretSpans,
 ) {
     let reference = schema.get("$ref").and_then(Value::as_str);
-    let ref_key = reference.map(|reference| {
-        (
-            std::ptr::from_ref(node) as usize,
-            reference.to_string(),
-        )
-    });
+    let ref_key =
+        reference.map(|reference| (std::ptr::from_ref(node) as usize, reference.to_string()));
     if let Some(key) = &ref_key
         && !seen_refs.insert(key.clone())
     {
