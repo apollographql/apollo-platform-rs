@@ -332,7 +332,15 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
                 .get("items")
                 .filter(|value| value.is_object())
                 .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
-            || ["oneOf", "anyOf"].iter().any(|keyword| {
+            || schema
+                .get("prefixItems")
+                .and_then(Value::as_array)
+                .is_some_and(|prefix| {
+                    prefix
+                        .iter()
+                        .any(|subschema| inner(root_schema, subschema, seen_refs))
+                })
+            || ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
                 schema
                     .get(*keyword)
                     .and_then(Value::as_array)
@@ -372,6 +380,16 @@ fn record_secret(
     spans.all_locations.push(span);
 }
 
+/// The subschema governing element `index` of a sequence: its own entry in `prefixItems` if there
+/// is one, otherwise `items`, which covers everything past the fixed prefix.
+fn subschema_for_index(schema: &Value, index: usize) -> Option<&Value> {
+    schema
+        .get("prefixItems")
+        .and_then(Value::as_array)
+        .and_then(|prefix| prefix.get(index))
+        .or_else(|| schema.get("items").filter(|value| value.is_object()))
+}
+
 /// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
 /// describes neither expresses its shape through `oneOf`/`anyOf` alternatives instead, which
 /// [`walk`] recurses into separately.
@@ -381,7 +399,8 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
             .get("additionalProperties")
             .is_some_and(Value::is_object)
         || schema.get("patternProperties").is_some();
-    let sequence = schema.get("items").is_some_and(Value::is_object);
+    let sequence = schema.get("items").is_some_and(Value::is_object)
+        || schema.get("prefixItems").is_some_and(Value::is_array);
     (mapping, sequence)
 }
 
@@ -456,10 +475,10 @@ fn walk(
             }
         } else if let Some(sequence) = node.data.as_sequence() {
             if describes_sequence {
-                let item_schema = schema
-                    .get("items")
-                    .expect("`describes_sequence` checked for an object `items`");
-                for value in sequence {
+                for (index, value) in sequence.iter().enumerate() {
+                    let Some(item_schema) = subschema_for_index(schema, index) else {
+                        continue;
+                    };
                     walk(
                         location_data,
                         root_schema,
@@ -475,10 +494,12 @@ fn walk(
             }
         }
 
-        // `oneOf`/`anyOf` cover both enum variant selection and `Option<T>`'s nullable wrapping.
-        // Recursing into every alternative is safe without knowing which one matched: the descent
-        // above simply finds nothing for a key the document doesn't have.
-        for keyword in ["oneOf", "anyOf"] {
+        // `oneOf`/`anyOf` cover both enum variant selection and `Option<T>`'s nullable wrapping;
+        // `allOf` composes subschemas that all apply at once. All three describe this same node
+        // rather than a step down the document, so all three recurse on it. Recursing into every
+        // branch is safe without knowing which matched: the descent above simply finds nothing for
+        // a key the document doesn't have.
+        for keyword in ["oneOf", "anyOf", "allOf"] {
             if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
                 for alternative in alternatives {
                     walk(
@@ -533,10 +554,10 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
 
         let found = schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true)
             || {
-                // `oneOf`/`anyOf` are alternative schemas for this same location, not a further step
-                // down `path`; try each against the segments as they stand, mirroring `walk`'s
-                // instance-based recursion.
-                ["oneOf", "anyOf"].iter().any(|keyword| {
+                // `oneOf`/`anyOf`/`allOf` all describe this same location rather than a further
+                // step down `path`; try each against the segments as they stand, mirroring
+                // `walk`'s own recursion.
+                ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
                     schema
                         .get(*keyword)
                         .and_then(Value::as_array)
@@ -555,11 +576,9 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
                         .is_some_and(|subschema| {
                             walk_segments(root_schema, subschema, segments, seen_refs)
                         }),
-                    Some(LocationSegment::Index(_)) => schema
-                        .get("items")
-                        .filter(|value| value.is_object())
-                        .is_some_and(|items| {
-                            walk_segments(root_schema, items, segments, seen_refs)
+                    Some(LocationSegment::Index(index)) => subschema_for_index(schema, index)
+                        .is_some_and(|subschema| {
+                            walk_segments(root_schema, subschema, segments, seen_refs)
                         }),
                 }
             };

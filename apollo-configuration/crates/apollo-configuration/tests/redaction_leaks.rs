@@ -1025,7 +1025,7 @@ struct RootWithName {
 /// documents `Debug + JsonSchema + Deserialize` as all a configuration value needs, so a schema
 /// shape the derive macro never emits still reaches the walk.
 #[derive(Debug, Clone, serde::Deserialize)]
-struct AllOfSecret(Redacted<String>);
+struct AllOfSecret(#[allow(dead_code)] Redacted<String>);
 
 impl schemars::JsonSchema for AllOfSecret {
     fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -1070,7 +1070,10 @@ pool_size: "not a number"
 
 /// The same, for `prefixItems` -- the shape `schemars` gives every tuple.
 #[derive(Debug, Clone, serde::Deserialize)]
-struct PrefixSecret(String, Redacted<String>);
+struct PrefixSecret(
+    #[allow(dead_code)] String,
+    #[allow(dead_code)] Redacted<String>,
+);
 
 impl schemars::JsonSchema for PrefixSecret {
     fn schema_name() -> std::borrow::Cow<'static, str> {
