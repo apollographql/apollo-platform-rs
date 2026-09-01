@@ -832,3 +832,61 @@ pool_size: 5
          report was:\n{report}"
     );
 }
+
+#[test]
+fn a_secret_nested_through_a_recursive_root_type_does_not_leak() {
+    // Parsed as the *root* type, `Node`'s `child` field schematizes as `{"$ref": "#"}` -- a
+    // pointer to the document root rather than the `#/$defs/Node` it gets when `Node` is reached
+    // through some other type. `resolve_ref` only understands the `#/$defs/` form, so the bare
+    // root reference resolves to nothing and the walk stops at `child`, leaving every secret
+    // below it unmarked.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Node>(
+            r#"
+secret: outer-secret
+child:
+  secret: INNER-SECRET-ROOT-REF
+  pool_size: "nope"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("INNER-SECRET-ROOT-REF"),
+        "a secret reached through a root-level `$ref: \"#\"` must not leak; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_valueless_secret_key_does_not_corrupt_the_document() {
+    // A key written with no value at all is still at a secret schema path, so the walk marks it --
+    // but the node it marks is empty, giving a zero-length span. Splicing the placeholder into a
+    // `start == end` region inserts it without replacing anything, so it lands against the
+    // neighbouring text -- `password[REDACTED]:` -- rewriting the document into something that is
+    // no longer the YAML the labels were computed against.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<Root>(
+            r#"
+redis:
+  password:
+  pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("password[REDACTED]"),
+        "a valueless secret key must not splice the placeholder into the neighbouring key; report \
+         was:\n{report}"
+    );
+    assert!(
+        report.contains("pool_size"),
+        "the actual error should still be reported; report was:\n{report}"
+    );
+}
