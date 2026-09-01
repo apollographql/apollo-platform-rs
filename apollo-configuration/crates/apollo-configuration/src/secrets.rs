@@ -61,7 +61,15 @@ pub(crate) struct Redaction {
 /// document location secret each push their own `SecretSpan` for it; without merging, the
 /// blanking loop in [`Redaction::compute`] would walk backwards from a later span into an earlier
 /// one and panic slicing `source[cursor..span.start]`.
+///
+/// Empty spans are dropped rather than merged. A key written with no value at all -- `password:`
+/// -- is still at a secret schema path, so the walk marks it, but the node it marks covers no
+/// text. Blanking such a span would splice the placeholder in without replacing anything, gluing
+/// it onto whatever text neighbours that offset (`password[REDACTED]:`) and leaving a document the
+/// labels no longer line up against. There is nothing to hide in a value that was never written,
+/// so dropping it costs nothing.
 fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
+    spans.retain(|span| span.start < span.end);
     spans.sort_by_key(|span| span.start);
     let mut merged: Vec<SecretSpan> = Vec::with_capacity(spans.len());
     for span in spans {
@@ -675,6 +683,20 @@ mod tests {
 
         let ranges: Vec<(usize, usize)> = merged.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(ranges, vec![(0, 15), (20, 35)]);
+    }
+
+    #[test]
+    fn merge_spans_drops_empty_spans() {
+        // An empty span marks a node that covers no text, so there is nothing to blank. Kept, it
+        // would insert the placeholder against its neighbour instead of replacing anything.
+        let merged = merge_spans(vec![
+            SecretSpan { start: 10, end: 10 },
+            SecretSpan { start: 20, end: 30 },
+            SecretSpan { start: 0, end: 0 },
+        ]);
+
+        let ranges: Vec<(usize, usize)> = merged.iter().map(|s| (s.start, s.end)).collect();
+        assert_eq!(ranges, vec![(20, 30)]);
     }
 
     #[test]
