@@ -251,21 +251,38 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
+/// The number of `$ref` hops [`resolve_ref`] will follow before giving up. A chain longer than
+/// this is a schema that refers to itself in a loop; the bound is what stops the walk following it
+/// forever, and is far beyond any chain a real schema produces.
+const MAX_REF_HOPS: usize = 32;
+
 /// Resolve a `$ref` against `root_schema`, following the two shapes `schemars` generates: a
 /// pointer into `$defs`, and the bare `#` it emits for a type that refers to itself when that type
 /// is the root of the schema rather than an entry in `$defs`. Returns `schema` unchanged if it
 /// isn't a `$ref`, or if the reference can't be resolved.
+///
+/// A reference is followed until it reaches something that is not itself a reference. A single hop
+/// would stop on a `$defs` entry that is just another `$ref` -- which a hand-written `JsonSchema`
+/// impl can produce -- and the walk would then find no `properties` and record nothing, which is
+/// indistinguishable at runtime from there being no secret underneath.
 fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
-    schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(|reference| match reference {
-            "#" => Some(root_schema),
-            _ => reference
-                .strip_prefix("#/$defs/")
-                .and_then(|name| root_schema.get("$defs")?.get(name)),
-        })
-        .unwrap_or(schema)
+    let mut current = schema;
+    for _ in 0..MAX_REF_HOPS {
+        let Some(target) = current
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(|reference| match reference {
+                "#" => Some(root_schema),
+                _ => reference
+                    .strip_prefix("#/$defs/")
+                    .and_then(|name| root_schema.get("$defs")?.get(name)),
+            })
+        else {
+            return current;
+        };
+        current = target;
+    }
+    current
 }
 
 /// The subschema that governs an object's `key`, checked in the order `properties`,
