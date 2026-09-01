@@ -890,3 +890,46 @@ redis:
         "the actual error should still be reported; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct Credentials {
+    #[config(required)]
+    password: Redacted<String>,
+}
+
+#[configuration]
+struct FlattenedRoot {
+    #[serde(flatten)]
+    credentials: Credentials,
+    #[config(required)]
+    pool_size: u32,
+}
+
+#[test]
+fn a_secret_in_a_flattened_struct_does_not_leak() {
+    // `#[configuration]` inlines a `#[serde(flatten)]` field's properties into the parent rather
+    // than emitting the `allOf` that `schemars` produces on its own, so the secret is reached
+    // through plain `properties` and the walk needs no `allOf` arm to find it. This test exists to
+    // notice if that ever stops being true: were the schema to grow an `allOf`, the walk would
+    // silently stop finding the secret rather than fail loudly.
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<FlattenedRoot>(
+            r#"
+password: hunter2-flattened-secret
+pool_size: "not a number"
+"#,
+        )
+        .expect_err("pool_size is not a number");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-flattened-secret"),
+        "a secret inlined from a flattened struct must not leak; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[REDACTED]"),
+        "the redacted region should still be visible as a placeholder; report was:\n{report}"
+    );
+}
