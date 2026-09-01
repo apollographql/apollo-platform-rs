@@ -204,6 +204,23 @@
 //!
 //! See the [`apollo-redaction`] crate for details.
 //!
+//! ## Limitation: secrets written as YAML anchors
+//!
+//! A secret's value is kept out of error messages and out of the document snippet printed
+//! around them. That protection is keyed on *where the value sits in the document*, so it does
+//! not follow a YAML alias back to its anchor:
+//!
+//! ```yaml
+//! defaults: &pw hunter2   # <- printed as written
+//! redis:
+//!   password: *pw         # <- printed as `[REDACTED]`
+//! ```
+//!
+//! The field itself is redacted, but the anchor that supplies its value is at an ordinary,
+//! non-secret path, and any error reported near that line prints it in full. Write secrets
+//! directly at the field that consumes them, or supply them through `${env.VAR}`, which is
+//! never resolved in the document at all.
+//!
 //! ## Other types
 //!
 //! To use a type as a configuration value, it must implement these traits:
