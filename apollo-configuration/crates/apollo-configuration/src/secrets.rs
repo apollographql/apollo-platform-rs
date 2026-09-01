@@ -5,7 +5,12 @@
 //! validation runs earlier than that, directly on the untyped [`serde_json::Value`], so at that
 //! point there is no `Redacted<T>` to ask. [`apollo_redaction::SECRET_SCHEMA_KEY`] is how the
 //! schema itself carries the answer forward: this module walks the generated schema next to the
-//! instance it validated, and treats every value whose schema is annotated as secret.
+//! parsed document, and treats every value whose schema is annotated as secret.
+//!
+//! The document drives that walk, not the JSON instance. Finding secrets needs a node's shape, to
+//! know whether to descend into it, and its span, to record it -- never a value. The marked YAML
+//! tree carries both, and exists from the moment the document parses, so the same walk serves
+//! every diagnostic including the ones raised before a JSON instance could be built at all.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -14,9 +19,11 @@ use apollo_redaction::SECRET_SCHEMA_KEY;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
+use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
+use crate::to_miette_span;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -82,25 +89,24 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
 }
 
 impl Redaction {
-    /// Walk `schema` (as generated for the type `instance` was validated against) alongside
-    /// `instance`, collecting the span of every value the schema marks secret, and build the
-    /// redacted copy of `location_data`'s source those spans are replaced in.
-    pub(crate) fn compute(
-        location_data: &YamlLocationData,
-        schema: &Value,
-        instance: &Value,
-    ) -> Self {
+    /// Walk `schema` alongside `location_data`'s parsed document, collecting the span of every
+    /// value the schema marks secret, and build the redacted copy of the source those spans are
+    /// replaced in.
+    ///
+    /// Takes no instance: the walk reads shapes and spans, both of which the marked document
+    /// carries, so this is computable from the moment the document parses -- including on the
+    /// paths that fail before any JSON instance could be built.
+    pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
         let mut collected = SecretSpans {
             to_blank: Vec::new(),
             all_locations: Vec::new(),
         };
-        let mut seen_refs: HashSet<(Location, String)> = HashSet::new();
+        let mut seen_refs: HashSet<(usize, String)> = HashSet::new();
         walk(
-            location_data,
+            &location_data.source_code,
             schema,
             schema,
-            instance,
-            &Location::new(),
+            &location_data.marked_yaml,
             &mut seen_refs,
             &mut collected,
         );
@@ -286,27 +292,6 @@ fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
         })
 }
 
-/// Whether `instance`'s own JSON type rules out following it into `schema`'s `properties` or
-/// `items`: an object instance where `schema` only offers `items`, an array instance where it
-/// only offers `properties`/`additionalProperties`/`patternProperties`, or any scalar instance
-/// where `schema` offers either. A schema that offers neither — expressing its shape entirely
-/// through `oneOf`/`anyOf` alternatives, for instance — never diverges here: `walk`'s existing
-/// alternative loop is what recurses into that case, unchanged by this check.
-fn shape_diverges(schema: &Value, instance: &Value) -> bool {
-    let object_shaped = schema.get("properties").is_some()
-        || schema
-            .get("additionalProperties")
-            .is_some_and(Value::is_object)
-        || schema.get("patternProperties").is_some();
-    let array_shaped = schema.get("items").is_some_and(Value::is_object);
-
-    match instance {
-        Value::Object(_) => array_shaped && !object_shaped,
-        Value::Array(_) => object_shaped && !array_shaped,
-        _ => object_shaped || array_shaped,
-    }
-}
-
 /// Whether a secret schema is reachable anywhere under `schema`, through `properties`, `items`,
 /// `additionalProperties`, `patternProperties`, `oneOf`/`anyOf`, or a `$ref` — used by [`walk`]
 /// once [`shape_diverges`] has already ruled out following `instance` into `schema` structurally,
@@ -367,137 +352,117 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
     inner(root_schema, schema, &mut HashSet::new())
 }
 
-/// Recurse through `schema` and `instance` together, extending `location` at every step, and
-/// record the span of any value whose (`$ref`-resolved) schema carries [`SECRET_SCHEMA_KEY`]
-/// into `spans` (see [`SecretSpans`]).
+/// Record `node`'s span as holding a secret. A bare `${env.NAME}` reference is left out of
+/// `to_blank`, so the variable's name stays readable in the snippet -- the document never held
+/// the resolved value -- but is still recorded in `all_locations`, because a message built after
+/// expansion can quote what it expanded to.
+fn record_secret(source: &str, node: &MarkedYamlOwned, spans: &mut SecretSpans) {
+    let span = to_miette_span(node.span);
+    let span = SecretSpan {
+        start: span.offset(),
+        end: span.offset() + span.len(),
+    };
+    if !is_bare_expansion(&source[span.start..span.end]) {
+        spans.to_blank.push(SecretSpan { ..span });
+    }
+    spans.all_locations.push(span);
+}
+
+/// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
+/// describes neither expresses its shape through `oneOf`/`anyOf` alternatives instead, which
+/// [`walk`] recurses into separately.
+fn container_shapes(schema: &Value) -> (bool, bool) {
+    let mapping = schema.get("properties").is_some()
+        || schema
+            .get("additionalProperties")
+            .is_some_and(Value::is_object)
+        || schema.get("patternProperties").is_some();
+    let sequence = schema.get("items").is_some_and(Value::is_object);
+    (mapping, sequence)
+}
+
+/// Recurse through the marked YAML document alongside `schema`, and record the span of every node
+/// whose (`$ref`-resolved) schema carries [`SECRET_SCHEMA_KEY`] into `spans` (see [`SecretSpans`]).
 ///
-/// Recursion stops at the first secret schema on a path: `Redacted<T>` covers everything under
-/// it, so nothing nested inside needs its own check. `seen_refs` guards against a schema that
-/// refers back to itself at the *same* location — the `oneOf`/`anyOf` loop below can revisit a
-/// `$ref` without `instance` or `location` changing, which is what would otherwise recurse
-/// forever. Descent through `properties`/`items` always advances `location` and follows a
-/// strictly smaller piece of `instance`, so it terminates on its own: a recursive type (a struct
-/// holding an `Option<Box<Self>>`) re-enters the same `$ref` at a new, deeper `location`, which
-/// this guard — keyed on the pair, not the reference alone — must tell apart from a true cycle.
+/// The document drives the recursion and the schema is consulted at each step to decide how to
+/// descend. No value is ever read: finding secrets needs only a node's shape and its span, both of
+/// which the marked tree carries, which is why this can run before a JSON instance exists.
+///
+/// Recursion stops at the first secret schema on a path -- `Redacted<T>` covers everything beneath
+/// it, so nothing nested inside needs its own check -- and at a node whose schema describes the
+/// other kind of container, where there is no way down. Such a mismatch is a YAML author's
+/// mistake, a mapping written as a one-item sequence say, and `jsonschema` serializes the whole
+/// offending subtree into its own message, so a secret schema anywhere underneath means blanking
+/// the node entire rather than letting it go unrecorded.
+///
+/// The document is a finite tree, so descending into a mapping's value or a sequence's element
+/// always terminates. What can loop is the schema: an alternation cycling back through a `$ref` to
+/// itself recurses on the *same* node. `seen_refs` guards exactly that, keyed on the node's
+/// identity alongside the reference, so a recursive type re-entering the same `$ref` one level
+/// further down the document -- a different node -- is not mistaken for a cycle.
 fn walk(
-    location_data: &YamlLocationData,
+    source: &str,
     root_schema: &Value,
     schema: &Value,
-    instance: &Value,
-    location: &Location,
-    seen_refs: &mut HashSet<(Location, String)>,
+    node: &MarkedYamlOwned,
+    seen_refs: &mut HashSet<(usize, String)>,
     spans: &mut SecretSpans,
 ) {
     let reference = schema.get("$ref").and_then(Value::as_str);
-    let ref_key = reference.map(|reference| (location.clone(), reference.to_string()));
+    let ref_key = reference.map(|reference| {
+        (
+            std::ptr::from_ref(node) as usize,
+            reference.to_string(),
+        )
+    });
     if let Some(key) = &ref_key
         && !seen_refs.insert(key.clone())
     {
-        // Already on this recursion path at this same location: an alternation cycling back to
-        // itself without consuming any of `instance`, not a secret leaf.
+        // Already on this recursion path at this same node: an alternation cycling back to itself
+        // without descending into the document, not a secret leaf.
         return;
     }
     let schema = resolve_ref(root_schema, schema);
 
     if schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
-        if let Some(span) = location_data.resolve_instance_span(location) {
-            let text = &location_data.source_code[span.offset()..span.offset() + span.len()];
-            if !is_bare_expansion(text) {
-                spans.to_blank.push(SecretSpan {
-                    start: span.offset(),
-                    end: span.offset() + span.len(),
-                });
-            }
-            spans.all_locations.push(SecretSpan {
-                start: span.offset(),
-                end: span.offset() + span.len(),
-            });
-        }
-    } else if matches!(instance, Value::Object(_) | Value::Array(_))
-        && shape_diverges(schema, instance)
-    {
-        // A YAML author's mistake — a mapping written as a one-item sequence, say — leaves
-        // `instance`'s shape disagreeing with `schema`'s own, so there is no `properties` or
-        // `items` lookup below that can walk into it: an object schema has no `items` for a
-        // sequence to recurse through, and vice versa. `jsonschema` still serializes the whole
-        // of `instance` at this location into its own "is not of type" message, so a secret
-        // schema anywhere underneath has to blank this location's whole span rather than go
-        // unrecorded.
-        //
-        // Restricted to an object or array `instance`: a scalar or `null` instance has no
-        // contents of its own for a nested secret to hide inside, so there is nothing here that
-        // blanking would protect. Blanking it anyway would hide a value that was never at risk —
-        // a typo, or the name of an env var whose reference didn't even expand to a secret at
-        // this path — and, for the empty value that resolves to a zero-length span, would splice
-        // the placeholder into the middle of the key that precedes it.
-        if schema_subtree_has_secret(root_schema, schema)
-            && let Some(span) = location_data.resolve_instance_span(location)
-            && !span.is_empty()
-        {
-            let text = &location_data.source_code[span.offset()..span.offset() + span.len()];
-            if !is_bare_expansion(text) {
-                spans.to_blank.push(SecretSpan {
-                    start: span.offset(),
-                    end: span.offset() + span.len(),
-                });
-            }
-            spans.all_locations.push(SecretSpan {
-                start: span.offset(),
-                end: span.offset() + span.len(),
-            });
-        }
+        record_secret(source, node, spans);
     } else {
-        match instance {
-            Value::Object(map) => {
-                for (key, value) in map {
+        let (describes_mapping, describes_sequence) = container_shapes(schema);
+
+        if let Some(mapping) = node.data.as_mapping() {
+            if describes_mapping {
+                for (key, value) in mapping {
+                    let Some(key) = key.data.as_str() else {
+                        continue;
+                    };
                     let Some(subschema) = subschema_for_key(schema, key) else {
                         continue;
                     };
-                    walk(
-                        location_data,
-                        root_schema,
-                        subschema,
-                        value,
-                        &location.join(key.as_str()),
-                        seen_refs,
-                        spans,
-                    );
+                    walk(source, root_schema, subschema, value, seen_refs, spans);
                 }
+            } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
+                record_secret(source, node, spans);
             }
-            Value::Array(items) => {
-                if let Some(item_schema) = schema.get("items").filter(|value| value.is_object()) {
-                    for (index, value) in items.iter().enumerate() {
-                        walk(
-                            location_data,
-                            root_schema,
-                            item_schema,
-                            value,
-                            &location.join(index),
-                            seen_refs,
-                            spans,
-                        );
-                    }
+        } else if let Some(sequence) = node.data.as_sequence() {
+            if describes_sequence {
+                let item_schema = schema
+                    .get("items")
+                    .expect("`describes_sequence` checked for an object `items`");
+                for value in sequence {
+                    walk(source, root_schema, item_schema, value, seen_refs, spans);
                 }
+            } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
+                record_secret(source, node, spans);
             }
-            _ => {}
         }
 
         // `oneOf`/`anyOf` cover both enum variant selection and `Option<T>`'s nullable wrapping.
-        // Recursing into every alternative is safe without knowing which one matched: a
-        // `properties`/`items` lookup above simply finds nothing for a key or index the instance
-        // doesn't have.
+        // Recursing into every alternative is safe without knowing which one matched: the descent
+        // above simply finds nothing for a key the document doesn't have.
         for keyword in ["oneOf", "anyOf"] {
             if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
                 for alternative in alternatives {
-                    walk(
-                        location_data,
-                        root_schema,
-                        alternative,
-                        instance,
-                        location,
-                        seen_refs,
-                        spans,
-                    );
+                    walk(source, root_schema, alternative, node, seen_refs, spans);
                 }
             }
         }
@@ -818,11 +783,10 @@ mod tests {
                 },
             },
         });
-        let instance = serde_json::json!({ "value": { "secret": "hunter2" } });
         let location_data =
             YamlLocationData::parse("value:\n  secret: hunter2\n").expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, &instance);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));

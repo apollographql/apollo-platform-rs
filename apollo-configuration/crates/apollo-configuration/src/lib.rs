@@ -484,33 +484,6 @@ fn yaml_to_json<'a, 'b>(
     })
 }
 
-/// Approximate the shape of a raw YAML node as a JSON value: an object with the same keys for
-/// every mapping, an array of the same length for every sequence, and `Value::Null` for every
-/// scalar leaf.
-///
-/// Used to walk a schema for secret paths when `yaml_to_json` itself has failed, so no typed JSON
-/// instance exists yet to walk instead. `secrets::walk` never inspects a leaf's actual value, only
-/// whether it recurses into an object, an array, or neither, so this lossy, infallible conversion
-/// gives it everything it needs.
-fn yaml_shape(yaml: &MarkedYamlOwned) -> serde_json::Value {
-    if let Some(mapping) = yaml.data.as_mapping() {
-        serde_json::Value::Object(
-            mapping
-                .iter()
-                .filter_map(|(key, value)| {
-                    key.data
-                        .as_str()
-                        .map(|key| (key.to_string(), yaml_shape(value)))
-                })
-                .collect(),
-        )
-    } else if let Some(sequence) = yaml.data.as_sequence() {
-        serde_json::Value::Array(sequence.iter().map(yaml_shape).collect())
-    } else {
-        serde_json::Value::Null
-    }
-}
-
 #[derive(Debug, PartialEq)]
 struct YamlLocationData {
     source_code: Arc<str>,
@@ -668,11 +641,7 @@ pub fn parse_yaml<T: Configuration>(
         serde_json::Value::Object(Default::default())
     } else {
         yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
-            // No JSON instance exists yet to walk — producing one is what just failed — so
-            // approximate its shape from the raw YAML tree instead, well enough for `walk` to
-            // still find every secret path.
-            let shape = yaml_shape(&location_data.marked_yaml);
-            let redaction = Redaction::compute(&location_data, &schema, &shape);
+            let redaction = Redaction::compute(&location_data, &schema);
             let (source_code, label) = match &mut err {
                 YamlToJsonError::InvalidNumberError { source_code, label }
                 | YamlToJsonError::InvalidMappingError { source_code, label } => {
@@ -691,7 +660,7 @@ pub fn parse_yaml<T: Configuration>(
         // `instance` is already the real, fully-shaped JSON value here — expansion only rewrites
         // string leaves, it never adds or removes keys — so the same instance-based `Redaction`
         // the later branches use applies to this error too.
-        let redaction = Redaction::compute(&location_data, &schema, &instance);
+        let redaction = Redaction::compute(&location_data, &schema);
         err.source_code = redaction.source_code();
         for kind in &mut err.errors {
             let span = match kind {
@@ -715,7 +684,7 @@ pub fn parse_yaml<T: Configuration>(
         // paths from the schema annotation `Redacted<T>`'s `JsonSchema` impl adds, so a secret
         // value is scrubbed from both the message and the document snippet even though no
         // `Redacted<T>` exists yet to do it itself.
-        let redaction = Redaction::compute(&location_data, &schema, &instance);
+        let redaction = Redaction::compute(&location_data, &schema);
         let errors = schema_errors
             .into_iter()
             .map(|err| {
@@ -775,7 +744,7 @@ pub fn parse_yaml<T: Configuration>(
             // `source_code`, the whole document attached for the snippet miette renders around
             // `label`. Redact that here instead, so the value the message withheld doesn't
             // reappear a few lines down in the same report.
-            let redaction = Redaction::compute(&location_data, &schema, &json_instance);
+            let redaction = Redaction::compute(&location_data, &schema);
             let label = location_data.resolve_error_path(err.path());
             return Err(ConfigError::InvalidValue {
                 source_code: redaction.source_code(),
@@ -803,7 +772,7 @@ pub fn parse_yaml<T: Configuration>(
         // additionally scrubs its own message when it quotes a secret value. Only the batch's
         // shared `source_code` remains to attach here.
         let redaction =
-            redaction.get_or_init(|| Redaction::compute(&location_data, &schema, &json_instance));
+            redaction.get_or_init(|| Redaction::compute(&location_data, &schema));
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: redaction.source_code(),
             errors,

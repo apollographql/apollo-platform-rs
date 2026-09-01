@@ -81,13 +81,13 @@ impl<'e> ErrorCollector<'e> {
     }
 
     /// The [`Redaction`] for this parse, computed against the current location's schema and
-    /// instance the first time any span is requested, and shared by every [`ErrorCollector`]
+    /// document the first time any span is requested, and shared by every [`ErrorCollector`]
     /// `nest`ed or `inner`-derived from this one. Computing it here rather than eagerly in
     /// [`crate::parse_yaml`] keeps it off the success path: nothing calls [`Self::span`] or
     /// [`Self::report_simple`] unless it's about to report an error.
     fn redaction(&self) -> &Redaction {
         self.redaction
-            .get_or_init(|| Redaction::compute(self.location_data, self.schema, self.json_instance))
+            .get_or_init(|| Redaction::compute(self.location_data, self.schema))
     }
 
     /// The current location's span in the original document, before any redaction remapping.
