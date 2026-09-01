@@ -303,8 +303,9 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 /// that you're testing configurations that your users can actually write.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
-    // No YAML was ever parsed, so there's no schema or instance to walk for secret paths either;
-    // an empty object gives `Redaction::compute` a shape with nothing in it to find.
+    // No YAML was ever parsed, so there is nothing to redact: the empty schema carries no secret
+    // annotation, and the empty document has no node for one to sit on. `empty` stands in for both
+    // the schema and the instance `ErrorCollector` expects.
     let empty = Value::Object(Default::default());
     let redaction = OnceCell::new();
 
