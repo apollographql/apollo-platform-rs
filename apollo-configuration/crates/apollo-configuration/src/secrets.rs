@@ -237,14 +237,20 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
-/// Resolve a `$ref` against `root_schema`'s `$defs`, following the shape `schemars` generates.
-/// Returns `schema` unchanged if it isn't a `$ref`, or if the reference can't be resolved.
+/// Resolve a `$ref` against `root_schema`, following the two shapes `schemars` generates: a
+/// pointer into `$defs`, and the bare `#` it emits for a type that refers to itself when that type
+/// is the root of the schema rather than an entry in `$defs`. Returns `schema` unchanged if it
+/// isn't a `$ref`, or if the reference can't be resolved.
 fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
     schema
         .get("$ref")
         .and_then(Value::as_str)
-        .and_then(|reference| reference.strip_prefix("#/$defs/"))
-        .and_then(|name| root_schema.get("$defs")?.get(name))
+        .and_then(|reference| match reference {
+            "#" => Some(root_schema),
+            _ => reference
+                .strip_prefix("#/$defs/")
+                .and_then(|name| root_schema.get("$defs")?.get(name)),
+        })
         .unwrap_or(schema)
 }
 
