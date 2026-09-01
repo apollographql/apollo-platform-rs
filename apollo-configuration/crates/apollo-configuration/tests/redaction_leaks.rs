@@ -1148,3 +1148,50 @@ creds:
         "a message that quotes no secret must survive; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct Creds {
+    #[config(required)]
+    user: String,
+}
+
+/// A wrapper whose schema delegates through `subschema_for`, so what it returns *is* a `$ref`.
+/// `Redacted<T>` then adds its annotation as a sibling of that `$ref` rather than to a schema body.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct CredsRef(#[allow(dead_code)] Creds);
+
+impl schemars::JsonSchema for CredsRef {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Borrowed("CredsRef")
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        generator.subschema_for::<Creds>()
+    }
+}
+
+impl apollo_configuration::Validate for CredsRef {}
+
+#[configuration]
+struct WithRefSiblingSecret {
+    #[config(required)]
+    creds: Redacted<CredsRef>,
+}
+
+#[test]
+fn a_secret_annotated_beside_a_ref_does_not_leak() {
+    let err = ParseYamlOptions::default()
+        .variables(EnvVariables)
+        .parse::<WithRefSiblingSecret>(indoc! {r#"
+            creds: hunter2-ref-sibling
+        "#})
+        .expect_err("a scalar is not the object the schema expects");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("hunter2-ref-sibling"),
+        "an `x-apollo-secret` sitting beside a `$ref` must still mark the value secret; report \
+         was:\n{report}"
+    );
+}

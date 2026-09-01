@@ -268,21 +268,47 @@ const MAX_REF_HOPS: usize = 32;
 fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
     let mut current = schema;
     for _ in 0..MAX_REF_HOPS {
-        let Some(target) = current
-            .get("$ref")
-            .and_then(Value::as_str)
-            .and_then(|reference| match reference {
-                "#" => Some(root_schema),
-                _ => reference
-                    .strip_prefix("#/$defs/")
-                    .and_then(|name| root_schema.get("$defs")?.get(name)),
-            })
-        else {
+        let Some(target) = follow_ref_once(root_schema, current) else {
             return current;
         };
         current = target;
     }
     current
+}
+
+/// Follow `schema`'s `$ref` by one hop, if it has one that resolves.
+fn follow_ref_once<'a>(root_schema: &'a Value, schema: &'a Value) -> Option<&'a Value> {
+    schema
+        .get("$ref")
+        .and_then(Value::as_str)
+        .and_then(|reference| match reference {
+            "#" => Some(root_schema),
+            _ => reference
+                .strip_prefix("#/$defs/")
+                .and_then(|name| root_schema.get("$defs")?.get(name)),
+        })
+}
+
+/// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
+/// the one the chain ends at.
+///
+/// `Redacted<T>` adds its annotation to whatever `T`'s own `json_schema` returned. When that impl
+/// delegates -- `generator.subschema_for::<U>()`, which a newtype wrapper or a hand-written impl
+/// produces -- the returned value *is* a `$ref`, so the annotation lands as a sibling of it:
+/// `{"$ref": "#/$defs/U", "x-apollo-secret": true}`. Resolving the reference first and reading the
+/// key afterwards discards exactly that, and the value is never recorded as secret.
+fn marks_secret(root_schema: &Value, schema: &Value) -> bool {
+    let mut current = schema;
+    for _ in 0..=MAX_REF_HOPS {
+        if current.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
+            return true;
+        }
+        match follow_ref_once(root_schema, current) {
+            Some(target) => current = target,
+            None => return false,
+        }
+    }
+    false
 }
 
 /// The subschema that governs an object's `key`, checked in the order `properties`,
@@ -322,9 +348,10 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
             // Already on this recursion path: a self-referential schema, not a secret leaf.
             return false;
         }
+        let found = marks_secret(root_schema, schema);
         let schema = resolve_ref(root_schema, schema);
 
-        let found = schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true)
+        let found = found
             || schema
                 .get("properties")
                 .and_then(Value::as_object)
@@ -461,9 +488,10 @@ fn walk(
         // without descending into the document, not a secret leaf.
         return;
     }
+    let is_secret = marks_secret(root_schema, schema);
     let schema = resolve_ref(root_schema, schema);
 
-    if schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
+    if is_secret {
         record_secret(location_data, node, spans);
     } else {
         let (describes_mapping, describes_sequence) = container_shapes(schema);
@@ -567,9 +595,10 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
             // tries every alternative without consuming a path segment.
             return false;
         }
+        let found = marks_secret(root_schema, schema);
         let schema = resolve_ref(root_schema, schema);
 
-        let found = schema.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true)
+        let found = found
             || {
                 // `oneOf`/`anyOf`/`allOf` all describe this same location rather than a further
                 // step down `path`; try each against the segments as they stand, mirroring
