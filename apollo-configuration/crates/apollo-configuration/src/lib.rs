@@ -743,6 +743,15 @@ fn resolve_provenance(
 /// call can conflict with each other, in which case the message names the earlier injection
 /// instead of blaming the document for it.
 fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
+    // An injection with no path at all is refused before the document is consulted, so the
+    // conflict wording below would name a document shape that had nothing to do with it -- and
+    // render the path as empty backticks.
+    if item.injection.path.is_empty() {
+        return format!(
+            "{} was given no configuration path to write to",
+            item.injection.provenance.phrase()
+        );
+    }
     let path = item.injection.path.join(".");
     let conflict_path = item.conflict_path.join(".");
     match item

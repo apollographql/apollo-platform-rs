@@ -208,6 +208,23 @@ telemetry:
         ),
         "expected InjectionRefused, got: {err:?}"
     );
+
+    // The rendered text matters as much as the variant: routing this through the conflict
+    // wording produced empty backticks, and blamed a document shape that had nothing to do
+    // with the refusal.
+    let report = print_miette(&err);
+    assert!(
+        report.contains("was given no configuration path"),
+        "an empty path should say so in its own words; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("``"),
+        "an empty path must not render as empty backticks; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("non-object value"),
+        "the document's shape is not why an empty path is refused; report was:\n{report}"
+    );
 }
 
 /// A custom `#[config(validate = fn)]` failure on an injected value also names its source,
