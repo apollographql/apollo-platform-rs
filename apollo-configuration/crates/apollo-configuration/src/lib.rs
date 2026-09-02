@@ -633,8 +633,12 @@ impl ParseYamlOptions {
     /// than overwriting it: [`parse`](Self::parse) returns [`errors::ConfigError::InjectionRefused`]
     /// instead of writing over it. The conflicting value can be the document's own structure, or
     /// an earlier injection from the same call.
+    ///
+    /// Adds to whatever was injected before, so a caller assembling overrides from more than one
+    /// source -- environment variables and command-line flags, say -- can call this once per
+    /// source.
     pub fn inject(mut self, injected: Vec<provenance::Injection>) -> Self {
-        self.injected = injected;
+        self.injected.extend(injected);
         self
     }
 
@@ -1019,6 +1023,8 @@ mod tests {
     struct ApolloTelemetry {
         #[allow(unused)]
         endpoint: String,
+        #[allow(unused)]
+        other: Option<String>,
     }
 
     #[configuration]
@@ -1057,6 +1063,31 @@ telemetry:
         assert_eq!(
             provenance.paths().collect::<Vec<_>>(),
             vec!["/telemetry/apollo/endpoint"]
+        );
+    }
+
+    /// Overrides assembled from more than one source -- an environment variable and a command
+    /// line flag, each with its own constructor -- all take effect. `inject` reads as additive,
+    /// and discarding the earlier call would silently fall back to the document for those paths.
+    #[test]
+    fn inject_accumulates_across_calls() {
+        let (_config, provenance): (ProvenanceRoot, _) = ParseYamlOptions::default()
+            .inject(vec![Injection::env(
+                &["telemetry", "apollo", "endpoint"],
+                json!("https://from-the-env/"),
+                "APOLLO_USAGE_REPORTING_INGRESS_URL",
+            )])
+            .inject(vec![Injection::cli_flag(
+                &["telemetry", "apollo", "other"],
+                json!("from-the-flag"),
+                "--other",
+            )])
+            .parse_with_provenance("{}")
+            .expect("valid configuration");
+
+        assert_eq!(
+            provenance.paths().collect::<Vec<_>>(),
+            vec!["/telemetry/apollo/endpoint", "/telemetry/apollo/other"]
         );
     }
 
