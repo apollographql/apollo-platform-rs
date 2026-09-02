@@ -4,6 +4,7 @@ use apollo_redaction::Redacted;
 
 use crate::ValidationErrors;
 use crate::YamlLocationData;
+use crate::errors::InjectedDiagnostic;
 use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
 use crate::provenance::Provenance;
@@ -114,8 +115,10 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// The span is meaningless when the current value did not come from the document at all —
     /// [`crate::ParseYamlOptions::inject`] wrote it directly, so there is no document location to
-    /// point at, and this falls back to an empty span at byte 0. Use
-    /// [`ErrorCollector::report_simple`] instead where possible; it already accounts for this.
+    /// point at, and this falls back to an empty span at byte 0. Reporting still attributes the
+    /// value: both [`Self::report`] and [`Self::report_simple`] name the environment variable or
+    /// flag that set it. What neither can do is stop a label *you* built from this span pointing
+    /// at byte 0, so prefer a diagnostic that does not label when the span may not exist.
     pub fn span(&self) -> miette::SourceSpan {
         self.redaction.map_span(self.raw_span())
     }
@@ -135,8 +138,20 @@ impl<'e> ErrorCollector<'e> {
     /// The diagnostic's message is reported as the caller wrote it. Unlike
     /// [`Self::report_simple`], nothing here inspects it for a secret value, so a message built
     /// from `unredact()` is printed in full -- see the note on secrets in [`Validate`].
+    ///
+    /// When the value at the current location was injected by
+    /// [`crate::ParseYamlOptions::inject`] rather than read from the document, the diagnostic is
+    /// reported with the environment variable or flag that set it attached. The diagnostic itself
+    /// is untouched -- its message, its code, anything it labels -- so this costs the caller
+    /// nothing and applies however they chose to report.
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        self.errors.push(Box::new(diag));
+        match self.provenance() {
+            Provenance::Yaml { .. } => self.errors.push(Box::new(diag)),
+            source => self.errors.push(Box::new(InjectedDiagnostic {
+                inner: Box::new(diag),
+                provenance: source.to_string(),
+            })),
+        }
     }
 
     /// Report a validation error at the current location. This is intended for one-off, simple,

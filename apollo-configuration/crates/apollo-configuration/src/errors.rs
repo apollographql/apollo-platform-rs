@@ -181,6 +181,23 @@ pub struct InjectedValueError {
     pub(crate) provenance: String,
 }
 
+/// A caller's own diagnostic, reported through
+/// [`ErrorCollector::report`](crate::ErrorCollector::report) against a value that was injected
+/// rather than read from the document.
+///
+/// The caller's diagnostic is kept whole -- its message, its code, anything it labels -- with the
+/// source of the value attached, so an error on an injected value names the environment variable
+/// or flag behind it however the caller chose to report it.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{inner}")]
+#[diagnostic(code(apollo::configuration::injected_value))]
+pub struct InjectedDiagnostic {
+    #[diagnostic_source]
+    pub(crate) inner: Box<dyn Diagnostic + Send + Sync + 'static>,
+    #[help]
+    pub(crate) provenance: String,
+}
+
 /// An override could not be written because its path conflicts with a non-object value already
 /// there — the document's own structure, or an earlier injection in the same call.
 #[derive(Debug, Error, Diagnostic)]

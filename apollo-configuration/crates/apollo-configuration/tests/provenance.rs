@@ -544,3 +544,59 @@ fn two_injections_at_the_same_path_are_refused() {
          was:\n{report}"
     );
 }
+
+fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
+    // The path CLAUDE.md steers callers toward: build your own diagnostic and report it, rather
+    // than using the convenience method.
+    errors.report(miette::diagnostic!(
+        code = "example::endpoint_rejected",
+        "endpoint is not allowed"
+    ));
+}
+
+#[configuration]
+struct ApolloValidatedViaReport {
+    #[config(required, validate = reject_via_report)]
+    #[allow(unused)]
+    endpoint: String,
+}
+
+#[configuration]
+struct TelemetryValidatedViaReport {
+    #[config(required)]
+    #[allow(unused)]
+    apollo: ApolloValidatedViaReport,
+}
+
+#[configuration]
+struct RootValidatedViaReport {
+    #[config(required)]
+    #[allow(unused)]
+    telemetry: TelemetryValidatedViaReport,
+}
+
+/// A validator reporting its own diagnostic gets the same attribution as `report_simple`. This is
+/// the path the crate's docs and CLAUDE.md both recommend, so covering only the convenience method
+/// left the recommended one silently pointing at byte 0.
+#[test]
+fn a_custom_diagnostic_reported_via_report_names_the_injection() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("https://from-the-env/"),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .parse::<RootValidatedViaReport>("{}")
+        .expect_err("the validator always rejects");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
+        "a diagnostic built by the caller must still name the injection; report was:\n{report}"
+    );
+    assert!(
+        report.contains("endpoint is not allowed"),
+        "the caller's own message must survive; report was:\n{report}"
+    );
+}
