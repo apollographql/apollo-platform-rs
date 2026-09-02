@@ -880,15 +880,6 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     }
 }
 
-/// Redact the literal text of an injected value out of a deserialize-error message.
-///
-/// A `Deserialize` impl can embed the value it rejected verbatim in its error text — `regex`
-/// does this for an invalid pattern. This is the deserialize-error path's equivalent of
-/// [`jsonschema::ValidationError::masked`], which already covers the same value on the
-/// JSON-schema-validation path a few lines above. No structural masking like that exists for an
-/// arbitrary `Deserialize` impl's error message, so this scrubs the value's own text out of
-/// whatever the message turned out to be instead.
-///
 /// Whether `message` quotes any part of the value written at the failing path.
 ///
 /// A `Deserialize` impl or a validator is free to embed what it was given in its own message --
