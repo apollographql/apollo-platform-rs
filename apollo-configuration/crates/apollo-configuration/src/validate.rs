@@ -120,13 +120,21 @@ impl<'e> ErrorCollector<'e> {
     /// diagnostic carries. Use it to build a diagnostic of your own and hand it to
     /// [`Self::report`].
     ///
-    /// `None` when the value did not come from the document at all —
-    /// [`crate::ParseYamlOptions::inject`] wrote it from an environment variable or a flag, so
-    /// there is no line to point at. Give the label `None` too: `#[label]` on an
-    /// `Option<SourceSpan>` renders no label at all, and [`Self::report`] names the source that
-    /// supplied the value instead.
+    /// `None` when the value *in effect* did not come from the document —
+    /// [`crate::ParseYamlOptions::inject`] supplied it from an environment variable or a flag.
+    /// That includes a path the document does have a line for but an injection overrode: the line
+    /// is still there, and labelling it would point at a value no longer in effect.
+    ///
+    /// Give the label `None` too: `#[label]` on an `Option<SourceSpan>` renders no label at all,
+    /// and [`Self::report`] names the source that supplied the value instead.
     pub fn span(&self) -> Option<miette::SourceSpan> {
-        Some(self.redaction.map_span(self.raw_span_opt()?))
+        // A document span exists for a path an injection *overrode* as well as for one it left
+        // alone, and pointing at it would blame the operator for text that is no longer in
+        // effect. Provenance decides, not the presence of a span.
+        match self.provenance() {
+            Provenance::Yaml { .. } => Some(self.redaction.map_span(self.raw_span_opt()?)),
+            _ => None,
+        }
     }
 
     /// Where the value at the current location came from: the document, or an injection recorded
@@ -203,10 +211,13 @@ impl<'e> ErrorCollector<'e> {
                 } else {
                     message
                 };
-                self.report(InjectedValueError {
+                // Pushed rather than reported: `InjectedValueError` already carries the
+                // provenance as its own `#[help]`, and `report` would wrap it again for the same
+                // reason, rendering the message and the help twice each.
+                self.errors.push(Box::new(InjectedValueError {
                     message,
                     provenance: source.to_string(),
-                })
+                }));
             }
         }
     }

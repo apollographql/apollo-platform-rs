@@ -23,9 +23,9 @@ impl<'de> Deserialize<'de> for Regex {
         // (`regex-syntax`'s formatter quotes the source text to point at the bad span). For a
         // pattern typed directly into the document that's the detail a user needs to fix it; for
         // one built from an injected secret it would leak that secret. This crate's
-        // provenance-aware masking (`mask_injected_value` in `lib.rs`) already scrubs the raw
-        // value out of a deserialize error, but only when the value's provenance says it was
-        // actually injected — so the real error is safe to propagate here.
+        // provenance-aware check (`message_quotes_injected_value` in `lib.rs`) already withholds
+        // a deserialize error whose message quotes the value, but only when the value's provenance
+        // says it was actually injected — so the real error is safe to propagate here.
         regex::Regex::new(&s)
             .map(Self)
             .map_err(serde::de::Error::custom)

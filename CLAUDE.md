@@ -34,9 +34,7 @@ here.
 
   **Parsing YAML — always go through apollo-configuration.** Do not hand-roll `serde_yaml::from_str` or
   similar; `apollo_configuration::parse_yaml` is the only supported entry point for parsing and gives you
-  validation, defaults, and the `${...}` expansion that users hit in real configs. Use
-  `ParseYamlOptions::parse_with_provenance` instead when the caller also needs the list of paths
-  `ParseYamlOptions::inject` overrode.
+  validation, defaults, and the `${...}` expansion that users hit in real configs.
 
   **Layering an env-var or CLI-flag override onto a config path — use `ParseYamlOptions::inject`.**
   It writes a value at a path before parsing, as if the document had set it there, and records

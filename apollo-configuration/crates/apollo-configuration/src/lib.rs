@@ -728,11 +728,15 @@ fn split_additional_properties(
         injected.lookup(&key_path).cloned()
     };
 
-    let first = source_of(&unexpected[0]);
-    let all_alike = unexpected
-        .iter()
-        .all(|name| source_of(name).is_some() == first.is_some());
-    if all_alike {
+    // `resolve_schema_error_span` guards the same list with `.first()`, so a non-empty
+    // `unexpected` is not an invariant this file assumes elsewhere. Indexing would turn a
+    // configuration error into a panic inside `parse_yaml`.
+    let first = source_of(unexpected.first()?);
+
+    // Compared by source, not merely by whether one exists: two keys set by two *different*
+    // sources do not share a source, and leaving them combined names only whichever the lookup
+    // reached first -- pointing an operator chasing one key at the other's variable.
+    if unexpected.iter().all(|name| source_of(name) == first) {
         return None;
     }
 

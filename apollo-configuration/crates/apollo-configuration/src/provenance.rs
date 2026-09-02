@@ -54,6 +54,13 @@ pub(crate) enum Provenance {
     EnvVar { name: String },
     /// A command-line flag wrote this path directly.
     CliFlag { flag: String },
+    /// This path is a container that exists only because an injection wrote a value *inside* it.
+    ///
+    /// Distinct from the variants above, which say the source set the value at this path. Nothing
+    /// set the container itself, so an error about one of its other keys is not the injection's
+    /// doing -- but the path has no line in the document either, so the error still needs
+    /// something to say instead of a span.
+    CreatedBy { source: InjectionSource },
 }
 
 impl Provenance {
@@ -63,19 +70,38 @@ impl Provenance {
             Provenance::Yaml { .. } => None,
             Provenance::EnvVar { name } => Some(InjectionSource::EnvVar { name: name.clone() }),
             Provenance::CliFlag { flag } => Some(InjectionSource::CliFlag { flag: flag.clone() }),
+            Provenance::CreatedBy { source } => Some(source.clone()),
         }
+    }
+
+    /// Whether a descendant of this path inherits this provenance.
+    ///
+    /// An injected *value* owns everything under it -- injecting an object makes its whole subtree
+    /// the injection's doing. A container the injection merely brought into existence does not:
+    /// its other keys are absent, defaulted, or missing-and-required, and none of that is the
+    /// injection's.
+    fn is_inherited_by_descendants(&self) -> bool {
+        !matches!(self, Provenance::CreatedBy { .. })
     }
 }
 
 impl std::fmt::Display for Provenance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.as_injection_source() {
-            Some(source) => write!(
+        match self {
+            Provenance::CreatedBy { source } => write!(
                 f,
-                "this value was set by {}, not by your configuration file",
+                "this section is here because {} set a value inside it; your configuration file \
+                 does not mention it",
                 source.phrase()
             ),
-            None => write!(f, "this value was set in your configuration file"),
+            other => match other.as_injection_source() {
+                Some(source) => write!(
+                    f,
+                    "this value was set by {}, not by your configuration file",
+                    source.phrase()
+                ),
+                None => write!(f, "this value was set in your configuration file"),
+            },
         }
     }
 }
@@ -161,7 +187,7 @@ impl Injection {
 /// `${env.X}` line to write in the document instead of relying on the environment variable or
 /// CLI flag that is quietly overriding it.
 #[derive(Debug, Default, Clone)]
-pub struct ProvenanceMap {
+pub(crate) struct ProvenanceMap {
     /// Every path an injection is answerable for, including the containers it had to create on
     /// the way. This is what [`Self::lookup`] searches, so an error against a container that only
     /// exists because of an injection is still attributed to it.
@@ -188,7 +214,9 @@ impl ProvenanceMap {
             if cursor.is_empty() {
                 break;
             }
-            if let Some(found) = self.responsible.get(cursor) {
+            if let Some(found) = self.responsible.get(cursor)
+                && found.is_inherited_by_descendants()
+            {
                 return Some(found);
             }
         }
@@ -214,7 +242,8 @@ impl ProvenanceMap {
     }
 
     /// True when no path was injected.
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.requested.is_empty()
     }
 
@@ -222,16 +251,12 @@ impl ProvenanceMap {
     ///
     /// Ordered because a caller reading these back -- or a diagnostic listing them -- should get
     /// the same answer every run; a hash map's iteration order is reshuffled per process.
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
+    #[cfg(test)]
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
         self.requested.iter().map(|k| k.as_str())
     }
 }
 
-/// An injection [`inject`] left unwritten because its path conflicted with an existing value,
-/// together with the ancestor path where that value actually sits.
-///
-/// The conflict path is not always the injection's own path: injecting `a.b.c` when the document
-/// already has a string at `a.b` conflicts at `a.b`, not `a.b.c` — see [`write_path`].
 /// Why [`inject`] left an injection unwritten.
 #[derive(Debug, Clone)]
 pub(crate) enum RefusalReason {
@@ -243,6 +268,10 @@ pub(crate) enum RefusalReason {
     Duplicate,
 }
 
+/// An injection [`inject`] left unwritten, and what stood in its way.
+///
+/// The conflict path is not always the injection's own path: injecting `a.b.c` when the document
+/// already has a string at `a.b` conflicts at `a.b`, not `a.b.c` — see [`write_path`].
 #[derive(Debug, Clone)]
 pub(crate) struct RefusedInjection {
     pub(crate) reason: RefusalReason,
@@ -282,8 +311,12 @@ pub(crate) fn inject(
                 // A container this injection brought into existence belongs to it too: an error
                 // reported against one has no line in the document to point at.
                 for container in created {
-                    map.responsible
-                        .insert(pointer_of(&container), item.provenance.clone().into());
+                    map.responsible.insert(
+                        pointer_of(&container),
+                        Provenance::CreatedBy {
+                            source: item.provenance.clone(),
+                        },
+                    );
                 }
                 map.responsible
                     .insert(pointer.clone(), item.provenance.clone().into());

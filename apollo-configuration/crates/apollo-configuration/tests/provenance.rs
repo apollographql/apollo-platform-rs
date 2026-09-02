@@ -509,8 +509,20 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
 
     assert!(
         report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
-        "the error is against a container the injection created, so it must name the \
-         injection; report was:\n{report}"
+        "the container exists only because of the injection, so the injection must be named as \
+         the reason it is there; report was:\n{report}"
+    );
+    // But it must not claim the injection *set* the failing field. It said nothing about
+    // `other` -- telling an operator the environment set a value that nothing set is the same
+    // class of mis-attribution this feature exists to remove.
+    assert!(
+        report.contains("this section is here because"),
+        "a created container should explain why the path exists, not claim the source set the \
+         value that failed; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("this value was set by"),
+        "the injection did not set the failing field; report was:\n{report}"
     );
 }
 
