@@ -176,8 +176,14 @@ impl<'e> ErrorCollector<'e> {
             }
             source => {
                 let raw_value = self.json_instance.pointer(&self.path.to_string());
+                let message = message.to_string();
+                let message = if crate::message_quotes_injected_value(&message, raw_value) {
+                    "value failed custom validation".to_string()
+                } else {
+                    message
+                };
                 self.report(InjectedValueError {
-                    message: crate::mask_injected_value(message.to_string(), raw_value),
+                    message,
                     provenance: source.to_string(),
                 })
             }
