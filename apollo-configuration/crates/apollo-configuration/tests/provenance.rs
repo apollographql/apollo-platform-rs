@@ -625,6 +625,17 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         "an injected value has no document location, so nothing should be labelled; report \
          was:\n{report}"
     );
+    // The caller's own error code has to survive being wrapped. A code of this crate's choosing
+    // in its place would break any consumer matching on `apollo_errors` codes, and only when the
+    // value happened to be injected.
+    assert!(
+        report.contains("example::endpoint_rejected"),
+        "the caller's diagnostic code must survive; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("apollo::configuration::injected_value"),
+        "this crate's code must not replace the caller's; report was:\n{report}"
+    );
 }
 
 /// `jsonschema` reports every unrecognized key in one object as a single error. When one of those

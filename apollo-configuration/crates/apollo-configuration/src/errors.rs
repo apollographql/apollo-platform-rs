@@ -198,14 +198,56 @@ pub struct InjectedValueError {
 /// The caller's diagnostic is kept whole -- its message, its code, anything it labels -- with the
 /// source of the value attached, so an error on an injected value names the environment variable
 /// or flag behind it however the caller chose to report it.
-#[derive(Debug, Error, Diagnostic)]
-#[error("{inner}")]
-#[diagnostic(code(apollo::configuration::injected_value))]
-pub struct InjectedDiagnostic {
-    #[diagnostic_source]
+#[derive(Debug)]
+pub(crate) struct InjectedDiagnostic {
     pub(crate) inner: Box<dyn Diagnostic + Send + Sync + 'static>,
-    #[help]
     pub(crate) provenance: String,
+}
+
+impl std::fmt::Display for InjectedDiagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl std::error::Error for InjectedDiagnostic {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.inner.source()
+    }
+}
+
+// Hand-written rather than derived: a derived `Diagnostic` carries its own `code`, and that code
+// replaces the caller's. Forwarding every accessor keeps the diagnostic the caller built --
+// its code, its labels, its severity -- and adds the provenance as the one thing this wrapper
+// contributes.
+impl Diagnostic for InjectedDiagnostic {
+    fn code(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
+        self.inner.code()
+    }
+
+    fn severity(&self) -> Option<miette::Severity> {
+        self.inner.severity()
+    }
+
+    fn url(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
+        self.inner.url()
+    }
+
+    fn labels(&self) -> Option<Box<dyn Iterator<Item = miette::LabeledSpan> + '_>> {
+        self.inner.labels()
+    }
+
+    fn source_code(&self) -> Option<&dyn miette::SourceCode> {
+        self.inner.source_code()
+    }
+
+    fn related(&self) -> Option<Box<dyn Iterator<Item = &dyn Diagnostic> + '_>> {
+        self.inner.related()
+    }
+
+    fn help(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
+        Some(Box::new(&self.provenance))
+    }
 }
 
 /// An override could not be written because its path conflicts with a non-object value already
