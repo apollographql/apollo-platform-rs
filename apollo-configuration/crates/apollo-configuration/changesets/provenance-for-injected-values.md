@@ -7,7 +7,7 @@ description: track provenance for configuration values injected outside the docu
 
 Injected values are written before expansion runs, so a `${env.X}` reference inside an injected value still expands. An injection whose path contradicts the document's existing structure is refused rather than silently replacing what's there.
 
-A validation error on an injected value never quotes the value itself, even when the field isn't a secret: an injected value skips the document, so nothing has vetted its content the way a document value's own YAML parsing has.
+Errors this crate builds for an injected value -- schema validation, deserialization, and `ErrorCollector::report_simple` -- withhold the value's own text, even when the field isn't a secret: an injected value skips the document, so nothing has vetted its content the way a document value's own YAML parsing has. A diagnostic you pass to `ErrorCollector::report` is reported as you built it, so keep the value out of its message yourself.
 
 **Migration:** `ErrorCollector::span` returns `Option<miette::SourceSpan>`. A `#[label]` field it
 feeds becomes `Option<SourceSpan>` and renders no label when the value came from outside the
