@@ -990,7 +990,8 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                 | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
                 // Attributed to an injection instead of a document location, so there is no span
                 // to carry over to the redacted copy.
-                ExpandErrorKind::InInjectedValue { .. } => continue,
+                ExpandErrorKind::InjectedNotPresent { .. }
+                | ExpandErrorKind::InjectedInvalid { .. } => continue,
             };
             *span = redaction.map_span(*span);
         }

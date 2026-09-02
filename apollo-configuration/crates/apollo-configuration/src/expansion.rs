@@ -44,6 +44,42 @@ impl VariableProvider for MapVariables {
     }
 }
 
+/// Re-express an expansion failure as one attributed to the injection that supplied the value.
+///
+/// The failure keeps the code its document-sourced counterpart carries, so a consumer matching on
+/// codes sees the same failure whichever way the value arrived. Each kind's own help is folded
+/// into the message, because the help slot carries the provenance instead -- which source set the
+/// value is the more useful hint when the value is not in the document at all.
+fn injected_expansion_error(
+    cause: ExpandErrorKind,
+    source: &crate::provenance::Provenance,
+) -> ExpandErrorKind {
+    let provenance = source.to_string();
+    match cause {
+        ExpandErrorKind::NotPresent { .. } => ExpandErrorKind::InjectedNotPresent {
+            detail: "environment variable not present".to_string(),
+            provenance,
+        },
+        ExpandErrorKind::NotUnicode { .. } => ExpandErrorKind::InjectedInvalid {
+            detail: "expanded value contains invalid characters; environment variables must \
+                     contain UTF-8 values to be used in configuration"
+                .to_string(),
+            provenance,
+        },
+        ExpandErrorKind::InvalidExpansion { .. } => ExpandErrorKind::InjectedInvalid {
+            detail: "invalid expansion kind; only `env.` expansions are supported".to_string(),
+            provenance,
+        },
+        ExpandErrorKind::UnprefixedExpansion { name, .. } => ExpandErrorKind::InjectedInvalid {
+            detail: format!("invalid bare expansion; write `${{env.{name}}}`"),
+            provenance,
+        },
+        // Expansion visits each value once, so a failure reaching here has not been attributed yet.
+        already @ (ExpandErrorKind::InjectedNotPresent { .. }
+        | ExpandErrorKind::InjectedInvalid { .. }) => already,
+    }
+}
+
 fn expand_variable<'v>(
     variable: &str,
     span: SourceSpan,
@@ -118,10 +154,7 @@ fn expand_inner(
                     // replaced, so labelling it blames the operator for a value they did not
                     // write. Name the injection instead.
                     match injected.lookup(&location.to_string()) {
-                        Some(source) => errors.push(ExpandErrorKind::InInjectedValue {
-                            detail: err.cause.to_string(),
-                            provenance: source.to_string(),
-                        }),
+                        Some(source) => errors.push(injected_expansion_error(err.cause, source)),
                         None => errors.push(err.cause),
                     }
                 }
@@ -350,6 +383,36 @@ mod tests {
             err.errors.as_slice(),
             [super::ExpandErrorKind::NotUnicode { .. }]
         ));
+    }
+
+    /// A failure inside an injected value keeps the code its document-sourced counterpart
+    /// carries. Flattening every kind onto one code tells a consumer matching on codes that a
+    /// variable it never set was malformed, when the variable is simply absent.
+    #[test]
+    fn an_injected_failure_keeps_the_code_of_the_failure_it_came_from() {
+        use miette::Diagnostic as _;
+
+        let source = crate::provenance::Provenance::EnvVar {
+            name: "APOLLO_ENDPOINT".to_string(),
+        };
+        let code = |kind| {
+            super::injected_expansion_error(kind, &source)
+                .code()
+                .map(|c| c.to_string())
+        };
+
+        assert_eq!(
+            code(super::ExpandErrorKind::NotPresent {
+                span: (0, 0).into()
+            }),
+            Some("apollo::configuration::env_missing".to_string())
+        );
+        assert_eq!(
+            code(super::ExpandErrorKind::NotUnicode {
+                span: (0, 0).into()
+            }),
+            Some("apollo::configuration::env_invalid".to_string())
+        );
     }
 
     fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {

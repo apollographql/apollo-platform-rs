@@ -35,12 +35,25 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
         name: String,
     },
-    /// An expansion failed inside a value an injection supplied, so there is no document location
-    /// to label — the line the document has at that path is the one the injection overrode, and
-    /// pointing at it would blame the operator for a value they did not write.
+    /// A reference inside an injected value named something that is not set.
+    ///
+    /// Separate from [`Self::NotPresent`] because there is no document location to label: the
+    /// line the document has at that path is the one the injection overrode, and pointing at it
+    /// would blame the operator for a value they did not write. The code matches its
+    /// document-sourced counterpart, so a consumer matching on codes sees the same failure
+    /// whichever way the value arrived.
+    #[error("{detail}")]
+    #[diagnostic(code(apollo::configuration::env_missing))]
+    InjectedNotPresent {
+        detail: String,
+        #[help]
+        provenance: String,
+    },
+    /// An expansion inside an injected value was malformed or unusable, with no document location
+    /// to label for the same reason as [`Self::InjectedNotPresent`].
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
-    InInjectedValue {
+    InjectedInvalid {
         detail: String,
         #[help]
         provenance: String,
