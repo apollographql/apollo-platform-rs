@@ -946,7 +946,12 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
     }
 
     if let Some(variables) = options.variables.as_deref()
-        && let Err(mut err) = expansion::expand(&mut raw_instance, variables, Some(&location_data))
+        && let Err(mut err) = expansion::expand(
+            &mut raw_instance,
+            variables,
+            Some(&location_data),
+            &injected,
+        )
     {
         err.source_code = redaction.source_code();
         for kind in &mut err.errors {
@@ -955,6 +960,9 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                 | ExpandErrorKind::InvalidExpansion { span }
                 | ExpandErrorKind::NotUnicode { span }
                 | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
+                // Attributed to an injection instead of a document location, so there is no span
+                // to carry over to the redacted copy.
+                ExpandErrorKind::InInjectedValue { .. } => continue,
             };
             *span = redaction.map_span(*span);
         }

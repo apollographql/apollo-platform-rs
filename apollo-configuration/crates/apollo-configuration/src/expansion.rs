@@ -72,18 +72,26 @@ fn expand_inner(
     value: &mut serde_json::Value,
     vars: &dyn VariableProvider,
     location_data: &YamlLocationData,
+    injected: &crate::provenance::ProvenanceMap,
     path: LazyLocation,
     errors: &mut Vec<ExpandErrorKind>,
 ) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, value) in map.iter_mut() {
-                expand_inner(value, vars, location_data, path.push(key.as_str()), errors);
+                expand_inner(
+                    value,
+                    vars,
+                    location_data,
+                    injected,
+                    path.push(key.as_str()),
+                    errors,
+                );
             }
         }
         serde_json::Value::Array(vec) => {
             for (key, value) in vec.iter_mut().enumerate() {
-                expand_inner(value, vars, location_data, path.push(key), errors);
+                expand_inner(value, vars, location_data, injected, path.push(key), errors);
             }
         }
         serde_json::Value::String(string) => {
@@ -104,7 +112,19 @@ fn expand_inner(
                 Ok(Cow::Owned(expanded)) => {
                     *string = expanded;
                 }
-                Err(err) => errors.push(err.cause),
+                Err(err) => {
+                    // A failure inside a value an injection wrote has no document location worth
+                    // labelling: the document's line at this path is the one the injection
+                    // replaced, so labelling it blames the operator for a value they did not
+                    // write. Name the injection instead.
+                    match injected.lookup(&location.to_string()) {
+                        Some(source) => errors.push(ExpandErrorKind::InInjectedValue {
+                            detail: err.cause.to_string(),
+                            provenance: source.to_string(),
+                        }),
+                        None => errors.push(err.cause),
+                    }
+                }
             }
         }
         _ => {}
@@ -115,6 +135,7 @@ pub(crate) fn expand(
     value: &mut serde_json::Value,
     vars: &dyn VariableProvider,
     location_data: Option<&YamlLocationData>,
+    injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
@@ -122,6 +143,7 @@ pub(crate) fn expand(
         value,
         vars,
         location_data.unwrap_or(&no_yaml),
+        injected,
         LazyLocation::new(),
         &mut errors,
     );
@@ -143,10 +165,16 @@ mod tests {
     use super::MapVariables;
     use super::VariableProvider;
     use super::expand;
+    use crate::provenance::ProvenanceMap;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;
     use std::ffi::OsString;
+
+    /// These cases are about expansion itself, with nothing injected.
+    fn no_injections() -> ProvenanceMap {
+        ProvenanceMap::default()
+    }
 
     #[test]
     fn expand_env_variable() {
@@ -155,7 +183,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("value"));
     }
 
@@ -166,7 +194,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("this will be value"));
     }
 
@@ -181,7 +209,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("value"));
     }
 
@@ -193,7 +221,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", err);
     }
 
@@ -205,7 +233,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("default"));
     }
 
@@ -217,7 +245,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -229,7 +257,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -244,7 +272,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -265,7 +293,8 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, Some(&marked_yaml)).expect_err("should fail");
+        let err = expand(&mut json, &vars, Some(&marked_yaml), &no_injections())
+            .expect_err("should fail");
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::expansion
 
@@ -316,7 +345,7 @@ mod tests {
             "NON_UTF8": "${env.NON_UTF8}",
         });
         let vars = MockNonUtf8Variables;
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         assert!(matches!(
             err.errors.as_slice(),
             [super::ExpandErrorKind::NotUnicode { .. }]

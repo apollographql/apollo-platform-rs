@@ -35,6 +35,16 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
         name: String,
     },
+    /// An expansion failed inside a value an injection supplied, so there is no document location
+    /// to label — the line the document has at that path is the one the injection overrode, and
+    /// pointing at it would blame the operator for a value they did not write.
+    #[error("{detail}")]
+    #[diagnostic(code(apollo::configuration::env_invalid))]
+    InInjectedValue {
+        detail: String,
+        #[help]
+        provenance: String,
+    },
 }
 
 #[derive(Debug, Diagnostic, Error)]

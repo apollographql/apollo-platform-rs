@@ -632,3 +632,38 @@ fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
         "the document typo should keep a span into the document; report was:\n{report}"
     );
 }
+
+#[configuration]
+struct EndpointRoot {
+    #[config(required)]
+    #[allow(unused)]
+    endpoint: String,
+}
+
+/// The changeset advertises that an injected value containing `${env.X}` is still expanded. When
+/// that expansion fails, the failure belongs to the injection: the document's line at that path is
+/// the one the injection overrode, and labelling it tells the operator their own correct value is
+/// at fault while never naming the variable that actually is.
+#[test]
+fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
+    let err = ParseYamlOptions::default()
+        .variables(MapVariables(HashMap::new()))
+        .inject(vec![Injection::env(
+            &["endpoint"],
+            json!("${env.MISSING_VAR}"),
+            "SOME_VAR",
+        )])
+        .parse::<EndpointRoot>("endpoint: https://the-operators-correct-value/\n")
+        .expect_err("the injected value references a variable that is not set");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("SOME_VAR"),
+        "the variable that supplied the failing value must be named; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("the-operators-correct-value"),
+        "the operator's own line is not at fault and must not be labelled; report was:\n{report}"
+    );
+}
