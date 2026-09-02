@@ -704,6 +704,65 @@ fn resolve_schema_error_span(
     location_data.resolve_instance_span(err.instance_path())
 }
 
+/// Split a combined `AdditionalProperties` error into one diagnostic per unexpected key, when the
+/// keys did not all come from the same place.
+///
+/// `jsonschema` reports every unrecognized key in an object as a single error, and a single error
+/// gets a single verdict. With one key injected and another a typo in the document, that verdict
+/// re-labels the operator's own typo as something the environment set — and drops the span that
+/// would let them find it. Returns `None` when every key shares a source, where the combined
+/// error is already right and reads better.
+fn split_additional_properties(
+    err: &jsonschema::ValidationError<'_>,
+    unexpected: &[String],
+    injected: &provenance::ProvenanceMap,
+    location_data: &YamlLocationData,
+    redaction: &Redaction,
+) -> Option<Vec<Box<dyn Diagnostic + Send + Sync + 'static>>> {
+    let source_of = |name: &str| {
+        let key_path = format!(
+            "{}/{}",
+            err.instance_path(),
+            provenance::escape_pointer_segment(name)
+        );
+        injected.lookup(&key_path).cloned()
+    };
+
+    let first = source_of(&unexpected[0]);
+    let all_alike = unexpected
+        .iter()
+        .all(|name| source_of(name).is_some() == first.is_some());
+    if all_alike {
+        return None;
+    }
+
+    Some(
+        unexpected
+            .iter()
+            .map(|name| {
+                let message =
+                    format!("Additional properties are not allowed ('{name}' was unexpected)");
+                match source_of(name) {
+                    Some(source) => Box::new(errors::InjectedValueError {
+                        message,
+                        provenance: source.to_string(),
+                    })
+                        as Box<dyn Diagnostic + Send + Sync + 'static>,
+                    None => {
+                        let label = location_data
+                            .resolve_key_span(err.instance_path(), name)
+                            .unwrap_or_else(empty_span);
+                        Box::new(errors::ValidationError {
+                            label: redaction.map_span(label),
+                            message,
+                        }) as Box<dyn Diagnostic + Send + Sync + 'static>
+                    }
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Resolve where the value a validation error points at came from: the document, at the span
 /// [`resolve_schema_error_span`] would otherwise report, or an injected source recorded before
 /// parsing.
@@ -912,7 +971,18 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         // `Redacted<T>` exists yet to do it itself.
         let errors = schema_errors
             .into_iter()
-            .map(|err| {
+            .flat_map(|err| {
+                if let Some(unexpected) = additional_properties_unexpected(&err)
+                    && let Some(split) = split_additional_properties(
+                        &err,
+                        unexpected,
+                        &injected,
+                        &location_data,
+                        &redaction,
+                    )
+                {
+                    return split;
+                }
                 let resolved = resolve_schema_error_span(&location_data, &err);
                 let label = resolved.unwrap_or_else(empty_span);
                 let provenance = resolve_provenance(&injected, &err, label);
@@ -962,19 +1032,21 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     } else {
                         err.to_string()
                     };
-                    Box::new(errors::ValidationError {
+                    vec![Box::new(errors::ValidationError {
                         label: redaction.map_span(label),
                         message,
-                    }) as Box<dyn Diagnostic + Send + Sync + 'static>
+                    })
+                        as Box<dyn Diagnostic + Send + Sync + 'static>]
                 } else {
                     // An injected value never went through the document, so nothing has vetted its
                     // content the way writing it into a YAML file would. `.masked()` drops the raw
                     // value out of the message unconditionally here, for every injected value and not
                     // only ones a schema marks secret.
-                    Box::new(errors::InjectedValueError {
+                    vec![Box::new(errors::InjectedValueError {
                         message: err.masked().to_string(),
                         provenance: provenance.to_string(),
-                    }) as Box<dyn Diagnostic + Send + Sync + 'static>
+                    })
+                        as Box<dyn Diagnostic + Send + Sync + 'static>]
                 }
             })
             .collect::<Vec<_>>();

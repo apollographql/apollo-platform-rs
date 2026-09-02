@@ -600,3 +600,35 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         "the caller's own message must survive; report was:\n{report}"
     );
 }
+
+/// `jsonschema` reports every unrecognized key in one object as a single error. When one of those
+/// keys was injected and another is the operator's own typo, a single verdict tells them their
+/// real mistake was made by the environment -- and drops the span that would let them find it.
+#[test]
+fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["zzz_from_env"],
+            json!("value"),
+            "SOME_VAR",
+        )])
+        .parse::<Root>("aaa_typo_from_document: 1\n")
+        .expect_err("both keys are unexpected");
+
+    let report = print_miette(&err);
+
+    // The injected key is attributed to the variable that set it.
+    assert!(
+        report.contains("SOME_VAR"),
+        "the injected key should name its variable; report was:\n{report}"
+    );
+    // The document's own typo keeps a span pointing at the line the operator wrote.
+    assert!(
+        report.contains("aaa_typo_from_document"),
+        "the document typo should still be named; report was:\n{report}"
+    );
+    assert!(
+        report.contains("[1:1]") || report.contains("aaa_typo_from_document: 1"),
+        "the document typo should keep a span into the document; report was:\n{report}"
+    );
+}
