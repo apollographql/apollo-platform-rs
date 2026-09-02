@@ -902,19 +902,38 @@ pub(crate) fn message_quotes_injected_value(
     message: &str,
     raw_value: Option<&serde_json::Value>,
 ) -> bool {
-    fn any_string_leaf(value: &serde_json::Value, mut found: impl FnMut(&str) -> bool) -> bool {
-        fn walk(value: &serde_json::Value, found: &mut dyn FnMut(&str) -> bool) -> bool {
-            match value {
-                serde_json::Value::String(text) => !text.is_empty() && found(text),
-                serde_json::Value::Array(items) => items.iter().any(|item| walk(item, found)),
-                serde_json::Value::Object(map) => map.values().any(|item| walk(item, found)),
-                _ => false,
-            }
+    quotes_leaf(message, raw_value, false)
+}
+
+/// Whether `message` quotes any part of the value written at the failing path, counting numbers
+/// and booleans as well as strings.
+///
+/// Use this for a field the schema marks secret, and [`message_quotes_injected_value`] otherwise.
+/// A scalar's text is short and often unremarkable -- an injected `1` matches almost any message
+/// that mentions a number -- so counting scalars withholds messages that give nothing away. That
+/// is the right trade only once the field is known to hold a secret, which is the same condition
+/// the document-sourced path checks with [`Redaction::is_secret`] before it masks.
+pub(crate) fn message_quotes_injected_secret(
+    message: &str,
+    raw_value: Option<&serde_json::Value>,
+) -> bool {
+    quotes_leaf(message, raw_value, true)
+}
+
+fn quotes_leaf(message: &str, raw_value: Option<&serde_json::Value>, scalars: bool) -> bool {
+    fn walk(value: &serde_json::Value, scalars: bool, found: &mut dyn FnMut(&str) -> bool) -> bool {
+        match value {
+            serde_json::Value::String(text) => !text.is_empty() && found(text),
+            serde_json::Value::Array(items) => items.iter().any(|item| walk(item, scalars, found)),
+            serde_json::Value::Object(map) => map.values().any(|item| walk(item, scalars, found)),
+            serde_json::Value::Number(number) => scalars && found(&number.to_string()),
+            serde_json::Value::Bool(boolean) => scalars && found(&boolean.to_string()),
+            // A null leaf renders as `null`, which carries nothing of the value away.
+            serde_json::Value::Null => false,
         }
-        walk(value, &mut found)
     }
 
-    raw_value.is_some_and(|value| any_string_leaf(value, |leaf| message.contains(leaf)))
+    raw_value.is_some_and(|value| walk(value, scalars, &mut |leaf| message.contains(leaf)))
 }
 
 pub fn parse_yaml<T: Configuration>(
@@ -1111,8 +1130,19 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     // same way `.masked()` does for the JSON-schema-validation branch above.
                     let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
                     let inner = err.inner().to_string();
+                    // Scalars count once the schema marks the field secret, for the reason
+                    // `message_quotes_injected_secret` gives: an injected value has no span, so
+                    // `Redaction::is_secret` has nothing to check and the schema is the only
+                    // place left to ask.
+                    let is_secret = provenance::location_of_error_path(err.path())
+                        .is_some_and(|path| secrets::is_secret_schema_path(&schema, &path));
+                    let quotes_value = if is_secret {
+                        message_quotes_injected_secret(&inner, raw_value)
+                    } else {
+                        message_quotes_injected_value(&inner, raw_value)
+                    };
                     ConfigError::InjectedValue(errors::InjectedValueError {
-                        message: if message_quotes_injected_value(&inner, raw_value) {
+                        message: if quotes_value {
                             "failed to parse value".to_string()
                         } else {
                             format!("failed to parse value: {inner}")
@@ -1141,6 +1171,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         &location_data,
         &injected,
         &raw_instance,
+        &schema,
         &redaction,
         &mut errors,
     ));

@@ -19,6 +19,7 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::EnvVariables;
+use apollo_configuration::provenance::Injection;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 use indoc::indoc;
@@ -316,6 +317,59 @@ password: hunter2-quoted-in-message
     assert!(
         !report.contains("hunter2-quoted-in-message"),
         "a message that quotes the raw secret value must be replaced; report was:\n{report}"
+    );
+}
+
+#[configuration]
+struct WithNumericSecret {
+    #[config(required, validate = reject_and_quote_numeric_secret)]
+    account: Redacted<u64>,
+}
+
+fn reject_and_quote_numeric_secret(account: &Redacted<u64>, mut errors: ErrorCollector<'_>) {
+    errors.report_simple(format!("account {} is not allowed", account.unredact()));
+}
+
+/// A secret is a secret whichever way it arrived. An injected value has no span, so the check
+/// that masks a document value has nothing to look at, and the schema is the only place left to
+/// ask whether the field holds a secret.
+#[test]
+fn custom_validation_message_that_quotes_an_injected_numeric_secret_is_replaced() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["account"],
+            serde_json::json!(987654321u64),
+            "SOME_VAR",
+        )])
+        .parse::<WithNumericSecret>("{}")
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("987654321"),
+        "an injected numeric secret must be masked the same as one written in the document; \
+         report was:\n{report}"
+    );
+    assert!(
+        report.contains("SOME_VAR"),
+        "the source that supplied the value is still named; report was:\n{report}"
+    );
+}
+
+/// The same field written in the document, to pin the two paths together: whichever way the
+/// value arrives, the message is withheld.
+#[test]
+fn custom_validation_message_that_quotes_a_document_numeric_secret_is_replaced() {
+    let err = ParseYamlOptions::default()
+        .parse::<WithNumericSecret>("account: 987654321\n")
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("987654321"),
+        "a message quoting a numeric secret must be replaced; report was:\n{report}"
     );
 }
 

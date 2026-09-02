@@ -32,6 +32,8 @@ pub struct ErrorCollector<'e> {
     location_data: &'e YamlLocationData,
     injected: &'e ProvenanceMap,
     json_instance: &'e Value,
+    /// The generated schema, for the secret check an injected value cannot make from a span.
+    schema: &'e Value,
     redaction: &'e Redaction,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
@@ -42,6 +44,7 @@ impl<'e> ErrorCollector<'e> {
         location_data: &'e YamlLocationData,
         injected: &'e ProvenanceMap,
         json_instance: &'e Value,
+        schema: &'e Value,
         redaction: &'e Redaction,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
@@ -49,6 +52,7 @@ impl<'e> ErrorCollector<'e> {
             location_data,
             injected,
             json_instance,
+            schema,
             redaction,
             errors,
             path: Location::new(),
@@ -62,6 +66,7 @@ impl<'e> ErrorCollector<'e> {
             location_data: self.location_data,
             injected: self.injected,
             json_instance: self.json_instance,
+            schema: self.schema,
             redaction: self.redaction,
             errors: self.errors,
             path: self.path.clone(),
@@ -77,6 +82,7 @@ impl<'e> ErrorCollector<'e> {
             location_data: self.location_data,
             injected: self.injected,
             json_instance: self.json_instance,
+            schema: self.schema,
             redaction: self.redaction,
             errors: self.errors,
             path: self.path.join(segment),
@@ -206,7 +212,17 @@ impl<'e> ErrorCollector<'e> {
             source => {
                 let raw_value = self.json_instance.pointer(&self.path.to_string());
                 let message = message.to_string();
-                let message = if crate::message_quotes_injected_value(&message, raw_value) {
+                // An injected value has no span, so `Redaction::is_secret` has nothing to check
+                // and the schema is the only place left to ask whether this field holds a secret.
+                // Without that question a `Redacted<u64>` an injection supplied is masked less
+                // than the same field written in the document, which inverts the guarantee.
+                let quotes_value = if crate::secrets::is_secret_schema_path(self.schema, &self.path)
+                {
+                    crate::message_quotes_injected_secret(&message, raw_value)
+                } else {
+                    crate::message_quotes_injected_value(&message, raw_value)
+                };
+                let message = if quotes_value {
                     "value failed custom validation".to_string()
                 } else {
                     message
@@ -378,6 +394,9 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     value.validate(ErrorCollector::new(
         &location_data,
         &injected,
+        &empty,
+        // Nothing is injected here, so the schema is only ever consulted for a value that came
+        // from outside the document. An empty one is never reached.
         &empty,
         &redaction,
         &mut errors,
