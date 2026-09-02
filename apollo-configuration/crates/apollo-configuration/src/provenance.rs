@@ -266,6 +266,11 @@ pub(crate) enum RefusalReason {
     /// mean one silently winning, and a later diagnostic naming only that one -- telling an
     /// operator that a variable they never set is at fault.
     Duplicate,
+    /// An earlier injection in the same call already wrote a path this one contains, or is
+    /// contained by. Writing both would drop one of them: an ancestor write replaces the whole
+    /// subtree a descendant write put there, and a descendant write lands inside a value the
+    /// ancestor already owns.
+    Overlap,
 }
 
 /// An injection [`inject`] left unwritten, and what stood in its way.
@@ -295,17 +300,35 @@ pub(crate) fn inject(
 ) -> (ProvenanceMap, Vec<RefusedInjection>) {
     let mut map = ProvenanceMap::default();
     let mut refused = Vec::new();
+    // Each path written so far, with the pointer form used for comparison. An overlap check needs
+    // the original segments back to name the other path in the refusal message.
+    let mut written: Vec<(String, Vec<String>)> = Vec::new();
+
     for item in injections {
         let pointer = pointer_of(&item.path);
-        if map.requested.contains(&pointer) {
+
+        // Two injections whose paths overlap cannot both take effect: writing the ancestor
+        // replaces the whole subtree the descendant put there, and writing the descendant lands
+        // inside a value the ancestor already owns. Either way one is lost, while the map goes on
+        // attributing the lost path to whoever wrote it -- pointing an operator at a source whose
+        // value is not the one in effect.
+        if let Some((other_pointer, other_path)) = written
+            .iter()
+            .find(|(existing, _)| pointers_overlap(existing, &pointer))
+        {
             refused.push(RefusedInjection {
-                reason: RefusalReason::Duplicate,
+                reason: if *other_pointer == pointer {
+                    RefusalReason::Duplicate
+                } else {
+                    RefusalReason::Overlap
+                },
                 injection: item.clone(),
-                conflict_path: item.path.clone(),
-                conflict_source: map.responsible.get(&pointer).cloned(),
+                conflict_path: other_path.clone(),
+                conflict_source: map.responsible.get(other_pointer).cloned(),
             });
             continue;
         }
+
         match write_path(instance, &item.path, item.value.clone()) {
             Ok(created) => {
                 // A container this injection brought into existence belongs to it too: an error
@@ -320,7 +343,8 @@ pub(crate) fn inject(
                 }
                 map.responsible
                     .insert(pointer.clone(), item.provenance.clone().into());
-                map.requested.insert(pointer);
+                map.requested.insert(pointer.clone());
+                written.push((pointer, item.path.clone()));
             }
             Err(conflict_path) => {
                 let conflict_source = map.lookup(&pointer_of(&conflict_path)).cloned();
@@ -334,6 +358,13 @@ pub(crate) fn inject(
         }
     }
     (map, refused)
+}
+
+/// Whether two JSON pointers name the same path, or one contains the other.
+///
+/// Compared at segment boundaries, so `/a/bc` does not count as being inside `/a/b`.
+fn pointers_overlap(a: &str, b: &str) -> bool {
+    a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
 }
 
 /// JSON pointer for a path, escaped per RFC 6901.
@@ -397,7 +428,7 @@ pub(crate) fn pointer_of_error_path(path: &serde_path_to_error::Path) -> Option<
 /// document as it was, so which injections end up refused depends on the inputs rather than on
 /// the order they were tried in.
 fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec<String>> {
-    let Some((_last, parents)) = path.split_last() else {
+    let Some((last, parents)) = path.split_last() else {
         return Err(Vec::new());
     };
     let mut cursor = Some(instance);
@@ -420,6 +451,19 @@ fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec
     {
         return Err(consumed);
     }
+
+    // Replacing a scalar is what an override is for. Replacing a populated object is not: every
+    // key under it disappears, including ones the document set deliberately and this injection
+    // says nothing about.
+    if let Some(existing) = cursor.and_then(|value| value.as_object()?.get(last))
+        && existing
+            .as_object()
+            .is_some_and(|object| !object.is_empty())
+    {
+        consumed.push(last.clone());
+        return Err(consumed);
+    }
+
     Ok(created)
 }
 

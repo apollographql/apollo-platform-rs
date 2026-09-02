@@ -818,6 +818,21 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     let path = item.injection.path.join(".");
     let conflict_path = item.conflict_path.join(".");
 
+    if let provenance::RefusalReason::Overlap = item.reason {
+        return match item
+            .conflict_source
+            .as_ref()
+            .and_then(provenance::Provenance::as_injection_source)
+        {
+            Some(source) => format!(
+                "{} sets `{path}`, which overlaps `{conflict_path}`, already set by {}",
+                item.injection.provenance.phrase(),
+                source.phrase(),
+            ),
+            None => format!("`{path}` overlaps `{conflict_path}`, which was also set"),
+        };
+    }
+
     if let provenance::RefusalReason::Duplicate = item.reason {
         return match item
             .conflict_source

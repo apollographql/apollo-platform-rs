@@ -693,3 +693,85 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
         "the operator's own line is not at fault and must not be labelled; report was:\n{report}"
     );
 }
+
+/// Writing an ancestor after a descendant replaces the whole subtree the descendant put there.
+/// Silently, before: the value was gone and the map still attributed it to the variable that set
+/// it, so an operator was pointed at a source whose value was not the one in effect.
+#[test]
+fn an_injection_that_swallows_an_earlier_one_is_refused() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![
+            Injection::env(
+                &["telemetry", "apollo", "endpoint"],
+                json!("https://from-the-env/"),
+                "APOLLO_INGRESS_URL",
+            ),
+            Injection::cli_flag(&["telemetry", "apollo"], json!("not-an-object"), "--apollo"),
+        ])
+        .parse::<Root>("{}")
+        .expect_err("the second injection swallows the first");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_INGRESS_URL") && report.contains("--apollo"),
+        "both sources should be named so the operator can see which two collided; report \
+         was:\n{report}"
+    );
+}
+
+/// And the same in the other order: a descendant written into a value an earlier injection
+/// already owns.
+#[test]
+fn an_injection_landing_inside_an_earlier_one_is_refused() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![
+            Injection::env(
+                &["telemetry", "apollo"],
+                json!({"endpoint": "https://from-the-env/"}),
+                "APOLLO_BLOCK",
+            ),
+            Injection::cli_flag(
+                &["telemetry", "apollo", "endpoint"],
+                json!("https://from-the-flag/"),
+                "--endpoint",
+            ),
+        ])
+        .parse::<Root>("{}")
+        .expect_err("the second injection lands inside the first");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_BLOCK") && report.contains("--endpoint"),
+        "both sources should be named; report was:\n{report}"
+    );
+}
+
+/// An override replacing a scalar is the point. Replacing a populated object is not: every key
+/// under it disappears, including ones the document set and the injection says nothing about.
+#[test]
+fn an_injection_replacing_a_populated_object_is_refused() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo"],
+            json!({"endpoint": "https://from-the-env/"}),
+            "APOLLO_BLOCK",
+        )])
+        .parse::<Root>(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+    other: keep-me
+"#,
+        )
+        .expect_err("the injection would drop `other`");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_BLOCK"),
+        "the refusal should name the source; report was:\n{report}"
+    );
+}
