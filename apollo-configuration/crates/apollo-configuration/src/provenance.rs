@@ -36,6 +36,7 @@
 
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 /// Where a configuration value came from.
 ///
@@ -160,7 +161,16 @@ impl Injection {
 /// `${env.X}` line to write in the document instead of relying on the environment variable or
 /// CLI flag that is quietly overriding it.
 #[derive(Debug, Default, Clone)]
-pub struct ProvenanceMap(BTreeMap<String, Provenance>);
+pub struct ProvenanceMap {
+    /// Every path an injection is answerable for, including the containers it had to create on
+    /// the way. This is what [`Self::lookup`] searches, so an error against a container that only
+    /// exists because of an injection is still attributed to it.
+    responsible: BTreeMap<String, Provenance>,
+    /// Only the paths a caller actually asked to set. This is what [`Self::paths`] reports: a
+    /// container brought into being along the way is not somewhere an operator would write an
+    /// `${env.X}` line.
+    requested: BTreeSet<String>,
+}
 
 impl ProvenanceMap {
     /// Provenance for an instance path, or for its nearest injected ancestor.
@@ -169,7 +179,7 @@ impl ProvenanceMap {
     /// against a descendant path is still the injection's fault. Walking to the ancestor is what
     /// finds that.
     pub(crate) fn lookup(&self, pointer: &str) -> Option<&Provenance> {
-        if let Some(found) = self.0.get(pointer) {
+        if let Some(found) = self.responsible.get(pointer) {
             return Some(found);
         }
         let mut cursor = pointer;
@@ -178,7 +188,7 @@ impl ProvenanceMap {
             if cursor.is_empty() {
                 break;
             }
-            if let Some(found) = self.0.get(cursor) {
+            if let Some(found) = self.responsible.get(cursor) {
                 return Some(found);
             }
         }
@@ -205,7 +215,7 @@ impl ProvenanceMap {
 
     /// True when no path was injected.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.requested.is_empty()
     }
 
     /// Every injected path, as a JSON pointer, in a stable order.
@@ -213,7 +223,7 @@ impl ProvenanceMap {
     /// Ordered because a caller reading these back -- or a diagnostic listing them -- should get
     /// the same answer every run; a hash map's iteration order is reshuffled per process.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().map(|k| k.as_str())
+        self.requested.iter().map(|k| k.as_str())
     }
 }
 
@@ -222,8 +232,20 @@ impl ProvenanceMap {
 ///
 /// The conflict path is not always the injection's own path: injecting `a.b.c` when the document
 /// already has a string at `a.b` conflicts at `a.b`, not `a.b.c` — see [`write_path`].
+/// Why [`inject`] left an injection unwritten.
+#[derive(Debug, Clone)]
+pub(crate) enum RefusalReason {
+    /// A non-object value already sits at `conflict_path`, so there is nowhere to write.
+    Conflict,
+    /// An earlier injection in the same call already wrote this exact path. Applying both would
+    /// mean one silently winning, and a later diagnostic naming only that one -- telling an
+    /// operator that a variable they never set is at fault.
+    Duplicate,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct RefusedInjection {
+    pub(crate) reason: RefusalReason,
     pub(crate) injection: Injection,
     pub(crate) conflict_path: Vec<String>,
     /// Where the conflicting value at `conflict_path` came from, when it was an earlier
@@ -245,14 +267,32 @@ pub(crate) fn inject(
     let mut map = ProvenanceMap::default();
     let mut refused = Vec::new();
     for item in injections {
+        let pointer = pointer_of(&item.path);
+        if map.requested.contains(&pointer) {
+            refused.push(RefusedInjection {
+                reason: RefusalReason::Duplicate,
+                injection: item.clone(),
+                conflict_path: item.path.clone(),
+                conflict_source: map.responsible.get(&pointer).cloned(),
+            });
+            continue;
+        }
         match write_path(instance, &item.path, item.value.clone()) {
-            Ok(()) => {
-                map.0
-                    .insert(pointer_of(&item.path), item.provenance.clone().into());
+            Ok(created) => {
+                // A container this injection brought into existence belongs to it too: an error
+                // reported against one has no line in the document to point at.
+                for container in created {
+                    map.responsible
+                        .insert(pointer_of(&container), item.provenance.clone().into());
+                }
+                map.responsible
+                    .insert(pointer.clone(), item.provenance.clone().into());
+                map.requested.insert(pointer);
             }
             Err(conflict_path) => {
                 let conflict_source = map.lookup(&pointer_of(&conflict_path)).cloned();
                 refused.push(RefusedInjection {
+                    reason: RefusalReason::Conflict,
                     injection: item.clone(),
                     conflict_path,
                     conflict_source,
@@ -316,28 +356,69 @@ pub(crate) fn pointer_of_error_path(path: &serde_path_to_error::Path) -> Option<
 /// an injected path that contradicts the document's structure is a bug in whatever built the
 /// injection. [`inject`] reports the conflict path this returns, so the caller learns about the
 /// conflict — and where it actually is — instead of losing the override silently.
-fn write_path(instance: &mut Value, path: &[String], value: Value) -> Result<(), Vec<String>> {
-    let Some((last, parents)) = path.split_last() else {
+/// Where `path` would write, without touching `instance`.
+///
+/// Returns the container paths the write would have to create, or the path of the non-object
+/// value standing in the way. Separated from the write itself so a refusal never leaves a
+/// half-written tree behind: the later injections in the same call are evaluated against the
+/// document as it was, so which injections end up refused depends on the inputs rather than on
+/// the order they were tried in.
+fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec<String>> {
+    let Some((_last, parents)) = path.split_last() else {
         return Err(Vec::new());
     };
-    let mut cursor = instance;
-    let mut consumed = Vec::new();
+    let mut cursor = Some(instance);
+    let mut consumed: Vec<String> = Vec::new();
+    let mut created: Vec<Vec<String>> = Vec::new();
     for segment in parents {
-        let Some(object) = cursor.as_object_mut() else {
-            return Err(consumed);
-        };
-        cursor = object
+        if let Some(value) = cursor {
+            let Some(object) = value.as_object() else {
+                return Err(consumed);
+            };
+            cursor = object.get(segment.as_str());
+        }
+        consumed.push(segment.clone());
+        if cursor.is_none() {
+            created.push(consumed.clone());
+        }
+    }
+    if let Some(value) = cursor
+        && !value.is_object()
+    {
+        return Err(consumed);
+    }
+    Ok(created)
+}
+
+/// Write `value` at `path`, creating the containers along the way.
+///
+/// Returns the container paths it created, so [`inject`] can attribute them too: a validation
+/// error reported against a container that exists only because of an injection is the
+/// injection's doing, and without an entry it would fall back to a span into a document that
+/// says nothing about that path.
+fn write_path(
+    instance: &mut Value,
+    path: &[String],
+    value: Value,
+) -> Result<Vec<Vec<String>>, Vec<String>> {
+    let created = plan_write(instance, path)?;
+    let (last, parents) = path
+        .split_last()
+        .expect("plan_write rejects an empty path before this point");
+
+    let mut cursor = instance;
+    for segment in parents {
+        cursor = cursor
+            .as_object_mut()
+            .expect("plan_write checked every parent is an object or absent")
             .entry(segment.as_str())
             .or_insert_with(|| Value::Object(Default::default()));
-        consumed.push(segment.clone());
     }
-    match cursor.as_object_mut() {
-        Some(object) => {
-            object.insert(last.clone(), value);
-            Ok(())
-        }
-        None => Err(consumed),
-    }
+    cursor
+        .as_object_mut()
+        .expect("plan_write checked the leaf's container is an object or absent")
+        .insert(last.clone(), value);
+    Ok(created)
 }
 
 #[cfg(test)]

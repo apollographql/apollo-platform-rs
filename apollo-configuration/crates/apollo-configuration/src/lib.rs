@@ -754,6 +754,21 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     }
     let path = item.injection.path.join(".");
     let conflict_path = item.conflict_path.join(".");
+
+    if let provenance::RefusalReason::Duplicate = item.reason {
+        return match item
+            .conflict_source
+            .as_ref()
+            .and_then(provenance::Provenance::as_injection_source)
+        {
+            Some(source) => format!(
+                "{} and {} both set `{path}`",
+                source.phrase(),
+                item.injection.provenance.phrase(),
+            ),
+            None => format!("`{path}` was set more than once"),
+        };
+    }
     match item
         .conflict_source
         .as_ref()

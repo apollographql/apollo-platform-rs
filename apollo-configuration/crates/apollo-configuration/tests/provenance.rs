@@ -30,6 +30,29 @@ struct Root {
     telemetry: Telemetry,
 }
 
+#[configuration]
+struct ApolloWithRequiredSibling {
+    #[allow(unused)]
+    endpoint: String,
+    #[config(required)]
+    #[allow(unused)]
+    other: String,
+}
+
+#[configuration]
+struct TelemetryWithRequiredSibling {
+    #[config(required)]
+    #[allow(unused)]
+    apollo: ApolloWithRequiredSibling,
+}
+
+#[configuration]
+struct RootWithRequiredSibling {
+    #[config(required)]
+    #[allow(unused)]
+    telemetry: TelemetryWithRequiredSibling,
+}
+
 /// A bad value *in the document* keeps its span label — the regression guard for adding
 /// provenance. A document value never appears in the provenance map, so this path is unchanged.
 #[test]
@@ -464,5 +487,60 @@ telemetry:
         report.contains("SOME_VAR"),
         "expected the injected source to be named even though its key sorts after the \
          document's unrecognized key, got:\n{report}"
+    );
+}
+
+/// An injection that brings a container into existence owns that container too. A validation
+/// error reported against it -- `jsonschema` reports a missing required property at the object,
+/// not at the absent field -- has no line in the document to point at, so without attributing the
+/// created container it falls back to byte 0 of a document that never mentions the path.
+#[test]
+fn an_error_against_a_container_an_injection_created_names_the_injection() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("https://from-the-env/"),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .parse::<RootWithRequiredSibling>("{}")
+        .expect_err("the sibling of the injected field is required and absent");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
+        "the error is against a container the injection created, so it must name the \
+         injection; report was:\n{report}"
+    );
+}
+
+/// Two injections at the same path is a caller bug, and silently letting the later one win means
+/// a later diagnostic names only that one -- telling an operator that a variable they never set
+/// is at fault. Refused, like a conflicting path.
+#[test]
+fn two_injections_at_the_same_path_are_refused() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![
+            Injection::env(
+                &["telemetry", "apollo", "endpoint"],
+                json!("https://from-the-deprecated-var/"),
+                "APOLLO_DEPRECATED_INGRESS_URL",
+            ),
+            Injection::env(
+                &["telemetry", "apollo", "endpoint"],
+                json!("https://from-the-current-var/"),
+                "APOLLO_USAGE_REPORTING_INGRESS_URL",
+            ),
+        ])
+        .parse::<Root>("{}")
+        .expect_err("the same path was set twice");
+
+    let report = print_miette(&err);
+
+    assert!(
+        report.contains("APOLLO_DEPRECATED_INGRESS_URL")
+            && report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
+        "both variables should be named, so the operator can see which two collided; report \
+         was:\n{report}"
     );
 }
