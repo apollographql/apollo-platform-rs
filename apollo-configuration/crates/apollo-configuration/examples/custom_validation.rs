@@ -19,13 +19,19 @@ fn unique_headers(headers: &[HeaderOverride], mut errors: ErrorCollector<'_>) {
 
     for (index, header) in headers.iter().enumerate() {
         if let Some(prev_index) = seen_headers.insert(&header.name, index) {
-            let labels = vec![
-                miette::LabeledSpan::at(
+            // A span is `None` when the value was injected rather than written in the document,
+            // so there is no line to point at. Drop those labels; the error still reports, and
+            // `report` names the environment variable or flag that supplied the value.
+            let labels: Vec<_> = [
+                (
                     errors.nest(prev_index).span(),
                     "header first overridden here",
                 ),
-                miette::LabeledSpan::at(errors.nest(index).span(), "header overridden again here"),
-            ];
+                (errors.nest(index).span(), "header overridden again here"),
+            ]
+            .into_iter()
+            .filter_map(|(span, text)| Some(miette::LabeledSpan::at(span?, text)))
+            .collect();
             errors.report(miette::diagnostic!(
                 code = "example::duplicate_header",
                 labels = labels,

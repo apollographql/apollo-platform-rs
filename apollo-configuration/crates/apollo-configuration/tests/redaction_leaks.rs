@@ -392,10 +392,14 @@ fn reject_secret_via_report(_password: &Redacted<String>, mut errors: ErrorColle
     // Unlike `report_simple`, this builds its own diagnostic from `errors.span()` directly —
     // exercising the same path `apollo-cors` and `apollo-opentelemetry` use for their own
     // `ErrorCollector::report` diagnostics.
-    let label = errors.span();
+    let labels: Vec<_> = errors
+        .span()
+        .map(|span| miette::LabeledSpan::at(span, "not allowed"))
+        .into_iter()
+        .collect();
     errors.report(miette::diagnostic!(
         code = "test::secret_rejected",
-        labels = vec![miette::LabeledSpan::at(label, "not allowed")],
+        labels = labels,
         "password is not allowed",
     ));
 }

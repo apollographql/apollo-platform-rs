@@ -83,10 +83,16 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
-    /// The current location's span in the original document, before any redaction remapping.
+    /// The current location's span in the original document, or `None` when the location has no
+    /// place in the document — an injected value never appeared there.
+    fn raw_span_opt(&self) -> Option<miette::SourceSpan> {
+        self.location_data.resolve_instance_span(&self.path)
+    }
+
+    /// [`Self::raw_span_opt`], collapsing "not in the document" to an empty span, for the internal
+    /// callers that need one either way.
     fn raw_span(&self) -> miette::SourceSpan {
-        self.location_data
-            .resolve_instance_span(&self.path)
+        self.raw_span_opt()
             .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
     }
 
@@ -110,17 +116,17 @@ impl<'e> ErrorCollector<'e> {
         Some(value)
     }
 
-    /// The current location's span, resolved against the document that the resulting diagnostic
-    /// carries. Use it to build a diagnostic of your own and hand it to [`Self::report`].
+    /// The current location's span in the document, resolved against the document the resulting
+    /// diagnostic carries. Use it to build a diagnostic of your own and hand it to
+    /// [`Self::report`].
     ///
-    /// The span is meaningless when the current value did not come from the document at all —
-    /// [`crate::ParseYamlOptions::inject`] wrote it directly, so there is no document location to
-    /// point at, and this falls back to an empty span at byte 0. Reporting still attributes the
-    /// value: both [`Self::report`] and [`Self::report_simple`] name the environment variable or
-    /// flag that set it. What neither can do is stop a label *you* built from this span pointing
-    /// at byte 0, so prefer a diagnostic that does not label when the span may not exist.
-    pub fn span(&self) -> miette::SourceSpan {
-        self.redaction.map_span(self.raw_span())
+    /// `None` when the value did not come from the document at all —
+    /// [`crate::ParseYamlOptions::inject`] wrote it from an environment variable or a flag, so
+    /// there is no line to point at. Give the label `None` too: `#[label]` on an
+    /// `Option<SourceSpan>` renders no label at all, and [`Self::report`] names the source that
+    /// supplied the value instead.
+    pub fn span(&self) -> Option<miette::SourceSpan> {
+        Some(self.redaction.map_span(self.raw_span_opt()?))
     }
 
     /// Where the value at the current location came from: the document, or an injection recorded

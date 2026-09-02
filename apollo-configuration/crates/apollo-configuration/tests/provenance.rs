@@ -547,9 +547,16 @@ fn two_injections_at_the_same_path_are_refused() {
 
 fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
     // The path CLAUDE.md steers callers toward: build your own diagnostic and report it, rather
-    // than using the convenience method.
+    // than using the convenience method. `span()` is `None` for an injected value, so the label
+    // is simply left off rather than pointing at byte 0.
+    let labels: Vec<_> = errors
+        .span()
+        .map(|span| miette::LabeledSpan::at(span, "set here"))
+        .into_iter()
+        .collect();
     errors.report(miette::diagnostic!(
         code = "example::endpoint_rejected",
+        labels = labels,
         "endpoint is not allowed"
     ));
 }
@@ -598,6 +605,13 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
     assert!(
         report.contains("endpoint is not allowed"),
         "the caller's own message must survive; report was:\n{report}"
+    );
+    // `span()` returning `None` is what stops a label being built at all. Before it was an
+    // `Option`, a caller had no way to know there was no span and labelled byte 0.
+    assert!(
+        !report.contains("[1:1]"),
+        "an injected value has no document location, so nothing should be labelled; report \
+         was:\n{report}"
     );
 }
 
