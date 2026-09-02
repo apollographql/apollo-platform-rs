@@ -706,8 +706,9 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
 }
 
 /// Writing an ancestor after a descendant replaces the whole subtree the descendant put there.
-/// Silently, before: the value was gone and the map still attributed it to the variable that set
-/// it, so an operator was pointed at a source whose value was not the one in effect.
+/// This test fails if that pair is accepted. Letting it through drops the swallowed value while
+/// the map still attributes the path to the variable that set it, which points an operator at a
+/// source whose value is not the one in effect.
 #[test]
 fn an_injection_that_swallows_an_earlier_one_is_refused() {
     let err = ParseYamlOptions::default()
