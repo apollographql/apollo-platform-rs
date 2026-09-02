@@ -35,7 +35,7 @@
 //! ```
 
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Where a configuration value came from.
 ///
@@ -160,7 +160,7 @@ impl Injection {
 /// `${env.X}` line to write in the document instead of relying on the environment variable or
 /// CLI flag that is quietly overriding it.
 #[derive(Debug, Default, Clone)]
-pub struct ProvenanceMap(HashMap<String, Provenance>);
+pub struct ProvenanceMap(BTreeMap<String, Provenance>);
 
 impl ProvenanceMap {
     /// Provenance for an instance path, or for its nearest injected ancestor.
@@ -208,7 +208,10 @@ impl ProvenanceMap {
         self.0.is_empty()
     }
 
-    /// Every injected path, as a JSON pointer.
+    /// Every injected path, as a JSON pointer, in a stable order.
+    ///
+    /// Ordered because a caller reading these back -- or a diagnostic listing them -- should get
+    /// the same answer every run; a hash map's iteration order is reshuffled per process.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(|k| k.as_str())
     }
