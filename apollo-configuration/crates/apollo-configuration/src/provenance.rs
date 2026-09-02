@@ -7,6 +7,19 @@
 //! flag that writes directly at a configuration path, bypassing the document entirely. Those
 //! values have no span, so an error on one of them needs to name its real source instead.
 //!
+//! # Injection is not `${env.X}`
+//!
+//! These two are easy to confuse, and only one of them needs anything from this module.
+//!
+//! `${env.X}` is text the operator wrote. The key it sits under has a line in the document.
+//! Expansion swaps the placeholder for the variable's value in place. The span still points at
+//! the line the operator wrote, so a diagnostic has somewhere to point without help.
+//!
+//! An injection is for a value the operator wrote nowhere at all. The host reads the variable or
+//! the flag, decides for itself which configuration path that corresponds to, and supplies it
+//! here. The document may say nothing about the path, and often says nothing at all. That is the
+//! value with no span, and the one this module exists for.
+//!
 //! Use [`Injection::env`] or [`Injection::cli_flag`] to describe such a value, and pass the list to
 //! [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject):
 //!
@@ -38,11 +51,15 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-/// Where a configuration value came from.
+/// Where a configuration value came from, or why a path exists at all.
 ///
-/// Every value has one of these. Most come from the document the user wrote; `EnvVar` and
-/// `CliFlag` cover values written directly at a path by something other than the document, before
-/// it is validated.
+/// [`Yaml`](Self::Yaml) covers a value the operator wrote. It carries the span to label.
+/// [`EnvVar`](Self::EnvVar) and [`CliFlag`](Self::CliFlag) cover one an injection wrote at that
+/// path instead. They name the source to blame, because there is no span.
+///
+/// [`CreatedBy`](Self::CreatedBy) answers a different question from the other three. They say who
+/// set the value here. It says why this path is here at all, for a container an injection had to
+/// create on its way to somewhere deeper. Nothing set a value there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Provenance {
     /// The value came from the document, at this span.
@@ -54,12 +71,24 @@ pub(crate) enum Provenance {
     EnvVar { name: String },
     /// A command-line flag wrote this path directly.
     CliFlag { flag: String },
-    /// This path is a container that exists only because an injection wrote a value *inside* it.
+    /// This path is a container that exists only because an injection wrote a value inside it.
     ///
-    /// Distinct from the variants above, which say the source set the value at this path. Nothing
-    /// set the container itself, so an error about one of its other keys is not the injection's
-    /// doing -- but the path has no line in the document either, so the error still needs
-    /// something to say instead of a span.
+    /// An injection names a whole path, and the document need not have any of it. Injecting
+    /// `telemetry.apollo.endpoint` into the document `{}` has to create `telemetry` and
+    /// `telemetry.apollo` as empty objects before there is anywhere to put the value. Both get
+    /// this variant. The leaf the injection was aiming at gets [`EnvVar`](Self::EnvVar) or
+    /// [`CliFlag`](Self::CliFlag), because that is where the source really did set a value.
+    ///
+    /// The distinction shows up when a validation error lands on the container rather than on the
+    /// injected leaf. `jsonschema` reports a missing required property at the object, not at the
+    /// absent field. An error about a sibling of the injected value therefore arrives at this
+    /// path. Both of the obvious answers are wrong there. Naming the source the way the other
+    /// variants do blames it for a field it never mentioned. Recording nothing leaves the error
+    /// with no span, pointing at byte 0 of a document that does not mention the path.
+    ///
+    /// So this variant names the source as the reason the section exists, rather than as the
+    /// thing that set the value. `is_inherited_by_descendants` returns false for it too: a
+    /// descendant looking for its nearest responsible ancestor walks straight past.
     CreatedBy { source: InjectionSource },
 }
 
@@ -143,6 +172,9 @@ impl From<InjectionSource> for Provenance {
 
 /// A value written at a configuration path by something other than the document, together with
 /// where it came from.
+///
+/// Build one with [`Injection::env`] or [`Injection::cli_flag`]. The module documentation covers
+/// when a value needs one, and how this differs from writing `${env.X}` in the document.
 #[derive(Debug, Clone)]
 pub struct Injection {
     /// Path segments, outermost first: `["telemetry", "apollo", "endpoint"]`.

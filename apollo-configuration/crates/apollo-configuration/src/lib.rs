@@ -623,8 +623,15 @@ impl ParseYamlOptions {
 
     /// Write values at configuration paths before parsing, as if a caller had set them in the
     /// document — for example, values that an environment variable or a command-line flag
-    /// supplied outside the document. Applied before expansion, so an injected value containing
-    /// `${env.X}` is still expanded.
+    /// supplied outside the document.
+    ///
+    /// This is for a value the operator wrote nowhere: you read the variable or the flag, decide
+    /// which path it corresponds to, and pass it here. Writing `${env.X}` in the document is the
+    /// other mechanism, and needs nothing from this method — the key is already in the document,
+    /// with a line a diagnostic can point at. The [`provenance`] module has the longer version.
+    ///
+    /// Injections are applied before expansion, so an injected value containing `${env.X}` is
+    /// still expanded.
     ///
     /// An injected value replaces whatever the document has at that path. A validation error on it
     /// names its real source instead of pointing at a location in the document, since it has none.
