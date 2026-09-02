@@ -177,15 +177,13 @@ impl Injection {
 
 /// Which instance paths hold a value that did not come from the document.
 ///
-/// Keyed by JSON pointer, so a path can be looked up directly from a `jsonschema` instance path.
-/// Holds only injected paths — a document value's provenance is resolved from its span on demand,
-/// not stored here.
+/// Keyed by JSON pointer, so an instance path a `jsonschema` error reports is a key here as it
+/// stands. Only injected paths are stored. A document value's provenance is resolved from its
+/// span on demand.
 ///
-/// Returned alongside the parsed configuration by
-/// `ParseYamlOptions::parse_with_provenance`, so
-/// a caller can enumerate which paths were injected — for example, to tell an operator which
-/// `${env.X}` line to write in the document instead of relying on the environment variable or
-/// CLI flag that is quietly overriding it.
+/// Reached through `ParseYamlOptions::parse_with_provenance`, which is crate-internal for now:
+/// the map answers "which `${env.X}` line would make this override explicit in the document",
+/// and exposing that to callers waits on a decision about the shape it should take.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProvenanceMap {
     /// Every path an injection is answerable for, including the containers it had to create on
@@ -414,19 +412,13 @@ pub(crate) fn pointer_of_error_path(path: &serde_path_to_error::Path) -> Option<
     location_of_error_path(path).map(|location| location.to_string())
 }
 
-/// Write `value` at `path`, creating intermediate objects as needed.
-///
-/// Returns the ancestor path already occupied by a non-object value, rather than clobbering it:
-/// an injected path that contradicts the document's structure is a bug in whatever built the
-/// injection. [`inject`] reports the conflict path this returns, so the caller learns about the
-/// conflict — and where it actually is — instead of losing the override silently.
 /// Where `path` would write, without touching `instance`.
 ///
-/// Returns the container paths the write would have to create, or the path of the non-object
-/// value standing in the way. Separated from the write itself so a refusal never leaves a
-/// half-written tree behind: the later injections in the same call are evaluated against the
-/// document as it was, so which injections end up refused depends on the inputs rather than on
-/// the order they were tried in.
+/// Returns the container paths the write would have to create, or the path of the value standing
+/// in the way -- a non-object ancestor, or a populated object at `path` itself. Separated from
+/// the write so a refusal never leaves a half-written tree behind. Later injections in the same
+/// call are then evaluated against the document as it was, which makes the set of refusals depend
+/// on the inputs rather than on the order they were tried in.
 fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec<String>> {
     let Some((last, parents)) = path.split_last() else {
         return Err(Vec::new());
