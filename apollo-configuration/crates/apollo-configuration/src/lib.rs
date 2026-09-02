@@ -756,6 +756,15 @@ fn split_additional_properties(
                         let label = location_data
                             .resolve_key_span(err.instance_path(), name)
                             .unwrap_or_else(empty_span);
+                        // The unsplit path masks a message whose label sits inside a secret, and
+                        // splitting must not lose that: a key inside a `Redacted<T>` region would
+                        // otherwise render in full as soon as a sibling key's differing
+                        // provenance forced the split.
+                        let message = if redaction.is_secret(label) {
+                            format!("value failed schema validation ({})", err.kind().keyword())
+                        } else {
+                            message
+                        };
                         Box::new(errors::ValidationError {
                             label: redaction.map_span(label),
                             message,
