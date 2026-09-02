@@ -156,7 +156,7 @@ impl Injection {
 /// not stored here.
 ///
 /// Returned alongside the parsed configuration by
-/// [`ParseYamlOptions::parse_with_provenance`](crate::ParseYamlOptions::parse_with_provenance), so
+/// `ParseYamlOptions::parse_with_provenance`, so
 /// a caller can enumerate which paths were injected — for example, to tell an operator which
 /// `${env.X}` line to write in the document instead of relying on the environment variable or
 /// CLI flag that is quietly overriding it.
