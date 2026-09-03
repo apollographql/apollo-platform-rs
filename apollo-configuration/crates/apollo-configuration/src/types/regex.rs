@@ -19,13 +19,10 @@ impl<'de> Deserialize<'de> for Regex {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        // `regex::Error`'s `Display` echoes the whole offending pattern back into its message
-        // (`regex-syntax`'s formatter quotes the source text to point at the bad span). For a
-        // pattern typed directly into the document that's the detail a user needs to fix it; for
-        // one built from an injected secret it would leak that secret. This crate's
-        // provenance-aware check (`message_quotes_injected_value` in `lib.rs`) already withholds
-        // a deserialize error whose message quotes the value, but only when the value's provenance
-        // says it was actually injected — so the real error is safe to propagate here.
+        // `regex::Error`'s `Display` echoes the offending pattern back into its message, which
+        // is the detail a user needs to fix a pattern they typed into the document. A pattern
+        // that arrived from outside the document has its message withheld before the error
+        // reaches a caller, so the real one is safe to propagate here.
         regex::Regex::new(&s)
             .map(Self)
             .map_err(serde::de::Error::custom)

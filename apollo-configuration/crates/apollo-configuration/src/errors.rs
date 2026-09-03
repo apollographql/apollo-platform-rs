@@ -274,6 +274,9 @@ impl Diagnostic for InjectedDiagnostic {
 
 /// An override could not be written because its path conflicts with what is already there — the
 /// document's own structure, or another injection in the same call.
+///
+/// Reported inside [`ConfigError::InjectionRefused`], one per override that could not be
+/// applied.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injection_refused))]
