@@ -54,8 +54,16 @@ fn injected_expansion_error(
     cause: ExpandErrorKind,
     source: &crate::provenance::Provenance,
 ) -> ExpandErrorKind {
+    use miette::Diagnostic as _;
+
     let provenance = source.to_string();
-    match cause {
+    // Taken from the variant rather than restated, so the two renderings of the same failure
+    // cannot drift apart.
+    let detail = || match cause.help() {
+        Some(help) => format!("{cause}; {help}"),
+        None => cause.to_string(),
+    };
+    match &cause {
         // The name is the argument of an `env.` reference, so it names a variable rather than
         // repeating any of the value -- and it is the only thing that says what to set, where a
         // document-sourced failure has the span to show it.
@@ -63,26 +71,24 @@ fn injected_expansion_error(
             detail: format!("the environment variable `{name}` is not present"),
             provenance,
         },
-        ExpandErrorKind::NotUnicode { .. } => ExpandErrorKind::InjectedInvalid {
-            detail: "expanded value contains invalid characters; environment variables must \
-                     contain UTF-8 values to be used in configuration"
-                .to_string(),
-            provenance,
-        },
-        ExpandErrorKind::InvalidExpansion { .. } => ExpandErrorKind::InjectedInvalid {
-            detail: "invalid expansion kind; only `env.` expansions are supported".to_string(),
-            provenance,
-        },
-        // Unlike the `env.` cases above, the text of a bare expansion parsed as nothing in
-        // particular: it is a slice of the injected value, and quoting it back would print a
-        // value this crate otherwise withholds. Show the shape to write instead.
+        // Unlike the `env.` cases, the text of a bare expansion parsed as nothing in particular:
+        // it is a slice of the injected value, and quoting it back would print a value this crate
+        // otherwise withholds. Show the shape to write instead.
         ExpandErrorKind::UnprefixedExpansion { .. } => ExpandErrorKind::InjectedInvalid {
             detail: "invalid bare expansion; write `${env.VARIABLE}`".to_string(),
             provenance,
         },
-        // Expansion visits each value once, so a failure reaching here has not been attributed yet.
-        already @ (ExpandErrorKind::InjectedNotPresent { .. }
-        | ExpandErrorKind::InjectedInvalid { .. }) => already,
+        ExpandErrorKind::NotUnicode { .. } | ExpandErrorKind::InvalidExpansion { .. } => {
+            ExpandErrorKind::InjectedInvalid {
+                detail: detail(),
+                provenance,
+            }
+        }
+        // Expansion visits each value once, so a failure reaching here has not been attributed
+        // yet.
+        ExpandErrorKind::InjectedNotPresent { .. } | ExpandErrorKind::InjectedInvalid { .. } => {
+            cause
+        }
     }
 }
 
