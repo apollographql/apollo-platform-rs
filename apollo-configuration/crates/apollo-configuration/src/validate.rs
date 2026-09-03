@@ -137,17 +137,16 @@ impl<'e> ErrorCollector<'e> {
         // A document span exists for a path an injection *overrode* as well as for one it left
         // alone, and pointing at it would blame the operator for text that is no longer in
         // effect. Provenance decides, not the presence of a span.
-        match self.provenance() {
-            Provenance::Yaml { .. } => Some(self.redaction.map_span(self.raw_span_opt()?)),
-            _ => None,
+        if self.injected_source().is_some() {
+            return None;
         }
+        Some(self.redaction.map_span(self.raw_span_opt()?))
     }
 
-    /// Where the value at the current location came from: the document, or an injection recorded
-    /// before parsing (see [`crate::ParseYamlOptions::inject`]).
-    fn provenance(&self) -> Provenance {
-        self.injected
-            .resolve(&self.path.to_string(), || self.raw_span())
+    /// The injection that supplied the value at the current location, or `None` when it came from
+    /// the document (see [`crate::ParseYamlOptions::inject`]).
+    fn injected_source(&self) -> Option<&Provenance> {
+        self.injected.lookup(self.path.as_str())
     }
 
     /// Report a validation error at the current location.
@@ -165,11 +164,21 @@ impl<'e> ErrorCollector<'e> {
     /// is untouched -- its message, its code, anything it labels -- so this costs the caller
     /// nothing and applies however they chose to report.
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        match self.provenance() {
-            Provenance::Yaml { .. } => self.errors.push(Box::new(diag)),
-            source => self.errors.push(Box::new(InjectedDiagnostic {
+        let source = self.injected_source().map(ToString::to_string);
+        self.push(diag, source);
+    }
+
+    /// Record `diag`, attaching `provenance` as a `#[help]` when the value came from outside the
+    /// document.
+    ///
+    /// The one place that decides whether a diagnostic gets wrapped, so a diagnostic that already
+    /// carries its own provenance passes `None` and is not given it twice.
+    fn push(&mut self, diag: impl Diagnostic + Send + Sync + 'static, provenance: Option<String>) {
+        match provenance {
+            None => self.errors.push(Box::new(diag)),
+            Some(provenance) => self.errors.push(Box::new(InjectedDiagnostic {
                 inner: Box::new(diag),
-                provenance: source.to_string(),
+                provenance,
             })),
         }
     }
@@ -186,51 +195,47 @@ impl<'e> ErrorCollector<'e> {
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
-        match self.provenance() {
-            Provenance::Yaml { span: raw_span } => {
-                let message = message.to_string();
-                // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into
-                // its message (`format!("{value} is not allowed", value = field.unredact())`) is
-                // the one way a secret can still reach a diagnostic after `Redacted<T>`'s own
-                // scrubbing withholds it from the deserialization error `parse_yaml` produces
-                // instead. Only replace the message when it actually contains that value: a
-                // validator is free to describe *something about* a secret field (its scheme, its
-                // length) without quoting the field itself, and that description isn't what this
-                // is guarding against.
-                let message = if self.redaction.is_secret(raw_span)
-                    && self.message_quotes_secret(raw_span, &message)
-                {
-                    "value failed custom validation".to_string()
+        const MASKED: &str = "value failed custom validation";
+        let message = message.to_string();
+        let Some(source) = self.injected_source() else {
+            let raw_span = self.raw_span();
+            // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
+            // message (`format!("{value} is not allowed", value = field.unredact())`) is the one
+            // way a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing
+            // withholds it from the deserialization error `parse_yaml` produces instead. Only
+            // replace the message when it actually contains that value: a validator is free to
+            // describe *something about* a secret field (its scheme, its length) without quoting
+            // the field itself, and that description isn't what this is guarding against.
+            let message = if self.redaction.is_secret(raw_span)
+                && self.message_quotes_secret(raw_span, &message)
+            {
+                MASKED.to_string()
+            } else {
+                message
+            };
+            let label = self.redaction.map_span(raw_span);
+            return self.push(ValidationError { label, message }, None);
+        };
+        let provenance = source.to_string();
+        let quotes_value = crate::secrets::injected_message_quotes_value(
+            self.schema,
+            &self.path,
+            &message,
+            self.json_value(),
+        );
+        // `InjectedValueError` carries the provenance as its own `#[help]`, so it is pushed
+        // without wrapping -- wrapping would render the message and the help twice each.
+        self.push(
+            InjectedValueError {
+                message: if quotes_value {
+                    MASKED.to_string()
                 } else {
                     message
-                };
-                self.report(ValidationError {
-                    label: self.redaction.map_span(raw_span),
-                    message,
-                })
-            }
-            source => {
-                let message = message.to_string();
-                let quotes_value = crate::secrets::injected_message_quotes_value(
-                    self.schema,
-                    &self.path,
-                    &message,
-                    self.json_value(),
-                );
-                let message = if quotes_value {
-                    "value failed custom validation".to_string()
-                } else {
-                    message
-                };
-                // Pushed rather than reported: `InjectedValueError` already carries the
-                // provenance as its own `#[help]`, and `report` would wrap it again for the same
-                // reason, rendering the message and the help twice each.
-                self.errors.push(Box::new(InjectedValueError {
-                    message,
-                    provenance: source.to_string(),
-                }));
-            }
-        }
+                },
+                provenance,
+            },
+            None,
+        )
     }
 
     /// Whether `message` quotes the value at `raw_span`. Checked two ways: against the document

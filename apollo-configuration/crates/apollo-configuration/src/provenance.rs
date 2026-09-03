@@ -52,55 +52,51 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-/// Where a configuration value came from, or why a path exists at all.
+/// Why a configuration value or path is not the document's doing.
 ///
-/// [`Yaml`](Self::Yaml) covers a value the operator wrote. It carries the span to label.
-/// [`EnvVar`](Self::EnvVar) and [`CliFlag`](Self::CliFlag) cover one an injection wrote at that
-/// path instead. They name the source to blame, because there is no span.
+/// Only ever reached through [`ProvenanceMap::lookup`], where the absence of an entry is what
+/// says a value came from the document -- and a document value has its own span to label, so
+/// there is nothing to record for it.
 ///
-/// [`CreatedBy`](Self::CreatedBy) answers a different question from the other three. They say who
-/// set the value here. It says why this path is here at all, for a container an injection had to
+/// [`Set`](Self::Set) covers a value an injection wrote at that path. It names the source to
+/// blame, because there is no span.
+///
+/// [`CreatedBy`](Self::CreatedBy) answers a different question. [`Set`](Self::Set) says who set
+/// the value here. It says why this path is here at all, for a container an injection had to
 /// create on its way to somewhere deeper. Nothing set a value there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Provenance {
-    /// The value came from the document, at this span.
-    Yaml { span: miette::SourceSpan },
-    /// An environment variable wrote this path directly.
+    /// An injection wrote this path directly.
     ///
     /// This is distinct from `${env.X}` substitution, which is written in the document and
-    /// therefore has a [`Provenance::Yaml`] span of its own.
-    EnvVar { name: String },
-    /// A command-line flag wrote this path directly.
-    CliFlag { flag: String },
+    /// therefore keeps a span of its own.
+    Set { source: InjectionSource },
     /// This path is a container that exists only because an injection wrote a value inside it.
     ///
     /// An injection names a whole path, and the document need not have any of it. Injecting
     /// `telemetry.apollo.endpoint` into the document `{}` has to create `telemetry` and
     /// `telemetry.apollo` as empty objects before there is anywhere to put the value. Both get
-    /// this variant. The leaf the injection was aiming at gets [`EnvVar`](Self::EnvVar) or
-    /// [`CliFlag`](Self::CliFlag), because that is where the source really did set a value.
+    /// this variant. The leaf the injection was aiming at gets [`Set`](Self::Set), because that
+    /// is where the source really did set a value.
     ///
     /// The distinction shows up when a validation error lands on the container rather than on the
     /// injected leaf. `jsonschema` reports a missing required property at the object, not at the
     /// absent field. An error about a sibling of the injected value therefore arrives at this
-    /// path. Both of the obvious answers are wrong there. Naming the source the way the other
-    /// variants do blames it for a field it never mentioned. Recording nothing leaves the error
-    /// with no span, pointing at byte 0 of a document that does not mention the path.
+    /// path. Both of the obvious answers are wrong there. Naming the source the way
+    /// [`Set`](Self::Set) does blames it for a field it never mentioned. Recording nothing leaves
+    /// the error with no span, pointing at byte 0 of a document that does not mention the path.
     ///
     /// So this variant names the source as the reason the section exists, rather than as the
-    /// thing that set the value. `is_inherited_by_descendants` returns false for it too: a
-    /// descendant looking for its nearest responsible ancestor walks straight past.
+    /// thing that set the value. A descendant looking for its nearest responsible ancestor walks
+    /// straight past it too.
     CreatedBy { source: InjectionSource },
 }
 
 impl Provenance {
-    /// This value's [`InjectionSource`], or `None` for [`Provenance::Yaml`].
-    pub(crate) fn as_injection_source(&self) -> Option<InjectionSource> {
+    /// The injection this path is answerable to.
+    pub(crate) fn source(&self) -> &InjectionSource {
         match self {
-            Provenance::Yaml { .. } => None,
-            Provenance::EnvVar { name } => Some(InjectionSource::EnvVar { name: name.clone() }),
-            Provenance::CliFlag { flag } => Some(InjectionSource::CliFlag { flag: flag.clone() }),
-            Provenance::CreatedBy { source } => Some(source.clone()),
+            Provenance::Set { source } | Provenance::CreatedBy { source } => source,
         }
     }
 
@@ -118,20 +114,15 @@ impl Provenance {
 impl std::fmt::Display for Provenance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Provenance::Set { source } => write!(
+                f,
+                "this value was set by {source}, not by your configuration file"
+            ),
             Provenance::CreatedBy { source } => write!(
                 f,
-                "this section is here because {} set a value inside it; your configuration file \
-                 does not mention it",
-                source.phrase()
+                "this section is here because {source} set a value inside it; your configuration \
+                 file does not mention it"
             ),
-            other => match other.as_injection_source() {
-                Some(source) => write!(
-                    f,
-                    "this value was set by {}, not by your configuration file",
-                    source.phrase()
-                ),
-                None => write!(f, "this value was set in your configuration file"),
-            },
         }
     }
 }
@@ -139,10 +130,10 @@ impl std::fmt::Display for Provenance {
 /// Where an [`Injection`] wrote its value: the two ways a value can arrive at a configuration
 /// path from outside the document.
 ///
-/// Narrower than [`Provenance`] on purpose. [`Provenance::Yaml`] describes a document value, and
-/// an injection never produces one; building [`Injection`]'s `provenance` field from this type
-/// instead of [`Provenance`] makes that unrepresentable, rather than relying on the invariant
-/// holding at runtime.
+/// Narrower than [`Provenance`] on purpose. [`Provenance::CreatedBy`] describes a container an
+/// injection created rather than a value it set, and an injection never asks for one; building
+/// [`Injection`]'s `provenance` field from this type instead of [`Provenance`] makes that
+/// unrepresentable, rather than relying on the invariant holding at runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InjectionSource {
     /// An environment variable wrote this path directly.
@@ -151,22 +142,13 @@ pub(crate) enum InjectionSource {
     CliFlag { flag: String },
 }
 
-impl InjectionSource {
-    /// A noun phrase naming this source, for use inside a longer sentence: "the environment
-    /// variable `X`" or "the command-line flag `Y`".
-    pub(crate) fn phrase(&self) -> String {
+/// Renders as a noun phrase naming the source, for use inside a longer sentence: "the
+/// environment variable `X`" or "the command-line flag `Y`".
+impl std::fmt::Display for InjectionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            InjectionSource::EnvVar { name } => format!("the environment variable `{name}`"),
-            InjectionSource::CliFlag { flag } => format!("the command-line flag `{flag}`"),
-        }
-    }
-}
-
-impl From<InjectionSource> for Provenance {
-    fn from(source: InjectionSource) -> Self {
-        match source {
-            InjectionSource::EnvVar { name } => Provenance::EnvVar { name },
-            InjectionSource::CliFlag { flag } => Provenance::CliFlag { flag },
+            InjectionSource::EnvVar { name } => write!(f, "the environment variable `{name}`"),
+            InjectionSource::CliFlag { flag } => write!(f, "the command-line flag `{flag}`"),
         }
     }
 }
@@ -252,24 +234,6 @@ impl ProvenanceMap {
             }
         }
         None
-    }
-
-    /// Where the value at `pointer` came from: an injected source, or the document at the span
-    /// `span_in_document` computes.
-    ///
-    /// `span_in_document` runs only on a miss, so a caller that resolves a document span some
-    /// other expensive way doesn't pay for it when the path turns out to be injected.
-    pub(crate) fn resolve(
-        &self,
-        pointer: &str,
-        span_in_document: impl FnOnce() -> miette::SourceSpan,
-    ) -> Provenance {
-        match self.lookup(pointer) {
-            Some(source) => source.clone(),
-            None => Provenance::Yaml {
-                span: span_in_document(),
-            },
-        }
     }
 
     /// True when nothing was injected, so every value came from the document.
@@ -374,8 +338,12 @@ pub(crate) fn inject(
                         },
                     );
                 }
-                map.responsible
-                    .insert(pointer.clone(), item.provenance.clone().into());
+                map.responsible.insert(
+                    pointer.clone(),
+                    Provenance::Set {
+                        source: item.provenance.clone(),
+                    },
+                );
                 map.requested.insert(pointer.clone());
                 written.push((pointer, item.path.clone()));
             }
@@ -540,8 +508,10 @@ mod tests {
         );
         assert_eq!(
             map.lookup("/telemetry/apollo/endpoint"),
-            Some(&Provenance::EnvVar {
-                name: "APOLLO_USAGE_REPORTING_INGRESS_URL".to_string()
+            Some(&Provenance::Set {
+                source: InjectionSource::EnvVar {
+                    name: "APOLLO_USAGE_REPORTING_INGRESS_URL".to_string()
+                }
             }),
         );
         // A path the injection did not touch has no provenance and keeps its span.
@@ -577,8 +547,10 @@ mod tests {
         // The error will be reported against the descendant, but the injection is at fault.
         assert_eq!(
             map.lookup("/telemetry/apollo/endpoint"),
-            Some(&Provenance::EnvVar {
-                name: "SOME_VAR".to_string()
+            Some(&Provenance::Set {
+                source: InjectionSource::EnvVar {
+                    name: "SOME_VAR".to_string()
+                }
             }),
         );
     }
@@ -614,8 +586,10 @@ mod tests {
         assert_eq!(refused.len(), 1);
         assert_eq!(
             refused[0].conflict_source,
-            Some(Provenance::EnvVar {
-                name: "FIRST_VAR".to_string()
+            Some(Provenance::Set {
+                source: InjectionSource::EnvVar {
+                    name: "FIRST_VAR".to_string()
+                }
             }),
             "the conflict is with the first injection, not the document"
         );

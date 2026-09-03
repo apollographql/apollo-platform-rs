@@ -781,28 +781,21 @@ fn key_pointer(err: &jsonschema::ValidationError<'_>, name: &str) -> String {
     err.instance_path().join(name).to_string()
 }
 
-/// Resolve where the value a validation error points at came from: the document, at the span
-/// [`resolve_schema_error_span`] would otherwise report, or an injected source recorded before
-/// parsing.
-fn resolve_provenance(
-    injected: &provenance::ProvenanceMap,
+/// The injection a validation error should be attributed to, or `None` when the value it points
+/// at came from the document.
+fn resolve_provenance<'p>(
+    injected: &'p provenance::ProvenanceMap,
     err: &jsonschema::ValidationError<'_>,
-    label: miette::SourceSpan,
-) -> provenance::Provenance {
+) -> Option<&'p provenance::Provenance> {
     // For `AdditionalProperties` errors, `instance_path()` names the parent container, not any of
-    // the unexpected keys — the same quirk `resolve_schema_error_span` above works around. Check
-    // every unexpected key's own path: jsonschema reports every unrecognized key in the object as
-    // one combined error, so an injected key that isn't the first one listed would otherwise be
-    // missed and the whole error misattributed to the document.
-    if let Some(unexpected) = additional_properties_unexpected(err) {
-        for name in unexpected {
-            if let Some(source) = injected.lookup(&key_pointer(err, name)) {
-                return source.clone();
-            }
-        }
+    // the unexpected keys — the same quirk `resolve_schema_error_span` above works around. Any
+    // key answers for the whole error here: `split_additional_properties` has already run and
+    // pulled apart the one case where the keys do not share a source.
+    if let Some(name) = additional_properties_unexpected(err).and_then(|keys| keys.first()) {
+        return injected.lookup(&key_pointer(err, name));
     }
 
-    injected.resolve(&err.instance_path().to_string(), || label)
+    injected.lookup(err.instance_path().as_str())
 }
 
 /// Describe an injection [`provenance::inject`] refused because its path conflicts with an
@@ -821,7 +814,7 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     if item.injection.path.is_empty() {
         return format!(
             "{} was given no configuration path to write to",
-            item.injection.provenance.phrase()
+            item.injection.provenance
         );
     }
     let path = item.injection.path.join(".");
@@ -835,7 +828,7 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
         return format!(
             "{} sets `{path}`, but `{conflict_path}` already has settings in it that writing \
              over it would drop",
-            item.injection.provenance.phrase()
+            item.injection.provenance
         );
     }
 
@@ -843,12 +836,11 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
         return match item
             .conflict_source
             .as_ref()
-            .and_then(provenance::Provenance::as_injection_source)
+            .map(provenance::Provenance::source)
         {
             Some(source) => format!(
                 "{} sets `{path}`, which overlaps `{conflict_path}`, already set by {}",
-                item.injection.provenance.phrase(),
-                source.phrase(),
+                item.injection.provenance, source,
             ),
             None => format!("`{path}` overlaps `{conflict_path}`, which was also set"),
         };
@@ -858,12 +850,11 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
         return match item
             .conflict_source
             .as_ref()
-            .and_then(provenance::Provenance::as_injection_source)
+            .map(provenance::Provenance::source)
         {
             Some(source) => format!(
                 "{} and {} both set `{path}`",
-                source.phrase(),
-                item.injection.provenance.phrase(),
+                source, item.injection.provenance,
             ),
             None => format!("`{path}` was set more than once"),
         };
@@ -871,12 +862,11 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     match item
         .conflict_source
         .as_ref()
-        .and_then(provenance::Provenance::as_injection_source)
+        .map(provenance::Provenance::source)
     {
         Some(source) => format!(
             "{} sets `{path}`, but {} already set a non-object value at `{conflict_path}`",
-            item.injection.provenance.phrase(),
-            source.phrase(),
+            item.injection.provenance, source,
         ),
         None => {
             let conflict = if item.conflict_path.is_empty() {
@@ -886,7 +876,7 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
             };
             format!(
                 "{} sets `{path}`, but the document already has a non-object value at {conflict}",
-                item.injection.provenance.phrase()
+                item.injection.provenance
             )
         }
     }
@@ -1056,17 +1046,19 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                 errors.extend(split);
                 continue;
             }
-            let resolved = resolve_schema_error_span(&location_data, &err);
-            let label = resolved.unwrap_or_else(empty_span);
-            match resolve_provenance(&injected, &err, label) {
-                provenance::Provenance::Yaml { .. } => errors.push(Box::new(
-                    document_validation_error(&err, &schema, &redaction, resolved, err.to_string()),
-                )),
+            match resolve_provenance(&injected, &err) {
+                None => errors.push(Box::new(document_validation_error(
+                    &err,
+                    &schema,
+                    &redaction,
+                    resolve_schema_error_span(&location_data, &err),
+                    err.to_string(),
+                ))),
                 // An injected value never went through the document, so nothing has vetted its
                 // content the way writing it into a YAML file would. `.masked()` drops the raw
                 // value out of the message unconditionally here, for every injected value and not
                 // only ones a schema marks secret.
-                source => errors.push(Box::new(errors::InjectedValueError {
+                Some(source) => errors.push(Box::new(errors::InjectedValueError {
                     message: err.masked().to_string(),
                     provenance: source.to_string(),
                 })),

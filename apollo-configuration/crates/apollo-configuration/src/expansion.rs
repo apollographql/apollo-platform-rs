@@ -401,8 +401,10 @@ mod tests {
     fn an_injected_failure_keeps_the_code_of_the_failure_it_came_from() {
         use miette::Diagnostic as _;
 
-        let source = crate::provenance::Provenance::EnvVar {
-            name: "APOLLO_ENDPOINT".to_string(),
+        let source = crate::provenance::Provenance::Set {
+            source: crate::provenance::InjectionSource::EnvVar {
+                name: "APOLLO_ENDPOINT".to_string(),
+            },
         };
         let code = |kind| {
             super::injected_expansion_error(kind, &source)
