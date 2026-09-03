@@ -13,8 +13,6 @@
 //! is the document as written, captured before expansion, so it already holds the reference
 //! rather than the resolved value.
 
-mod common;
-
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
@@ -23,21 +21,10 @@ use apollo_configuration::provenance::Injection;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 use indoc::indoc;
-use miette::EyreContext as _;
 use std::collections::HashMap;
 
-fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
-    struct F<'a>(&'a dyn miette::Diagnostic);
-    impl std::fmt::Display for F<'_> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            miette::MietteHandlerOpts::new()
-                .color(false)
-                .build()
-                .debug(self.0, f)
-        }
-    }
-    F(diagnostic).to_string()
-}
+mod common;
+use common::print_miette;
 
 #[configuration]
 struct Redis {

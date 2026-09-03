@@ -5,11 +5,19 @@ use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::provenance::Injection;
+use indoc::indoc;
 use serde_json::json;
 use std::collections::HashMap;
 
 mod common;
 use common::print_miette;
+
+/// The document every test below starts from: the endpoint an injection is expected to override.
+const DOCUMENT: &str = indoc! {r#"
+    telemetry:
+      apollo:
+        endpoint: https://from-the-file/
+"#};
 
 #[configuration]
 struct ApolloTelemetry {
@@ -108,13 +116,7 @@ fn a_bad_injected_value_names_its_source() {
             json!(42),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(DOCUMENT)
         .expect_err("42 is not a string");
 
     let report = print_miette(&err);
@@ -143,13 +145,7 @@ fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
             json!(42),
             "--apollo-endpoint",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(DOCUMENT)
         .expect_err("42 is not a string");
 
     let report = print_miette(&err);
@@ -177,13 +173,7 @@ fn an_injected_value_is_still_expanded() {
             json!("${env.REPLACE}"),
             "SOME_VAR",
         )])
-        .parse(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse(DOCUMENT)
         .expect("valid");
 
     assert_eq!(config.telemetry.apollo.endpoint, "https://expanded/");
@@ -201,13 +191,7 @@ fn an_injection_contradicting_the_document_is_refused() {
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(DOCUMENT)
         .expect_err("the injection conflicts with the document, so it cannot be applied");
 
     let report = print_miette(&err);
@@ -235,13 +219,7 @@ fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(DOCUMENT)
         .expect_err("an empty injection path has nowhere to write, so it must be refused");
 
     assert!(
@@ -465,13 +443,7 @@ fn an_injected_unexpected_key_names_its_source() {
             json!(1),
             "SOME_VAR",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(DOCUMENT)
         .expect_err("`unexpected` is not a recognized field");
 
     let report = print_miette(&err);
@@ -492,14 +464,12 @@ fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
             json!("from-env"),
             "SOME_VAR",
         )])
-        .parse::<Root>(
-            r#"
-aaa_unexpected_from_document: 1
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse::<Root>(indoc! {r#"
+            aaa_unexpected_from_document: 1
+            telemetry:
+              apollo:
+                endpoint: https://from-the-file/
+        "#})
         .expect_err("both top-level keys are unrecognized");
 
     let report = print_miette(&err);
@@ -586,13 +556,7 @@ fn an_injected_value_overrides_the_document() {
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-        )
+        .parse(DOCUMENT)
         .expect("valid configuration");
 
     assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
@@ -873,14 +837,12 @@ fn an_injection_replacing_a_populated_object_is_refused() {
             json!({"endpoint": "https://from-the-env/"}),
             "APOLLO_BLOCK",
         )])
-        .parse::<Root>(
-            r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-    other: keep-me
-"#,
-        )
+        .parse::<Root>(indoc! {r#"
+            telemetry:
+              apollo:
+                endpoint: https://from-the-file/
+                other: keep-me
+        "#})
         .expect_err("the injection would drop `other`");
 
     let report = print_miette(&err);
