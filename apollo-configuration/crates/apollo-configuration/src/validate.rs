@@ -134,6 +134,14 @@ impl<'e> ErrorCollector<'e> {
         Some(self.context.redaction.map_span(self.raw_span_opt()?))
     }
 
+    /// [`Self::span`] as a `miette` label, or `None` for a value that came from outside the
+    /// document and has no line to point at. Collect several with
+    /// `[a.label("…"), b.label("…")].into_iter().flatten()` to build a multi-label diagnostic
+    /// for [`Self::report`].
+    pub fn label(&self, text: impl Into<String>) -> Option<miette::LabeledSpan> {
+        Some(miette::LabeledSpan::at(self.span()?, text))
+    }
+
     /// The injection that supplied the value at the current location, or `None` when it came from
     /// the document (see [`crate::ParseYamlOptions::inject`]).
     fn injected_source(&self) -> Option<&Provenance> {

@@ -11,4 +11,7 @@ Errors this crate builds for an injected value -- schema validation, deserializa
 
 **Migration:** `ErrorCollector::span` returns `Option<miette::SourceSpan>`. A `#[label]` field it
 feeds becomes `Option<SourceSpan>` and renders no label when the value came from outside the
-document; anywhere else, take the span with `unwrap_or_default()` to keep today's behaviour.
+document; anywhere else, take the span with `unwrap_or_default()` to keep today's behaviour. For a
+multi-label diagnostic, `ErrorCollector::label` pairs the span with its text and yields `None` for
+a value with no line to point at, so
+`[a.label("…"), b.label("…")].into_iter().flatten().collect()` builds the label list.

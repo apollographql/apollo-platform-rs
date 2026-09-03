@@ -628,11 +628,7 @@ fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
     // The path CLAUDE.md steers callers toward: build your own diagnostic and report it, rather
     // than using the convenience method. `span()` is `None` for an injected value, so the label
     // is simply left off rather than pointing at byte 0.
-    let labels: Vec<_> = errors
-        .span()
-        .map(|span| miette::LabeledSpan::at(span, "set here"))
-        .into_iter()
-        .collect();
+    let labels: Vec<_> = errors.label("set here").into_iter().collect();
     errors.report(miette::diagnostic!(
         code = "example::endpoint_rejected",
         labels = labels,

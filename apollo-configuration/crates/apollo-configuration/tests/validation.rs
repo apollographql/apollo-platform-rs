@@ -435,14 +435,13 @@ fn cross_field_custom_validation() {
     fn validate_everything(config: &Config, mut errors: ErrorCollector<'_>) {
         if config.nested == config.other_nested {
             let labels: Vec<_> = [
-                (errors.nest("nested").span(), "one value specified here"),
-                (
-                    errors.nest("other_nested").span(),
-                    "other value specified here",
-                ),
+                errors.nest("nested").label("one value specified here"),
+                errors
+                    .nest("other_nested")
+                    .label("other value specified here"),
             ]
             .into_iter()
-            .filter_map(|(span, text)| Some(miette::LabeledSpan::at(span?, text)))
+            .flatten()
             .collect();
             errors.report(miette::diagnostic!(
                 code = "test::conflicting_nested",
