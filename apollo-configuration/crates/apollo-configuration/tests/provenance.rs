@@ -705,6 +705,33 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
     );
 }
 
+/// A bare `${...}` inside an injected value is not a variable reference -- it is a slice of the
+/// value. Quoting it back into the error prints a value this crate withholds everywhere else,
+/// which for a secret an environment variable supplied means printing the secret.
+#[test]
+fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
+    let err = ParseYamlOptions::default()
+        .variables(MapVariables(HashMap::new()))
+        .inject(vec![Injection::env(
+            &["endpoint"],
+            json!("${sup3rs3cret}"),
+            "SOME_VAR",
+        )])
+        .parse::<EndpointRoot>("{}")
+        .expect_err("a bare expansion has no `env.` prefix");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("sup3rs3cret"),
+        "the injected value must not be echoed; report was:\n{report}"
+    );
+    assert!(
+        report.contains("SOME_VAR"),
+        "the injection must still be named; report was:\n{report}"
+    );
+}
+
 /// Writing an ancestor after a descendant replaces the whole subtree the descendant put there.
 /// This test fails if that pair is accepted. Letting it through drops the swallowed value while
 /// the map still attributes the path to the variable that set it, which points an operator at a

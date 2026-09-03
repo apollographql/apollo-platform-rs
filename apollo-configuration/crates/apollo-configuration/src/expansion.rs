@@ -70,8 +70,11 @@ fn injected_expansion_error(
             detail: "invalid expansion kind; only `env.` expansions are supported".to_string(),
             provenance,
         },
-        ExpandErrorKind::UnprefixedExpansion { name, .. } => ExpandErrorKind::InjectedInvalid {
-            detail: format!("invalid bare expansion; write `${{env.{name}}}`"),
+        // Unlike the `env.` cases above, the text of a bare expansion parsed as nothing in
+        // particular: it is a slice of the injected value, and quoting it back would print a
+        // value this crate otherwise withholds. Show the shape to write instead.
+        ExpandErrorKind::UnprefixedExpansion { .. } => ExpandErrorKind::InjectedInvalid {
+            detail: "invalid bare expansion; write `${env.VARIABLE}`".to_string(),
             provenance,
         },
         // Expansion visits each value once, so a failure reaching here has not been attributed yet.
