@@ -893,55 +893,6 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     }
 }
 
-/// Whether `message` quotes any part of the value written at the failing path.
-///
-/// A `Deserialize` impl or a validator is free to embed what it was given in its own message --
-/// `regex::Error` does exactly this -- so a message that quotes an injected value has to be
-/// withheld. What it must not do is edit the message: the value can be a single character, or a
-/// word this crate uses in its own wording, and substituting inside the text mangles it.
-///
-/// Every string leaf of the value counts, not just a string at the top: an injected object or
-/// array carries its strings inside, and `Injection::env`/`cli_flag` accept any
-/// [`serde_json::Value`]. An empty string never counts -- every message contains it, and a value
-/// that holds nothing has nothing to give away.
-pub(crate) fn message_quotes_injected_value(
-    message: &str,
-    raw_value: Option<&serde_json::Value>,
-) -> bool {
-    quotes_leaf(message, raw_value, false)
-}
-
-/// Whether `message` quotes any part of the value written at the failing path, counting numbers
-/// and booleans as well as strings.
-///
-/// Use this for a field the schema marks secret, and [`message_quotes_injected_value`] otherwise.
-/// A scalar's text is short and often unremarkable -- an injected `1` matches almost any message
-/// that mentions a number -- so counting scalars withholds messages that give nothing away. That
-/// is the right trade only once the field is known to hold a secret, which is the same condition
-/// the document-sourced path checks with [`Redaction::is_secret`] before it masks.
-pub(crate) fn message_quotes_injected_secret(
-    message: &str,
-    raw_value: Option<&serde_json::Value>,
-) -> bool {
-    quotes_leaf(message, raw_value, true)
-}
-
-fn quotes_leaf(message: &str, raw_value: Option<&serde_json::Value>, scalars: bool) -> bool {
-    fn walk(value: &serde_json::Value, scalars: bool, found: &mut dyn FnMut(&str) -> bool) -> bool {
-        match value {
-            serde_json::Value::String(text) => !text.is_empty() && found(text),
-            serde_json::Value::Array(items) => items.iter().any(|item| walk(item, scalars, found)),
-            serde_json::Value::Object(map) => map.values().any(|item| walk(item, scalars, found)),
-            serde_json::Value::Number(number) => scalars && found(&number.to_string()),
-            serde_json::Value::Bool(boolean) => scalars && found(&boolean.to_string()),
-            // A null leaf renders as `null`, which carries nothing of the value away.
-            serde_json::Value::Null => false,
-        }
-    }
-
-    raw_value.is_some_and(|value| walk(value, scalars, &mut |leaf| message.contains(leaf)))
-}
-
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
@@ -1137,18 +1088,9 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     // same way `.masked()` does for the JSON-schema-validation branch above.
                     let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
                     let inner = err.inner().to_string();
-                    // Scalars count once the schema marks the field secret, for the reason
-                    // `message_quotes_injected_secret` gives: an injected value has no span, so
-                    // `Redaction::is_secret` has nothing to check and the schema is the only
-                    // place left to ask.
-                    let is_secret = location
-                        .as_ref()
-                        .is_some_and(|path| secrets::is_secret_schema_path(&schema, path));
-                    let quotes_value = if is_secret {
-                        message_quotes_injected_secret(&inner, raw_value)
-                    } else {
-                        message_quotes_injected_value(&inner, raw_value)
-                    };
+                    let quotes_value = location.as_ref().is_some_and(|location| {
+                        secrets::injected_message_quotes_value(&schema, location, &inner, raw_value)
+                    });
                     ConfigError::InjectedValue(errors::InjectedValueError {
                         message: if quotes_value {
                             "failed to parse value".to_string()
@@ -1203,7 +1145,6 @@ mod tests {
     use crate::ParseYamlOptions;
     use crate::YamlLocationData;
     use crate::configuration;
-    use crate::message_quotes_injected_value;
     use crate::provenance::Injection;
     use jsonschema::paths::Location;
     use serde_json::json;
@@ -1278,53 +1219,6 @@ telemetry:
             provenance.paths().collect::<Vec<_>>(),
             vec!["/telemetry/apollo/endpoint", "/telemetry/apollo/other"]
         );
-    }
-
-    /// A short injected value must not be substituted inside the message. Blind replacement of
-    /// every occurrence turns `must be a well-formed name` into `must bvalue a wvaluell-formvalued
-    /// namvalue` when the injected value is `e`.
-    #[test]
-    fn a_short_injected_value_does_not_shred_the_message() {
-        let message = "must be a well-formed service name";
-        assert!(message_quotes_injected_value(message, Some(&json!("e"))));
-        assert!(message_quotes_injected_value(message, Some(&json!("se"))));
-    }
-
-    /// The word this crate itself uses as a stand-in is not exempt: a value that happens to equal
-    /// it still has to be withheld, where a replace-with-itself pass silently let it through.
-    #[test]
-    fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
-        assert!(message_quotes_injected_value(
-            "failed to parse value",
-            Some(&json!("value"))
-        ));
-    }
-
-    /// `Injection::env`/`cli_flag` take any JSON, so a secret can sit inside an injected object or
-    /// array rather than at the top. Checking only a top-level string missed those.
-    #[test]
-    fn a_string_nested_in_an_injected_value_is_found() {
-        let nested = json!({ "credentials": { "password": "hunter2" } });
-        assert!(message_quotes_injected_value("got hunter2", Some(&nested)));
-
-        let in_array = json!(["a-token-value"]);
-        assert!(message_quotes_injected_value(
-            "saw a-token-value",
-            Some(&in_array)
-        ));
-    }
-
-    /// A message that describes the problem without quoting the value is kept: that is the whole
-    /// point of checking rather than always replacing.
-    #[test]
-    fn a_message_that_quotes_nothing_is_kept() {
-        assert!(!message_quotes_injected_value(
-            "must be a well-formed service name",
-            Some(&json!("https://example.test/"))
-        ));
-        assert!(!message_quotes_injected_value("anything at all", None));
-        // An empty string is contained in every message and gives nothing away.
-        assert!(!message_quotes_injected_value("anything", Some(&json!(""))));
     }
 
     /// A parse with nothing injected comes back with an empty map.

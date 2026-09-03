@@ -210,18 +210,13 @@ impl<'e> ErrorCollector<'e> {
                 })
             }
             source => {
-                let raw_value = self.json_instance.pointer(&self.path.to_string());
                 let message = message.to_string();
-                // An injected value has no span, so `Redaction::is_secret` has nothing to check
-                // and the schema is the only place left to ask whether this field holds a secret.
-                // Without that question a `Redacted<u64>` an injection supplied is masked less
-                // than the same field written in the document, which inverts the guarantee.
-                let quotes_value = if crate::secrets::is_secret_schema_path(self.schema, &self.path)
-                {
-                    crate::message_quotes_injected_secret(&message, raw_value)
-                } else {
-                    crate::message_quotes_injected_value(&message, raw_value)
-                };
+                let quotes_value = crate::secrets::injected_message_quotes_value(
+                    self.schema,
+                    &self.path,
+                    &message,
+                    self.json_value(),
+                );
                 let message = if quotes_value {
                     "value failed custom validation".to_string()
                 } else {
@@ -257,7 +252,7 @@ impl<'e> ErrorCollector<'e> {
         quoted(strip_matching_quotes(self.raw_text(raw_span)))
             || self
                 .json_value()
-                .and_then(json_scalar_as_text)
+                .and_then(crate::secrets::json_scalar_as_text)
                 .is_some_and(|expanded| quoted(&expanded))
     }
 
@@ -273,19 +268,6 @@ impl<'e> ErrorCollector<'e> {
     /// Returns true if any errors have been reported.
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
-    }
-}
-
-/// `value` as the text a `Display` impl would render it as, for the JSON scalar types
-/// `unredact()` can plausibly return: a string as itself, a number or bool as its literal.
-/// `None` for `Null`, an object, or an array — types [`ErrorCollector::message_quotes_secret`]
-/// has no comparable rendering for.
-fn json_scalar_as_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        Value::Bool(value) => Some(value.to_string()),
-        Value::Null | Value::Object(_) | Value::Array(_) => None,
     }
 }
 

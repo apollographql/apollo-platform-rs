@@ -672,9 +672,63 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
     walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
 }
 
+/// `value` as the text a `Display` impl would render it as, for the JSON scalar types
+/// `unredact()` can plausibly return: a string as itself, a number or bool as its literal.
+/// `None` for `Null`, an object, or an array -- types there is no comparable rendering for.
+pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Null | Value::Object(_) | Value::Array(_) => None,
+    }
+}
+
+/// Whether `message` quotes any part of the value an injection wrote at `location`.
+///
+/// A `Deserialize` impl or a validator is free to embed what it was given in its own message --
+/// `regex::Error` does exactly this -- so a message that quotes an injected value has to be
+/// withheld. What it must not do is edit the message: the value can be a single character, or a
+/// word this crate uses in its own wording, and substituting inside the text mangles it.
+///
+/// Every string leaf counts, not just a string at the top: an injected object or array carries
+/// its strings inside, and `Injection::env`/`cli_flag` accept any [`Value`]. An empty string
+/// never counts -- every message contains it, and a value that holds nothing has nothing to give
+/// away.
+///
+/// Numbers and booleans count only once `schema` marks `location` secret. A scalar's text is
+/// short and often unremarkable -- an injected `1` matches almost any message that mentions a
+/// number -- so counting them withholds messages that give nothing away. That is the right trade
+/// only for a field known to hold a secret, which is the same condition the document-sourced path
+/// checks with [`Redaction::is_secret`] before it masks. An injected value has no span for that
+/// check to look at, so the schema is the only place left to ask.
+pub(crate) fn injected_message_quotes_value(
+    schema: &Value,
+    location: &Location,
+    message: &str,
+    raw_value: Option<&Value>,
+) -> bool {
+    fn walk(value: &Value, message: &str, scalars: bool) -> bool {
+        match value {
+            Value::String(text) => !text.is_empty() && message.contains(text.as_str()),
+            Value::Array(items) => items.iter().any(|item| walk(item, message, scalars)),
+            Value::Object(map) => map.values().any(|item| walk(item, message, scalars)),
+            Value::Number(_) | Value::Bool(_) => {
+                scalars && json_scalar_as_text(value).is_some_and(|text| message.contains(&text))
+            }
+            // A null leaf renders as `null`, which carries nothing of the value away.
+            Value::Null => false,
+        }
+    }
+
+    let scalars = is_secret_schema_path(schema, location);
+    raw_value.is_some_and(|value| walk(value, message, scalars))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// A `Redacted<Struct>` blanks its whole span as one placeholder, so a nested field's own
     /// span — where a schema-validation error on that field points — falls inside the outer span
@@ -792,6 +846,78 @@ mod tests {
 
         let ranges: Vec<(usize, usize)> = merged.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(ranges, vec![(20, 30)]);
+    }
+
+    /// A non-secret schema, for the checks that only care about string leaves.
+    fn no_secrets() -> Value {
+        Value::Object(Default::default())
+    }
+
+    fn quotes(message: &str, value: &Value) -> bool {
+        injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
+    }
+
+    /// A short injected value must not be substituted inside the message. Blind replacement of
+    /// every occurrence turns `must be a well-formed name` into `must bvalue a wvaluell-formvalued
+    /// namvalue` when the injected value is `e`.
+    #[test]
+    fn a_short_injected_value_does_not_shred_the_message() {
+        let message = "must be a well-formed service name";
+        assert!(quotes(message, &json!("e")));
+        assert!(quotes(message, &json!("se")));
+    }
+
+    /// The word this crate itself uses as a stand-in is not exempt: a value that happens to equal
+    /// it still has to be withheld, where a replace-with-itself pass silently let it through.
+    #[test]
+    fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
+        assert!(quotes("failed to parse value", &json!("value")));
+    }
+
+    /// `Injection::env`/`cli_flag` take any JSON, so a secret can sit inside an injected object or
+    /// array rather than at the top. Checking only a top-level string missed those.
+    #[test]
+    fn a_string_nested_in_an_injected_value_is_found() {
+        let nested = json!({ "credentials": { "password": "hunter2" } });
+        assert!(quotes("got hunter2", &nested));
+
+        assert!(quotes("saw a-token-value", &json!(["a-token-value"])));
+    }
+
+    /// A message that describes the problem without quoting the value is kept: that is the whole
+    /// point of checking rather than always replacing.
+    #[test]
+    fn a_message_that_quotes_nothing_is_kept() {
+        assert!(!quotes(
+            "must be a well-formed service name",
+            &json!("https://example.test/")
+        ));
+        assert!(!injected_message_quotes_value(
+            &no_secrets(),
+            &Location::new(),
+            "anything at all",
+            None
+        ));
+        // An empty string is contained in every message and gives nothing away.
+        assert!(!quotes("anything", &json!("")));
+    }
+
+    /// A number is only withheld once the schema says the field holds a secret: an injected `1`
+    /// matches almost any message that mentions a number.
+    #[test]
+    fn a_number_counts_only_for_a_field_the_schema_marks_secret() {
+        let message = "account 987654321 is not allowed";
+        assert!(!quotes(message, &json!(987654321u64)));
+
+        let secret_schema = json!({
+            "properties": { "account": { SECRET_SCHEMA_KEY: true } }
+        });
+        assert!(injected_message_quotes_value(
+            &secret_schema,
+            &Location::new().join("account"),
+            message,
+            Some(&json!(987654321u64))
+        ));
     }
 
     #[test]
