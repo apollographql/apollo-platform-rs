@@ -272,10 +272,9 @@ impl ProvenanceMap {
         }
     }
 
-    /// True when no path was injected.
-    #[cfg(test)]
+    /// True when nothing was injected, so every value came from the document.
     pub(crate) fn is_empty(&self) -> bool {
-        self.requested.is_empty()
+        self.responsible.is_empty()
     }
 
     /// Every injected path, as a JSON pointer, in a stable order.
