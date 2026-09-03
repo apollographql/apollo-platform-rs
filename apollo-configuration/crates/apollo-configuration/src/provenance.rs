@@ -254,6 +254,8 @@ impl ProvenanceMap {
 /// Why [`inject`] left an injection unwritten.
 #[derive(Debug, Clone)]
 pub(crate) enum RefusalReason {
+    /// The injection named no configuration path at all, so there is nothing to write to.
+    NoPath,
     /// A non-object value already sits at `conflict_path`, so there is nowhere to write.
     Conflict,
     /// A populated object already sits at `conflict_path`. Writing would drop every key under it,
@@ -283,6 +285,63 @@ pub(crate) struct RefusedInjection {
     /// injection in the same call rather than the document. `inject` builds the instance
     /// incrementally, so one injection can conflict with a path an earlier one already wrote.
     pub(crate) conflict_source: Option<Provenance>,
+}
+
+/// Explains the refusal to an operator, naming the source that set the value and the path
+/// already occupied.
+impl std::fmt::Display for RefusedInjection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let source = &self.injection.provenance;
+        let path = self.injection.path.join(".");
+        let conflict_path = self.conflict_path.join(".");
+        // Set only when the value in the way was an earlier injection rather than the document,
+        // so that the message names it instead of blaming the document for it.
+        let blame = self.conflict_source.as_ref().map(Provenance::source);
+        match self.reason {
+            RefusalReason::NoPath => {
+                write!(f, "{source} was given no configuration path to write to")
+            }
+            // A section with settings already in it is not a "non-object value", and telling an
+            // operator to go find a scalar that isn't there sends them looking for the wrong
+            // thing. Worded without naming the other source, because the settings can equally be
+            // the document's or an earlier injection's.
+            RefusalReason::OccupiedObject => write!(
+                f,
+                "{source} sets `{path}`, but `{conflict_path}` already has settings in it that \
+                 writing over it would drop"
+            ),
+            RefusalReason::Overlap => match blame {
+                Some(other) => write!(
+                    f,
+                    "{source} sets `{path}`, which overlaps `{conflict_path}`, already set by \
+                     {other}"
+                ),
+                None => write!(f, "`{path}` overlaps `{conflict_path}`, which was also set"),
+            },
+            RefusalReason::Duplicate => match blame {
+                Some(other) => write!(f, "{other} and {source} both set `{path}`"),
+                None => write!(f, "`{path}` was set more than once"),
+            },
+            RefusalReason::Conflict => match blame {
+                Some(other) => write!(
+                    f,
+                    "{source} sets `{path}`, but {other} already set a non-object value at \
+                     `{conflict_path}`"
+                ),
+                // A document that is itself a scalar has no path to name.
+                None if self.conflict_path.is_empty() => write!(
+                    f,
+                    "{source} sets `{path}`, but the document already has a non-object value at \
+                     the document itself"
+                ),
+                None => write!(
+                    f,
+                    "{source} sets `{path}`, but the document already has a non-object value at \
+                     `{conflict_path}`"
+                ),
+            },
+        }
+    }
 }
 
 /// Write each injection into `instance`.
@@ -413,7 +472,7 @@ fn plan_write(
     path: &[String],
 ) -> Result<Vec<Vec<String>>, (Vec<String>, RefusalReason)> {
     let Some((last, parents)) = path.split_last() else {
-        return Err((Vec::new(), RefusalReason::Conflict));
+        return Err((Vec::new(), RefusalReason::NoPath));
     };
     let mut cursor = Some(instance);
     let mut consumed: Vec<String> = Vec::new();

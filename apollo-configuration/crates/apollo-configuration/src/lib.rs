@@ -798,90 +798,6 @@ fn resolve_provenance<'p>(
     injected.lookup(err.instance_path().as_str())
 }
 
-/// Describe an injection [`provenance::inject`] refused because its path conflicts with an
-/// existing value, naming the source that set it and the ancestor path already occupied by a
-/// non-object value.
-///
-/// The occupied path isn't always the injection's own path — injecting `a.b.c` when the document
-/// already has a string at `a.b` is refused at `a.b`, not `a.b.c` — so the two are named
-/// separately. The occupied value isn't always the document's either: two injections in the same
-/// call can conflict with each other, in which case the message names the earlier injection
-/// instead of blaming the document for it.
-fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
-    // An injection with no path at all is refused before the document is consulted, so the
-    // conflict wording below would name a document shape that had nothing to do with it -- and
-    // render the path as empty backticks.
-    if item.injection.path.is_empty() {
-        return format!(
-            "{} was given no configuration path to write to",
-            item.injection.provenance
-        );
-    }
-    let path = item.injection.path.join(".");
-    let conflict_path = item.conflict_path.join(".");
-
-    // A section with settings already in it is not a "non-object value", and telling an operator
-    // to go find a scalar that isn't there sends them looking for the wrong thing. Worded without
-    // naming a source, because the settings can equally be the document's or an earlier
-    // injection's.
-    if let provenance::RefusalReason::OccupiedObject = item.reason {
-        return format!(
-            "{} sets `{path}`, but `{conflict_path}` already has settings in it that writing \
-             over it would drop",
-            item.injection.provenance
-        );
-    }
-
-    if let provenance::RefusalReason::Overlap = item.reason {
-        return match item
-            .conflict_source
-            .as_ref()
-            .map(provenance::Provenance::source)
-        {
-            Some(source) => format!(
-                "{} sets `{path}`, which overlaps `{conflict_path}`, already set by {}",
-                item.injection.provenance, source,
-            ),
-            None => format!("`{path}` overlaps `{conflict_path}`, which was also set"),
-        };
-    }
-
-    if let provenance::RefusalReason::Duplicate = item.reason {
-        return match item
-            .conflict_source
-            .as_ref()
-            .map(provenance::Provenance::source)
-        {
-            Some(source) => format!(
-                "{} and {} both set `{path}`",
-                source, item.injection.provenance,
-            ),
-            None => format!("`{path}` was set more than once"),
-        };
-    }
-    match item
-        .conflict_source
-        .as_ref()
-        .map(provenance::Provenance::source)
-    {
-        Some(source) => format!(
-            "{} sets `{path}`, but {} already set a non-object value at `{conflict_path}`",
-            item.injection.provenance, source,
-        ),
-        None => {
-            let conflict = if item.conflict_path.is_empty() {
-                "the document itself".to_string()
-            } else {
-                format!("`{conflict_path}`")
-            };
-            format!(
-                "{} sets `{path}`, but the document already has a non-object value at {conflict}",
-                item.injection.provenance
-            )
-        }
-    }
-}
-
 /// The diagnostic for a schema error whose value came from the document: `message`, labelled at
 /// `resolved`, with the message replaced by a non-committal one when printing it would give away
 /// a secret.
@@ -992,7 +908,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
             errors: refused
                 .into_iter()
                 .map(|item| errors::InjectionRefusedError {
-                    message: injection_refused_message(&item),
+                    message: item.to_string(),
                 })
                 .collect(),
         });
