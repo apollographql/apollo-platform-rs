@@ -262,8 +262,13 @@ impl Diagnostic for InjectedDiagnostic {
         self.inner.related()
     }
 
+    // The one accessor that adds rather than forwards. The caller's own help is the remediation
+    // for the failure, so it stays and the provenance follows it.
     fn help(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
-        Some(Box::new(&self.provenance))
+        match self.inner.help() {
+            Some(inner) => Some(Box::new(format!("{inner}\n{}", self.provenance))),
+            None => Some(Box::new(&self.provenance)),
+        }
     }
 }
 

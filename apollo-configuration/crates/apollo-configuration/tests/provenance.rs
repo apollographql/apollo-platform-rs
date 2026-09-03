@@ -569,6 +569,7 @@ fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
     errors.report(miette::diagnostic!(
         code = "example::endpoint_rejected",
         labels = labels,
+        help = "use one of the documented endpoints",
         "endpoint is not allowed"
     ));
 }
@@ -635,6 +636,12 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
     assert!(
         !report.contains("apollo::configuration::injected_value"),
         "this crate's code must not replace the caller's; report was:\n{report}"
+    );
+    // The caller's help is the remediation for the failure. Replacing it with the provenance
+    // trades the one line that says how to fix the problem for a line about where it came from.
+    assert!(
+        report.contains("use one of the documented endpoints"),
+        "the caller's own help must survive alongside the provenance; report was:\n{report}"
     );
 }
 
