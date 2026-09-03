@@ -361,12 +361,6 @@
 //! }
 //! ```
 //!
-// `#[configuration]` expands to paths rooted at `apollo_configuration`. Inside the crate that
-// defines it that name is not in the extern prelude, so the unit tests using the macro need the
-// crate aliased to itself.
-#[cfg(test)]
-extern crate self as apollo_configuration;
-
 use std::sync::Arc;
 
 use jsonschema::error::ValidationErrorKind;
@@ -653,20 +647,6 @@ impl ParseYamlOptions {
     pub fn parse<T: Configuration>(&self, text: &str) -> Result<T, errors::ConfigError> {
         parse_yaml(text, self)
     }
-
-    /// Parse, and report every path a configuration value was injected at rather than read from
-    /// the document.
-    ///
-    /// Test-only: the provenance map exists so diagnostics can name the environment variable or
-    /// flag behind a value, not as a surface for callers to read back. Nothing outside this
-    /// crate's own tests has a reason to see it.
-    #[cfg(test)]
-    pub(crate) fn parse_with_provenance<T: Configuration>(
-        &self,
-        text: &str,
-    ) -> Result<(T, provenance::ProvenanceMap), errors::ConfigError> {
-        parse_yaml_with_provenance(text, self)
-    }
 }
 
 /// The unexpected key names an `AdditionalProperties` validation error reports, or `None` for any
@@ -864,15 +844,6 @@ pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
-    parse_yaml_with_provenance(text, options).map(|(instance, _)| instance)
-}
-
-/// Same as [`parse_yaml`], but also returns every path a configuration value was injected at
-/// rather than read from the document.
-pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
-    text: &str,
-    options: &ParseYamlOptions,
-) -> Result<(T, provenance::ProvenanceMap), errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
     // `export_json_schema::<T>()` only depends on `T`, not on anything parsed from `text`, so it
     // can run up front: every branch below needs it to find secret paths.
@@ -1056,106 +1027,13 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         }));
     }
 
-    Ok((instance, injected))
+    Ok(instance)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::ParseYamlOptions;
     use crate::YamlLocationData;
-    use crate::configuration;
-    use crate::provenance::Injection;
     use jsonschema::paths::Location;
-    use serde_json::json;
-
-    #[configuration]
-    struct ApolloTelemetry {
-        #[allow(unused)]
-        endpoint: String,
-        #[allow(unused)]
-        other: Option<String>,
-    }
-
-    #[configuration]
-    struct Telemetry {
-        #[allow(unused)]
-        apollo: ApolloTelemetry,
-    }
-
-    #[configuration]
-    struct ProvenanceRoot {
-        #[allow(unused)]
-        telemetry: Telemetry,
-    }
-
-    /// A successful parse reports the paths an injection supplied -- the "which `${env.X}` line
-    /// would make this override explicit in the document" question the map exists to answer.
-    #[test]
-    fn parse_with_provenance_reports_the_injected_paths_on_success() {
-        let (config, provenance): (ProvenanceRoot, _) = ParseYamlOptions::default()
-            .inject(vec![Injection::env(
-                &["telemetry", "apollo", "endpoint"],
-                json!("https://from-the-env/"),
-                "APOLLO_USAGE_REPORTING_INGRESS_URL",
-            )])
-            .parse_with_provenance(
-                r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-            )
-            .expect("valid configuration");
-
-        assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
-        assert!(!provenance.is_empty());
-        assert_eq!(
-            provenance.paths().collect::<Vec<_>>(),
-            vec!["/telemetry/apollo/endpoint"]
-        );
-    }
-
-    /// Overrides assembled from more than one source -- an environment variable and a command
-    /// line flag, each with its own constructor -- all take effect. `inject` reads as additive,
-    /// and discarding the earlier call would silently fall back to the document for those paths.
-    #[test]
-    fn inject_accumulates_across_calls() {
-        let (_config, provenance): (ProvenanceRoot, _) = ParseYamlOptions::default()
-            .inject(vec![Injection::env(
-                &["telemetry", "apollo", "endpoint"],
-                json!("https://from-the-env/"),
-                "APOLLO_USAGE_REPORTING_INGRESS_URL",
-            )])
-            .inject(vec![Injection::cli_flag(
-                &["telemetry", "apollo", "other"],
-                json!("from-the-flag"),
-                "--other",
-            )])
-            .parse_with_provenance("{}")
-            .expect("valid configuration");
-
-        assert_eq!(
-            provenance.paths().collect::<Vec<_>>(),
-            vec!["/telemetry/apollo/endpoint", "/telemetry/apollo/other"]
-        );
-    }
-
-    /// A parse with nothing injected comes back with an empty map.
-    #[test]
-    fn parse_with_provenance_is_empty_without_injections() {
-        let (_config, provenance): (ProvenanceRoot, _) = ParseYamlOptions::default()
-            .parse_with_provenance(
-                r#"
-telemetry:
-  apollo:
-    endpoint: https://from-the-file/
-"#,
-            )
-            .expect("valid configuration");
-
-        assert!(provenance.is_empty());
-        assert_eq!(provenance.paths().count(), 0);
-    }
 
     #[test]
     fn json_schema_instance_path() {

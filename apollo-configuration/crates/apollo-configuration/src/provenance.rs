@@ -50,7 +50,6 @@
 use jsonschema::paths::Location;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 
 /// Why a configuration value or path is not the document's doing.
 ///
@@ -193,22 +192,13 @@ impl Injection {
 /// Which instance paths hold a value that did not come from the document.
 ///
 /// Keyed by JSON pointer, so an instance path a `jsonschema` error reports is a key here as it
-/// stands. Only injected paths are stored. A document value's provenance is resolved from its
-/// span on demand.
-///
-/// Reached through `ParseYamlOptions::parse_with_provenance`, which is crate-internal for now:
-/// the map answers "which `${env.X}` line would make this override explicit in the document",
-/// and exposing that to callers waits on a decision about the shape it should take.
+/// stands. Every path an injection is answerable for is stored, including the containers it had
+/// to create on the way, so an error against a container that only exists because of an
+/// injection is still attributed to it. A document value has no entry: its span is the whole
+/// answer, so there is nothing to record.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProvenanceMap {
-    /// Every path an injection is answerable for, including the containers it had to create on
-    /// the way. This is what [`Self::lookup`] searches, so an error against a container that only
-    /// exists because of an injection is still attributed to it.
     responsible: BTreeMap<String, Provenance>,
-    /// Only the paths a caller actually asked to set. This is what [`Self::paths`] reports: a
-    /// container brought into being along the way is not somewhere an operator would write an
-    /// `${env.X}` line.
-    requested: BTreeSet<String>,
 }
 
 impl ProvenanceMap {
@@ -239,15 +229,6 @@ impl ProvenanceMap {
     /// True when nothing was injected, so every value came from the document.
     pub(crate) fn is_empty(&self) -> bool {
         self.responsible.is_empty()
-    }
-
-    /// Every injected path, as a JSON pointer, in a stable order.
-    ///
-    /// Ordered because a caller reading these back -- or a diagnostic listing them -- should get
-    /// the same answer every run; a hash map's iteration order is reshuffled per process.
-    #[cfg(test)]
-    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
-        self.requested.iter().map(|k| k.as_str())
     }
 }
 
@@ -358,7 +339,7 @@ pub(crate) fn inject(
     let mut refused = Vec::new();
     // Each path written so far, with the pointer form used for comparison. An overlap check needs
     // the original segments back to name the other path in the refusal message.
-    let mut written: Vec<(String, Vec<String>)> = Vec::new();
+    let mut written: Vec<(String, &[String])> = Vec::new();
 
     for item in injections {
         let pointer = pointer_of(&item.path);
@@ -379,7 +360,7 @@ pub(crate) fn inject(
                     RefusalReason::Overlap
                 },
                 injection: item.clone(),
-                conflict_path: other_path.clone(),
+                conflict_path: other_path.to_vec(),
                 conflict_source: map.responsible.get(other_pointer).cloned(),
             });
             continue;
@@ -403,8 +384,7 @@ pub(crate) fn inject(
                         source: item.provenance.clone(),
                     },
                 );
-                map.requested.insert(pointer.clone());
-                written.push((pointer, item.path.clone()));
+                written.push((pointer, &item.path));
             }
             Err((conflict_path, reason)) => {
                 let conflict_source = map.lookup(&pointer_of(&conflict_path)).cloned();

@@ -31,6 +31,26 @@ struct Root {
 }
 
 #[configuration]
+struct ApolloWithOptionalSibling {
+    #[allow(unused)]
+    endpoint: String,
+    #[allow(unused)]
+    other: Option<String>,
+}
+
+#[configuration]
+struct TelemetryWithOptionalSibling {
+    #[allow(unused)]
+    apollo: ApolloWithOptionalSibling,
+}
+
+#[configuration]
+struct RootWithOptionalSibling {
+    #[allow(unused)]
+    telemetry: TelemetryWithOptionalSibling,
+}
+
+#[configuration]
 struct ApolloWithRequiredSibling {
     #[allow(unused)]
     endpoint: String,
@@ -554,6 +574,53 @@ fn two_injections_at_the_same_path_are_refused() {
             && report.contains("APOLLO_USAGE_REPORTING_INGRESS_URL"),
         "both variables should be named, so the operator can see which two collided; report \
          was:\n{report}"
+    );
+}
+
+/// An injection wins over the line the document has at the same path.
+#[test]
+fn an_injected_value_overrides_the_document() {
+    let config: Root = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("https://from-the-env/"),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .parse(
+            r#"
+telemetry:
+  apollo:
+    endpoint: https://from-the-file/
+"#,
+        )
+        .expect("valid configuration");
+
+    assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
+}
+
+/// Overrides assembled from more than one source -- an environment variable and a command-line
+/// flag, each with its own constructor -- all take effect. `inject` reads as additive, and
+/// discarding the earlier call would silently fall back to the document for those paths.
+#[test]
+fn inject_accumulates_across_calls() {
+    let config: RootWithOptionalSibling = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["telemetry", "apollo", "endpoint"],
+            json!("https://from-the-env/"),
+            "APOLLO_USAGE_REPORTING_INGRESS_URL",
+        )])
+        .inject(vec![Injection::cli_flag(
+            &["telemetry", "apollo", "other"],
+            json!("from-the-flag"),
+            "--other",
+        )])
+        .parse("{}")
+        .expect("valid configuration");
+
+    assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
+    assert_eq!(
+        config.telemetry.apollo.other.as_deref(),
+        Some("from-the-flag")
     );
 }
 
