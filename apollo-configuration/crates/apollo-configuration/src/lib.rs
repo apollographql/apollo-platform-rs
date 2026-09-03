@@ -633,13 +633,14 @@ impl ParseYamlOptions {
     /// Injections are applied before expansion, so an injected value containing `${env.X}` is
     /// still expanded.
     ///
-    /// An injected value replaces whatever the document has at that path. A validation error on it
-    /// names its real source instead of pointing at a location in the document, since it has none.
+    /// An injected value replaces whatever scalar the document has at that path. A validation
+    /// error on it names its real source instead of pointing at a location in the document, since
+    /// it has none.
     ///
-    /// An injection whose path conflicts with a non-object value already there is refused rather
-    /// than overwriting it: [`parse`](Self::parse) returns [`errors::ConfigError::InjectionRefused`]
-    /// instead of writing over it. The conflicting value can be the document's own structure, or
-    /// an earlier injection from the same call.
+    /// An injection whose path conflicts with what is already there is refused rather than
+    /// overwriting it, and [`parse`](Self::parse) returns
+    /// [`errors::ConfigError::InjectionRefused`]. That covers a non-object value in the way of the
+    /// path, a section that already has settings in it, and another injection from the same call.
     ///
     /// Adds to whatever was injected before, so a caller assembling overrides from more than one
     /// source -- environment variables and command-line flags, say -- can call this once per
@@ -833,6 +834,18 @@ fn injection_refused_message(item: &provenance::RefusedInjection) -> String {
     }
     let path = item.injection.path.join(".");
     let conflict_path = item.conflict_path.join(".");
+
+    // A section with settings already in it is not a "non-object value", and telling an operator
+    // to go find a scalar that isn't there sends them looking for the wrong thing. Worded without
+    // naming a source, because the settings can equally be the document's or an earlier
+    // injection's.
+    if let provenance::RefusalReason::OccupiedObject = item.reason {
+        return format!(
+            "{} sets `{path}`, but `{conflict_path}` already has settings in it that writing \
+             over it would drop",
+            item.injection.provenance.phrase()
+        );
+    }
 
     if let provenance::RefusalReason::Overlap = item.reason {
         return match item

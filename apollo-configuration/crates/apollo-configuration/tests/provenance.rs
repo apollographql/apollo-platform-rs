@@ -826,4 +826,10 @@ telemetry:
         report.contains("APOLLO_BLOCK"),
         "the refusal should name the source; report was:\n{report}"
     );
+    // The section in the way is an object, so the wording for a scalar in the way sends the
+    // operator looking for something that isn't there.
+    assert!(
+        !report.contains("non-object"),
+        "a populated section is not a non-object value; report was:\n{report}"
+    );
 }

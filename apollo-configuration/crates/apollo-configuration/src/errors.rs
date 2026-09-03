@@ -172,8 +172,8 @@ pub enum ConfigError {
 
     /// One or more values passed to
     /// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject) could not be written. Each
-    /// one's path conflicted with a non-object value already there, either the document's own
-    /// structure or an earlier injection in the same call.
+    /// one's path conflicted with what was already there — a non-object value, a section that
+    /// already has settings in it, or another injection in the same call.
     #[error("one or more overrides could not be applied")]
     #[diagnostic(code(apollo::configuration::injection_refused))]
     InjectionRefused {
@@ -272,8 +272,8 @@ impl Diagnostic for InjectedDiagnostic {
     }
 }
 
-/// An override could not be written because its path conflicts with a non-object value already
-/// there — the document's own structure, or an earlier injection in the same call.
+/// An override could not be written because its path conflicts with what is already there — the
+/// document's own structure, or another injection in the same call.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injection_refused))]

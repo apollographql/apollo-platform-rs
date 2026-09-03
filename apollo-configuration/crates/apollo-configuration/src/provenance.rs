@@ -292,6 +292,9 @@ impl ProvenanceMap {
 pub(crate) enum RefusalReason {
     /// A non-object value already sits at `conflict_path`, so there is nowhere to write.
     Conflict,
+    /// A populated object already sits at `conflict_path`. Writing would drop every key under it,
+    /// including ones set deliberately that this injection says nothing about.
+    OccupiedObject,
     /// An earlier injection in the same call already wrote this exact path. Applying both would
     /// mean one silently winning, and a later diagnostic naming only that one -- telling an
     /// operator that a variable they never set is at fault.
@@ -376,10 +379,10 @@ pub(crate) fn inject(
                 map.requested.insert(pointer.clone());
                 written.push((pointer, item.path.clone()));
             }
-            Err(conflict_path) => {
+            Err((conflict_path, reason)) => {
                 let conflict_source = map.lookup(&pointer_of(&conflict_path)).cloned();
                 refused.push(RefusedInjection {
-                    reason: RefusalReason::Conflict,
+                    reason,
                     injection: item.clone(),
                     conflict_path,
                     conflict_source,
@@ -447,13 +450,16 @@ pub(crate) fn pointer_of_error_path(path: &serde_path_to_error::Path) -> Option<
 /// Where `path` would write, without touching `instance`.
 ///
 /// Returns the container paths the write would have to create, or the path of the value standing
-/// in the way -- a non-object ancestor, or a populated object at `path` itself. Separated from
-/// the write so a refusal never leaves a half-written tree behind. Later injections in the same
-/// call are then evaluated against the document as it was, which makes the set of refusals depend
-/// on the inputs rather than on the order they were tried in.
-fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec<String>> {
+/// in the way together with why it stands there -- a non-object ancestor, or a populated object at
+/// `path` itself. Separated from the write so a refusal never leaves a half-written tree behind.
+/// Later injections in the same call are then evaluated against the document as it was, which
+/// makes the set of refusals depend on the inputs rather than on the order they were tried in.
+fn plan_write(
+    instance: &Value,
+    path: &[String],
+) -> Result<Vec<Vec<String>>, (Vec<String>, RefusalReason)> {
     let Some((last, parents)) = path.split_last() else {
-        return Err(Vec::new());
+        return Err((Vec::new(), RefusalReason::Conflict));
     };
     let mut cursor = Some(instance);
     let mut consumed: Vec<String> = Vec::new();
@@ -461,7 +467,7 @@ fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec
     for segment in parents {
         if let Some(value) = cursor {
             let Some(object) = value.as_object() else {
-                return Err(consumed);
+                return Err((consumed, RefusalReason::Conflict));
             };
             cursor = object.get(segment.as_str());
         }
@@ -473,7 +479,7 @@ fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec
     if let Some(value) = cursor
         && !value.is_object()
     {
-        return Err(consumed);
+        return Err((consumed, RefusalReason::Conflict));
     }
 
     // Replacing a scalar is what an override is for. Replacing a populated object is not: every
@@ -485,7 +491,7 @@ fn plan_write(instance: &Value, path: &[String]) -> Result<Vec<Vec<String>>, Vec
             .is_some_and(|object| !object.is_empty())
     {
         consumed.push(last.clone());
-        return Err(consumed);
+        return Err((consumed, RefusalReason::OccupiedObject));
     }
 
     Ok(created)
@@ -501,7 +507,7 @@ fn write_path(
     instance: &mut Value,
     path: &[String],
     value: Value,
-) -> Result<Vec<Vec<String>>, Vec<String>> {
+) -> Result<Vec<Vec<String>>, (Vec<String>, RefusalReason)> {
     let created = plan_write(instance, path)?;
     let (last, parents) = path
         .split_last()
