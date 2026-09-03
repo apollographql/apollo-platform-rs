@@ -703,6 +703,12 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
         !report.contains("the-operators-correct-value"),
         "the operator's own line is not at fault and must not be labelled; report was:\n{report}"
     );
+    // Naming the injection says where the value came from, not what to do about it. Without a
+    // span to show the reference, the missing variable's name is the only thing that does.
+    assert!(
+        report.contains("MISSING_VAR"),
+        "the variable that is actually missing must be named; report was:\n{report}"
+    );
 }
 
 /// A bare `${...}` inside an injected value is not a variable reference -- it is a slice of the

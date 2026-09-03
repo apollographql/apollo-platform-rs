@@ -1001,7 +1001,7 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
         err.source_code = redaction.source_code();
         for kind in &mut err.errors {
             let span = match kind {
-                ExpandErrorKind::NotPresent { span }
+                ExpandErrorKind::NotPresent { span, .. }
                 | ExpandErrorKind::InvalidExpansion { span }
                 | ExpandErrorKind::NotUnicode { span }
                 | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,

@@ -11,6 +11,8 @@ pub(crate) enum ExpandErrorKind {
     NotPresent {
         #[label("environment variable not present")]
         span: SourceSpan,
+        /// Carried for the injected counterpart, which has no span to show it with.
+        name: String,
     },
     #[error("invalid expansion kind")]
     #[diagnostic(code(apollo::configuration::env_invalid))]

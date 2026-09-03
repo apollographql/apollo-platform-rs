@@ -56,8 +56,11 @@ fn injected_expansion_error(
 ) -> ExpandErrorKind {
     let provenance = source.to_string();
     match cause {
-        ExpandErrorKind::NotPresent { .. } => ExpandErrorKind::InjectedNotPresent {
-            detail: "environment variable not present".to_string(),
+        // The name is the argument of an `env.` reference, so it names a variable rather than
+        // repeating any of the value -- and it is the only thing that says what to set, where a
+        // document-sourced failure has the span to show it.
+        ExpandErrorKind::NotPresent { name, .. } => ExpandErrorKind::InjectedNotPresent {
+            detail: format!("the environment variable `{name}` is not present"),
             provenance,
         },
         ExpandErrorKind::NotUnicode { .. } => ExpandErrorKind::InjectedInvalid {
@@ -100,7 +103,10 @@ fn expand_variable<'v>(
     match kind {
         "env" => match vars.get(argument) {
             Ok(value) => Ok(value),
-            Err(VarError::NotPresent) => Err(ExpandErrorKind::NotPresent { span }),
+            Err(VarError::NotPresent) => Err(ExpandErrorKind::NotPresent {
+                span,
+                name: argument.to_string(),
+            }),
             Err(VarError::NotUnicode(_)) => Err(ExpandErrorKind::NotUnicode { span }),
         },
         _ => Err(ExpandErrorKind::InvalidExpansion { span }),
@@ -406,7 +412,8 @@ mod tests {
 
         assert_eq!(
             code(super::ExpandErrorKind::NotPresent {
-                span: (0, 0).into()
+                span: (0, 0).into(),
+                name: "MISSING".to_string(),
             }),
             Some("apollo::configuration::env_missing".to_string())
         );
