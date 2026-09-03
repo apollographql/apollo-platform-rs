@@ -639,7 +639,7 @@ impl ParseYamlOptions {
     /// Adds to whatever was injected before, so a caller assembling overrides from more than one
     /// source -- environment variables and command-line flags, say -- can call this once per
     /// source.
-    pub fn inject(mut self, injected: Vec<provenance::Injection>) -> Self {
+    pub fn inject(mut self, injected: impl IntoIterator<Item = provenance::Injection>) -> Self {
         self.injected.extend(injected);
         self
     }
