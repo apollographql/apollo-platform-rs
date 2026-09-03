@@ -29,31 +29,29 @@ use std::sync::Arc;
 //  - `at(JSONPointer)`
 // This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
-    location_data: &'e YamlLocationData,
-    injected: &'e ProvenanceMap,
-    json_instance: &'e Value,
-    /// The generated schema, for the secret check an injected value cannot make from a span.
-    schema: &'e Value,
-    redaction: &'e Redaction,
+    context: &'e ValidationContext<'e>,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
+/// Everything an [`ErrorCollector`] consults that is the same for every location in one parse.
+pub(crate) struct ValidationContext<'e> {
+    pub(crate) location_data: &'e YamlLocationData,
+    pub(crate) injected: &'e ProvenanceMap,
+    /// The document after environment-variable expansion.
+    pub(crate) json_instance: &'e Value,
+    /// The generated schema, for the secret check an injected value cannot make from a span.
+    pub(crate) schema: &'e Value,
+    pub(crate) redaction: &'e Redaction,
+}
+
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
-        location_data: &'e YamlLocationData,
-        injected: &'e ProvenanceMap,
-        json_instance: &'e Value,
-        schema: &'e Value,
-        redaction: &'e Redaction,
+        context: &'e ValidationContext<'e>,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
-            location_data,
-            injected,
-            json_instance,
-            schema,
-            redaction,
+            context,
             errors,
             path: Location::new(),
         }
@@ -63,11 +61,7 @@ impl<'e> ErrorCollector<'e> {
     /// not in the source YAML.
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
-            location_data: self.location_data,
-            injected: self.injected,
-            json_instance: self.json_instance,
-            schema: self.schema,
-            redaction: self.redaction,
+            context: self.context,
             errors: self.errors,
             path: self.path.clone(),
         }
@@ -79,11 +73,7 @@ impl<'e> ErrorCollector<'e> {
         segment: impl Into<LocationSegment<'a>>,
     ) -> ErrorCollector<'s> {
         ErrorCollector {
-            location_data: self.location_data,
-            injected: self.injected,
-            json_instance: self.json_instance,
-            schema: self.schema,
-            redaction: self.redaction,
+            context: self.context,
             errors: self.errors,
             path: self.path.join(segment),
         }
@@ -92,7 +82,7 @@ impl<'e> ErrorCollector<'e> {
     /// The current location's span in the original document, or `None` when the location has no
     /// place in the document — an injected value never appeared there.
     fn raw_span_opt(&self) -> Option<miette::SourceSpan> {
-        self.location_data.resolve_instance_span(&self.path)
+        self.context.location_data.resolve_instance_span(&self.path)
     }
 
     /// [`Self::raw_span_opt`], collapsing "not in the document" to an empty span, for the internal
@@ -104,7 +94,8 @@ impl<'e> ErrorCollector<'e> {
 
     /// The document text `span` covers, exactly as written.
     fn raw_text(&self, span: miette::SourceSpan) -> &str {
-        &self.location_data.source_code[span.offset()..span.offset() + span.len()]
+        let source = &self.context.location_data.source_code;
+        &source[span.offset()..span.offset() + span.len()]
     }
 
     /// The current location's value in `json_instance`, navigating `self.path` one segment at a
@@ -112,7 +103,7 @@ impl<'e> ErrorCollector<'e> {
     /// where a `${env.NAME}` reference's resolved value lives — `self.raw_text` only ever sees
     /// the unexpanded `${env.NAME}` text.
     fn json_value(&self) -> Option<&Value> {
-        let mut value = self.json_instance;
+        let mut value = self.context.json_instance;
         for segment in self.path.iter() {
             value = match segment {
                 LocationSegment::Property(name) => value.get(name.as_ref())?,
@@ -140,13 +131,13 @@ impl<'e> ErrorCollector<'e> {
         if self.injected_source().is_some() {
             return None;
         }
-        Some(self.redaction.map_span(self.raw_span_opt()?))
+        Some(self.context.redaction.map_span(self.raw_span_opt()?))
     }
 
     /// The injection that supplied the value at the current location, or `None` when it came from
     /// the document (see [`crate::ParseYamlOptions::inject`]).
     fn injected_source(&self) -> Option<&Provenance> {
-        self.injected.lookup(self.path.as_str())
+        self.context.injected.lookup(self.path.as_str())
     }
 
     /// Report a validation error at the current location.
@@ -206,19 +197,19 @@ impl<'e> ErrorCollector<'e> {
             // replace the message when it actually contains that value: a validator is free to
             // describe *something about* a secret field (its scheme, its length) without quoting
             // the field itself, and that description isn't what this is guarding against.
-            let message = if self.redaction.is_secret(raw_span)
+            let message = if self.context.redaction.is_secret(raw_span)
                 && self.message_quotes_secret(raw_span, &message)
             {
                 MASKED.to_string()
             } else {
                 message
             };
-            let label = self.redaction.map_span(raw_span);
+            let label = self.context.redaction.map_span(raw_span);
             return self.push(ValidationError { label, message }, None);
         };
         let provenance = source.to_string();
         let quotes_value = crate::secrets::injected_message_quotes_value(
-            self.schema,
+            self.context.schema,
             &self.path,
             &message,
             self.json_value(),
@@ -378,16 +369,16 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
-    value.validate(ErrorCollector::new(
-        &location_data,
-        &injected,
-        &empty,
-        // Nothing is injected here, so the schema is only ever consulted for a value that came
-        // from outside the document. An empty one is never reached.
-        &empty,
-        &redaction,
-        &mut errors,
-    ));
+    // Nothing is injected here, so the schema is only ever consulted for a value that came from
+    // outside the document -- which cannot happen without a document to inject into.
+    let context = ValidationContext {
+        location_data: &location_data,
+        injected: &injected,
+        json_instance: &empty,
+        schema: &empty,
+        redaction: &redaction,
+    };
+    value.validate(ErrorCollector::new(&context, &mut errors));
 
     if errors.is_empty() {
         Ok(value)

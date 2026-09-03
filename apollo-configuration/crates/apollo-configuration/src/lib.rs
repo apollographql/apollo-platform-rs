@@ -1007,14 +1007,14 @@ pub fn parse_yaml<T: Configuration>(
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(
-        &location_data,
-        &injected,
-        &raw_instance,
-        &schema,
-        &redaction,
-        &mut errors,
-    ));
+    let context = validate::ValidationContext {
+        location_data: &location_data,
+        injected: &injected,
+        json_instance: &raw_instance,
+        schema: &schema,
+        redaction: &redaction,
+    };
+    instance.validate(ErrorCollector::new(&context, &mut errors));
     if !errors.is_empty() {
         // Every reported error already carries a span mapped onto the redacted document —
         // `ErrorCollector::span()` does that at the point the error is built, whether the caller
