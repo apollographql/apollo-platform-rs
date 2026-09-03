@@ -727,14 +727,7 @@ fn split_additional_properties(
     location_data: &YamlLocationData,
     redaction: &Redaction,
 ) -> Option<Vec<Box<dyn Diagnostic + Send + Sync + 'static>>> {
-    let source_of = |name: &str| {
-        let key_path = format!(
-            "{}/{}",
-            err.instance_path(),
-            provenance::escape_pointer_segment(name)
-        );
-        injected.lookup(&key_path).cloned()
-    };
+    let source_of = |name: &str| injected.lookup(&key_pointer(err, name)).cloned();
 
     // `resolve_schema_error_span` guards the same list with `.first()`, so a non-empty
     // `unexpected` is not an invariant this file assumes elsewhere. Indexing would turn a
@@ -784,6 +777,11 @@ fn split_additional_properties(
     )
 }
 
+/// The instance pointer for one property of the object a validation error was reported against.
+fn key_pointer(err: &jsonschema::ValidationError<'_>, name: &str) -> String {
+    err.instance_path().join(name).to_string()
+}
+
 /// Resolve where the value a validation error points at came from: the document, at the span
 /// [`resolve_schema_error_span`] would otherwise report, or an injected source recorded before
 /// parsing.
@@ -799,12 +797,7 @@ fn resolve_provenance(
     // missed and the whole error misattributed to the document.
     if let Some(unexpected) = additional_properties_unexpected(err) {
         for name in unexpected {
-            let key_path = format!(
-                "{}/{}",
-                err.instance_path(),
-                provenance::escape_pointer_segment(name)
-            );
-            if let Some(source) = injected.lookup(&key_path) {
+            if let Some(source) = injected.lookup(&key_pointer(err, name)) {
                 return source.clone();
             }
         }
@@ -1131,7 +1124,8 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
             // rather than at JSON-schema validation above — the schema only asserts `type:
             // string` for these. An injected value at this path still needs its real source
             // named, the same as a JSON-schema failure does.
-            let pointer = provenance::pointer_of_error_path(err.path());
+            let location = provenance::location_of_error_path(err.path());
+            let pointer = location.as_ref().map(Location::to_string);
             let source = pointer
                 .as_deref()
                 .and_then(|pointer| injected.lookup(pointer))
@@ -1147,8 +1141,9 @@ pub(crate) fn parse_yaml_with_provenance<T: Configuration>(
                     // `message_quotes_injected_secret` gives: an injected value has no span, so
                     // `Redaction::is_secret` has nothing to check and the schema is the only
                     // place left to ask.
-                    let is_secret = provenance::location_of_error_path(err.path())
-                        .is_some_and(|path| secrets::is_secret_schema_path(&schema, &path));
+                    let is_secret = location
+                        .as_ref()
+                        .is_some_and(|path| secrets::is_secret_schema_path(&schema, path));
                     let quotes_value = if is_secret {
                         message_quotes_injected_secret(&inner, raw_value)
                     } else {

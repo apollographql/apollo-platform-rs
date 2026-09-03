@@ -47,6 +47,7 @@
 //! assert_eq!(config.endpoint, "https://from-env/");
 //! ```
 
+use jsonschema::paths::Location;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -397,36 +398,31 @@ pub(crate) fn inject(
 ///
 /// Compared at segment boundaries, so `/a/bc` does not count as being inside `/a/b`.
 fn pointers_overlap(a: &str, b: &str) -> bool {
-    a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
-}
-
-/// JSON pointer for a path, escaped per RFC 6901.
-fn pointer_of(path: &[String]) -> String {
-    let mut out = String::new();
-    for segment in path {
-        out.push('/');
-        out.push_str(&escape_pointer_segment(segment));
+    fn contains(outer: &str, inner: &str) -> bool {
+        inner.len() > outer.len()
+            && inner.as_bytes()[outer.len()] == b'/'
+            && inner.starts_with(outer)
     }
-    out
+    a == b || contains(a, b) || contains(b, a)
 }
 
-/// Escape one JSON pointer segment per RFC 6901, the same way [`jsonschema::paths::Location`]
-/// escapes a property name.
-pub(crate) fn escape_pointer_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    jsonschema::paths::write_escaped_str(&mut out, segment);
-    out
+/// JSON pointer for a path, built the same way `jsonschema` builds the instance paths its
+/// validation errors report -- these strings are looked up against those.
+fn pointer_of(path: &[String]) -> String {
+    path.iter()
+        .fold(Location::new(), |location, segment| {
+            location.join(segment.as_str())
+        })
+        .to_string()
 }
 
-/// Convert a `serde_path_to_error` deserialize path into a [`jsonschema::paths::Location`], the
-/// walk [`crate::YamlLocationData::resolve_error_path`] and [`pointer_of_error_path`] both need.
+/// Convert a `serde_path_to_error` deserialize path into a [`Location`], the walk every caller
+/// that has to look a deserialize failure up by path needs.
 ///
 /// Returns `None` for a path segment serde could not attribute to a name or index
 /// (`serde_path_to_error::Segment::Unknown`) — there is no location to point at in that case.
-pub(crate) fn location_of_error_path(
-    path: &serde_path_to_error::Path,
-) -> Option<jsonschema::paths::Location> {
-    let mut location = jsonschema::paths::Location::new();
+pub(crate) fn location_of_error_path(path: &serde_path_to_error::Path) -> Option<Location> {
+    let mut location = Location::new();
     for segment in path.iter() {
         location = match segment {
             serde_path_to_error::Segment::Seq { index } => location.join(*index),
@@ -436,15 +432,6 @@ pub(crate) fn location_of_error_path(
         };
     }
     Some(location)
-}
-
-/// JSON pointer for a `serde_path_to_error` deserialize path, escaped the same way [`pointer_of`]
-/// escapes an injection's path.
-///
-/// Returns `None` for a path segment serde could not attribute to a name or index
-/// (`serde_path_to_error::Segment::Unknown`) — there is no pointer to look up in that case.
-pub(crate) fn pointer_of_error_path(path: &serde_path_to_error::Path) -> Option<String> {
-    location_of_error_path(path).map(|location| location.to_string())
 }
 
 /// Where `path` would write, without touching `instance`.
