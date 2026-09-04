@@ -15,6 +15,7 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -43,6 +44,9 @@ pub(crate) struct ValidationContext<'e> {
     /// The generated schema, for the secret check an injected value cannot make from a span.
     pub(crate) schema: &'e Value,
     pub(crate) redaction: &'e Redaction,
+    /// Paths whose [`ErrorCollector::span`] or [`ErrorCollector::label`] was taken, so a later
+    /// [`ErrorCollector::report`] at an ancestor can still name an injection on a child.
+    pub(crate) consulted: RefCell<Vec<String>>,
 }
 
 impl<'e> ErrorCollector<'e> {
@@ -124,7 +128,12 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// Give the label `None` too: `#[label]` on an `Option<SourceSpan>` renders no label at all,
     /// and [`Self::report`] names the source that supplied the value instead.
+    ///
+    /// Taking the span records this location for the next [`Self::report`] or
+    /// [`Self::report_simple`] at this path or an ancestor, so a diagnostic built at a parent
+    /// still names an injection on a child whose label was gathered here.
     pub fn span(&self) -> Option<miette::SourceSpan> {
+        self.record_consulted();
         // A document span exists for a path an injection *overrode* as well as for one it left
         // alone, and pointing at it would blame the operator for text that is no longer in
         // effect. Provenance decides, not the presence of a span.
@@ -159,11 +168,15 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// When the value at the current location was injected by
     /// [`crate::ParseYamlOptions::inject`] rather than read from the document, the diagnostic is
-    /// reported with the environment variable or flag that set it attached. The diagnostic itself
-    /// is untouched -- its message, its code, anything it labels -- so this costs the caller
-    /// nothing and applies however they chose to report.
+    /// reported with the environment variable or flag that set it attached. The same applies to a
+    /// child whose [`Self::span`] or [`Self::label`] was taken for this diagnostic: a
+    /// cross-field error reported at the parent still names the injection, instead of dropping
+    /// the child's label and saying nothing about where the value came from.
+    ///
+    /// The diagnostic itself is untouched -- its message, its code, anything it labels -- so this
+    /// costs the caller nothing and applies however they chose to report.
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        let source = self.injected_source().map(ToString::to_string);
+        let source = self.take_report_provenance();
         self.push(diag, source);
     }
 
@@ -191,50 +204,93 @@ impl<'e> ErrorCollector<'e> {
     /// value's own text is also scrubbed out of `message` — the same masking a JSON-schema or
     /// deserialize error gets — even if you formatted the value into `message` yourself.
     ///
+    /// A parent-level call still names an injection on a child whose [`Self::span`] was taken
+    /// for this error, the same way [`Self::report`] does.
+    ///
     /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
     /// errors, for example for its error codes.
     pub fn report_simple(&mut self, message: impl Display) {
         const MASKED: &str = "value failed custom validation";
         let message = message.to_string();
-        let Some(source) = self.injected_source() else {
-            let raw_span = self.raw_span();
-            // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
-            // message (`format!("{value} is not allowed", value = field.unredact())`) is the one
-            // way a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing
-            // withholds it from the deserialization error `parse_yaml` produces instead. Only
-            // replace the message when it actually contains that value: a validator is free to
-            // describe *something about* a secret field (its scheme, its length) without quoting
-            // the field itself, and that description isn't what this is guarding against.
-            let message = if self.context.redaction.is_secret(raw_span)
-                && self.message_quotes_secret(raw_span, &message)
-            {
-                MASKED.to_string()
-            } else {
-                message
-            };
-            let label = self.context.redaction.map_span(raw_span);
-            return self.push(ValidationError { label, message }, None);
-        };
-        let provenance = source.to_string();
-        let quotes_value = crate::secrets::injected_message_quotes_value(
-            self.context.schema,
-            &self.path,
-            &message,
-            self.json_value(),
-        );
-        // `InjectedValueError` carries the provenance as its own `#[help]`, so it is pushed
-        // without wrapping -- wrapping would render the message and the help twice each.
-        self.push(
-            InjectedValueError {
-                message: if quotes_value {
-                    MASKED.to_string()
-                } else {
-                    message
+        // Provenance is taken before the document vs injected split so a parent-level call still
+        // names a child whose [`Self::span`] was taken for this error.
+        let current_injected = self.injected_source().is_some();
+        let provenance = self.take_report_provenance();
+        if current_injected {
+            let quotes_value = crate::secrets::injected_message_quotes_value(
+                self.context.schema,
+                &self.path,
+                &message,
+                self.json_value(),
+            );
+            // `InjectedValueError` carries the provenance as its own `#[help]`, so it is pushed
+            // without wrapping -- wrapping would render the message and the help twice each.
+            return self.push(
+                InjectedValueError {
+                    message: if quotes_value {
+                        MASKED.to_string()
+                    } else {
+                        message
+                    },
+                    provenance: provenance.expect("current path is injected"),
                 },
-                provenance,
-            },
-            None,
-        )
+                None,
+            );
+        }
+        let raw_span = self.raw_span();
+        // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
+        // message (`format!("{value} is not allowed", value = field.unredact())`) is the one
+        // way a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing
+        // withholds it from the deserialization error `parse_yaml` produces instead. Only
+        // replace the message when it actually contains that value: a validator is free to
+        // describe *something about* a secret field (its scheme, its length) without quoting
+        // the field itself, and that description isn't what this is guarding against.
+        let message = if self.context.redaction.is_secret(raw_span)
+            && self.message_quotes_secret(raw_span, &message)
+        {
+            MASKED.to_string()
+        } else {
+            message
+        };
+        let label = self.context.redaction.map_span(raw_span);
+        self.push(ValidationError { label, message }, provenance)
+    }
+
+    fn record_consulted(&self) {
+        self.context
+            .consulted
+            .borrow_mut()
+            .push(self.path.to_string());
+    }
+
+    /// Provenance for this report: the current path, plus every nested path whose span was taken
+    /// for a label on this diagnostic. Nested entries are consumed so a later report at a
+    /// different ancestor does not inherit them; paths outside this location stay queued.
+    fn take_report_provenance(&self) -> Option<String> {
+        let mut sources = Vec::new();
+        self.push_provenance(self.path.as_str(), &mut sources);
+        self.context.consulted.borrow_mut().retain(|pointer| {
+            if pointer_is_under(self.path.as_str(), pointer) {
+                self.push_provenance(pointer, &mut sources);
+                false
+            } else {
+                true
+            }
+        });
+        if sources.is_empty() {
+            None
+        } else {
+            Some(sources.join("\n"))
+        }
+    }
+
+    fn push_provenance(&self, pointer: &str, sources: &mut Vec<String>) {
+        if let Some(source) = self.context.injected.lookup(pointer) {
+            let text = source.to_string();
+            if !sources.contains(&text) {
+                sources.push(text);
+            }
+        }
     }
 
     /// Whether `message` quotes the value at `raw_span`. Checked two ways: against the document
@@ -273,6 +329,15 @@ impl<'e> ErrorCollector<'e> {
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
+}
+
+/// Whether `child` is `parent` or a path underneath it, compared at segment boundaries.
+fn pointer_is_under(parent: &str, child: &str) -> bool {
+    parent.is_empty()
+        || child == parent
+        || (child.len() > parent.len()
+            && child.as_bytes()[parent.len()] == b'/'
+            && child.starts_with(parent))
 }
 
 /// Validation trait for configuration values.
@@ -385,6 +450,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
         json_instance: &empty,
         schema: &empty,
         redaction: &redaction,
+        consulted: RefCell::new(Vec::new()),
     };
     value.validate(ErrorCollector::new(&context, &mut errors));
 

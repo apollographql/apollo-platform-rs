@@ -516,6 +516,57 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
     );
 }
 
+/// A validator that reports at the parent after labelling two children -- CORS
+/// `allow_credentials` vs a wildcard, SigV4 `body_signing` vs `service_name`. An injection on
+/// one child must still be named: provenance used to look only at the report site.
+#[test]
+fn a_parent_report_names_an_injection_on_a_labelled_child() {
+    fn reject_pair(_config: &Pair, mut errors: ErrorCollector<'_>) {
+        let labels: Vec<_> = [
+            errors.nest("left").label("left here"),
+            errors.nest("right").label("right here"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        errors.report(miette::diagnostic!(
+            labels = labels,
+            "left and right cannot be combined"
+        ));
+    }
+
+    #[configuration(validate = reject_pair)]
+    struct Pair {
+        #[allow(unused)]
+        left: String,
+        #[allow(unused)]
+        right: String,
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["right"],
+            json!("from-env"),
+            "RIGHT_VAR",
+        )])
+        .parse::<Pair>("left: from-the-file\nright: unused\n")
+        .expect_err("the pair validator always rejects");
+
+    let report = print_miette(&err);
+    assert!(
+        report.contains("RIGHT_VAR"),
+        "an injection on a labelled child must be named at the parent report; report was:\n{report}"
+    );
+    assert!(
+        report.contains("from-the-file") || report.contains("[1:"),
+        "the document child should keep its span; report was:\n{report}"
+    );
+    assert!(
+        !report.contains("from-env"),
+        "the injected child's value must not be labelled in the document; report was:\n{report}"
+    );
+}
+
 /// Two injections at the same path is a caller bug, and silently letting the later one win means
 /// a later diagnostic names only that one -- telling an operator that a variable they never set
 /// is at fault. Refused, like a conflicting path.

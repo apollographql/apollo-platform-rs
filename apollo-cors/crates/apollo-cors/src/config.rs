@@ -955,4 +955,39 @@ mod tests {
            ╰────
         "#);
     }
+
+    #[test]
+    fn injected_wildcard_origins_with_credentials_names_the_source() {
+        let err = apollo_configuration::ParseYamlOptions::default()
+            .inject(vec![apollo_configuration::provenance::Injection::env(
+                &["allow_origins"],
+                serde_json::json!("*"),
+                "CORS_ALLOW_ORIGINS",
+            )])
+            .parse::<PolicyConfig>(indoc::indoc! {r#"
+                allow_credentials: true
+            "#})
+            .expect_err("wildcard origins plus credentials");
+
+        struct F<'a>(&'a dyn miette::Diagnostic);
+        impl std::fmt::Display for F<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                miette::MietteHandlerOpts::new()
+                    .terminal_links(false)
+                    .color(false)
+                    .width(160)
+                    .build()
+                    .debug(self.0, f)
+            }
+        }
+        let report = F(&err).to_string();
+        assert!(
+            report.contains("CORS_ALLOW_ORIGINS"),
+            "the injected wildcard must be named; report was:\n{report}"
+        );
+        assert!(
+            report.contains("allow_credentials"),
+            "the document field should keep its span; report was:\n{report}"
+        );
+    }
 }

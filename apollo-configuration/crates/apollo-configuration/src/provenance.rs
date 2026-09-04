@@ -157,6 +157,11 @@ impl std::fmt::Display for InjectionSource {
 ///
 /// Build one with [`Injection::env`] or [`Injection::cli_flag`]. The module documentation covers
 /// when a value needs one, and how this differs from writing `${env.X}` in the document.
+///
+/// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`. They
+/// are not array indices. Missing containers are created as objects, so `["items", "0"]` writes
+/// `{ "items": { "0": … } }`, not `items[0]`. To override a list, inject a JSON array at the
+/// list's own path.
 #[derive(Debug, Clone)]
 pub struct Injection {
     /// Path segments, outermost first: `["telemetry", "apollo", "endpoint"]`.
@@ -643,5 +648,17 @@ mod tests {
         );
         assert!(map.is_empty());
         assert_eq!(refused.len(), 1);
+    }
+
+    #[test]
+    fn a_numeric_path_segment_is_an_object_key() {
+        let mut instance = json!({});
+        let (_map, refused) = inject(
+            &mut instance,
+            &[Injection::env(&["items", "0"], json!("x"), "SOME_VAR")],
+        );
+        assert!(refused.is_empty());
+        assert_eq!(instance, json!({ "items": { "0": "x" } }));
+        assert!(instance["items"].is_object());
     }
 }

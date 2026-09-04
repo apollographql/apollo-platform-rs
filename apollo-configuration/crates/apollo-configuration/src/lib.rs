@@ -631,6 +631,11 @@ impl ParseYamlOptions {
     /// error on it names its real source instead of pointing at a location in the document, since
     /// it has none.
     ///
+    /// Path segments name object keys, outermost first. Missing containers along the path are
+    /// created as objects. A segment is not an array index: injecting at `["items", "0"]` writes
+    /// the key `"0"` on an object, it does not replace `items[0]`. To override a list, inject a
+    /// JSON array at the list's own path.
+    ///
     /// An injection whose path conflicts with what is already there is refused rather than
     /// overwriting it, and [`parse`](Self::parse) returns
     /// [`errors::ConfigError::InjectionRefused`]. That covers a non-object value in the way of the
@@ -844,6 +849,31 @@ fn document_validation_error(
     }
 }
 
+/// The JSON value at `path` in `instance`, including the document root when `path` is empty.
+/// `serde_json::Value::pointer` treats `""` as the root, matching jsonschema's instance path.
+fn instance_value<'a>(
+    instance: &'a serde_json::Value,
+    path: &Location,
+) -> Option<&'a serde_json::Value> {
+    instance.pointer(path.as_str())
+}
+
+/// Schema-error text for an injected value: `jsonschema`'s `.masked()` first, then the same
+/// quote check as a deserialize failure, for kinds whose masked form still embeds the instance
+/// (`Custom`, `PropertyNames`, …).
+fn withheld_injected_schema_message(
+    err: &jsonschema::ValidationError<'_>,
+    schema: &serde_json::Value,
+    raw_value: Option<&serde_json::Value>,
+) -> String {
+    let message = err.masked().to_string();
+    if secrets::injected_message_quotes_value(schema, err.instance_path(), &message, raw_value) {
+        format!("value failed schema validation ({})", err.kind().keyword())
+    } else {
+        message
+    }
+}
+
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
@@ -947,11 +977,16 @@ pub fn parse_yaml<T: Configuration>(
                     err.to_string(),
                 ))),
                 // An injected value never went through the document, so nothing has vetted its
-                // content the way writing it into a YAML file would. `.masked()` drops the raw
-                // value out of the message unconditionally here, for every injected value and not
-                // only ones a schema marks secret.
+                // content the way writing it into a YAML file would. `.masked()` drops the
+                // instance from most kinds; kinds that still embed it (a custom keyword's own
+                // message, for example) are withheld by the same quote check the deserialize
+                // path uses.
                 Some(source) => errors.push(Box::new(errors::InjectedValueError {
-                    message: err.masked().to_string(),
+                    message: withheld_injected_schema_message(
+                        &err,
+                        &schema,
+                        instance_value(&raw_instance, err.instance_path()),
+                    ),
                     provenance: source.to_string(),
                 })),
             }
@@ -1018,6 +1053,7 @@ pub fn parse_yaml<T: Configuration>(
         json_instance: &raw_instance,
         schema: &schema,
         redaction: &redaction,
+        consulted: std::cell::RefCell::new(Vec::new()),
     };
     instance.validate(ErrorCollector::new(&context, &mut errors));
     if !errors.is_empty() {
@@ -1074,6 +1110,22 @@ mod tests {
         assert_eq!(
             YamlLocationData::parse("").unwrap(),
             YamlLocationData::empty()
+        );
+    }
+
+    #[test]
+    fn a_custom_schema_message_that_quotes_the_instance_is_withheld() {
+        let secret = serde_json::json!("super-secret-value");
+        let err = jsonschema::ValidationError::custom(format!("got {secret}"));
+        let message =
+            super::withheld_injected_schema_message(&err, &serde_json::json!({}), Some(&secret));
+        assert!(
+            !message.contains("super-secret-value"),
+            "the instance must not reach the diagnostic: {message}"
+        );
+        assert!(
+            message.contains("schema validation"),
+            "expected the non-committal stand-in, got: {message}"
         );
     }
 }
