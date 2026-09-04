@@ -745,6 +745,7 @@ fn split_additional_properties<'p>(
                     // sibling key's differing provenance forced the split.
                     None => Box::new(document_validation_error(
                         err,
+                        &err.instance_path().join(name.as_str()),
                         schema,
                         redaction,
                         location_data.resolve_key_span(err.instance_path(), name),
@@ -782,10 +783,13 @@ fn resolve_provenance<'p>(
 /// `resolved`, with the message replaced by a non-committal one when printing it would give away
 /// a secret.
 ///
-/// `resolved` is the error's span in the document, or `None` when its path resolved to no span at
-/// all.
+/// `path` is the schema path of the value the message is actually about -- for a split
+/// `AdditionalProperties` error this is one unexpected key, not `err.instance_path()`, which
+/// names the parent object. `resolved` is that value's span in the document, or `None` when its
+/// path resolved to no span at all.
 fn document_validation_error(
     err: &jsonschema::ValidationError<'_>,
+    path: &Location,
     schema: &serde_json::Value,
     redaction: &Redaction,
     resolved: Option<SourceSpan>,
@@ -829,7 +833,7 @@ fn document_validation_error(
         redaction.is_secret_or_encloses_one(label)
     } else {
         redaction.is_secret(label)
-    } || (resolved.is_none() && is_secret_schema_path(schema, err.instance_path()));
+    } || (resolved.is_none() && is_secret_schema_path(schema, path));
     errors::ValidationError {
         label: redaction.map_span(label),
         message: if is_secret {
@@ -936,6 +940,7 @@ pub fn parse_yaml<T: Configuration>(
             match resolve_provenance(&injected, &err) {
                 None => errors.push(Box::new(document_validation_error(
                     &err,
+                    err.instance_path(),
                     &schema,
                     &redaction,
                     resolve_schema_error_span(&location_data, &err),
