@@ -1,0 +1,33 @@
+[package]
+name = "apollo-cache-redis"
+version = "0.1.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Redis-backed cache tower layer for Apollo platform services"
+categories = ["caching", "asynchronous"]
+keywords = ["apollo-platform", "cache", "redis", "tower"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+apollo-redis-client = { workspace = true }
+hex = { workspace = true }
+http = { workspace = true }
+miette = { workspace = true }
+opentelemetry = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha3 = { workspace = true }
+tower = { workspace = true }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+indoc = "2"
+testcontainers-modules = { workspace = true, features = ["redis"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+

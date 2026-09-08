@@ -1,8 +1,8 @@
 [package]
 name = "apollo-opentelemetry-stdout"
-version = "0.2.3"
+version = "0.3.0"
 edition = { workspace = true }
-license = { workspace = true }
+license = "MIT"
 repository = { workspace = true }
 description = "Stdout exporters for OpenTelemetry with pretty and JSON output formats"
 categories = ["development-tools::debugging"]

@@ -1,0 +1,26 @@
+[package]
+name = "apollo-cache-memory"
+version = "0.2.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "In-memory TinyLFU cache tower layer for Apollo platform services"
+categories = ["caching", "web-programming"]
+keywords = ["apollo-platform", "cache", "tower", "moka"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+moka = { workspace = true }
+opentelemetry = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tower = { workspace = true }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+insta = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }
+tower = { workspace = true, features = ["util"] }
+tower-test = { workspace = true }

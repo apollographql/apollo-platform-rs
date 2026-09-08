@@ -1,0 +1,629 @@
+//! Fault-injection unit tests for the H2 and H1 connection pools.
+//!
+//! Tests run entirely in-process using turmoil's virtual network and clock —
+//! no external dependencies, no real sockets, no real sleeping.
+
+use std::convert::Infallible;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use bytes::Bytes;
+use http::Version;
+use http_body_util::{BodyExt as _, Empty};
+use hyper::body::Incoming;
+use hyper::client::conn::{http1, http2};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use tower::BoxError;
+
+use apollo_opentelemetry::metrics::Clock;
+
+use crate::metrics::HttpMetrics;
+use crate::protocol::h1::H1Connection;
+use crate::protocol::h2::H2Connection;
+use crate::protocol::{HttpBody, Origin, ProtocolVersionCell};
+
+// ---- Shared helpers ---------------------------------------------------------
+
+fn make_origin() -> Origin {
+    Origin {
+        scheme: http::uri::Scheme::HTTP,
+        authority: http::uri::Authority::from_static("server:80"),
+    }
+}
+
+fn make_metrics() -> crate::metrics::ConnectionMetrics {
+    // A mock clock ensures zero elapsed time in the OTel histograms.
+    let (clock, _mock) = Clock::mock();
+    HttpMetrics::new(clock, false, false, false).connection_metrics()
+}
+
+fn empty_body() -> HttpBody {
+    Empty::<Bytes>::new()
+        .map_err(|e: Infallible| match e {})
+        .boxed()
+}
+
+fn get_request() -> http::Request<HttpBody> {
+    http::Request::builder()
+        .method(http::Method::GET)
+        .uri("http://server:80/")
+        .body(empty_body())
+        .unwrap()
+}
+
+/// Builds a turmoil simulator with zero virtual link latency so that H2/H1
+/// handshake round trips consume no virtual time. This prevents keep-alive
+/// timers from firing before the first request completes.
+fn build_sim() -> turmoil::Sim<'static> {
+    turmoil::Builder::new()
+        .min_message_latency(Duration::ZERO)
+        .max_message_latency(Duration::ZERO)
+        .build()
+}
+
+async fn drain(resp: http::Response<Incoming>) {
+    resp.into_body().collect().await.unwrap();
+}
+
+// ---- TurmoilH2Connector -----------------------------------------------------
+
+/// Connects to "server:80" via turmoil's virtual TCP, performs the H2
+/// handshake, and returns a ready [`H2Connection`].
+///
+/// Keep-alive is disabled by default. Call [`with_keep_alive`](Self::with_keep_alive)
+/// when a test needs to detect a partitioned network quickly in virtual time.
+#[derive(Clone)]
+struct TurmoilH2Connector {
+    metrics: crate::metrics::ConnectionMetrics,
+    /// Keep-alive (interval, timeout). `None` means keep-alive is disabled.
+    keep_alive: Option<(Duration, Duration)>,
+}
+
+impl TurmoilH2Connector {
+    fn new(metrics: crate::metrics::ConnectionMetrics) -> Self {
+        Self {
+            metrics,
+            keep_alive: None,
+        }
+    }
+
+    fn with_keep_alive(mut self, interval: Duration, timeout: Duration) -> Self {
+        self.keep_alive = Some((interval, timeout));
+        self
+    }
+}
+
+impl tower::Service<()> for TurmoilH2Connector {
+    type Response = H2Connection;
+    type Error = BoxError;
+    type Future = Pin<Box<dyn Future<Output = Result<H2Connection, BoxError>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, (): ()) -> Self::Future {
+        let metrics = self.metrics.clone();
+        let origin = make_origin();
+        let keep_alive = self.keep_alive;
+        Box::pin(async move {
+            let stream = turmoil::net::TcpStream::connect("server:80")
+                .await
+                .map_err(BoxError::from)?;
+            let io = TokioIo::new(stream);
+            let mut builder = http2::Builder::new(TokioExecutor::new());
+            builder.timer(TokioTimer::new());
+            if let Some((interval, timeout)) = keep_alive {
+                builder
+                    .keep_alive_interval(interval)
+                    .keep_alive_timeout(timeout)
+                    .keep_alive_while_idle(true);
+            }
+            let (sender, conn) = builder
+                .handshake::<_, HttpBody>(io)
+                .await
+                .map_err(BoxError::from)?;
+            tokio::spawn(async move {
+                if let Err(e) = conn.await {
+                    log::debug!(error:% = e; "H2 turmoil connection driver exited");
+                }
+            });
+            let attrs = metrics.connection_attrs(Some(Version::HTTP_2), &origin);
+            Ok(H2Connection::new(sender, &metrics, attrs))
+        })
+    }
+}
+
+// ---- TurmoilH1Connector -----------------------------------------------------
+
+/// Connects to the given [`Origin`] via turmoil's virtual TCP, performs the H1
+/// handshake, and returns a ready [`H1Connection`].
+#[derive(Clone)]
+struct TurmoilH1Connector {
+    metrics: crate::metrics::ConnectionMetrics,
+}
+
+impl TurmoilH1Connector {
+    fn new(metrics: crate::metrics::ConnectionMetrics) -> Self {
+        Self { metrics }
+    }
+}
+
+impl tower::Service<Origin> for TurmoilH1Connector {
+    type Response = H1Connection;
+    type Error = BoxError;
+    type Future = Pin<Box<dyn Future<Output = Result<H1Connection, BoxError>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, origin: Origin) -> Self::Future {
+        let metrics = self.metrics.clone();
+        Box::pin(async move {
+            let addr = format!("{}:80", origin.authority.host());
+            let stream = turmoil::net::TcpStream::connect(addr.as_str())
+                .await
+                .map_err(BoxError::from)?;
+            let io = TokioIo::new(stream);
+            let (sender, conn) = http1::Builder::new()
+                .handshake::<_, HttpBody>(io)
+                .await
+                .map_err(BoxError::from)?;
+            tokio::spawn(async move {
+                if let Err(e) = conn.await {
+                    log::debug!(error:% = e; "H1 turmoil connection driver exited");
+                }
+            });
+            let attrs = metrics.connection_attrs(Some(Version::HTTP_11), &origin);
+            Ok(H1Connection::new(sender, &metrics, attrs))
+        })
+    }
+}
+
+// ---- H2 server helpers -------------------------------------------------------
+
+/// Spawns a turmoil host that accepts H2 connections and serves every request
+/// with an empty 200 response. `conn_count` is incremented per accepted TCP
+/// connection.
+fn spawn_h2_server(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+    sim.host("server", move || {
+        let conn_count = conn_count.clone();
+        async move {
+            let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
+            loop {
+                let (stream, _) = listener.accept().await?;
+                conn_count.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let svc = hyper::service::service_fn(|_req: http::Request<Incoming>| async {
+                        Ok::<_, Infallible>(http::Response::new(Empty::<Bytes>::new()))
+                    });
+                    hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                        .timer(TokioTimer::new())
+                        .serve_connection(TokioIo::new(stream), svc)
+                        .await
+                        .ok();
+                });
+            }
+        }
+    });
+}
+
+/// Like [`spawn_h2_server`] but closes each connection after the first request
+/// by sending a GOAWAY frame.
+fn spawn_h2_server_one_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+    sim.host("server", move || {
+        let conn_count = conn_count.clone();
+        async move {
+            let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
+            loop {
+                let (stream, _) = listener.accept().await?;
+                conn_count.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+                    let done_tx = Arc::new(Mutex::new(Some(done_tx)));
+
+                    let svc = hyper::service::service_fn(move |_: http::Request<Incoming>| {
+                        if let Some(tx) = done_tx.lock().unwrap().take() {
+                            let _ = tx.send(());
+                        }
+                        async { Ok::<_, Infallible>(http::Response::new(Empty::<Bytes>::new())) }
+                    });
+
+                    let conn = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                        .timer(TokioTimer::new())
+                        .serve_connection(TokioIo::new(stream), svc);
+                    tokio::pin!(conn);
+
+                    // Drive until the first request is served, then initiate graceful
+                    // shutdown so the GOAWAY frame is sent before the TCP connection closes.
+                    let need_graceful = tokio::select! {
+                        result = &mut conn => { result.ok(); false }
+                        Ok(()) = done_rx => true
+                    };
+                    if need_graceful {
+                        conn.as_mut().graceful_shutdown();
+                        conn.await.ok();
+                    }
+                });
+            }
+        }
+    });
+}
+
+// ---- H1 server helper -------------------------------------------------------
+
+/// Spawns a turmoil host that accepts H1 connections and responds with
+/// `Connection: close` so hyper closes the TCP connection after each response.
+fn spawn_h1_server_close_after_response(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+    sim.host("server", move || {
+        let conn_count = conn_count.clone();
+        async move {
+            let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
+            loop {
+                let (stream, _) = listener.accept().await?;
+                conn_count.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let svc = hyper::service::service_fn(|_req: http::Request<Incoming>| async {
+                        Ok::<_, Infallible>(
+                            http::Response::builder()
+                                .header(http::header::CONNECTION, "close")
+                                .body(Empty::<Bytes>::new())
+                                .unwrap(),
+                        )
+                    });
+                    hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), svc)
+                        .await
+                        .ok();
+                });
+            }
+        }
+    });
+}
+
+/// Spawns a turmoil H1 host that serves the first request on a keep-alive connection,
+/// then drops the socket after receiving the second request's headers without responding.
+///
+/// `poll_ready` always passes before the drop fires — the connection is alive until
+/// the server receives the headers.
+fn spawn_h1_server_drop_mid_second_request(sim: &mut turmoil::Sim, conn_count: Arc<AtomicUsize>) {
+    let global_req_count = Arc::new(AtomicUsize::new(0));
+    sim.host("server", move || {
+        let conn_count = conn_count.clone();
+        let global_req_count = global_req_count.clone();
+        async move {
+            let listener = turmoil::net::TcpListener::bind("0.0.0.0:80").await?;
+            loop {
+                let (stream, _) = listener.accept().await?;
+                conn_count.fetch_add(1, Ordering::Relaxed);
+                let global_req_count = global_req_count.clone();
+                tokio::spawn(async move {
+                    let (abort_tx, abort_rx) = tokio::sync::oneshot::channel::<()>();
+                    let abort_tx = Arc::new(Mutex::new(Some(abort_tx)));
+                    let svc = hyper::service::service_fn(move |_: http::Request<Incoming>| {
+                        let n = global_req_count.fetch_add(1, Ordering::Relaxed);
+                        let abort_tx = abort_tx.clone();
+                        async move {
+                            match n {
+                                0 => {
+                                    Ok::<_, Infallible>(http::Response::new(Empty::<Bytes>::new()))
+                                }
+                                1 => {
+                                    // Second request: signal connection drop, then
+                                    // never respond.
+                                    if let Some(tx) = abort_tx.lock().unwrap().take() {
+                                        let _ = tx.send(());
+                                    }
+                                    std::future::pending().await
+                                }
+                                _ => Ok(http::Response::new(Empty::<Bytes>::new())),
+                            }
+                        }
+                    });
+                    let conn = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), svc);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        _ = &mut conn => {}
+                        Ok(()) = abort_rx => {}
+                    }
+                });
+            }
+        }
+    });
+}
+
+// ---- Tests ------------------------------------------------------------------
+
+/// After the remote closes an H2 connection the pool must reconnect on the
+/// next request rather than returning a `ChannelClosed` error.
+#[test]
+fn h2_pool_reconnects_after_connection_drop() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    spawn_h2_server_one_request(&mut sim, conn_count.clone());
+
+    sim.client("client", async move {
+        let metrics = make_metrics();
+        let connector = TurmoilH2Connector::new(metrics.clone());
+        let sender = super::h2::new_sender(connector, Duration::from_secs(60), (), |_| {}, None);
+
+        // Request #1: establishes the connection.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Request #2: the server sent GOAWAY after request #1. The pool must
+        // reconnect rather than returning an error.
+        let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("second request must succeed after pool reconnects");
+        drain(resp2).await;
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// After a network partition kills the H2 connection, multiple failed requests
+/// during the outage must not prevent eventual recovery once the network is repaired.
+#[test]
+fn h2_recovers_after_partition_and_repair() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    // Standard server — stays up throughout so the reconnect at the end can succeed.
+    spawn_h2_server(&mut sim, conn_count.clone());
+
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_millis(200);
+        let metrics = make_metrics();
+        // Short keep-alive so a network partition is detected quickly in virtual time.
+        let connector = TurmoilH2Connector::new(metrics.clone())
+            .with_keep_alive(Duration::from_millis(25), Duration::from_millis(25));
+        let sender = super::h2::new_sender(connector, idle_timeout, (), |_| {}, None);
+
+        // Request #1: establishes the connection.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Partition the network: all new packets between client and server are dropped.
+        // The keep-alive detects the dead connection within ~50ms of virtual time.
+        turmoil::partition("client", "server");
+
+        // Make several requests during the outage. The first request drives the virtual
+        // clock forward until the keep-alive timeout fires (~50ms), at which point the
+        // conn driver exits and the request fails. The broken entry is then evicted;
+        // subsequent requests fail immediately because the partition prevents reconnection.
+        for _ in 0..10 {
+            sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+                .await
+                .expect_err("requests during partition must fail");
+        }
+
+        // Repair the network so a fresh connection can be established.
+        turmoil::repair("client", "server");
+
+        // Pool is empty (broken entry was evicted); a new connection must be made.
+        let resp = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("request must succeed after partition repair");
+        drain(resp).await;
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// After the server closes an H1 connection, the pool must reconnect on the
+/// next request rather than propagating a `poll_ready` error.
+#[test]
+fn h1_pool_reconnects_after_connection_drop() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    // Server responds with `Connection: close` on every request so hyper closes
+    // the TCP connection after each response.
+    spawn_h1_server_close_after_response(&mut sim, conn_count.clone());
+
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_secs(60);
+        let max_idle = 5;
+        let metrics = make_metrics();
+        let origin = make_origin();
+        let connector = TurmoilH1Connector::new(metrics.clone());
+        let sender = super::h1::new_sender(
+            connector,
+            max_idle,
+            idle_timeout,
+            origin.clone(),
+            |_| {},
+            None,
+        );
+
+        // Request #1: establishes the connection. The server responds with
+        // `Connection: close` so the TCP connection closes after the response.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Request #2: the server closed the connection after request #1. The pool
+        // must retry on a fresh connection and succeed rather than propagating the
+        // poll_ready error.
+        let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("H1 pool must reconnect transparently after connection drop");
+        drain(resp2).await;
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// When the server drops the TCP socket after receiving request headers, the
+/// in-flight call fails and the error is propagated to the caller (the
+/// connection appeared healthy at `poll_ready` time). On the following request,
+/// `poll_ready` detects the now-broken connection and the pool reconnects
+/// transparently.
+#[test]
+fn h1_connection_drop_mid_request_propagates_error() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    spawn_h1_server_drop_mid_second_request(&mut sim, conn_count.clone());
+
+    let conn_count_check = conn_count.clone();
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_secs(60);
+        let max_idle = 5;
+        let metrics = make_metrics();
+        let origin = make_origin();
+        let connector = TurmoilH1Connector::new(metrics.clone());
+        let sender = super::h1::new_sender(
+            connector,
+            max_idle,
+            idle_timeout,
+            origin.clone(),
+            |_| {},
+            None,
+        );
+
+        // Request #1: establishes the keep-alive connection.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Request #2: poll_ready passes (connection alive at this point), then call
+        // fails when the server drops the socket after receiving the headers.
+        // The error is propagated because the failure occurs after poll_ready
+        // already returned Ok — the pool had no way to know in advance.
+        sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect_err("server drop after headers must fail the call");
+
+        // Request #3: poll_ready detects the broken connection and the pool
+        // reconnects transparently. The request succeeds on the new connection.
+        let resp3 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_11))
+            .await
+            .expect("pool must reconnect transparently after poll_ready detects broken connection");
+        drain(resp3).await;
+
+        assert_eq!(
+            conn_count_check.load(Ordering::Relaxed),
+            2,
+            "exactly two connections: one for requests 1+2, one after reconnect"
+        );
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// An H2 connection that has been idle longer than `idle_timeout` must be evicted
+/// from the pool. The next request then establishes a fresh connection.
+#[test]
+fn h2_idle_connection_evicted_after_timeout() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    spawn_h2_server(&mut sim, conn_count.clone());
+
+    let conn_count_check = conn_count.clone();
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_millis(100);
+        let metrics = make_metrics();
+        let connector = TurmoilH2Connector::new(metrics.clone());
+        let sender = super::h2::new_sender(connector, idle_timeout, (), |_| {}, None);
+
+        // Request #1: establishes the connection.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        assert_eq!(
+            conn_count_check.load(Ordering::Relaxed),
+            1,
+            "one connection after first request"
+        );
+
+        // Sleep for 3× the idle_timeout. The 3× factor outlasts any H2-internal timers
+        // that may have advanced the virtual clock during connection setup.
+        tokio::time::sleep(idle_timeout * 3).await;
+
+        // Request #2: pool is empty after eviction; a new connection is established.
+        let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("second request must succeed via new connection");
+        drain(resp2).await;
+
+        assert_eq!(
+            conn_count_check.load(Ordering::Relaxed),
+            2,
+            "a second connection must have been established after idle eviction"
+        );
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}
+
+/// An H2 connection that has been idle for less than `idle_timeout` must be
+/// retained and reused for the next request.
+#[test]
+fn h2_idle_connection_retained_before_timeout() {
+    let conn_count = Arc::new(AtomicUsize::new(0));
+    let mut sim = build_sim();
+
+    spawn_h2_server(&mut sim, conn_count.clone());
+
+    let conn_count_check = conn_count.clone();
+    sim.client("client", async move {
+        let idle_timeout = Duration::from_millis(200);
+        let metrics = make_metrics();
+        let connector = TurmoilH2Connector::new(metrics.clone());
+        let sender = super::h2::new_sender(connector, idle_timeout, (), |_| {}, None);
+
+        // Request #1: establishes connection #1.
+        let resp1 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("first request must succeed");
+        drain(resp1).await;
+
+        // Advance virtual time to just under idle_timeout. The eviction task fires
+        // at t=200ms but the connection is not yet stale at t=190ms.
+        tokio::time::advance(idle_timeout - Duration::from_millis(10)).await;
+
+        // Request #2: the connection must be reused (not a new one).
+        let resp2 = sender(get_request(), ProtocolVersionCell::new(Version::HTTP_2))
+            .await
+            .expect("second request must succeed via retained connection");
+        drain(resp2).await;
+
+        assert_eq!(
+            conn_count_check.load(Ordering::Relaxed),
+            1,
+            "connection must be reused when idle time has not exceeded the timeout"
+        );
+
+        Ok(())
+    });
+
+    sim.run().unwrap();
+}

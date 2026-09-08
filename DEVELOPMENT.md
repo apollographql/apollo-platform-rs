@@ -336,6 +336,12 @@ Tick **Not a breaking change** only when `cargo-semver-checks` reports a
 false positive (e.g., a moved item that is re-exported at the same path).
 Explain in the body why it is a false positive.
 
+Tick **Behavioral breaking change** for a title carrying `!` when
+`cargo-semver-checks` finds no API-breaking change, because the break is in
+runtime behavior instead — a default that changed, or a validation rule
+that now rejects input it used to accept. Explain in the body what breaks
+for an existing caller.
+
 #### Examples
 
 A small fix that the title already explains — no headings, one paragraph
