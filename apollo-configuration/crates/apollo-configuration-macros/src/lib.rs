@@ -5,6 +5,7 @@ extern crate proc_macro;
 mod codegen;
 mod ir;
 mod parse;
+mod serde_name;
 
 /// Turn a Rust structure or enum into a configuration structure.
 ///
@@ -47,10 +48,7 @@ fn derive_configuration_struct(
         semi_token: _,
     } = input;
 
-    // Helper attributes must follow the derive that introduces them.
-    let (derive_helper_attrs, attrs): (Vec<_>, Vec<_>) = attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"));
+    let (derive_helper_attrs, attrs) = partition_derive_helper_attrs(attrs);
 
     let field_definitions = match fields {
         syn::Fields::Unit => vec![],
@@ -95,11 +93,7 @@ fn derive_configuration_enum(
         brace_token: _,
     } = input;
 
-    // Separate serde/schemars helper attributes from other attributes.
-    // Helper attributes must come AFTER the derive that introduces them.
-    let (derive_helper_attrs, attrs): (Vec<_>, Vec<_>) = attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"));
+    let (derive_helper_attrs, attrs) = partition_derive_helper_attrs(attrs);
 
     let variant_definitions = variants
         .into_iter()
@@ -146,7 +140,15 @@ fn derive_configuration_enum(
     Ok(codegen::generate_configuration_enum(ir))
 }
 
-mod serde_name;
+/// Splits `serde`/`schemars` attributes out, since they must follow the derive that introduces
+/// them rather than sit alongside the item's other attributes.
+fn partition_derive_helper_attrs(
+    attrs: Vec<syn::Attribute>,
+) -> (Vec<syn::Attribute>, Vec<syn::Attribute>) {
+    attrs
+        .into_iter()
+        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"))
+}
 
 #[cfg(test)]
 mod tests;
