@@ -5,6 +5,16 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1]
+
+### 🐛 Bug Fixes
+
+#### mark OTLP exporter header values as secret in the generated schema, so a header parse error no longer prints the header value in a diagnostic ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
+
+The OTLP exporter's `headers_list` value is now marked secret in the generated JSON Schema. An invalid entry (a missing `=`, an empty name, an invalid header name or value) previously showed the raw header text in the diagnostic snippet; it now shows `[REDACTED]`, since a header value commonly carries a credential (e.g. an API key).
+
+
+
 ## [0.10.0]
 
 ### 🔧 Other Changes

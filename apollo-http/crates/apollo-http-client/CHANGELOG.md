@@ -5,6 +5,16 @@ All notable changes to **apollo-http-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### 🐛 Bug Fixes
+
+#### mark TLS certificate and proxy URL fields as secret in the generated JSON Schema ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
+
+The client certificate, private key, CA bundle, and outbound proxy URL are now marked secret in the exported JSON Schema. A diagnostic for one of these fields no longer shows the raw value in its snippet. The proxy URL gets its own schema definition rather than sharing the plain URL type's.
+
+
+
 ## [0.5.0]
 
 ### 🔧 Other Changes
