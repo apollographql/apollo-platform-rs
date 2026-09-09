@@ -12,7 +12,7 @@ struct RouterConfig {
 }
 
 fn options(vars: &[(&str, &str)]) -> ParseYamlOptions {
-    ParseYamlOptions::default().variables(MapVariables(
+    ParseYamlOptions::default().add_variables(MapVariables(
         vars.iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect::<HashMap<_, _>>(),
@@ -161,7 +161,7 @@ fn parse_with_schema(
     schema: Value,
 ) -> Result<SchemaConfig, apollo_configuration::ConfigError> {
     ParseYamlOptions::default()
-        .variables(MapVariables(HashMap::from([("N".into(), "4".into())])))
+        .add_variables(MapVariables(HashMap::from([("N".into(), "4".into())])))
         .schema(schema)
         .parse(yaml)
 }

@@ -6,40 +6,46 @@ use std::sync::Arc;
 #[derive(Debug, Diagnostic, Error)]
 #[diagnostic()]
 pub(crate) enum ExpandErrorKind {
-    #[error("environment variable not present")]
-    #[diagnostic(code(apollo::configuration::env_missing))]
+    #[error("expansion value not present")]
+    #[diagnostic(code(apollo::configuration::expansion_missing))]
     NotPresent {
-        #[label("environment variable not present")]
+        #[label("expansion value not present")]
         span: SourceSpan,
         // Injected values have no YAML label showing the missing variable name.
         name: String,
     },
     #[error("invalid expansion kind")]
-    #[diagnostic(code(apollo::configuration::env_invalid))]
-    #[diagnostic(help("only `env.` expansions are supported"))]
+    #[diagnostic(code(apollo::configuration::expansion_invalid))]
+    #[diagnostic(help("no configured provider recognizes this expansion kind"))]
     InvalidExpansion {
         #[label("invalid expansion kind")]
         span: SourceSpan,
     },
     #[error("expanded value contains invalid characters")]
-    #[diagnostic(code(apollo::configuration::env_invalid))]
-    #[diagnostic(help(
-        "environment variables must contain UTF-8 values to be used in configuration"
-    ))]
+    #[diagnostic(code(apollo::configuration::expansion_invalid))]
+    #[diagnostic(help("expanded values must be valid UTF-8"))]
     NotUnicode {
         #[label("could not expand this value")]
         span: SourceSpan,
     },
-    #[error("invalid bare expansion")]
-    #[diagnostic(code(apollo::configuration::env_invalid))]
-    UnprefixedExpansion {
-        #[label("change this to `${{env.{name}}}`")]
+    #[error("could not resolve expansion")]
+    #[diagnostic(code(apollo::configuration::expansion_unreadable))]
+    #[diagnostic(help("{message}"))]
+    Unreadable {
+        #[label("could not resolve this value")]
         span: SourceSpan,
-        name: String,
+        message: String,
+    },
+    #[error("invalid bare expansion")]
+    #[diagnostic(code(apollo::configuration::expansion_invalid))]
+    #[diagnostic(help("use `${{kind.NAME}}` with a configured provider"))]
+    UnprefixedExpansion {
+        #[label("include a configured kind prefix")]
+        span: SourceSpan,
     },
     // Expanded values may contain secrets; report only the expected type.
     #[error("expanded value is not {declared}")]
-    #[diagnostic(code(apollo::configuration::env_not_a_number))]
+    #[diagnostic(code(apollo::configuration::expansion_not_a_number))]
     #[diagnostic(help("the schema declares this field as {declared}"))]
     NotANumber {
         #[label("this value does not parse as {declared}")]
@@ -48,22 +54,31 @@ pub(crate) enum ExpandErrorKind {
         declared: &'static str,
     },
     #[error("expanded value is not a boolean")]
-    #[diagnostic(code(apollo::configuration::env_not_a_boolean))]
+    #[diagnostic(code(apollo::configuration::expansion_not_a_boolean))]
     #[diagnostic(help("the schema declares this field as a boolean; use `true` or `false`"))]
     NotABoolean {
         #[label("this value does not parse as a boolean")]
         span: SourceSpan,
     },
     #[error("{detail}")]
-    #[diagnostic(code(apollo::configuration::env_missing))]
+    #[diagnostic(code(apollo::configuration::expansion_missing))]
     InjectedNotPresent {
         detail: String,
         #[help]
         provenance: String,
     },
     #[error("{detail}")]
-    #[diagnostic(code(apollo::configuration::env_invalid))]
+    #[diagnostic(code(apollo::configuration::expansion_invalid))]
     InjectedInvalid {
+        detail: String,
+        #[help]
+        provenance: String,
+    },
+    /// A reference inside an injected value named something that could not be read, with no
+    /// document location to label for the same reason as [`Self::InjectedNotPresent`].
+    #[error("{detail}")]
+    #[diagnostic(code(apollo::configuration::expansion_unreadable))]
+    InjectedUnreadable {
         detail: String,
         #[help]
         provenance: String,

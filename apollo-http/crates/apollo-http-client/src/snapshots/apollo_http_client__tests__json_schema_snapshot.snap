@@ -9,12 +9,12 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "Client identity used for mutual TLS authentication.\n\nThe certificate is offered to servers during the TLS handshake; servers\nthat do not require client authentication ignore it. Encrypted private\nkeys are not supported.",
       "properties": {
         "certificate_chain": {
-          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nTypically loaded from disk with `${file:./certs/client.pem}`.",
+          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/client.pem}`.",
           "type": "string",
           "x-apollo-secret": true
         },
         "key": {
-          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nTypically loaded from disk with `${file:./certs/client.key}`.",
+          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/client.key}`.",
           "type": "string",
           "x-apollo-secret": true
         }
@@ -144,11 +144,11 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
     },
     "ProxyConfig": {
       "additionalProperties": false,
-      "description": "Proxy server configuration.\n\nRoutes outbound `http://` and `https://` requests through a proxy server.\n`unix://` requests bypass the proxy and reach the socket directly.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
+      "description": "Proxy server configuration.\n\nRoutes outbound `http://` and `https://` requests through a proxy server.\n`unix://` requests bypass the proxy and reach the socket directly.\n\n```yaml\nproxy:\n  url: \"http://user:${env.PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
       "properties": {
         "url": {
           "$ref": "#/$defs/Redacted_Url",
-          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`"
+          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${env.EGRESS_PROXY_URL}\"`"
         }
       },
       "required": [
@@ -295,7 +295,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "TLS settings for outbound connections.",
       "properties": {
         "certificate_authorities": {
-          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
+          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/ca.pem}`.",
           "type": [
             "string",
             "null"

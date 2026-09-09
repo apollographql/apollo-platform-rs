@@ -254,7 +254,7 @@ pub struct DnsConfig {
 ///
 /// ```yaml
 /// proxy:
-///   url: "http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128"
+///   url: "http://user:${env.PROXY_PASSWORD}@proxy.corp.example.com:3128"
 /// ```
 #[non_exhaustive]
 #[configuration]
@@ -265,7 +265,7 @@ pub struct ProxyConfig {
     /// `http://user:password@proxy.corp.example.com:3128`
     ///
     /// Use env-var expansion to avoid hardcoding addresses or credentials:
-    /// `url: "${EGRESS_PROXY_URL}"`
+    /// `url: "${env.EGRESS_PROXY_URL}"`
     #[config(required, validate = validate_proxy_url)]
     pub url: ProxyUrl,
 }
@@ -293,7 +293,7 @@ pub struct TlsConfig {
     /// store; set `use_native_certificate_store: false` to trust only the
     /// supplied bundle.
     ///
-    /// Typically loaded from disk with `${file:./certs/ca.pem}`.
+    /// With `FileVariables` enabled, load from disk with `${file../certs/ca.pem}`.
     pub certificate_authorities: Option<Redacted<String>>,
 
     /// Whether the OS native certificate store is trusted. When `true` (the
@@ -325,14 +325,14 @@ pub struct ClientAuthentication {
     /// PEM-encoded client certificate followed by any intermediate
     /// certificates needed to complete the chain to a CA the server trusts.
     ///
-    /// Typically loaded from disk with `${file:./certs/client.pem}`.
+    /// With `FileVariables` enabled, load from disk with `${file../certs/client.pem}`.
     #[config(required)]
     pub certificate_chain: Redacted<String>,
 
     /// PEM-encoded unencrypted private key matching the leaf certificate in
     /// `certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.
     ///
-    /// Typically loaded from disk with `${file:./certs/client.key}`.
+    /// With `FileVariables` enabled, load from disk with `${file../certs/client.key}`.
     #[config(required)]
     pub key: Redacted<String>,
 }

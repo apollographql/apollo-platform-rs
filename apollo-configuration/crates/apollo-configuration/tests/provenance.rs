@@ -153,7 +153,7 @@ fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
 #[test]
 fn an_injected_value_is_still_expanded() {
     let config: Root = ParseYamlOptions::default()
-        .variables(MapVariables(HashMap::from([(
+        .add_variables(MapVariables(HashMap::from([(
             "REPLACE".into(),
             "https://expanded/".into(),
         )])))
@@ -772,7 +772,7 @@ struct EndpointRoot {
 #[test]
 fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
     let err = ParseYamlOptions::default()
-        .variables(MapVariables(HashMap::new()))
+        .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${env.MISSING_VAR}"),
@@ -800,7 +800,7 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
 #[test]
 fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
     let err = ParseYamlOptions::default()
-        .variables(MapVariables(HashMap::new()))
+        .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${sup3rs3cret}"),

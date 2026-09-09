@@ -215,6 +215,7 @@ dependencies = [
  "serde_path_to_error",
  "serde_yaml",
  "shellexpand",
+ "tempfile",
  "tinystr",
  "tonic",
  "url",
