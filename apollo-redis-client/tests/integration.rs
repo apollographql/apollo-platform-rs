@@ -45,7 +45,9 @@ async fn test_single_redis_server() {
         indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
         "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse");
 
@@ -99,7 +101,9 @@ async fn test_single_valkey_server() {
         indoc! {r#"
             url: valkey://${env.HOST}:${env.PORT}
         "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse");
 
@@ -132,7 +136,9 @@ async fn test_server_error() {
         indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
         "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse");
 
@@ -210,7 +216,9 @@ async fn test_connection_timeout() {
             url: redis://${env.HOST}:${env.PORT}
             connection_timeout: 1ns
         "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse");
 
@@ -258,7 +266,9 @@ async fn test_response_timeout() {
             url: redis://${env.HOST}:${env.PORT}
             response_timeout: 1ns
         "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse");
 

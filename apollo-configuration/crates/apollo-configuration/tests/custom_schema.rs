@@ -49,7 +49,7 @@ fn a_supplied_schema_is_used_in_place_of_the_generated_one() {
         .as_object_mut()
         .expect("a generated schema is a JSON object")
         .insert("additionalProperties".to_string(), json!(false));
-    let options = ParseYamlOptions::default().schema(schema);
+    let options = ParseYamlOptions::builder().schema(schema).build();
 
     options
         .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
@@ -78,7 +78,9 @@ fn a_supplied_schema_is_used_in_place_of_the_generated_one() {
 
 #[test]
 fn an_invalid_supplied_schema_is_an_error_not_a_panic() {
-    let options = ParseYamlOptions::default().schema(json!({ "type": "not-a-real-type" }));
+    let options = ParseYamlOptions::builder()
+        .schema(json!({ "type": "not-a-real-type" }))
+        .build();
 
     let err = options
         .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
@@ -116,9 +118,10 @@ fn the_selected_draft_controls_schema_validation() {
         if let Some(declaration) = declaration {
             schema["$schema"] = json!(declaration);
         }
-        let options = ParseYamlOptions::default()
+        let options = ParseYamlOptions::builder()
             .schema(schema)
-            .draft(Draft::Draft7);
+            .draft(Draft::Draft7)
+            .build();
 
         options
             .parse::<DraftProbeConfig>(indoc::indoc! {"
@@ -146,9 +149,10 @@ fn a_schema_invalid_under_the_selected_draft_is_rejected() {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "items": [{ "type": "string" }]
     });
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .schema(schema)
         .draft(Draft::Draft202012)
+        .build()
         .parse::<DraftProbeConfig>("known: true")
         .expect_err("draft 2020-12 rejects tuple-form items");
     assert!(matches!(
@@ -167,14 +171,16 @@ fn an_explicit_draft_overrides_auto_detection() {
     });
     let instance = "known: true\nextra: true";
 
-    ParseYamlOptions::default()
+    ParseYamlOptions::builder()
         .schema(schema.clone())
+        .build()
         .parse::<DraftProbeConfig>(instance)
         .expect_err("auto-detection enforces unevaluatedProperties under the default draft");
 
-    ParseYamlOptions::default()
+    ParseYamlOptions::builder()
         .schema(schema)
         .draft(Draft::Draft7)
+        .build()
         .parse::<DraftProbeConfig>(instance)
         .expect("draft 7 has no unevaluatedProperties keyword to enforce");
 }
@@ -182,8 +188,9 @@ fn an_explicit_draft_overrides_auto_detection() {
 #[test]
 fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
     // The reference passes the meta-schema check but cannot be resolved.
-    let options =
-        ParseYamlOptions::default().schema(json!({ "$ref": "urn:apollo:does-not-exist" }));
+    let options = ParseYamlOptions::builder()
+        .schema(json!({ "$ref": "urn:apollo:does-not-exist" }))
+        .build();
 
     let err = options
         .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
@@ -200,7 +207,7 @@ fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
 
 #[test]
 fn a_draft_can_be_pinned_without_supplying_a_schema() {
-    let options = ParseYamlOptions::default().draft(Draft::Draft7);
+    let options = ParseYamlOptions::builder().draft(Draft::Draft7).build();
 
     options
         .parse::<DraftProbeConfig>("known: true")

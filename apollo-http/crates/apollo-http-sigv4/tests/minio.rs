@@ -43,7 +43,9 @@ fn sigv4_config(yaml: &str, extra_vars: &[(&str, &str)]) -> SigV4Config {
     }
     parse_yaml(
         yaml,
-        &ParseYamlOptions::default().add_variables(MapVariables(vars)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(vars))
+            .build(),
     )
     .expect("config should parse")
 }

@@ -104,12 +104,13 @@ telemetry:
 
 #[test]
 fn a_bad_injected_value_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!(42),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
+        .build()
         .parse::<Root>(DOCUMENT)
         .expect_err("42 is not a string");
 
@@ -130,12 +131,13 @@ fn a_bad_injected_value_names_its_source() {
 
 #[test]
 fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::cli_flag(
             &["telemetry", "apollo", "endpoint"],
             json!(42),
             "--apollo-endpoint",
         )])
+        .build()
         .parse::<Root>(DOCUMENT)
         .expect_err("42 is not a string");
 
@@ -152,7 +154,7 @@ fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
 
 #[test]
 fn an_injected_value_is_still_expanded() {
-    let config: Root = ParseYamlOptions::default()
+    let config: Root = ParseYamlOptions::builder()
         .add_variables(MapVariables(HashMap::from([(
             "REPLACE".into(),
             "https://expanded/".into(),
@@ -162,6 +164,7 @@ fn an_injected_value_is_still_expanded() {
             json!("${env.REPLACE}"),
             "SOME_VAR",
         )])
+        .build()
         .parse(DOCUMENT)
         .expect("valid");
 
@@ -170,12 +173,13 @@ fn an_injected_value_is_still_expanded() {
 
 #[test]
 fn an_injection_contradicting_the_document_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint", "nested"],
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<Root>(DOCUMENT)
         .expect_err("the injection conflicts with the document, so it cannot be applied");
 
@@ -193,12 +197,13 @@ fn an_injection_contradicting_the_document_is_refused() {
 
 #[test]
 fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &[],
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<Root>(DOCUMENT)
         .expect_err("an empty injection path has nowhere to write, so it must be refused");
 
@@ -240,12 +245,13 @@ fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
         }
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("http://from-the-env/"),
             "SOME_ENDPOINT",
         )])
+        .build()
         .parse::<Endpoint>("value: https://from-the-file/")
         .expect_err("http:// fails the custom validator");
 
@@ -281,12 +287,13 @@ fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
         }
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("http://super-secret-endpoint/"),
             "SOME_ENDPOINT",
         )])
+        .build()
         .parse::<Endpoint>("value: https://from-the-file/")
         .expect_err("http:// fails the custom validator");
 
@@ -311,12 +318,13 @@ fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leak
         pattern: apollo_configuration::types::Regex,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["pattern"],
             json!("[super-secret-unclosed-class"),
             "SOME_PATTERN",
         )])
+        .build()
         .parse::<PatternConfig>("pattern: '.*'")
         .expect_err("an unclosed character class is not a valid regex");
 
@@ -370,12 +378,13 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
         value: LeakyType,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("super-secret-value"),
             "SOME_SECRET",
         )])
+        .build()
         .parse::<LeakyConfig>("value: fine")
         .expect_err("LeakyType always rejects its input");
 
@@ -393,12 +402,13 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
 
 #[test]
 fn an_injected_unexpected_key_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "unexpected"],
             json!(1),
             "SOME_VAR",
         )])
+        .build()
         .parse::<Root>(DOCUMENT)
         .expect_err("`unexpected` is not a recognized field");
 
@@ -411,12 +421,13 @@ fn an_injected_unexpected_key_names_its_source() {
 
 #[test]
 fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["zzz_unexpected_from_env"],
             json!("from-env"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<Root>(indoc! {r#"
             aaa_unexpected_from_document: 1
             telemetry:
@@ -435,12 +446,13 @@ fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
 
 #[test]
 fn an_error_against_a_container_an_injection_created_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
+        .build()
         .parse::<RootWithRequiredSibling>("{}")
         .expect_err("the sibling of the injected field is required and absent");
 
@@ -487,12 +499,13 @@ fn a_parent_report_names_explicit_child_sources() {
         right: String,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["right"],
             json!("from-env"),
             "RIGHT_VAR",
         )])
+        .build()
         .parse::<Pair>("left: from-the-file\nright: unused\n")
         .expect_err("the pair validator always rejects");
 
@@ -529,11 +542,12 @@ fn report_sources_are_explicit_and_independent_of_span_reads() {
         right: String,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject([
             Injection::env(&["left"], json!("left value"), "LEFT"),
             Injection::env(&["right"], json!("right value"), "RIGHT"),
         ])
+        .build()
         .parse::<Pair>("{}")
         .expect_err("the validator rejects each field");
 
@@ -553,7 +567,7 @@ fn report_sources_are_explicit_and_independent_of_span_reads() {
 
 #[test]
 fn two_injections_at_the_same_path_are_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo", "endpoint"],
@@ -566,6 +580,7 @@ fn two_injections_at_the_same_path_are_refused() {
                 "APOLLO_USAGE_REPORTING_INGRESS_URL",
             ),
         ])
+        .build()
         .parse::<Root>("{}")
         .expect_err("the same path was set twice");
 
@@ -581,12 +596,13 @@ fn two_injections_at_the_same_path_are_refused() {
 
 #[test]
 fn an_injected_value_overrides_the_document() {
-    let config: Root = ParseYamlOptions::default()
+    let config: Root = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
+        .build()
         .parse(DOCUMENT)
         .expect("valid configuration");
 
@@ -595,7 +611,7 @@ fn an_injected_value_overrides_the_document() {
 
 #[test]
 fn inject_accumulates_across_calls() {
-    let config: RootWithOptionalSibling = ParseYamlOptions::default()
+    let config: RootWithOptionalSibling = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
@@ -606,6 +622,7 @@ fn inject_accumulates_across_calls() {
             json!("from-the-flag"),
             "--other",
         )])
+        .build()
         .parse("{}")
         .expect("valid configuration");
 
@@ -649,12 +666,13 @@ struct RootValidatedViaReport {
 
 #[test]
 fn a_custom_diagnostic_reported_via_report_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
+        .build()
         .parse::<RootValidatedViaReport>("{}")
         .expect_err("the validator always rejects");
 
@@ -717,11 +735,9 @@ fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
 
     for options in [
         ParseYamlOptions::default(),
-        ParseYamlOptions::default().inject([Injection::env(
-            &["endpoint"],
-            json!("injected"),
-            "ENDPOINT",
-        )]),
+        ParseYamlOptions::builder()
+            .inject([Injection::env(&["endpoint"], json!("injected"), "ENDPOINT")])
+            .build(),
     ] {
         let err = options
             .parse::<Config>("endpoint: document\n")
@@ -737,12 +753,13 @@ fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
 
 #[test]
 fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["zzz_from_env"],
             json!("value"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<Root>("aaa_typo_from_document: 1\n")
         .expect_err("both keys are unexpected");
 
@@ -771,13 +788,14 @@ struct EndpointRoot {
 
 #[test]
 fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${env.MISSING_VAR}"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<EndpointRoot>("endpoint: https://the-operators-correct-value/\n")
         .expect_err("the injected value references a variable that is not set");
 
@@ -799,13 +817,14 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
 
 #[test]
 fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${sup3rs3cret}"),
             "SOME_VAR",
         )])
+        .build()
         .parse::<EndpointRoot>("{}")
         .expect_err("a bare expansion has no `env.` prefix");
 
@@ -823,7 +842,7 @@ fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
 
 #[test]
 fn an_injection_that_swallows_an_earlier_one_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo", "endpoint"],
@@ -832,6 +851,7 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
             ),
             Injection::cli_flag(&["telemetry", "apollo"], json!("not-an-object"), "--apollo"),
         ])
+        .build()
         .parse::<Root>("{}")
         .expect_err("the second injection swallows the first");
 
@@ -846,7 +866,7 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
 
 #[test]
 fn an_injection_landing_inside_an_earlier_one_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo"],
@@ -859,6 +879,7 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
                 "--endpoint",
             ),
         ])
+        .build()
         .parse::<Root>("{}")
         .expect_err("the second injection lands inside the first");
 
@@ -872,12 +893,13 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
 
 #[test]
 fn an_injection_replacing_a_populated_object_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo"],
             json!({"endpoint": "https://from-the-env/"}),
             "APOLLO_BLOCK",
         )])
+        .build()
         .parse::<Root>(indoc! {r#"
             telemetry:
               apollo:

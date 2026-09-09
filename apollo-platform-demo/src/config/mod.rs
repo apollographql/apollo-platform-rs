@@ -110,7 +110,9 @@ impl Config {
         // @readme:parse-yaml
         parse_yaml(
             &contents,
-            &ParseYamlOptions::default().add_variables(EnvVariables),
+            &ParseYamlOptions::builder()
+                .add_variables(EnvVariables)
+                .build(),
         )
         .map_err(miette::Report::new)
         .wrap_err("failed to parse config file")

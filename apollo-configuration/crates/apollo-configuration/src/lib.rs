@@ -153,10 +153,10 @@
 //! or secrets without having to write them into the configuration file.
 //!
 //! Enable environment expansion by adding [`expansion::EnvVariables`] with
-//! [`ParseYamlOptions::add_variables`]. Default options perform no expansion.
+//! [`ParseYamlOptionsBuilder::add_variables`]. Default options perform no expansion.
 //!
 //! Enable `${file.PATH}` by adding [`expansion::FileVariables`] with
-//! [`ParseYamlOptions::add_variables`]. Files must contain UTF-8; one trailing LF or CRLF is removed.
+//! [`ParseYamlOptionsBuilder::add_variables`]. Files must contain UTF-8; one trailing LF or CRLF is removed.
 //!
 //! It is an error to reference a variable that is not defined. The bash-style defaulting syntax
 //! can be used to handle optional variables: `${env.VAR_NAME:-default}`.
@@ -185,7 +185,7 @@
 //! }
 //!
 //! let variables = MapVariables(HashMap::from([("MAX_CONCURRENCY".into(), "512".into())]));
-//! let options = ParseYamlOptions::default().add_variables(variables);
+//! let options = ParseYamlOptions::builder().add_variables(variables).build();
 //! let config: Config = options.parse("concurrency: ${env.MAX_CONCURRENCY}").unwrap();
 //! assert_eq!(config.concurrency, 512);
 //! ```
@@ -197,12 +197,12 @@
 //!
 //! # Values from outside the document
 //!
-//! Use [`ParseYamlOptions::inject`] to supply configuration values from environment variables
+//! Use [`ParseYamlOptionsBuilder::inject`] to supply configuration values from environment variables
 //! or command-line flags. See [`provenance`] for an example.
 //!
 //! # Overriding the generated schema
 //!
-//! See [`ParseYamlOptions::schema`] for custom schemas and [`ParseYamlOptions::draft`] for
+//! See [`ParseYamlOptionsBuilder::schema`] for custom schemas and [`ParseYamlOptionsBuilder::draft`] for
 //! selecting a JSON Schema draft.
 //!
 //! # Types for use as configuration values
@@ -431,7 +431,7 @@ pub use validate::ErrorCollector;
 pub use validate::Validate;
 pub use validate::validate;
 
-/// JSON Schema version to use with [`ParseYamlOptions::draft`].
+/// JSON Schema version to use with [`ParseYamlOptionsBuilder::draft`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Draft {
@@ -665,13 +665,48 @@ pub struct ParseYamlOptions {
 }
 
 impl ParseYamlOptions {
+    /// Start with expansion disabled. Add providers explicitly before calling `build()`.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use apollo_configuration::{configuration, ParseYamlOptions};
+    /// use apollo_configuration::expansion::EnvVariables;
+    ///
+    /// #[configuration]
+    /// struct Config {
+    ///     value: String,
+    /// }
+    ///
+    /// let options = ParseYamlOptions::builder().add_variables(EnvVariables).build();
+    /// let config: Config = options.parse("value: ${env.APOLLO_EXAMPLE:-example}")?;
+    /// # let _ = config.value;
+    /// # Ok::<_, apollo_configuration::ConfigError>(())
+    /// ```
+    pub fn builder() -> ParseYamlOptionsBuilder {
+        ParseYamlOptionsBuilder::default()
+    }
+
+    pub fn parse<T: Configuration>(&self, text: &str) -> Result<T, errors::ConfigError> {
+        parse_yaml(text, self)
+    }
+}
+
+/// Configure providers, injected values and schema validation, then call [`build`](Self::build).
+/// Default options and an empty builder both leave expansion syntax unchanged.
+#[derive(Default)]
+pub struct ParseYamlOptionsBuilder {
+    options: ParseYamlOptions,
+}
+
+impl ParseYamlOptionsBuilder {
     /// Append a provider after the existing providers. The first to recognize the kind handles
     /// the reference, including missing-value errors and fallbacks.
     ///
     /// Default options have no providers. Add [`EnvVariables`](expansion::EnvVariables)
     /// to enable environment expansion.
     pub fn add_variables(mut self, provider: impl expansion::VariableProvider + 'static) -> Self {
-        self.variables.push(Box::new(provider));
+        self.options.variables.push(Box::new(provider));
         self
     }
 
@@ -689,11 +724,11 @@ impl ParseYamlOptions {
     ///
     /// # Errors
     ///
-    /// [`parse`](Self::parse) returns [`ConfigError::InjectionRefused`] for an empty
+    /// [`parse`](ParseYamlOptions::parse) returns [`ConfigError::InjectionRefused`] for an empty
     /// path, a non-object ancestor, a populated object at the target path, or injections with
     /// duplicate or overlapping paths.
     pub fn inject(mut self, injected: impl IntoIterator<Item = provenance::Injection>) -> Self {
-        self.injected.extend(injected);
+        self.options.injected.extend(injected);
         self
     }
 
@@ -710,10 +745,10 @@ impl ParseYamlOptions {
     /// Values must still deserialize into `T` and pass its [`Validate`] implementation.
     ///
     /// # Errors
-    /// [`parse`](Self::parse) returns [`errors::ConfigError::InvalidSchema`] if the supplied
+    /// [`parse`](ParseYamlOptions::parse) returns [`errors::ConfigError::InvalidSchema`] if the supplied
     /// schema is invalid under the selected draft or a validator cannot be built from it.
     pub fn schema(mut self, schema: serde_json::Value) -> Self {
-        self.schema = Some(schema);
+        self.options.schema = Some(schema);
         self
     }
 
@@ -721,12 +756,13 @@ impl ParseYamlOptions {
     ///
     /// By default, the draft comes from `$schema`, or defaults to draft 2020-12 when absent.
     pub fn draft(mut self, draft: Draft) -> Self {
-        self.draft = Some(draft);
+        self.options.draft = Some(draft);
         self
     }
 
-    pub fn parse<T: Configuration>(&self, text: &str) -> Result<T, errors::ConfigError> {
-        parse_yaml(text, self)
+    /// Finish configuring the options.
+    pub fn build(self) -> ParseYamlOptions {
+        self.options
     }
 }
 

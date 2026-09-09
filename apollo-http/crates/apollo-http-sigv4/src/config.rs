@@ -579,12 +579,13 @@ mod tests {
 
     #[test]
     fn injected_service_name_is_named_when_chunked_signing_is_rejected() {
-        let err = apollo_configuration::ParseYamlOptions::default()
+        let err = apollo_configuration::ParseYamlOptions::builder()
             .inject(vec![apollo_configuration::provenance::Injection::env(
                 &["service_name"],
                 "appsync".into(),
                 "AWS_SERVICE",
             )])
+            .build()
             .parse::<SigV4Config>(indoc! {r#"
                 region: us-east-1
                 service_name: s3

@@ -18,8 +18,9 @@ pub fn parse_config_with_vars<T: Configuration>(
         .iter()
         .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
         .collect();
-    ParseYamlOptions::default()
+    ParseYamlOptions::builder()
         .add_variables(MapVariables(map))
+        .build()
         .parse(yaml)
 }
 

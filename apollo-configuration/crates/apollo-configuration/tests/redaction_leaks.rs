@@ -42,8 +42,9 @@ struct Root {
 
 #[test]
 fn inline_secret_does_not_leak_via_the_snippet_of_an_unrelated_error() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 redis:
@@ -71,8 +72,9 @@ redis:
 
 #[test]
 fn schema_validation_message_does_not_contain_the_secret_value() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 redis:
@@ -116,8 +118,9 @@ fn env_sourced_secrets_still_do_not_leak_into_the_snippet() {
 
 #[test]
 fn expansion_error_does_not_leak_a_neighboring_secret() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 redis:
@@ -152,8 +155,9 @@ fn yaml_structural_error_does_not_leak_a_neighboring_secret() {
     // `yaml_to_json` rejects NaN/Infinity while converting the raw YAML value into JSON, before
     // any field's declared type is even consulted — `count`'s being `u32` isn't what's tested
     // here.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithSecretAndBadNumber>(
             r#"
 password: hunter2-yaml-structural
@@ -183,8 +187,9 @@ struct WithOptionalSecret {
 
 #[test]
 fn optional_secret_field_does_not_leak_via_the_snippet_of_an_unrelated_error() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithOptionalSecret>(
             r#"
 secret: hunter2-optional-secret
@@ -217,8 +222,9 @@ struct WithUrl {
 
 #[test]
 fn scrubbed_message_is_not_undone_by_the_snippet() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithUrl>("endpoint: '://user:hunter2-in-url@host'")
         .expect_err("not a valid URL");
 
@@ -251,8 +257,9 @@ fn reject_secret(_password: &Redacted<String>, mut errors: ErrorCollector<'_>) {
 
 #[test]
 fn custom_validation_failure_on_a_secret_field_does_not_leak_the_value() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithCustomValidatedSecret>(
             r#"
 password: hunter2-custom-validated
@@ -290,8 +297,9 @@ fn reject_and_quote_secret(password: &Redacted<String>, mut errors: ErrorCollect
 
 #[test]
 fn custom_validation_message_that_quotes_the_secret_is_replaced() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithCustomValidatorThatQuotesTheSecret>(
             r#"
 password: hunter2-quoted-in-message
@@ -320,12 +328,13 @@ fn reject_and_quote_numeric_secret(account: &Redacted<u64>, mut errors: ErrorCol
 /// Custom validation messages containing an injected numeric secret are masked.
 #[test]
 fn custom_validation_message_that_quotes_an_injected_numeric_secret_is_replaced() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .inject(vec![Injection::env(
             &["account"],
             serde_json::json!(987654321u64),
             "SOME_VAR",
         )])
+        .build()
         .parse::<WithNumericSecret>("{}")
         .expect_err("the custom validator always rejects the value");
 
@@ -361,8 +370,9 @@ fn custom_validation_message_that_quotes_a_document_numeric_secret_is_replaced()
 fn custom_validation_message_that_quotes_a_quoted_yaml_secret_is_replaced() {
     // The YAML value itself is quoted here, unlike the sibling test above: the field's span
     // covers the surrounding `"..."`, but `password.unredact()` yields the value with no quotes.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithCustomValidatorThatQuotesTheSecret>(
             r#"
 password: "hunter2-quoted-yaml"
@@ -396,8 +406,9 @@ fn reject_short_password(password: &Redacted<String>, mut errors: ErrorCollector
 
 #[test]
 fn custom_validation_message_that_only_describes_the_secret_is_kept() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithCustomValidatorThatDescribesTheSecret>(
             r#"
 password: too-short
@@ -440,8 +451,9 @@ fn reject_secret_via_report(_password: &Redacted<String>, mut errors: ErrorColle
 
 #[test]
 fn custom_validation_via_report_on_a_secret_field_maps_the_label_onto_the_redacted_document() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithCustomValidatedSecretViaReport>(
             r#"
 password: hunter2-via-report
@@ -478,8 +490,9 @@ struct WithNestedSecretStruct {
 
 #[test]
 fn nested_field_inside_a_secret_struct_redacts_the_whole_struct_span() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithNestedSecretStruct>(
             r#"
 creds:
@@ -511,8 +524,9 @@ struct WithSecretMap {
 
 #[test]
 fn hashmap_of_secrets_does_not_leak_via_the_snippet_of_an_unrelated_error() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithSecretMap>(
             r#"
 tokens:
@@ -544,8 +558,9 @@ struct WithSecretList {
 
 #[test]
 fn vec_of_secrets_does_not_leak_via_the_snippet_of_an_unrelated_error() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithSecretList>(
             r#"
 urls:
@@ -584,12 +599,13 @@ fn anyof_error_on_a_document_parent_masks_injected_descendants() {
             serde_json::json!("injected-secret"),
         ),
     ] {
-        let err = ParseYamlOptions::default()
+        let err = ParseYamlOptions::builder()
             .inject([Injection::env(
                 &["redis", "password"],
                 password,
                 "REDIS_PASSWORD",
             )])
+            .build()
             .parse::<WithOptionalNestedSecretStruct>(yaml)
             .expect_err("the optional Redis configuration is invalid");
 
@@ -607,8 +623,9 @@ fn anyof_error_on_the_optional_wrapper_does_not_embed_the_nested_secret() {
     // instance (it's neither `null` nor a `Redis` with a valid `pool_size`), so `jsonschema`
     // reports the `anyOf` failure at `/redis` itself, serializing the whole rejected value —
     // including `password` — into its own message.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithOptionalNestedSecretStruct>(
             r#"
 redis:
@@ -645,8 +662,9 @@ fn a_sequence_where_the_schema_expects_a_mapping_does_not_leak_the_secret_past_t
     // The schema for `redis` describes an object (`properties: { password }`), so the
     // instance-driven walk that looks for `password`'s secret span never gets to run — the
     // schema has no `items` for it to follow into the sequence.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithRedisPasswordOnlyObject>(
             r#"
 redis:
@@ -673,8 +691,9 @@ struct WithRedisPasswordOnlyArray {
 #[test]
 fn a_mapping_where_the_schema_expects_a_sequence_does_not_leak_the_secret_past_the_mismatch() {
     // The mirror case: `redis` is written as a single mapping instead of a sequence of them.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithRedisPasswordOnlyArray>(
             r#"
 redis:
@@ -712,8 +731,9 @@ fn a_secret_nested_two_levels_deep_through_a_recursive_type_does_not_leak() {
     // that `Option<T>` produces. Walking into `/node/child` re-enters that same `$ref`, so a
     // cycle guard keyed on the reference alone must not mistake this legitimate second level for
     // the infinite `oneOf`/`anyOf` loop it exists to stop.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<NodeWrapper>(
             r#"
 node:
@@ -779,8 +799,9 @@ fn a_required_field_error_at_the_root_still_names_the_missing_field() {
     // the symmetric overlap check the anyOf/oneOf case needs. `required` must not be widened the
     // same way, or the one message that would tell the user which field they forgot gets scrubbed
     // into a useless generic one.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithSecretAndMissingRequiredField>(
             r#"
 password: hunter2
@@ -820,8 +841,9 @@ fn an_empty_value_where_an_object_is_expected_does_not_corrupt_the_snippet() {
     // `inner`'s own span, with nothing written after the colon, is zero-length. Blanking a
     // zero-length span still splices `[REDACTED]` into the text at that point, mangling the `inner:`
     // key itself for a value that has nothing in it to blank.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithScalarWhereAnObjectIsExpected>(
             r#"
 inner:
@@ -847,8 +869,9 @@ fn a_mistyped_scalar_where_an_object_is_expected_stays_visible() {
     // `inner` is a plain (non-`Redacted`) struct whose only field happens to be a secret. Typing
     // a scalar where the struct was expected is an ordinary mistake, and the scalar itself can't
     // contain the nested `password` field's value — there's nothing under it to blank.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithScalarWhereAnObjectIsExpected>(
             r#"
 inner: oops-i-typed-a-scalar
@@ -896,8 +919,9 @@ fn a_secret_nested_through_a_recursive_root_type_does_not_leak() {
     // through some other type. `resolve_ref` only understands the `#/$defs/` form, so the bare
     // root reference resolves to nothing and the walk stops at `child`, leaving every secret
     // below it unmarked.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Node>(
             r#"
 secret: outer-secret
@@ -923,8 +947,9 @@ fn a_valueless_secret_key_does_not_corrupt_the_document() {
     // `start == end` region inserts it without replacing anything, so it lands against the
     // neighbouring text -- `password[REDACTED]:` -- rewriting the document into something that is
     // no longer the YAML the labels were computed against.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 redis:
@@ -968,8 +993,9 @@ fn a_secret_in_a_flattened_struct_does_not_leak() {
     // through plain `properties` and the walk needs no `allOf` arm to find it. This test exists to
     // notice if that ever stops being true: were the schema to grow an `allOf`, the walk would
     // silently stop finding the secret rather than fail loudly.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<FlattenedRoot>(
             r#"
 password: hunter2-flattened-secret
@@ -999,8 +1025,9 @@ fn a_secret_reached_through_a_yaml_alias_does_not_leak_at_its_anchor() {
     // anchor, under whatever path happens to declare it, and that path is not a secret one. The
     // walk never marks it, so the value backing a `Redacted<String>` field prints in full from any
     // error whose snippet window reaches the anchor's line.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 defaults: &pw ANCHORED-SECRET-VALUE
@@ -1025,8 +1052,9 @@ fn a_multibyte_character_in_a_secret_does_not_panic() {
     // `saphyr`'s `Marker::index` counts chars, not bytes. Any non-ASCII character earlier in the
     // document shifts every span that follows, and slicing the source at a shifted offset can land
     // inside a multi-byte character.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<Root>(
             r#"
 redis:
@@ -1049,8 +1077,9 @@ fn a_non_ascii_character_earlier_in_the_document_does_not_shift_the_secret_span(
     // The accented character in `name` is two bytes but one char, so every span after it is
     // reported one lower than its true byte offset. Blanking then starts one byte early and stops
     // one byte early, leaving the secret's last byte in the document.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<RootWithName>(
             r#"
 name: café
@@ -1106,8 +1135,9 @@ struct AllOfRoot {
 
 #[test]
 fn a_secret_behind_all_of_does_not_leak() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<AllOfRoot>(
             r#"
 password: hunter2-allof-secret
@@ -1155,8 +1185,9 @@ struct PrefixRoot {
 
 #[test]
 fn a_secret_behind_prefix_items_does_not_leak() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<PrefixRoot>(
             r#"
 endpoint:
@@ -1197,8 +1228,9 @@ fn a_message_about_an_empty_field_inside_a_secret_is_kept() {
     // `note` is written with no value, so its span is empty and the text at that span is `""`.
     // `message.contains("")` is true of every message, so the scrub that exists to catch a
     // validator quoting a secret fires on a message that quotes nothing at all.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithEmptyNestedNote>(
             r#"
 creds:
@@ -1247,8 +1279,9 @@ struct WithRefSiblingSecret {
 
 #[test]
 fn a_secret_annotated_beside_a_ref_does_not_leak() {
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithRefSiblingSecret>(indoc! {r#"
             creds: hunter2-ref-sibling
         "#})
@@ -1276,8 +1309,9 @@ fn a_block_scalar_secret_keeps_the_document_line_for_line() {
     // A block scalar's span runs to the start of the next token, taking the trailing newlines with
     // it. Replacing all of that with the single-line placeholder removes lines from the redacted
     // copy, so every line and column after the secret is reported against the wrong line.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithBlockScalarSecret>(indoc! {r#"
             key: |
               -----BEGIN PRIVATE KEY-----
@@ -1316,8 +1350,9 @@ fn a_container_level_error_does_not_serialize_the_secrets_it_holds() {
     // which *encloses* the secrets rather than being one, so the containment check says "not
     // secret" and the message is used verbatim -- next to a snippet that correctly shows
     // `[REDACTED]` for each element.
-    let err = ParseYamlOptions::default()
+    let err = ParseYamlOptions::builder()
         .add_variables(EnvVariables)
+        .build()
         .parse::<WithTooManySecrets>(indoc! {r#"
             keys:
               - hunter2-first

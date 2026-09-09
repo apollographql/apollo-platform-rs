@@ -41,7 +41,7 @@
 //! Configure trust anchors and client identity under `tls`. The example below
 //! trusts a private CA bundle in addition to the OS native store and presents
 //! a client certificate for mutual TLS. Enable `FileVariables` when parsing this configuration:
-//! `ParseYamlOptions::default().add_variables(FileVariables)`.
+//! `ParseYamlOptions::builder().add_variables(FileVariables).build()`.
 //!
 //! ```yaml
 //! tls:

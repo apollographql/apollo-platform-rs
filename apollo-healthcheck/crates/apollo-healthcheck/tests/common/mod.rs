@@ -33,6 +33,8 @@ pub fn parse_config_with_vars(
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect::<HashMap<_, _>>();
-    let options = ParseYamlOptions::default().add_variables(MapVariables(map));
+    let options = ParseYamlOptions::builder()
+        .add_variables(MapVariables(map))
+        .build();
     options.parse(yaml)
 }

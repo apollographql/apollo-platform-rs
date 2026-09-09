@@ -14,12 +14,12 @@
 //!     endpoint: String,
 //! }
 //!
-//! let config: Config = ParseYamlOptions::default()
+//! let config: Config = ParseYamlOptions::builder()
 //!     .inject(vec![Injection::env(
 //!         &["endpoint"],
 //!         json!("https://from-env/"),
 //!         "MY_ENDPOINT",
-//!     )])
+//!     )]).build()
 //!     .parse("{}")
 //!     .unwrap();
 //!
@@ -85,7 +85,7 @@ impl std::fmt::Display for InjectionSource {
 /// A configuration value and the environment variable or command-line flag that supplied it.
 ///
 /// Build with [`Injection::env`] or [`Injection::cli_flag`] and pass to
-/// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject).
+/// [`ParseYamlOptionsBuilder::inject`](crate::ParseYamlOptionsBuilder::inject).
 ///
 /// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`.
 #[derive(Debug, Clone)]

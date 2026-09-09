@@ -27,7 +27,9 @@ fn parse_config(yaml: &str, vars: &[(&str, &str)]) -> RedisCacheConfig {
         .collect::<HashMap<_, _>>();
     parse_yaml(
         yaml,
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
+        &ParseYamlOptions::builder()
+            .add_variables(MapVariables(variables))
+            .build(),
     )
     .expect("config should parse")
 }

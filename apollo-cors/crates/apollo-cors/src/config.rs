@@ -958,12 +958,13 @@ mod tests {
 
     #[test]
     fn injected_wildcard_origins_with_credentials_names_the_source() {
-        let err = apollo_configuration::ParseYamlOptions::default()
+        let err = apollo_configuration::ParseYamlOptions::builder()
             .inject(vec![apollo_configuration::provenance::Injection::env(
                 &["allow_origins"],
                 serde_json::json!("*"),
                 "CORS_ALLOW_ORIGINS",
             )])
+            .build()
             .parse::<PolicyConfig>(indoc::indoc! {r#"
                 allow_credentials: true
             "#})

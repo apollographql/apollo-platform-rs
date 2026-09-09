@@ -193,7 +193,7 @@ pub enum ConfigError {
     #[diagnostic(transparent)]
     InjectedValue(InjectedValueError),
 
-    /// One or more overrides were rejected. See [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject)
+    /// One or more overrides were rejected. See [`ParseYamlOptionsBuilder::inject`](crate::ParseYamlOptionsBuilder::inject)
     /// for accepted paths.
     #[error("one or more overrides could not be applied")]
     #[diagnostic(code(apollo::configuration::injection_refused))]
