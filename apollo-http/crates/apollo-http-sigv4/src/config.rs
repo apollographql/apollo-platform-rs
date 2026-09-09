@@ -197,7 +197,8 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
 
 fn validate_body_signing(config: &SigV4Config, mut errors: ErrorCollector<'_>) {
     if matches!(config.body_signing, BodySigning::Chunked(_)) && config.service_name != "s3" {
-        errors.report_simple(
+        errors.report_simple_at(
+            ["body_signing", "service_name"],
             "body_signing: chunked is only supported for service_name \"s3\"; \
              Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and other \
              S3-compatible providers do not accept the aws-chunked wire format",
@@ -211,20 +212,23 @@ fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorColle
     const MIN_CHUNK: u64 = 8 * 1024;
 
     if config.chunk_size.as_u64() < MIN_CHUNK {
-        errors.report_simple(format!(
+        errors.nest("chunk_size").report_simple(format!(
             "chunk_size must be at least {MIN_CHUNK} bytes (8 KiB) per the SigV4 streaming spec"
         ));
     }
     if config.threshold < config.chunk_size {
-        errors.report_simple(format!(
-            "threshold ({}) must be at least chunk_size ({})",
-            config.threshold, config.chunk_size
-        ));
+        errors.report_simple_at(
+            ["threshold", "chunk_size"],
+            format!(
+                "threshold ({}) must be at least chunk_size ({})",
+                config.threshold, config.chunk_size
+            ),
+        );
     }
     // The signing layer uses chunk_size as a buffer capacity (usize). Reject
     // values that would truncate on this platform.
     if config.chunk_size.as_u64() > usize::MAX as u64 {
-        errors.report_simple(format!(
+        errors.nest("chunk_size").report_simple(format!(
             "chunk_size ({}) exceeds the maximum supported value on this platform ({})",
             config.chunk_size,
             usize::MAX,
@@ -571,6 +575,32 @@ mod tests {
               chunked: {}
         "#};
         expect_validation_error(yaml, "body_signing");
+    }
+
+    #[test]
+    fn injected_service_name_is_named_when_chunked_signing_is_rejected() {
+        let err = apollo_configuration::ParseYamlOptions::default()
+            .inject(vec![apollo_configuration::provenance::Injection::env(
+                &["service_name"],
+                "appsync".into(),
+                "AWS_SERVICE",
+            )])
+            .parse::<SigV4Config>(indoc! {r#"
+                region: us-east-1
+                service_name: s3
+                credentials:
+                  hardcoded:
+                    access_key_id: AKID
+                    secret_access_key: secret
+                body_signing:
+                  chunked: {}
+            "#})
+            .expect_err("chunked signing is not valid for appsync");
+        let rendered = format!("{err:?}");
+        assert!(
+            rendered.contains("AWS_SERVICE"),
+            "the injected service name must be named, got: {rendered}"
+        );
     }
 
     #[test]

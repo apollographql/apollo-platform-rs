@@ -13,30 +13,18 @@
 //! is the document as written, captured before expansion, so it already holds the reference
 //! rather than the resolved value.
 
-mod common;
-
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::EnvVariables;
+use apollo_configuration::provenance::Injection;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 use indoc::indoc;
-use miette::EyreContext as _;
 use std::collections::HashMap;
 
-fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
-    struct F<'a>(&'a dyn miette::Diagnostic);
-    impl std::fmt::Display for F<'_> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            miette::MietteHandlerOpts::new()
-                .color(false)
-                .build()
-                .debug(self.0, f)
-        }
-    }
-    F(diagnostic).to_string()
-}
+mod common;
+use common::print_miette;
 
 #[configuration]
 struct Redis {
@@ -319,6 +307,56 @@ password: hunter2-quoted-in-message
     );
 }
 
+#[configuration]
+struct WithNumericSecret {
+    #[config(required, validate = reject_and_quote_numeric_secret)]
+    account: Redacted<u64>,
+}
+
+fn reject_and_quote_numeric_secret(account: &Redacted<u64>, mut errors: ErrorCollector<'_>) {
+    errors.report_simple(format!("account {} is not allowed", account.unredact()));
+}
+
+/// Custom validation messages containing an injected numeric secret are masked.
+#[test]
+fn custom_validation_message_that_quotes_an_injected_numeric_secret_is_replaced() {
+    let err = ParseYamlOptions::default()
+        .inject(vec![Injection::env(
+            &["account"],
+            serde_json::json!(987654321u64),
+            "SOME_VAR",
+        )])
+        .parse::<WithNumericSecret>("{}")
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("987654321"),
+        "an injected numeric secret must be masked the same as one written in the document; \
+         report was:\n{report}"
+    );
+    assert!(
+        report.contains("SOME_VAR"),
+        "the source that supplied the value is still named; report was:\n{report}"
+    );
+}
+
+/// Custom validation messages containing a numeric secret from YAML are masked.
+#[test]
+fn custom_validation_message_that_quotes_a_document_numeric_secret_is_replaced() {
+    let err = ParseYamlOptions::default()
+        .parse::<WithNumericSecret>("account: 987654321\n")
+        .expect_err("the custom validator always rejects the value");
+
+    let report = print_miette(&err);
+
+    assert!(
+        !report.contains("987654321"),
+        "a message quoting a numeric secret must be replaced; report was:\n{report}"
+    );
+}
+
 #[test]
 fn custom_validation_message_that_quotes_a_quoted_yaml_secret_is_replaced() {
     // The YAML value itself is quoted here, unlike the sibling test above: the field's span
@@ -392,10 +430,10 @@ fn reject_secret_via_report(_password: &Redacted<String>, mut errors: ErrorColle
     // Unlike `report_simple`, this builds its own diagnostic from `errors.span()` directly —
     // exercising the same path `apollo-cors` and `apollo-opentelemetry` use for their own
     // `ErrorCollector::report` diagnostics.
-    let label = errors.span();
+    let labels: Vec<_> = errors.label("not allowed").into_iter().collect();
     errors.report(miette::diagnostic!(
         code = "test::secret_rejected",
-        labels = vec![miette::LabeledSpan::at(label, "not allowed")],
+        labels = labels,
         "password is not allowed",
     ));
 }
@@ -532,6 +570,35 @@ pool_size: "not a number"
 #[configuration]
 struct WithOptionalNestedSecretStruct {
     redis: Option<Redis>,
+}
+
+#[test]
+fn anyof_error_on_a_document_parent_masks_injected_descendants() {
+    for (yaml, password) in [
+        ("redis: {}\n", serde_json::json!(["injected-secret"])),
+        (
+            indoc! {r#"
+                redis:
+                  pool_size: invalid
+            "#},
+            serde_json::json!("injected-secret"),
+        ),
+    ] {
+        let err = ParseYamlOptions::default()
+            .inject([Injection::env(
+                &["redis", "password"],
+                password,
+                "REDIS_PASSWORD",
+            )])
+            .parse::<WithOptionalNestedSecretStruct>(yaml)
+            .expect_err("the optional Redis configuration is invalid");
+
+        let report = print_miette(&err);
+        assert!(!report.contains("injected-secret"), "{report}");
+        assert!(report.contains("REDIS_PASSWORD"), "{report}");
+        assert!(report.contains("anyOf"), "{report}");
+        assert!(report.contains("redis:"), "{report}");
+    }
 }
 
 #[test]

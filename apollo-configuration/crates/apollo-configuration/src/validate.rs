@@ -4,7 +4,11 @@ use apollo_redaction::Redacted;
 
 use crate::ValidationErrors;
 use crate::YamlLocationData;
+use crate::errors::InjectedDiagnostic;
+use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
+use crate::provenance::Provenance;
+use crate::provenance::ProvenanceMap;
 use crate::secrets::Redaction;
 use crate::secrets::strip_matching_quotes;
 use jsonschema::paths::Location;
@@ -18,43 +22,38 @@ use std::sync::Arc;
 ///
 /// When implementing your own validation rule for an object or list of elements, use the
 /// [`ErrorCollector::nest`] method to track the current location for error reporting.
-// XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
-// several methods that take JSON pointers:
-//  - `report_at(JSONPointer, Diagnostic)` (and `report(Diagnostic)`)
-//  - `span_at(JSONPointer)` (and `span()`)
-//  - `at(JSONPointer)`
-// This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
-    location_data: &'e YamlLocationData,
-    json_instance: &'e Value,
-    redaction: &'e Redaction,
+    context: &'e ValidationContext<'e>,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
+pub(crate) struct ValidationContext<'e> {
+    pub(crate) location_data: &'e YamlLocationData,
+    pub(crate) injected: &'e ProvenanceMap,
+    /// Configuration values after injection and expansion.
+    pub(crate) json_instance: &'e Value,
+    // Injected values need schema-based secret checks because they have no YAML spans.
+    pub(crate) schema: &'e Value,
+    pub(crate) redaction: &'e Redaction,
+}
+
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
-        location_data: &'e YamlLocationData,
-        json_instance: &'e Value,
-        redaction: &'e Redaction,
+        context: &'e ValidationContext<'e>,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
-            location_data,
-            json_instance,
-            redaction,
+            context,
             errors,
             path: Location::new(),
         }
     }
 
-    /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
-    /// not in the source YAML.
+    /// Borrow a collector at the same configuration path, for validating a wrapper's inner value.
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
-            location_data: self.location_data,
-            json_instance: self.json_instance,
-            redaction: self.redaction,
+            context: self.context,
             errors: self.errors,
             path: self.path.clone(),
         }
@@ -66,32 +65,31 @@ impl<'e> ErrorCollector<'e> {
         segment: impl Into<LocationSegment<'a>>,
     ) -> ErrorCollector<'s> {
         ErrorCollector {
-            location_data: self.location_data,
-            json_instance: self.json_instance,
-            redaction: self.redaction,
+            context: self.context,
             errors: self.errors,
             path: self.path.join(segment),
         }
     }
 
-    /// The current location's span in the original document, before any redaction remapping.
+    /// The original YAML span, including any value replaced by an injection.
+    fn raw_span_opt(&self) -> Option<miette::SourceSpan> {
+        self.context.location_data.resolve_instance_span(&self.path)
+    }
+
     fn raw_span(&self) -> miette::SourceSpan {
-        self.location_data
-            .resolve_instance_span(&self.path)
+        self.raw_span_opt()
             .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
     }
 
     /// The document text `span` covers, exactly as written.
     fn raw_text(&self, span: miette::SourceSpan) -> &str {
-        &self.location_data.source_code[span.offset()..span.offset() + span.len()]
+        let source = &self.context.location_data.source_code;
+        &source[span.offset()..span.offset() + span.len()]
     }
 
-    /// The current location's value in `json_instance`, navigating `self.path` one segment at a
-    /// time. `json_instance` is the document after environment-variable expansion, so this is
-    /// where a `${env.NAME}` reference's resolved value lives — `self.raw_text` only ever sees
-    /// the unexpanded `${env.NAME}` text.
+    /// The expanded value at the current location.
     fn json_value(&self) -> Option<&Value> {
-        let mut value = self.json_instance;
+        let mut value = self.context.json_instance;
         for segment in self.path.iter() {
             value = match segment {
                 LocationSegment::Property(name) => value.get(name.as_ref())?,
@@ -101,146 +99,184 @@ impl<'e> ErrorCollector<'e> {
         Some(value)
     }
 
-    /// The current location's span, resolved against the document that the resulting diagnostic
-    /// carries. Use it to build a diagnostic of your own and hand it to [`Self::report`].
-    pub fn span(&self) -> miette::SourceSpan {
-        self.redaction.map_span(self.raw_span())
+    /// The current value's span in the document attached to the diagnostic.
+    ///
+    /// Returns `None` when the value has no document location, including injected overrides.
+    /// Use `Option<SourceSpan>` for a `#[label]` field so a missing span omits the label.
+    pub fn span(&self) -> Option<miette::SourceSpan> {
+        // Check provenance because an injected value may override an existing document span.
+        if self.injected_source().is_some() {
+            return None;
+        }
+        Some(self.context.redaction.map_span(self.raw_span_opt()?))
+    }
+
+    /// Add label text to [`Self::span`], returning `None` when the value has no document span.
+    ///
+    /// Collect labels with `[a.label("…"), b.label("…")].into_iter().flatten()`. Use
+    /// [`Self::report_at`] to name the fields involved in an error.
+    pub fn label(&self, text: impl Into<String>) -> Option<miette::LabeledSpan> {
+        Some(miette::LabeledSpan::at(self.span()?, text))
+    }
+
+    fn injected_source(&self) -> Option<&Provenance> {
+        self.context.injected.lookup(self.path.as_str())
     }
 
     /// Report a validation error at the current location.
     ///
-    /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
-    /// Apollo products is to use [`apollo_errors`], for its error code support.
+    /// Accepts any [`miette::Diagnostic`]. Use [`apollo_errors`] for Apollo error code support.
     ///
-    /// The diagnostic's message is reported as the caller wrote it. Unlike
-    /// [`Self::report_simple`], nothing here inspects it for a secret value, so a message built
-    /// from `unredact()` is printed in full -- see the note on secrets in [`Validate`].
+    /// Names the environment variable or flag that supplied the current value, if injected.
+    ///
+    /// The message is not masked. Callers must keep sensitive values out of it; see [`Validate`].
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        self.errors.push(Box::new(diag));
+        self.report_at(std::iter::empty::<&str>(), diag);
     }
 
-    /// Report a validation error at the current location. This is intended for one-off, simple,
-    /// single-field errors pointing at the current value.
+    /// Report an error involving child properties or array indices of the current location.
     ///
-    /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
-    /// errors, for example for its error codes.
+    /// Names injection sources for the current location and the supplied children. Build any
+    /// document labels with [`Self::span`] or [`Self::label`]. The message is not masked.
+    ///
+    /// For example, `errors.report_at(["left", "right"], diagnostic)` attributes a constraint
+    /// involving both fields. Use [`Self::nest`] to select their containing object first.
+    pub fn report_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        diag: impl Diagnostic + Send + Sync + 'static,
+    ) {
+        let provenance = self.report_provenance(locations);
+        self.push(diag, provenance);
+    }
+
+    fn push(&mut self, diag: impl Diagnostic + Send + Sync + 'static, provenance: Option<String>) {
+        match provenance {
+            None => self.errors.push(Box::new(diag)),
+            Some(provenance) => self.errors.push(Box::new(InjectedDiagnostic {
+                inner: Box::new(diag),
+                provenance,
+            })),
+        }
+    }
+
+    /// Report a simple validation error at the current location.
+    ///
+    /// Document values receive a span label. Injected values receive help text naming their
+    /// environment variable or command-line flag.
+    ///
+    /// For an injected value, replaces the message with `value failed custom validation` if it
+    /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
+    /// when the current schema location is marked secret. These are literal substring checks.
+    ///
+    /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
-        let raw_span = self.raw_span();
+        self.report_simple_at(std::iter::empty::<&str>(), message);
+    }
+
+    /// Like [`Self::report_simple`], also naming injection sources for the supplied child
+    /// properties or array indices. The document label and masking check use the current location.
+    pub fn report_simple_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        message: impl Display,
+    ) {
+        const MASKED: &str = "value failed custom validation";
         let message = message.to_string();
-        // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
-        // message (`format!("{value} is not allowed", value = field.unredact())`) is the one way
-        // a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing withholds it
-        // from the deserialization error `parse_yaml` produces instead. Only replace the message
-        // when it actually contains that value: a validator is free to describe *something about*
-        // a secret field (its scheme, its length) without quoting the field itself, and that
-        // description isn't what this is guarding against.
-        let message = if self.redaction.is_secret(raw_span)
+        let current_injected = self.injected_source().is_some();
+        let provenance = self.report_provenance(locations);
+        if current_injected {
+            let quotes_value = crate::secrets::injected_message_quotes_value(
+                self.context.schema,
+                &self.path,
+                &message,
+                self.json_value(),
+            );
+            // The diagnostic already carries the source in its help text.
+            return self.push(
+                InjectedValueError {
+                    message: if quotes_value {
+                        MASKED.to_string()
+                    } else {
+                        message
+                    },
+                    provenance: provenance.expect("current path is injected"),
+                },
+                None,
+            );
+        }
+        let raw_span = self.raw_span();
+        let message = if self.context.redaction.is_secret(raw_span)
             && self.message_quotes_secret(raw_span, &message)
         {
-            "value failed custom validation".to_string()
+            MASKED.to_string()
         } else {
             message
         };
-        self.report(ValidationError {
-            label: self.redaction.map_span(raw_span),
-            message,
-        });
+        let label = self.context.redaction.map_span(raw_span);
+        self.push(ValidationError { label, message }, provenance)
     }
 
-    /// Whether `message` quotes the value at `raw_span`. Checked two ways: against the document
-    /// text exactly as written (a quoted scalar's surrounding quotes stripped first, since
-    /// `field.unredact()` yields the decoded value with no quotes, but the span still covers the
-    /// quoted YAML source), and against the same value after environment-variable expansion. The
-    /// second check is what catches a `${env.NAME}` reference: `field.unredact()` yields the
-    /// expanded value, which never appears in the raw document text expansion runs before.
-    ///
-    /// An empty candidate never counts. A key written with no value -- inside a secret struct, so
-    /// still at a secret span -- yields `""`, and every message contains the empty string, so the
-    /// check would replace messages that quote nothing at all. Nothing is being protected there
-    /// either: a value that was never written cannot leak. A short value is a different matter and
-    /// still counts, because a one-character secret in a message is a one-character secret in a
-    /// message; that direction errs toward scrubbing, which is the safe way to be wrong here.
+    fn report_provenance<'a>(
+        &self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+    ) -> Option<String> {
+        let mut sources = Vec::new();
+        self.push_provenance(self.path.as_str(), &mut sources);
+        for location in locations {
+            self.push_provenance(self.path.join(location).as_str(), &mut sources);
+        }
+        if sources.is_empty() {
+            None
+        } else {
+            Some(sources.join("\n"))
+        }
+    }
+
+    fn push_provenance(&self, pointer: &str, sources: &mut Vec<String>) {
+        if let Some(source) = self.context.injected.lookup(pointer) {
+            let text = source.to_string();
+            if !sources.contains(&text) {
+                sources.push(text);
+            }
+        }
+    }
+
+    // Check both YAML text and decoded values: messages can contain expanded variables or
+    // unquoted strings. Empty values match every message, so exclude them.
     fn message_quotes_secret(&self, raw_span: miette::SourceSpan, message: &str) -> bool {
         let quoted = |candidate: &str| !candidate.is_empty() && message.contains(candidate);
 
         quoted(strip_matching_quotes(self.raw_text(raw_span)))
             || self
                 .json_value()
-                .and_then(json_scalar_as_text)
+                .and_then(crate::secrets::json_scalar_as_text)
                 .is_some_and(|expanded| quoted(&expanded))
     }
 
     /// Returns the number of errors already reported.
     ///
-    /// This concerns *all* errors, not just errors generated in the current call to
-    /// [`Validate::validate`] or its descendents. For example, when validating the second item in
-    /// a list, `.len()` will include validation errors from the first item in the list.
+    /// Includes errors from other fields and earlier list items.
     pub fn len(&self) -> usize {
         self.errors.len()
     }
 
-    /// Returns true if any errors have been reported.
+    /// Returns true if no errors have been reported.
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
 }
 
-/// `value` as the text a `Display` impl would render it as, for the JSON scalar types
-/// `unredact()` can plausibly return: a string as itself, a number or bool as its literal.
-/// `None` for `Null`, an object, or an array — types [`ErrorCollector::message_quotes_secret`]
-/// has no comparable rendering for.
-fn json_scalar_as_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        Value::Bool(value) => Some(value.to_string()),
-        Value::Null | Value::Object(_) | Value::Array(_) => None,
-    }
-}
-
-/// Validation trait for configuration values.
+/// Add custom validation with `#[config(validate = your_function)]`. Implement this trait
+/// when defining a custom configuration type.
 ///
-/// Configuration is primarily validated with JSON Schema. But not all invalid configurations can
-/// be prevented that way -- for example, encoding a constraint across different members of an
-/// object can be difficult or impossible. The `Validate` trait supports running additional
-/// validations on top of JSON Schema.
+/// Validation runs after schema checking and deserialization succeed. Report failures through
+/// [`ErrorCollector`].
 ///
-/// Most of the time, you should not use the `Validate` trait directly, but instead use
-/// `#[config(validate)]` attributes. You can implement the `Validate` trait to use a custom type
-/// as a configuration value.
-///
-/// # Lifecycle
-///
-/// Custom validation works on the actual Rust types. This means that any error that occurs
-/// _before_ values are deserialized into Rust types short-circuits validation. Custom validation
-/// can only enforce _additional constraints_ on top of the other steps.
-///
-/// One way this can manifest is that a user might get a single JSON schema validation error for a
-/// field, but once they fix it, they might start getting an unrelated custom validation error for
-/// a different field. This is similar to how fixing a function signature error in your Rust code
-/// can make your code reach the "next stage" of compilation, so after fixing the one error you
-/// might get dozens of new borrow-checker errors.
-///
-/// # Secrets
-///
-/// A field declared as [`apollo_redaction::Redacted`] is kept out of every diagnostic this crate
-/// produces on its own, and out of the document snippet printed around them. A message *you*
-/// compose is yours: if you format the output of `unredact()` into it, it is reported exactly as
-/// written.
-///
-/// [`ErrorCollector::report_simple`] applies one narrow backstop -- it blanks a message that
-/// quotes the field's own value verbatim -- but that is a safety net for the obvious mistake, not
-/// a guarantee. It cannot recognise a secret you have altered on the way into the message, by
-/// truncating it, changing its case, or interpolating it into a larger string.
-/// [`ErrorCollector::report`] applies no check at all, because the message belongs to a
-/// [`miette::Diagnostic`] the caller built.
-///
-/// Describe what is wrong instead of quoting what was given:
-///
-/// ```text
-/// good: password must be at least 16 characters
-/// bad:  password "hunter2" is too short
-/// ```
+/// Keep secrets out of custom messages, including values obtained through `unredact()`.
+/// Describe the constraint, such as "password must be at least 16 characters".
+/// [`ErrorCollector::report_simple`] checks for literal secret values, but cannot reliably
+/// detect transformed or truncated secrets. [`ErrorCollector::report`] preserves messages as supplied.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&self, _errors: ErrorCollector<'a>) {}
@@ -297,14 +333,17 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     // annotation, and the empty document has no node for one to sit on.
     let empty = Value::Object(Default::default());
     let redaction = Redaction::compute(&location_data, &empty);
+    let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
-    value.validate(ErrorCollector::new(
-        &location_data,
-        &empty,
-        &redaction,
-        &mut errors,
-    ));
+    let context = ValidationContext {
+        location_data: &location_data,
+        injected: &injected,
+        json_instance: &empty,
+        schema: &empty,
+        redaction: &redaction,
+    };
+    value.validate(ErrorCollector::new(&context, &mut errors));
 
     if errors.is_empty() {
         Ok(value)

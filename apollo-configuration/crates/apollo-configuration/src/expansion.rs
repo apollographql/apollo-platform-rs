@@ -44,6 +44,39 @@ impl VariableProvider for MapVariables {
     }
 }
 
+fn injected_expansion_error(
+    cause: ExpandErrorKind,
+    source: &crate::provenance::Provenance,
+) -> ExpandErrorKind {
+    use miette::Diagnostic as _;
+
+    let provenance = source.to_string();
+    let detail = || match cause.help() {
+        Some(help) => format!("{cause}; {help}"),
+        None => cause.to_string(),
+    };
+    match &cause {
+        ExpandErrorKind::NotPresent { name, .. } => ExpandErrorKind::InjectedNotPresent {
+            detail: format!("the environment variable `{name}` is not present"),
+            provenance,
+        },
+        // A bare expansion may contain secret text. Show the expected syntax.
+        ExpandErrorKind::UnprefixedExpansion { .. } => ExpandErrorKind::InjectedInvalid {
+            detail: "invalid bare expansion; write `${env.VARIABLE}`".to_string(),
+            provenance,
+        },
+        ExpandErrorKind::NotUnicode { .. } | ExpandErrorKind::InvalidExpansion { .. } => {
+            ExpandErrorKind::InjectedInvalid {
+                detail: detail(),
+                provenance,
+            }
+        }
+        ExpandErrorKind::InjectedNotPresent { .. } | ExpandErrorKind::InjectedInvalid { .. } => {
+            cause
+        }
+    }
+}
+
 fn expand_variable<'v>(
     variable: &str,
     span: SourceSpan,
@@ -61,7 +94,10 @@ fn expand_variable<'v>(
     match kind {
         "env" => match vars.get(argument) {
             Ok(value) => Ok(value),
-            Err(VarError::NotPresent) => Err(ExpandErrorKind::NotPresent { span }),
+            Err(VarError::NotPresent) => Err(ExpandErrorKind::NotPresent {
+                span,
+                name: argument.to_string(),
+            }),
             Err(VarError::NotUnicode(_)) => Err(ExpandErrorKind::NotUnicode { span }),
         },
         _ => Err(ExpandErrorKind::InvalidExpansion { span }),
@@ -72,18 +108,26 @@ fn expand_inner(
     value: &mut serde_json::Value,
     vars: &dyn VariableProvider,
     location_data: &YamlLocationData,
+    injected: &crate::provenance::ProvenanceMap,
     path: LazyLocation,
     errors: &mut Vec<ExpandErrorKind>,
 ) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, value) in map.iter_mut() {
-                expand_inner(value, vars, location_data, path.push(key.as_str()), errors);
+                expand_inner(
+                    value,
+                    vars,
+                    location_data,
+                    injected,
+                    path.push(key.as_str()),
+                    errors,
+                );
             }
         }
         serde_json::Value::Array(vec) => {
             for (key, value) in vec.iter_mut().enumerate() {
-                expand_inner(value, vars, location_data, path.push(key), errors);
+                expand_inner(value, vars, location_data, injected, path.push(key), errors);
             }
         }
         serde_json::Value::String(string) => {
@@ -104,7 +148,13 @@ fn expand_inner(
                 Ok(Cow::Owned(expanded)) => {
                     *string = expanded;
                 }
-                Err(err) => errors.push(err.cause),
+                Err(err) => {
+                    // An overridden YAML value's span would point at the wrong source.
+                    match injected.lookup(&location.to_string()) {
+                        Some(source) => errors.push(injected_expansion_error(err.cause, source)),
+                        None => errors.push(err.cause),
+                    }
+                }
             }
         }
         _ => {}
@@ -115,6 +165,7 @@ pub(crate) fn expand(
     value: &mut serde_json::Value,
     vars: &dyn VariableProvider,
     location_data: Option<&YamlLocationData>,
+    injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
@@ -122,6 +173,7 @@ pub(crate) fn expand(
         value,
         vars,
         location_data.unwrap_or(&no_yaml),
+        injected,
         LazyLocation::new(),
         &mut errors,
     );
@@ -143,10 +195,15 @@ mod tests {
     use super::MapVariables;
     use super::VariableProvider;
     use super::expand;
+    use crate::provenance::ProvenanceMap;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;
     use std::ffi::OsString;
+
+    fn no_injections() -> ProvenanceMap {
+        ProvenanceMap::default()
+    }
 
     #[test]
     fn expand_env_variable() {
@@ -155,7 +212,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("value"));
     }
 
@@ -166,7 +223,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("this will be value"));
     }
 
@@ -181,7 +238,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("value"));
     }
 
@@ -193,7 +250,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", err);
     }
 
@@ -205,7 +262,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        expand(&mut json, &vars, None).expect("should succeed");
+        expand(&mut json, &vars, None, &no_injections()).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("default"));
     }
 
@@ -217,7 +274,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -229,7 +286,7 @@ mod tests {
             }
         });
         let vars = MapVariables(HashMap::new());
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -244,7 +301,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -265,7 +322,8 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )]));
-        let err = expand(&mut json, &vars, Some(&marked_yaml)).expect_err("should fail");
+        let err = expand(&mut json, &vars, Some(&marked_yaml), &no_injections())
+            .expect_err("should fail");
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::expansion
 
@@ -316,11 +374,41 @@ mod tests {
             "NON_UTF8": "${env.NON_UTF8}",
         });
         let vars = MockNonUtf8Variables;
-        let err = expand(&mut json, &vars, None).expect_err("should fail");
+        let err = expand(&mut json, &vars, None, &no_injections()).expect_err("should fail");
         assert!(matches!(
             err.errors.as_slice(),
             [super::ExpandErrorKind::NotUnicode { .. }]
         ));
+    }
+
+    #[test]
+    fn an_injected_failure_keeps_the_code_of_the_failure_it_came_from() {
+        use miette::Diagnostic as _;
+
+        let source = crate::provenance::Provenance::Set {
+            source: crate::provenance::InjectionSource::EnvVar {
+                name: "APOLLO_ENDPOINT".to_string(),
+            },
+        };
+        let code = |kind| {
+            super::injected_expansion_error(kind, &source)
+                .code()
+                .map(|c| c.to_string())
+        };
+
+        assert_eq!(
+            code(super::ExpandErrorKind::NotPresent {
+                span: (0, 0).into(),
+                name: "MISSING".to_string(),
+            }),
+            Some("apollo::configuration::env_missing".to_string())
+        );
+        assert_eq!(
+            code(super::ExpandErrorKind::NotUnicode {
+                span: (0, 0).into()
+            }),
+            Some("apollo::configuration::env_invalid".to_string())
+        );
     }
 
     fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {

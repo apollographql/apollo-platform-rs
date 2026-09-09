@@ -137,7 +137,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_origins").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_origins"], error);
         }
 
         if policy.allow_headers.is_any() {
@@ -145,7 +145,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_headers").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_headers"], error);
         }
 
         if policy.allow_methods.is_any() {
@@ -153,7 +153,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_methods").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_methods"], error);
         }
 
         if policy.expose_headers.is_any() {
@@ -161,7 +161,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("expose_headers").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "expose_headers"], error);
         }
     }
 }
@@ -194,21 +194,21 @@ pub(crate) enum CorsConfigError {
     )]
     TrailingSlashInOrigin {
         #[label("origin must not have a trailing slash")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("Cannot combine `Access-Control-Allow-Credentials: true` with a wildcard allowlist")]
     #[diagnostic(code(cors::config::illegal_allow_credentials))]
     AllowCredentialsWithWildcard {
         #[label("Access-Control-Allow-Credentials enabled here")]
-        credentials: miette::SourceSpan,
+        credentials: Option<miette::SourceSpan>,
         #[label("conflicting wildcard configured here")]
-        conflict: miette::SourceSpan,
+        conflict: Option<miette::SourceSpan>,
     },
     #[error(r#"Origin could not be parsed as a header value."#)]
     #[diagnostic(code(cors::config::allow_origins))]
     InvalidOrigin {
         #[label("not a valid header value")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error(r#"wildcard "*" value not allowed in a list"#)]
     #[diagnostic(
@@ -217,25 +217,25 @@ pub(crate) enum CorsConfigError {
     )]
     WildcardInList {
         #[label("wildcard value not allowed")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value must not be empty.")]
     #[diagnostic(code(cors::config::pna_name))]
     EmptyPrivateNetworkAccessName {
         #[label("must not be empty")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value must be no longer than 248 characters.")]
     #[diagnostic(code(cors::config::pna_name))]
     LengthyPrivateNetworkAccessName {
         #[label("name is too long")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error("`Private-Network-Access-Name` header value can only contain the characters a-z0-9_-.")]
     #[diagnostic(code(cors::config::pna_name))]
     InvalidPrivateNetworkAccessName {
         #[label("invalid access name")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
     #[error(
         "`Private-Network-Access-ID` header value must be a 48-bit value presented as 6 hexadecimal bytes separated by colons"
@@ -243,7 +243,7 @@ pub(crate) enum CorsConfigError {
     #[diagnostic(code(cors::config::pna_id))]
     InvalidPrivateNetworkAccessId {
         #[label("invalid access ID")]
-        label: miette::SourceSpan,
+        label: Option<miette::SourceSpan>,
     },
 }
 
@@ -954,5 +954,40 @@ mod tests {
            ·                         ╰── invalid access ID
            ╰────
         "#);
+    }
+
+    #[test]
+    fn injected_wildcard_origins_with_credentials_names_the_source() {
+        let err = apollo_configuration::ParseYamlOptions::default()
+            .inject(vec![apollo_configuration::provenance::Injection::env(
+                &["allow_origins"],
+                serde_json::json!("*"),
+                "CORS_ALLOW_ORIGINS",
+            )])
+            .parse::<PolicyConfig>(indoc::indoc! {r#"
+                allow_credentials: true
+            "#})
+            .expect_err("wildcard origins plus credentials");
+
+        struct F<'a>(&'a dyn miette::Diagnostic);
+        impl std::fmt::Display for F<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                miette::MietteHandlerOpts::new()
+                    .terminal_links(false)
+                    .color(false)
+                    .width(160)
+                    .build()
+                    .debug(self.0, f)
+            }
+        }
+        let report = F(&err).to_string();
+        assert!(
+            report.contains("CORS_ALLOW_ORIGINS"),
+            "the injected wildcard must be named; report was:\n{report}"
+        );
+        assert!(
+            report.contains("allow_credentials"),
+            "the document field should keep its span; report was:\n{report}"
+        );
     }
 }

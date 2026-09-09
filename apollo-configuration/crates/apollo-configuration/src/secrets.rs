@@ -672,9 +672,49 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
     walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
 }
 
+/// Render strings, numbers, and booleans as text; return `None` for other JSON values.
+pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Null | Value::Object(_) | Value::Array(_) => None,
+    }
+}
+
+/// Whether `message` contains a nonempty string leaf from the injected value at `location`.
+///
+/// Also checks number and boolean leaves when the schema marks `location` secret. Null and
+/// empty strings are ignored. Matching uses literal substrings, so short values can match
+/// unrelated message text.
+///
+/// Replace the entire message on a match; replacing short substrings can corrupt unrelated words.
+pub(crate) fn injected_message_quotes_value(
+    schema: &Value,
+    location: &Location,
+    message: &str,
+    raw_value: Option<&Value>,
+) -> bool {
+    fn walk(value: &Value, message: &str, scalars: bool) -> bool {
+        match value {
+            Value::String(text) => !text.is_empty() && message.contains(text.as_str()),
+            Value::Array(items) => items.iter().any(|item| walk(item, message, scalars)),
+            Value::Object(map) => map.values().any(|item| walk(item, message, scalars)),
+            Value::Number(_) | Value::Bool(_) => {
+                scalars && json_scalar_as_text(value).is_some_and(|text| message.contains(&text))
+            }
+            Value::Null => false,
+        }
+    }
+
+    let scalars = is_secret_schema_path(schema, location);
+    raw_value.is_some_and(|value| walk(value, message, scalars))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// A `Redacted<Struct>` blanks its whole span as one placeholder, so a nested field's own
     /// span — where a schema-validation error on that field points — falls inside the outer span
@@ -792,6 +832,65 @@ mod tests {
 
         let ranges: Vec<(usize, usize)> = merged.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(ranges, vec![(20, 30)]);
+    }
+
+    fn no_secrets() -> Value {
+        Value::Object(Default::default())
+    }
+
+    fn quotes(message: &str, value: &Value) -> bool {
+        injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
+    }
+
+    #[test]
+    fn a_short_injected_value_does_not_shred_the_message() {
+        let message = "must be a well-formed service name";
+        assert!(quotes(message, &json!("e")));
+        assert!(quotes(message, &json!("se")));
+    }
+
+    #[test]
+    fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
+        assert!(quotes("failed to parse value", &json!("value")));
+    }
+
+    #[test]
+    fn a_string_nested_in_an_injected_value_is_found() {
+        let nested = json!({ "credentials": { "password": "hunter2" } });
+        assert!(quotes("got hunter2", &nested));
+
+        assert!(quotes("saw a-token-value", &json!(["a-token-value"])));
+    }
+
+    #[test]
+    fn a_message_that_quotes_nothing_is_kept() {
+        assert!(!quotes(
+            "must be a well-formed service name",
+            &json!("https://example.test/")
+        ));
+        assert!(!injected_message_quotes_value(
+            &no_secrets(),
+            &Location::new(),
+            "anything at all",
+            None
+        ));
+        assert!(!quotes("anything", &json!("")));
+    }
+
+    #[test]
+    fn a_number_counts_only_for_a_field_the_schema_marks_secret() {
+        let message = "account 987654321 is not allowed";
+        assert!(!quotes(message, &json!(987654321u64)));
+
+        let secret_schema = json!({
+            "properties": { "account": { SECRET_SCHEMA_KEY: true } }
+        });
+        assert!(injected_message_quotes_value(
+            &secret_schema,
+            &Location::new().join("account"),
+            message,
+            Some(&json!(987654321u64))
+        ));
     }
 
     #[test]

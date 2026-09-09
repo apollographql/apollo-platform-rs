@@ -3,24 +3,12 @@ use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
 use apollo_configuration::parse_yaml;
-use miette::EyreContext as _;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 
-fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
-    struct F<'a>(&'a dyn miette::Diagnostic);
-    impl std::fmt::Display for F<'_> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            miette::MietteHandlerOpts::new()
-                .color(false)
-                .build()
-                .debug(self.0, f)
-        }
-    }
-
-    F(diagnostic).to_string()
-}
+mod common;
+use common::print_miette;
 
 /// Subgraph level Automatic Persisted Queries (APQ) configuration
 #[configuration]
@@ -446,13 +434,15 @@ fn cross_field_custom_validation() {
 
     fn validate_everything(config: &Config, mut errors: ErrorCollector<'_>) {
         if config.nested == config.other_nested {
-            let labels = vec![
-                miette::LabeledSpan::at(errors.nest("nested").span(), "one value specified here"),
-                miette::LabeledSpan::at(
-                    errors.nest("other_nested").span(),
-                    "other value specified here",
-                ),
-            ];
+            let labels: Vec<_> = [
+                errors.nest("nested").label("one value specified here"),
+                errors
+                    .nest("other_nested")
+                    .label("other value specified here"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             errors.report(miette::diagnostic!(
                 code = "test::conflicting_nested",
                 labels = labels,
