@@ -120,6 +120,7 @@ impl Redaction {
             &mut seen_refs,
             &mut collected,
         );
+        follow_aliases(location_data, &mut collected);
         let SecretSpans {
             to_blank,
             all_locations,
@@ -437,7 +438,14 @@ fn record_secret(
     node: &MarkedYamlOwned,
     spans: &mut SecretSpans,
 ) {
-    let raw = location_data.to_miette_span(node.span);
+    record_secret_span(
+        location_data,
+        location_data.to_miette_span(node.span),
+        spans,
+    );
+}
+
+fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: &mut SecretSpans) {
     let start = raw.offset();
     let end = raw.offset() + raw.len();
 
@@ -456,6 +464,62 @@ fn record_secret(
         spans.to_blank.push(SecretSpan { ..span });
     }
     spans.all_locations.push(span);
+}
+
+/// A secret alias also makes its source secret. Container aliases retain their children's
+/// source spans, so mark their reference spans separately for diagnostics on the container.
+fn follow_aliases(location_data: &YamlLocationData, spans: &mut SecretSpans) {
+    let aliases: Vec<_> = location_data
+        .aliases
+        .iter()
+        .map(|alias| {
+            (
+                location_data.to_miette_span(alias.span),
+                location_data.to_miette_span(alias.anchor),
+            )
+        })
+        .collect();
+    let mut followed = HashSet::new();
+    loop {
+        let mut changed = false;
+        for (index, (alias, anchor)) in aliases.iter().enumerate() {
+            if !followed.contains(&index)
+                && spans.all_locations.iter().any(|secret| {
+                    secret.start <= alias.offset() && alias.offset() + alias.len() <= secret.end
+                })
+            {
+                followed.insert(index);
+                record_secret_span(location_data, *anchor, spans);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Classifying an alias to a partly secret container must not blank its public children.
+    followed.clear();
+    loop {
+        let mut changed = false;
+        for (index, (alias, anchor)) in aliases.iter().enumerate() {
+            if !followed.contains(&index)
+                && spans.all_locations.iter().any(|secret| {
+                    secret.start < anchor.offset() + anchor.len() && anchor.offset() < secret.end
+                })
+            {
+                followed.insert(index);
+                spans.all_locations.push(SecretSpan {
+                    start: alias.offset(),
+                    end: alias.offset() + alias.len(),
+                });
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// The subschema governing element `index` of a sequence: its own entry in `prefixItems` if there

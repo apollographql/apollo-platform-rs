@@ -991,14 +991,7 @@ pool_size: "not a number"
 }
 
 #[test]
-#[ignore = "known limitation: redaction does not follow a YAML alias to its anchor; \
-            documented in the crate docs and tracked for a fix"]
 fn a_secret_reached_through_a_yaml_alias_does_not_leak_at_its_anchor() {
-    // At the secret path the walk finds an alias token, and blanks it -- `password: *pw` renders
-    // as `password: [REDACTED]`, which looks right. But the text the alias stands for lives at the
-    // anchor, under whatever path happens to declare it, and that path is not a secret one. The
-    // walk never marks it, so the value backing a `Redacted<String>` field prints in full from any
-    // error whose snippet window reaches the anchor's line.
     let err = ParseYamlOptions::default()
         .add_variables(EnvVariables)
         .parse::<Root>(

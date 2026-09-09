@@ -420,6 +420,7 @@ pub mod provenance;
 mod secrets;
 pub mod types;
 mod validate;
+mod yaml_aliases;
 
 use secrets::Redaction;
 use secrets::is_secret_schema_path;
@@ -554,6 +555,7 @@ fn yaml_to_json<'a, 'b>(
 struct YamlLocationData {
     source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
+    aliases: Vec<yaml_aliases::Alias>,
     /// The byte offset of each character, for a document that is not all ASCII.
     ///
     /// `saphyr` counts its markers in characters, not bytes -- its `Marker::index` docstring says
@@ -567,7 +569,7 @@ struct YamlLocationData {
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code: Arc<str> = Arc::from(text);
-        let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
+        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
         let char_offsets = (!source_code.is_ascii()).then(|| {
             source_code
                 .char_indices()
@@ -580,6 +582,7 @@ impl YamlLocationData {
             _ => Ok(Self {
                 source_code,
                 marked_yaml: loaded.remove(0),
+                aliases,
                 char_offsets,
             }),
         }
@@ -589,6 +592,7 @@ impl YamlLocationData {
         Self {
             source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+            aliases: Vec::new(),
             char_offsets: None,
         }
     }
