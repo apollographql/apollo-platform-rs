@@ -5,6 +5,17 @@ All notable changes to **apollo-http-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### 🐛 Bug Fixes
+
+#### hide TLS credentials and proxy URLs in configuration errors ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
+
+Configuration error snippets now hide the client certificate, private key, CA bundle,
+and outbound proxy URL.
+
+
+
 ## [0.5.0]
 
 ### 🔧 Other Changes
