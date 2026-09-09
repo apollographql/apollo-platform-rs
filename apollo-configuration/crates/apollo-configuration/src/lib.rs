@@ -889,20 +889,21 @@ pub fn parse_yaml<T: Configuration>(
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
-    // The schema depends only on `T`, or on what the caller supplied, never on anything parsed
-    // from `text`, so it can be settled up front: every branch below needs it to find secret
-    // paths.
     let generated;
     let schema = match &options.schema {
-        Some(schema) => {
-            jsonschema::meta::validate(schema).map_err(invalid_schema)?;
-            schema
-        }
+        Some(schema) => schema,
         None => {
             generated = export_json_schema::<T>();
             &generated
         }
     };
+    let validator = match options.draft {
+        Some(draft) => jsonschema::options()
+            .with_draft(draft.to_jsonschema())
+            .build(schema),
+        None => jsonschema::validator_for(schema),
+    }
+    .map_err(invalid_schema)?;
 
     // Which spans hold secrets depends only on the schema and the parsed document, and both are
     // fixed by this point, so one `Redaction` serves every error path below -- including the ones
@@ -962,13 +963,6 @@ pub fn parse_yaml<T: Configuration>(
         return Err(err.into());
     }
 
-    let validator = match options.draft {
-        Some(draft) => jsonschema::options()
-            .with_draft(draft.to_jsonschema())
-            .build(schema),
-        None => jsonschema::validator_for(schema),
-    }
-    .map_err(invalid_schema)?;
     let schema_errors = validator.iter_errors(&raw_instance).collect::<Vec<_>>();
     if !schema_errors.is_empty() {
         // Values are not yet wrapped in Redacted<T>; mask schema errors and YAML snippets here.

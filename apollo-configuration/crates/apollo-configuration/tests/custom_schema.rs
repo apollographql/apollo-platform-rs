@@ -115,6 +115,60 @@ impl Validate for DraftProbeConfig {}
 impl Configuration for DraftProbeConfig {}
 
 #[test]
+fn the_selected_draft_controls_schema_validation() {
+    for declaration in [None, Some("https://json-schema.org/draft/2020-12/schema")] {
+        let mut schema = json!({
+            "type": "object",
+            "properties": {
+                "known": { "type": "boolean" },
+                "tuple": { "type": "array", "items": [{ "type": "string" }] }
+            }
+        });
+        if let Some(declaration) = declaration {
+            schema["$schema"] = json!(declaration);
+        }
+        let options = ParseYamlOptions::default()
+            .schema(schema)
+            .draft(Draft::Draft7);
+
+        options
+            .parse::<DraftProbeConfig>(indoc::indoc! {"
+            known: true
+            tuple: [hello]
+        "})
+            .expect("draft 7 accepts tuple-form items regardless of the declaration");
+
+        let err = options
+            .parse::<DraftProbeConfig>(indoc::indoc! {"
+            known: true
+            tuple: [42]
+        "})
+            .expect_err("draft 7 enforces the tuple item type");
+        assert!(matches!(
+            err,
+            apollo_configuration::ConfigError::ValidationError(_)
+        ));
+    }
+}
+
+#[test]
+fn a_schema_invalid_under_the_selected_draft_is_rejected() {
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "items": [{ "type": "string" }]
+    });
+    let err = ParseYamlOptions::default()
+        .schema(schema)
+        .draft(Draft::Draft202012)
+        .parse::<DraftProbeConfig>("known: true")
+        .expect_err("draft 2020-12 rejects tuple-form items");
+    assert!(matches!(
+        err,
+        apollo_configuration::ConfigError::InvalidSchema(_)
+    ));
+}
+
+#[test]
 fn an_explicit_draft_overrides_auto_detection() {
     // `unevaluatedProperties` exists in draft 2019-09 and 2020-12 but not draft 7. A schema with
     // no `$schema` keyword is auto-detected as the newest draft `parse_yaml` supports, where the
