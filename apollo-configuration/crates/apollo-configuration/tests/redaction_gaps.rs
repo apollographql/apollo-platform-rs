@@ -1,0 +1,141 @@
+use apollo_configuration::expansion::MapVariables;
+use apollo_configuration::{ParseYamlOptions, configuration};
+use serde_json::{Value, json};
+mod common;
+use common::print_miette;
+
+#[configuration]
+struct Config {
+    #[allow(dead_code)]
+    #[config(skip_validate)]
+    value: Value,
+}
+
+fn report(schema: Value, yaml: &str) -> String {
+    let error = ParseYamlOptions::default()
+        .schema(schema)
+        .parse::<Config>(yaml)
+        .unwrap_err();
+    print_miette(&error)
+}
+
+#[test]
+fn unevaluated_properties_hide_secret_values() {
+    let report = report(
+        json!({"type":"object", "properties": {"value": {
+            "type":"object", "unevaluatedProperties": {"type":"integer", "x-apollo-secret":true}
+        }}}),
+        "value: {password: private-literal}",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn unevaluated_items_hide_secret_values() {
+    let report = report(
+        json!({"type":"object", "properties": {"value": {
+            "type":"array", "unevaluatedItems": {"type":"integer", "x-apollo-secret":true}
+        }}}),
+        "value: [private-literal]",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn unevaluated_items_errors_hide_secret_descendants() {
+    let report = report(
+        json!({"type":"object", "properties": {"value": {
+            "type":"array", "allOf": [{"contains": {"type":"integer"}},
+              {"unevaluatedItems": false}],
+            "items": {"type":"string", "x-apollo-secret":true}
+        }}}),
+        "value: [private-literal]",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+}
+
+#[configuration]
+struct Secret {
+    value: apollo_redaction::Redacted<String>,
+}
+
+#[test]
+fn unprefixed_expansions_are_redacted() {
+    let error = ParseYamlOptions::default()
+        .add_variables(MapVariables::default())
+        .parse::<Secret>("value: ${private-literal}")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn unevaluated_secrets_are_hidden_when_container_shape_is_wrong() {
+    for (schema, yaml) in [
+        (
+            json!({"type":"array", "unevaluatedItems":{"x-apollo-secret":true}}),
+            "value: {password: private-literal}",
+        ),
+        (
+            json!({"type":"object", "unevaluatedProperties":{"x-apollo-secret":true}}),
+            "value: [private-literal]",
+        ),
+    ] {
+        let report = report(json!({"properties":{"value":schema}}), yaml);
+        assert!(!report.contains("private-literal"), "{report}");
+    }
+}
+
+#[test]
+fn unevaluated_secret_annotations_cover_combined_schemas() {
+    let report = report(
+        json!({"properties":{"value": {
+            "allOf":[{"properties":{"password":{"type":"string"}}}],
+            "unevaluatedProperties":{"x-apollo-secret":true},
+            "const": {}
+        }}}),
+        "value: {password: private-literal}",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+}
+
+#[test]
+fn public_unevaluated_values_remain_visible() {
+    let report = report(
+        json!({"properties":{"value": {
+            "type":"array", "unevaluatedItems":{"type":"integer"}
+        }}}),
+        "value: [public-value]",
+    );
+    assert!(report.contains("public-value"), "{report}");
+}
+
+#[configuration]
+struct Programmatic {
+    #[config(validate = reject_password)]
+    password: apollo_redaction::Redacted<String>,
+}
+
+fn reject_password(
+    value: &apollo_redaction::Redacted<String>,
+    mut errors: apollo_configuration::ErrorCollector<'_>,
+) {
+    errors.report_simple(format!("invalid password: {}", value.unredact()));
+}
+
+#[test]
+fn standalone_validation_masks_simple_messages() {
+    let error = apollo_configuration::validate(Programmatic {
+        password: "private-programmatic-value".to_string().into(),
+    })
+    .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-programmatic-value"), "{report}");
+    assert!(
+        report.contains("value failed custom validation"),
+        "{report}"
+    );
+}

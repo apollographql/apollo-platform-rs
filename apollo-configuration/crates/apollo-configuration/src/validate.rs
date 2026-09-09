@@ -29,6 +29,7 @@ pub struct ErrorCollector<'e> {
 }
 
 pub(crate) struct ValidationContext<'e> {
+    pub(crate) standalone: bool,
     pub(crate) location_data: &'e YamlLocationData,
     pub(crate) injected: &'e ProvenanceMap,
     /// Configuration values after injection and expansion.
@@ -182,7 +183,11 @@ impl<'e> ErrorCollector<'e> {
         message: impl Display,
     ) {
         const MASKED: &str = "value failed custom validation";
-        let message = message.to_string();
+        let message = if self.context.standalone {
+            MASKED.to_string()
+        } else {
+            message.to_string()
+        };
         let current_injected = self.injected_source().is_some();
         let provenance = self.report_provenance(locations);
         if current_injected {
@@ -319,24 +324,21 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 
 /// Validate a programmatically created value.
 ///
-/// This is intended for use in testing custom validation rules, so you can
-/// create a Rust value and just run the validator.
+/// Simple error messages are replaced with `value failed custom validation`: this entry point
+/// has no document or schema to identify secrets. Structured diagnostics supplied through
+/// [`ErrorCollector::report`] remain the caller's responsibility.
 ///
-/// In the real world, configurations should be deserialized with [`crate::parse_yaml`], and
-/// validation will be done by the apollo-configuration crate.
-///
-/// We also recommend using YAML configurations in tests as much as possible, to make sure
-/// that you're testing configurations that your users can actually write.
+/// Use [`crate::parse_yaml`] when possible to retain source locations and detailed messages.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
-    // No YAML was ever parsed, so there is nothing to redact: an empty schema carries no secret
-    // annotation, and the empty document has no node for one to sit on.
+    // There is no document or schema to identify secrets in standalone validation.
     let empty = Value::Object(Default::default());
     let redaction = Redaction::compute(&location_data, &empty);
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
     let context = ValidationContext {
+        standalone: true,
         location_data: &location_data,
         injected: &injected,
         json_instance: &empty,
