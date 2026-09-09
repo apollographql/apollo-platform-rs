@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Errors involving `service_name`, `body_signing`, `chunk_size`, and `threshold` name the
 environment variable or CLI flag that supplied an invalid override.
 
-#### mark the AWS secret access key as secret in the generated JSON Schema ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
+#### hide the AWS secret access key in configuration errors ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
 
-The secret access key is now marked secret in the exported JSON Schema. A diagnostic for this field no longer shows the raw value in its snippet.
+Configuration error snippets now hide the AWS secret access key.
 
 
 
