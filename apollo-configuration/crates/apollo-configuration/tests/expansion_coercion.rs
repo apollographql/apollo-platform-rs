@@ -2,6 +2,7 @@ use apollo_configuration::ConfigError;
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 #[configuration]
@@ -147,4 +148,89 @@ fn an_unconstrained_alternative_preserves_expanded_text() {
         .parse("count: ${env.COUNT}")
         .unwrap();
     assert_eq!(config.count, serde_json::json!("0042"));
+}
+
+#[configuration]
+struct SchemaConfig {
+    #[config(skip_validate)]
+    value: Value,
+}
+
+fn parse_with_schema(
+    yaml: &str,
+    schema: Value,
+) -> Result<SchemaConfig, apollo_configuration::ConfigError> {
+    ParseYamlOptions::default()
+        .variables(MapVariables(HashMap::from([("N".into(), "4".into())])))
+        .schema(schema)
+        .parse(yaml)
+}
+
+#[test]
+fn numeric_property_name() {
+    let result = parse_with_schema(
+        "value: {'0': '${env.N}'}",
+        json!({
+            "type": "object", "properties": {"value": {
+                "type": "object", "properties": {"0": {"type": "integer"}}
+            }}
+        }),
+    )
+    .expect("numeric object keys should retain their property schema");
+    assert_eq!(result.value, json!({"0": 4}));
+}
+
+#[test]
+fn tuple_item() {
+    let result = parse_with_schema(
+        "value: ['${env.N}']",
+        json!({
+            "type": "object", "properties": {"value": {
+                "type": "array", "prefixItems": [{"type": "integer"}], "items": false
+            }}
+        }),
+    )
+    .expect("tuple items should use their positional schema");
+    assert_eq!(result.value, json!([4]));
+}
+
+#[test]
+fn same_kind_with_different_constraints() {
+    let result = parse_with_schema(
+        "value: '${env.N}'",
+        json!({
+            "anyOf": [
+                {"type": "object", "properties": {"value": {"type": "integer", "minimum": 1}}},
+                {"type": "object", "properties": {"value": {"type": "integer", "maximum": 10}}}
+            ]
+        }),
+    )
+    .expect("both alternatives require integer coercion");
+    assert_eq!(result.value, json!(4));
+}
+
+#[configuration]
+struct NumericProperty {
+    #[serde(rename = "0")]
+    count: usize,
+}
+
+#[test]
+fn numeric_property_uses_its_generated_schema() {
+    let config: NumericProperty = options(&[("N", "4")]).parse("'0': ${env.N}").unwrap();
+    assert_eq!(config.count, 4);
+}
+
+#[configuration]
+struct TupleConfig {
+    #[config(skip_validate)]
+    values: (usize, bool),
+}
+
+#[test]
+fn tuple_uses_its_generated_schema() {
+    let config: TupleConfig = options(&[("N", "4"), ("B", "true")])
+        .parse("values: ['${env.N}', '${env.B}']")
+        .unwrap();
+    assert_eq!(config.values, (4, true));
 }
