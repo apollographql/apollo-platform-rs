@@ -1,13 +1,10 @@
 //! Deserialization names for locating validation errors in configuration documents.
-//!
-//! These must match serde's own casing exactly, or the span lookup for a diagnostic finds nothing.
 
 use syn::Attribute;
 use syn::Meta;
 use syn::Token;
 use syn::punctuated::Punctuated;
 
-/// Serde's casing rules differ for fields and variants.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RenameRule {
     Lower,
@@ -35,7 +32,6 @@ impl RenameRule {
         }
     }
 
-    /// Applies the rule to a field name, which serde assumes is already `snake_case`.
     pub(crate) fn apply_to_field(self, field: &str) -> String {
         match self {
             Self::Lower | Self::Snake => field.to_owned(),
@@ -64,7 +60,6 @@ impl RenameRule {
         }
     }
 
-    /// Applies the rule to a variant name, which serde assumes is already `PascalCase`.
     pub(crate) fn apply_to_variant(self, variant: &str) -> String {
         match self {
             Self::Pascal => variant.to_owned(),
@@ -113,7 +108,6 @@ impl ContainerRenames {
     }
 }
 
-/// The key a struct field deserializes from.
 pub(crate) fn field_key(
     attrs: &[Attribute],
     ident: &syn::Ident,
@@ -125,7 +119,6 @@ pub(crate) fn field_key(
         .unwrap_or(ident)
 }
 
-/// The key an enum variant deserializes from.
 pub(crate) fn variant_key(
     attrs: &[Attribute],
     ident: &syn::Ident,

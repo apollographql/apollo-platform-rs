@@ -140,8 +140,6 @@ fn derive_configuration_enum(
     Ok(codegen::generate_configuration_enum(ir))
 }
 
-/// Splits `serde`/`schemars` attributes out, since they must follow the derive that introduces
-/// them rather than sit alongside the item's other attributes.
 fn partition_derive_helper_attrs(
     attrs: Vec<syn::Attribute>,
 ) -> (Vec<syn::Attribute>, Vec<syn::Attribute>) {

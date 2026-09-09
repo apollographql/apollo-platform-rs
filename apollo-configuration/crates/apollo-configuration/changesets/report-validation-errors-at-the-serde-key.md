@@ -1,12 +1,10 @@
 ---
 type: fix
-description: locate custom validation errors using Serde field and variant names
+description: highlight invalid YAML values when configuration fields are renamed
 ---
 
-Custom validation errors now point at values whose keys use Serde's `rename`, `rename_all`,
-or `rename_all_fields` attributes. Split renames use the `deserialize` name. An enum variant's
-`rename_all` takes precedence over the enum's `rename_all_fields`; a field's `rename` overrides
-both. Fields without a rename rule use their Rust identifiers unchanged.
+Custom validation errors now highlight the offending YAML value when you rename fields or
+enum variants with Serde's `rename`, `rename_all`, or `rename_all_fields` attributes.
 
-You can also put `#[serde(...)]` attributes on a `#[configuration]` struct without a
-"derive helper attribute is used before it is introduced" compilation error.
+You can also use `#[serde(...)]` attributes on `#[configuration]` structs, including
+`#[serde(rename_all = "camelCase")]` to accept camelCase YAML keys.
