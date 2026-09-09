@@ -628,6 +628,136 @@ fn always_errors(_v: &usize, mut errors: ErrorCollector<'_>) {
 }
 
 #[test]
+fn enum_field_names_fall_back_to_rename_all_fields() {
+    #[configuration]
+    #[serde(rename_all_fields = "camelCase")]
+    enum Config {
+        #[config(default)]
+        Valid,
+        Invalid {
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    let err = parse_yaml::<Config>("invalid: { erroringField: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ invalid: { erroringField: 0 }
+       ·                           ┬
+       ·                           ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn serialize_only_variant_rule_uses_enum_field_names() {
+    #[configuration]
+    #[serde(rename_all_fields = "camelCase")]
+    enum Config {
+        #[config(default)]
+        Valid,
+        #[serde(rename_all(serialize = "UPPERCASE"))]
+        Invalid {
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    let err = parse_yaml::<Config>("invalid: { erroringField: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ invalid: { erroringField: 0 }
+       ·                           ┬
+       ·                           ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn field_rename_overrides_variant_and_enum_rules() {
+    #[configuration]
+    #[serde(rename_all_fields = "camelCase")]
+    enum Config {
+        #[config(default)]
+        Valid,
+        #[serde(rename_all = "kebab-case")]
+        Invalid {
+            #[serde(rename = "failure")]
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    let err = parse_yaml::<Config>("invalid: { failure: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ invalid: { failure: 0 }
+       ·                     ┬
+       ·                     ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn acronym_variant_name_uses_serde_casing() {
+    #[configuration]
+    enum Config {
+        #[config(default)]
+        Valid,
+        HTTPServer {
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    let err = parse_yaml::<Config>("h_t_t_p_server: { erroring_field: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ h_t_t_p_server: { erroring_field: 0 }
+       ·                                   ┬
+       ·                                   ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
 fn renamed_field_reports_the_renamed_key() {
     #[configuration]
     struct Nested {
@@ -843,6 +973,44 @@ fn renamed_enum_variant_field_reports_the_renamed_key() {
      1 │ e: { invalid: { not_erroring_field: 0 } }
        ·                                     ┬
        ·                                     ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn variant_rename_all_overrides_enum_rename_all_fields() {
+    #[configuration]
+    #[serde(rename_all_fields = "camelCase")]
+    enum EnumConfig {
+        #[config(default)]
+        Valid,
+        #[serde(rename_all(deserialize = "snake_case", serialize = "UPPERCASE"))]
+        Invalid {
+            #[config(validate = always_errors)]
+            erroring_field: usize,
+        },
+    }
+
+    #[configuration]
+    struct Config {
+        e: EnumConfig,
+    }
+
+    let err = parse_yaml::<Config>("e: { invalid: { erroring_field: 0 } }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ e: { invalid: { erroring_field: 0 } }
+       ·                                 ┬
+       ·                                 ╰── you're cooked
        ╰────
     ");
 }

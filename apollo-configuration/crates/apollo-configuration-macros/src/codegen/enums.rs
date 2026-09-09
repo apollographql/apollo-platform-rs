@@ -255,11 +255,14 @@ fn generate_validate_impl<'a>(
                 // name). It will produce incorrect code for other serialization strategies. We
                 // will want to support other (untagged, tagged-by-property) strategies in the
                 // future.
+                let rename_all = serde_name::ContainerRenames::from_attrs(&variant.attrs)
+                    .rename_all
+                    .or(rename_all_fields);
                 let validators = fields.iter().flat_map(|field| {
                     let field_name = &field.name;
                     let field_cfg_attrs = &field.cfg_attrs;
                     let serde_field_name =
-                        serde_name::field_key(&field.attrs, &field.name, rename_all_fields);
+                        serde_name::field_key(&field.attrs, &field.name, rename_all);
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
