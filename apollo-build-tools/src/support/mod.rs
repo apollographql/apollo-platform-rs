@@ -8,4 +8,5 @@ pub(crate) mod config;
 pub(crate) mod conventional;
 pub(crate) mod git;
 pub(crate) mod interactive;
+pub(crate) mod license;
 pub(crate) mod semver;
