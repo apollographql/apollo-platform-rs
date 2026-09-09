@@ -3,26 +3,22 @@ type: feat!
 description: name environment variables and CLI flags in diagnostics for injected configuration values
 ---
 
-Use `ParseYamlOptions::inject` to supply values at configuration paths from environment
-variables or command-line flags. Validation errors for injected values name their source.
-Injections are applied before expansion, so `${env.X}` references inside them still expand.
+Use `ParseYamlOptions::inject` to override configuration values with values read from environment
+variables or CLI flags. Errors name the variable or flag that supplied an invalid value.
+With a variable provider configured, `${env.X}` references in overrides expand too.
 Empty paths, non-object ancestors, populated objects at the target path, and duplicate or
 overlapping injections are rejected.
 
-Schema errors for injected values, including errors on document containers holding injected
-children, use `jsonschema`'s masked messages. The crate also checks
-schema, deserialization, and `ErrorCollector::report_simple` messages for literal occurrences
-of nonempty string leaves in the injected value. Number and boolean leaves are checked only
-when the schema marks the error location secret. A match replaces the entire message with a
-generic error. Custom diagnostics passed to `ErrorCollector::report` retain their messages;
-callers must keep sensitive values out of them.
+Schema errors mask injected values, including values inside a YAML section that failed
+validation. Deserialization and simple validation errors also replace messages containing a
+literal, nonempty string from an injected value. Numbers and booleans are checked when the
+error location is marked secret. Keep secrets out of custom diagnostic messages passed to
+`ErrorCollector::report` or `report_at`; these messages are printed as supplied.
 
-For validation involving several fields, use `errors.report_at(["left", "right"], diagnostic)`
+For errors involving several fields, use `errors.report_at(["left", "right"], diagnostic)`
 or `errors.report_simple_at(["left", "right"], message)` to name their injection sources.
-Locations are child property names or array indices relative to the current collector.
-Custom diagnostics retain their diagnostic causes and the causes' metadata.
+Pass child property names or array indices relative to the current collector.
 
-**Migration:** `ErrorCollector::span` now returns `Option<miette::SourceSpan>`. Change the
-`#[label]` fields it supplies to `Option<SourceSpan>` to omit labels for injected values.
-For multiple labels, collect the values returned by `ErrorCollector::label`:
-`[a.label("…"), b.label("…")].into_iter().flatten().collect()`.
+**Migration:** change `#[label]` fields supplied by `ErrorCollector::span()` from
+`SourceSpan` to `Option<SourceSpan>` so injected values omit the YAML label. For multiple
+labels, collect `[a.label("…"), b.label("…")].into_iter().flatten()`.

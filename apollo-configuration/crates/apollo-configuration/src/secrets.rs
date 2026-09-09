@@ -672,9 +672,7 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
     walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
 }
 
-/// `value` as the text a `Display` impl would render it as, for the JSON scalar types
-/// `unredact()` can plausibly return: a string as itself, a number or bool as its literal.
-/// `None` for `Null`, an object, or an array -- types there is no comparable rendering for.
+/// Render strings, numbers, and booleans as text; return `None` for other JSON values.
 pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
@@ -690,8 +688,7 @@ pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
 /// empty strings are ignored. Matching uses literal substrings, so short values can match
 /// unrelated message text.
 ///
-/// Callers replace the entire message on a match. Replacing substrings could corrupt words
-/// in the diagnostic when an injected value is short.
+/// Replace the entire message on a match; replacing short substrings can corrupt unrelated words.
 pub(crate) fn injected_message_quotes_value(
     schema: &Value,
     location: &Location,
@@ -837,7 +834,6 @@ mod tests {
         assert_eq!(ranges, vec![(20, 30)]);
     }
 
-    /// A non-secret schema, for the checks that only care about string leaves.
     fn no_secrets() -> Value {
         Value::Object(Default::default())
     }
@@ -846,9 +842,6 @@ mod tests {
         injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
     }
 
-    /// A short injected value must not be substituted inside the message. Blind replacement of
-    /// every occurrence turns `must be a well-formed name` into `must bvalue a wvaluell-formvalued
-    /// namvalue` when the injected value is `e`.
     #[test]
     fn a_short_injected_value_does_not_shred_the_message() {
         let message = "must be a well-formed service name";
@@ -856,13 +849,11 @@ mod tests {
         assert!(quotes(message, &json!("se")));
     }
 
-    /// An injected string that equals the masking placeholder still matches.
     #[test]
     fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
         assert!(quotes("failed to parse value", &json!("value")));
     }
 
-    /// The check includes string leaves nested in injected objects and arrays.
     #[test]
     fn a_string_nested_in_an_injected_value_is_found() {
         let nested = json!({ "credentials": { "password": "hunter2" } });
@@ -871,7 +862,6 @@ mod tests {
         assert!(quotes("saw a-token-value", &json!(["a-token-value"])));
     }
 
-    /// Messages without injected contents are preserved.
     #[test]
     fn a_message_that_quotes_nothing_is_kept() {
         assert!(!quotes(
@@ -884,12 +874,9 @@ mod tests {
             "anything at all",
             None
         ));
-        // An empty string is contained in every message and gives nothing away.
         assert!(!quotes("anything", &json!("")));
     }
 
-    /// A number is only withheld once the schema says the field holds a secret: an injected `1`
-    /// matches almost any message that mentions a number.
     #[test]
     fn a_number_counts_only_for_a_field_the_schema_marks_secret() {
         let message = "account 987654321 is not allowed";

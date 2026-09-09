@@ -1,12 +1,5 @@
 //! Sources for configuration values supplied through [`Injection`].
 //!
-//! Read an environment variable or command-line flag, choose its configuration path, and pass
-//! the value to [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject). Diagnostics for
-//! injected values name their source.
-//!
-//! `${env.X}` expands a reference already present in YAML. Diagnostics for those values use
-//! the reference's document span.
-//!
 //! # Example
 //!
 //! ```rust
@@ -40,28 +33,18 @@ use std::collections::BTreeMap;
 /// The source of an injected value or an intermediate object created by an injection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Provenance {
-    /// The source of the value written at this path.
     Set { source: InjectionSource },
-    /// The source that caused this intermediate object to be created.
-    ///
-    /// Injecting `telemetry.apollo.endpoint` into `{}` creates `telemetry` and
-    /// `telemetry.apollo`. Errors on either object name the injection that created it.
-    /// Descendants do not inherit this provenance; a missing sibling was not injected.
+    // Attribute errors on created containers, but not on missing sibling fields.
     CreatedBy { source: InjectionSource },
 }
 
 impl Provenance {
-    /// The environment variable or command-line flag associated with this path.
     pub(crate) fn source(&self) -> &InjectionSource {
         match self {
             Provenance::Set { source } | Provenance::CreatedBy { source } => source,
         }
     }
 
-    /// Whether descendants inherit this provenance.
-    ///
-    /// Descendants of an injected value share its source. Descendants of an intermediate
-    /// object created by an injection may have other sources.
     fn is_inherited_by_descendants(&self) -> bool {
         !matches!(self, Provenance::CreatedBy { .. })
     }
@@ -84,18 +67,12 @@ impl std::fmt::Display for Provenance {
 }
 
 /// The environment variable or command-line flag that supplied an injected value.
-///
-/// Using this type in [`Injection`] prevents callers from supplying `CreatedBy` provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InjectionSource {
-    /// An environment variable wrote this path directly.
     EnvVar { name: String },
-    /// A command-line flag wrote this path directly.
     CliFlag { flag: String },
 }
 
-/// Renders as a noun phrase naming the source, for use inside a longer sentence: "the
-/// environment variable `X`" or "the command-line flag `Y`".
 impl std::fmt::Display for InjectionSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -113,14 +90,13 @@ impl std::fmt::Display for InjectionSource {
 /// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`.
 #[derive(Debug, Clone)]
 pub struct Injection {
-    /// Path segments, outermost first: `["telemetry", "apollo", "endpoint"]`.
     pub(crate) path: Vec<String>,
     value: Value,
     pub(crate) provenance: InjectionSource,
 }
 
 impl Injection {
-    /// An injected value that came from an environment variable.
+    /// Supply `value` at `path`, naming the environment variable `name` in diagnostics.
     pub fn env(path: &[&str], value: Value, name: &str) -> Self {
         Self {
             path: path.iter().map(|s| s.to_string()).collect(),
@@ -131,7 +107,7 @@ impl Injection {
         }
     }
 
-    /// An injected value that came from a command-line flag.
+    /// Supply `value` at `path`, naming the command-line flag `flag` in diagnostics.
     pub fn cli_flag(path: &[&str], value: Value, flag: &str) -> Self {
         Self {
             path: path.iter().map(|s| s.to_string()).collect(),
@@ -143,9 +119,7 @@ impl Injection {
     }
 }
 
-/// Injection provenance keyed by JSON pointer.
-///
-/// Includes injected values and intermediate objects created by injections.
+/// Sources for injected values and created containers, keyed by JSON pointer.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProvenanceMap {
     responsible: BTreeMap<String, Provenance>,
@@ -186,7 +160,6 @@ impl ProvenanceMap {
         None
     }
 
-    /// Whether the map has no entries.
     pub(crate) fn is_empty(&self) -> bool {
         self.responsible.is_empty()
     }
@@ -195,47 +168,37 @@ impl ProvenanceMap {
 /// Why [`inject`] left an injection unwritten.
 #[derive(Debug, Clone)]
 pub(crate) enum RefusalReason {
-    /// The injection named no configuration path at all, so there is nothing to write to.
     NoPath,
-    /// A non-object value already sits at `conflict_path`, so there is nowhere to write.
+    /// A non-object ancestor blocks the path.
     Conflict,
-    /// Writing at `conflict_path` would replace a populated object and discard its keys.
+    /// The target is a populated object.
     OccupiedObject,
-    /// An earlier injection already wrote this path.
     Duplicate,
     /// An earlier injection wrote an ancestor or descendant of this path.
     Overlap,
 }
 
-/// An injection [`inject`] left unwritten, and what stood in its way.
-///
-/// The conflict path is not always the injection's own path: injecting `a.b.c` when the document
-/// already has a string at `a.b` conflicts at `a.b`, not `a.b.c` — see [`write_path`].
+/// A rejected injection and the path that blocked it.
 #[derive(Debug, Clone)]
 pub(crate) struct RefusedInjection {
     pub(crate) reason: RefusalReason,
     pub(crate) injection: Injection,
+    /// May be an ancestor: writing `a.b.c` conflicts at `a.b` when `a.b` is a scalar.
     pub(crate) conflict_path: Vec<String>,
-    /// Where the conflicting value at `conflict_path` came from, when it was an earlier
-    /// injection in the same call rather than the document. `inject` builds the instance
-    /// incrementally, so one injection can conflict with a path an earlier one already wrote.
+    /// `None` when the conflicting value came from YAML.
     pub(crate) conflict_source: Option<Provenance>,
 }
 
-/// Explains the refusal to an operator, naming the source that set the value and the path
-/// already occupied.
 impl std::fmt::Display for RefusedInjection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let source = &self.injection.provenance;
         let path = self.injection.path.join(".");
         let conflict_path = self.conflict_path.join(".");
-        // Name the earlier injection when it supplied the conflicting value.
         let blame = self.conflict_source.as_ref().map(Provenance::source);
         match self.reason {
             RefusalReason::NoPath => {
                 write!(f, "{source} was given no configuration path to write to")
             }
-            // A populated object may contain settings from the document or earlier injections.
             RefusalReason::OccupiedObject => write!(
                 f,
                 "{source} sets `{path}`, but `{conflict_path}` already has settings in it that \
@@ -275,27 +238,20 @@ impl std::fmt::Display for RefusedInjection {
     }
 }
 
-/// Write each injection into `instance`.
-///
-/// Returns the provenance of every path actually written, plus every injection whose path
-/// conflicted with the document and was therefore left unwritten — see [`write_path`].
-///
-/// Runs before expansion, so an injected value containing `${env.X}` is still expanded.
+/// Apply injections, returning their sources and any refusals.
 pub(crate) fn inject(
     instance: &mut Value,
     injections: &[Injection],
 ) -> (ProvenanceMap, Vec<RefusedInjection>) {
     let mut map = ProvenanceMap::default();
     let mut refused = Vec::new();
-    // Each path written so far, with the pointer form used for comparison. An overlap check needs
-    // the original segments back to name the other path in the refusal message.
+    // Keep the original segments to name conflicting paths in diagnostics.
     let mut written: Vec<(String, &[String])> = Vec::new();
 
     for item in injections {
         let pointer = pointer_of(&item.path);
 
         // Overlapping injections can overwrite values while leaving stale provenance.
-        // Reject both ancestor and descendant overlaps.
         if let Some((other_pointer, other_path)) = written
             .iter()
             .find(|(existing, _)| pointers_overlap(existing, &pointer))
@@ -315,7 +271,6 @@ pub(crate) fn inject(
 
         match write_path(instance, &item.path, item.value.clone()) {
             Ok(created) => {
-                // Record the source for errors reported against newly created containers.
                 for container in created {
                     map.responsible.insert(
                         pointer_of(&container),
@@ -358,8 +313,7 @@ fn pointers_overlap(a: &str, b: &str) -> bool {
     a == b || contains(a, b) || contains(b, a)
 }
 
-/// JSON pointer for a path, built the same way `jsonschema` builds the instance paths its
-/// validation errors report -- these strings are looked up against those.
+// Use jsonschema's escaping so injection paths match validation error paths.
 fn pointer_of(path: &[String]) -> String {
     path.iter()
         .fold(Location::new(), |location, segment| {
@@ -386,8 +340,8 @@ pub(crate) fn location_of_error_path(path: &serde_path_to_error::Path) -> Option
 
 /// Check whether `path` can be written and list the containers it would create.
 ///
-/// On failure, return the conflicting path and reason. Checking before writing ensures
-/// rejected injections leave `instance` unchanged.
+/// On failure, return the conflicting path and reason.
+// Check before writing so rejected injections leave the document unchanged.
 fn plan_write(
     instance: &Value,
     path: &[String],
@@ -416,7 +370,6 @@ fn plan_write(
         return Err((consumed, RefusalReason::Conflict));
     }
 
-    // Reject populated objects to preserve their existing keys.
     if let Some(existing) = cursor.and_then(|value| value.as_object()?.get(last))
         && existing
             .as_object()
@@ -431,7 +384,7 @@ fn plan_write(
 
 /// Write `value` at `path`, creating missing containers.
 ///
-/// Returns the created container paths so their provenance can be recorded.
+/// Returns the paths of created containers.
 fn write_path(
     instance: &mut Value,
     path: &[String],
@@ -506,7 +459,6 @@ mod tests {
                 }
             }),
         );
-        // A path the injection did not touch has no provenance and keeps its span.
         assert_eq!(map.lookup("/telemetry/apollo/other"), None);
     }
 
@@ -536,7 +488,6 @@ mod tests {
             )],
         );
         assert!(refused.is_empty());
-        // Descendant errors use the source of the injected object.
         assert_eq!(
             map.lookup("/telemetry/apollo/endpoint"),
             Some(&Provenance::Set {
@@ -561,7 +512,6 @@ mod tests {
         assert_eq!(instance["supergraph"], json!("not-an-object"));
         assert_eq!(refused.len(), 1);
         assert_eq!(map.lookup("/supergraph/listen"), None);
-        // The conflicting value came from the document.
         assert_eq!(refused[0].conflict_source, None);
     }
 

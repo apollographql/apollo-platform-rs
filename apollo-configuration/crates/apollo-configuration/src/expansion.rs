@@ -44,9 +44,6 @@ impl VariableProvider for MapVariables {
     }
 }
 
-/// Attach an injection source to an expansion failure, preserving its diagnostic code.
-///
-/// Include the original help in the message and use the help field for provenance.
 fn injected_expansion_error(
     cause: ExpandErrorKind,
     source: &crate::provenance::Provenance,
@@ -54,13 +51,11 @@ fn injected_expansion_error(
     use miette::Diagnostic as _;
 
     let provenance = source.to_string();
-    // Reuse the original diagnostic message and help.
     let detail = || match cause.help() {
         Some(help) => format!("{cause}; {help}"),
         None => cause.to_string(),
     };
     match &cause {
-        // Name the missing environment variable so the user knows which one to set.
         ExpandErrorKind::NotPresent { name, .. } => ExpandErrorKind::InjectedNotPresent {
             detail: format!("the environment variable `{name}` is not present"),
             provenance,
@@ -76,8 +71,6 @@ fn injected_expansion_error(
                 provenance,
             }
         }
-        // Expansion visits each value once, so a failure reaching here has not been attributed
-        // yet.
         ExpandErrorKind::InjectedNotPresent { .. } | ExpandErrorKind::InjectedInvalid { .. } => {
             cause
         }
@@ -156,7 +149,7 @@ fn expand_inner(
                     *string = expanded;
                 }
                 Err(err) => {
-                    // The document span refers to the overridden value. Attribute this error to the injection.
+                    // An overridden YAML value's span would point at the wrong source.
                     match injected.lookup(&location.to_string()) {
                         Some(source) => errors.push(injected_expansion_error(err.cause, source)),
                         None => errors.push(err.cause),
@@ -208,7 +201,6 @@ mod tests {
     use std::collections::HashMap;
     use std::ffi::OsString;
 
-    /// These cases are about expansion itself, with nothing injected.
     fn no_injections() -> ProvenanceMap {
         ProvenanceMap::default()
     }
@@ -389,7 +381,6 @@ mod tests {
         ));
     }
 
-    /// Injected expansion failures preserve the diagnostic codes of their document counterparts.
     #[test]
     fn an_injected_failure_keeps_the_code_of_the_failure_it_came_from() {
         use miette::Diagnostic as _;

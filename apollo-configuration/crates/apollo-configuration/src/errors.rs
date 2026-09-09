@@ -11,7 +11,7 @@ pub(crate) enum ExpandErrorKind {
     NotPresent {
         #[label("environment variable not present")]
         span: SourceSpan,
-        /// Carried for the injected counterpart, which has no span to show it with.
+        // Injected values have no YAML label showing the missing variable name.
         name: String,
     },
     #[error("invalid expansion kind")]
@@ -37,9 +37,6 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
         name: String,
     },
-    /// An environment reference inside an injected value names an unset variable.
-    ///
-    /// Uses the same diagnostic code as [`Self::NotPresent`] and identifies the injection source.
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_missing))]
     InjectedNotPresent {
@@ -47,7 +44,6 @@ pub(crate) enum ExpandErrorKind {
         #[help]
         provenance: String,
     },
-    /// An expansion inside an injected value is malformed or unusable.
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
     InjectedInvalid {
@@ -165,10 +161,8 @@ pub enum ConfigError {
     #[diagnostic(transparent)]
     InjectedValue(InjectedValueError),
 
-    /// One or more values passed to
-    /// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject) could not be written. Each
-    /// one's path conflicted with what was already there — a non-object value, a section that
-    /// already has settings in it, or another injection in the same call.
+    /// One or more overrides were rejected. See [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject)
+    /// for accepted paths.
     #[error("one or more overrides could not be applied")]
     #[diagnostic(code(apollo::configuration::injection_refused))]
     InjectionRefused {
@@ -185,10 +179,7 @@ pub enum ConfigError {
     ExpansionError(#[from] ExpandError),
 }
 
-/// An injected value could not be deserialized into the field's declared type.
-///
-/// The diagnostic names the environment variable or command-line flag that supplied it.
-/// Schema and custom validation failures use [`ConfigError::ValidationError`].
+/// An invalid injected value. The diagnostic's help names its environment variable or CLI flag.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injected_value))]
@@ -198,7 +189,7 @@ pub struct InjectedValueError {
     pub(crate) provenance: String,
 }
 
-/// A caller-supplied diagnostic with injection provenance attached as help text.
+/// A diagnostic with injection sources added to its help text.
 #[derive(Debug)]
 pub(crate) struct InjectedDiagnostic {
     pub(crate) inner: Box<dyn Diagnostic + Send + Sync + 'static>,
@@ -217,7 +208,6 @@ impl std::error::Error for InjectedDiagnostic {
     }
 }
 
-// Forward the original diagnostic metadata and append provenance to its help text.
 impl Diagnostic for InjectedDiagnostic {
     fn code(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
         self.inner.code()
@@ -255,11 +245,8 @@ impl Diagnostic for InjectedDiagnostic {
     }
 }
 
-/// An override could not be written because its path conflicts with what is already there — the
-/// document's own structure, or another injection in the same call.
-///
-/// Reported inside [`ConfigError::InjectionRefused`], one per override that could not be
-/// applied.
+/// A rejected override in [`ConfigError::InjectionRefused`]. Its message names the source
+/// and explains why the override could not be applied.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injection_refused))]

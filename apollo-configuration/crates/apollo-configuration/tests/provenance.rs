@@ -12,7 +12,6 @@ use std::collections::HashMap;
 mod common;
 use common::print_miette;
 
-/// The document every test below starts from: the endpoint an injection is expected to override.
 const DOCUMENT: &str = indoc! {r#"
     telemetry:
       apollo:
@@ -21,7 +20,6 @@ const DOCUMENT: &str = indoc! {r#"
 
 #[configuration]
 struct ApolloTelemetry {
-    /// Where usage reporting is sent.
     #[allow(unused)]
     endpoint: String,
 }
@@ -81,8 +79,6 @@ struct RootWithRequiredSibling {
     telemetry: TelemetryWithRequiredSibling,
 }
 
-/// A bad value *in the document* keeps its span label — the regression guard for adding
-/// provenance. A document value never appears in the provenance map, so this path is unchanged.
 #[test]
 fn a_bad_document_value_keeps_its_span_label() {
     let err = ParseYamlOptions::default()
@@ -106,8 +102,6 @@ telemetry:
     );
 }
 
-/// A bad *injected* value names the environment variable that set it, instead of labelling byte 0
-/// — there is nothing in the document at that path to point at.
 #[test]
 fn a_bad_injected_value_names_its_source() {
     let err = ParseYamlOptions::default()
@@ -128,15 +122,12 @@ fn a_bad_injected_value_names_its_source() {
         report.contains("not by your configuration file"),
         "expected the diagnostic to say the file is not at fault, got:\n{report}"
     );
-    // The operator's own line is correct, so it must not be quoted as the problem.
     assert!(
         !report.contains("https://from-the-file/"),
         "the operator's correct value must not be blamed:\n{report}"
     );
 }
 
-/// A bad injected value from a *CLI flag* names the flag, mirroring the environment-variable case
-/// above.
 #[test]
 fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
     let err = ParseYamlOptions::default()
@@ -159,8 +150,6 @@ fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
     );
 }
 
-/// An injected value may itself reference the environment, because injection happens before
-/// expansion. This is the router's ordering, and compatibility depends on it.
 #[test]
 fn an_injected_value_is_still_expanded() {
     let config: Root = ParseYamlOptions::default()
@@ -179,7 +168,6 @@ fn an_injected_value_is_still_expanded() {
     assert_eq!(config.telemetry.apollo.endpoint, "https://expanded/");
 }
 
-/// An injection with a non-object ancestor fails parsing and names the conflicting path.
 #[test]
 fn an_injection_contradicting_the_document_is_refused() {
     let err = ParseYamlOptions::default()
@@ -196,16 +184,13 @@ fn an_injection_contradicting_the_document_is_refused() {
         report.contains("SOME_VAR"),
         "expected the env var to be named as the source of the conflict, got:\n{report}"
     );
-    // The document's non-object value sits at `telemetry.apollo.endpoint`, one level up from
-    // the injected path `telemetry.apollo.endpoint.nested` — the message must name the level
-    // that's actually occupied, not the injection's own (empty) path.
+    // The conflict is at the scalar ancestor, not at the requested leaf.
     assert!(
         report.contains("at `telemetry.apollo.endpoint`"),
         "expected the conflicting document value's own path to be named, got:\n{report}"
     );
 }
 
-/// An injection with an empty path is rejected with a diagnostic.
 #[test]
 fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
     let err = ParseYamlOptions::default()
@@ -225,7 +210,6 @@ fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
         "expected InjectionRefused, got: {err:?}"
     );
 
-    // An empty path needs a specific error message.
     let report = print_miette(&err);
     assert!(
         report.contains("was given no configuration path"),
@@ -241,8 +225,6 @@ fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
     );
 }
 
-/// A custom `#[config(validate = fn)]` failure on an injected value also names its source,
-/// instead of labelling byte 0 — the same guarantee schema errors already have.
 #[test]
 fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
     #[configuration]
@@ -278,14 +260,12 @@ fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
         flat.contains("not by your configuration file"),
         "expected the diagnostic to say the file is not at fault, got:\n{report}"
     );
-    // The operator's own line is correct, so it must not be quoted as the problem.
     assert!(
         !report.contains("https://from-the-file/"),
         "the operator's correct value must not be blamed:\n{report}"
     );
 }
 
-/// `report_simple` masks a validator message containing an injected string.
 #[test]
 fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
     #[configuration]
@@ -322,7 +302,6 @@ fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
     );
 }
 
-/// An invalid injected regex names its source and omits the pattern from the diagnostic.
 #[test]
 fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leaking_it() {
     #[configuration]
@@ -352,7 +331,6 @@ fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leak
     );
 }
 
-/// Deserialization errors containing an injected string are masked.
 #[test]
 fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
     use apollo_configuration::Validate;
@@ -413,8 +391,6 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
     );
 }
 
-/// An injected unexpected key is attributed to its source even though `AdditionalProperties`
-/// reports the error at the parent object.
 #[test]
 fn an_injected_unexpected_key_names_its_source() {
     let err = ParseYamlOptions::default()
@@ -433,9 +409,6 @@ fn an_injected_unexpected_key_names_its_source() {
     );
 }
 
-/// When both an injected key and a document key are unrecognized in the same object, jsonschema
-/// reports them as one combined error. The injected source must be named even when it isn't the
-/// first unexpected key in that combined error.
 #[test]
 fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
     let err = ParseYamlOptions::default()
@@ -460,7 +433,6 @@ fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
     );
 }
 
-/// Errors on an intermediate object name the injection that created it.
 #[test]
 fn an_error_against_a_container_an_injection_created_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -491,7 +463,6 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
     );
 }
 
-/// A parent diagnostic names the explicitly supplied child sources.
 #[test]
 fn a_parent_report_names_explicit_child_sources() {
     fn reject_pair(_config: &Pair, mut errors: ErrorCollector<'_>) {
@@ -580,7 +551,6 @@ fn report_sources_are_explicit_and_independent_of_span_reads() {
     }
 }
 
-/// Duplicate injection paths are rejected and both sources are named.
 #[test]
 fn two_injections_at_the_same_path_are_refused() {
     let err = ParseYamlOptions::default()
@@ -609,7 +579,6 @@ fn two_injections_at_the_same_path_are_refused() {
     );
 }
 
-/// An injection wins over the line the document has at the same path.
 #[test]
 fn an_injected_value_overrides_the_document() {
     let config: Root = ParseYamlOptions::default()
@@ -624,7 +593,6 @@ fn an_injected_value_overrides_the_document() {
     assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
 }
 
-/// Repeated `inject` calls append values from each source.
 #[test]
 fn inject_accumulates_across_calls() {
     let config: RootWithOptionalSibling = ParseYamlOptions::default()
@@ -649,7 +617,6 @@ fn inject_accumulates_across_calls() {
 }
 
 fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
-    // Build a custom diagnostic, omitting the label when `span()` returns `None`.
     let labels: Vec<_> = errors.label("set here").into_iter().collect();
     errors.report(miette::diagnostic!(
         code = "example::endpoint_rejected",
@@ -680,7 +647,6 @@ struct RootValidatedViaReport {
     telemetry: TelemetryValidatedViaReport,
 }
 
-/// Caller-supplied diagnostics receive injection provenance.
 #[test]
 fn a_custom_diagnostic_reported_via_report_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -702,13 +668,11 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         report.contains("endpoint is not allowed"),
         "the caller's own message must survive; report was:\n{report}"
     );
-    // An injected value has no document label.
     assert!(
         !report.contains("[1:1]"),
         "an injected value has no document location, so nothing should be labelled; report \
          was:\n{report}"
     );
-    // Preserve the diagnostic code for consumers that match on it.
     assert!(
         report.contains("example::endpoint_rejected"),
         "the caller's diagnostic code must survive; report was:\n{report}"
@@ -717,7 +681,6 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         !report.contains("apollo::configuration::injected_value"),
         "this crate's code must not replace the caller's; report was:\n{report}"
     );
-    // Preserve the original help alongside provenance.
     assert!(
         report.contains("use one of the documented endpoints"),
         "the caller's own help must survive alongside the provenance; report was:\n{report}"
@@ -772,7 +735,6 @@ fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
     }
 }
 
-/// Unexpected keys from the document and an injection receive separate diagnostics.
 #[test]
 fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
     let err = ParseYamlOptions::default()
@@ -786,12 +748,10 @@ fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
 
     let report = print_miette(&err);
 
-    // The injected key is attributed to the variable that set it.
     assert!(
         report.contains("SOME_VAR"),
         "the injected key should name its variable; report was:\n{report}"
     );
-    // The document's own typo keeps a span pointing at the line the operator wrote.
     assert!(
         report.contains("aaa_typo_from_document"),
         "the document typo should still be named; report was:\n{report}"
@@ -809,7 +769,6 @@ struct EndpointRoot {
     endpoint: String,
 }
 
-/// A failed expansion inside an injected value names its source and the missing variable.
 #[test]
 fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -832,14 +791,12 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
         !report.contains("the-operators-correct-value"),
         "the operator's own line is not at fault and must not be labelled; report was:\n{report}"
     );
-    // Include the missing variable name as well as the injection source.
     assert!(
         report.contains("MISSING_VAR"),
         "the variable that is actually missing must be named; report was:\n{report}"
     );
 }
 
-/// An invalid bare expansion inside an injected value is omitted from the error message.
 #[test]
 fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
     let err = ParseYamlOptions::default()
@@ -864,7 +821,6 @@ fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
     );
 }
 
-/// An ancestor injection that would overwrite an earlier descendant injection is rejected.
 #[test]
 fn an_injection_that_swallows_an_earlier_one_is_refused() {
     let err = ParseYamlOptions::default()
@@ -888,7 +844,6 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
     );
 }
 
-/// A descendant injection inside an earlier injected value is rejected.
 #[test]
 fn an_injection_landing_inside_an_earlier_one_is_refused() {
     let err = ParseYamlOptions::default()
@@ -915,7 +870,6 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
     );
 }
 
-/// An injection cannot replace a populated object and discard its existing keys.
 #[test]
 fn an_injection_replacing_a_populated_object_is_refused() {
     let err = ParseYamlOptions::default()
@@ -938,7 +892,6 @@ fn an_injection_replacing_a_populated_object_is_refused() {
         report.contains("APOLLO_BLOCK"),
         "the refusal should name the source; report was:\n{report}"
     );
-    // The refusal identifies a populated object.
     assert!(
         !report.contains("non-object"),
         "a populated section is not a non-object value; report was:\n{report}"

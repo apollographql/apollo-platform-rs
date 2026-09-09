@@ -19,7 +19,6 @@ impl<'de> Deserialize<'de> for Regex {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        // Preserve the regex error details. Configuration parsing handles injected-value masking.
         regex::Regex::new(&s)
             .map(Self)
             .map_err(serde::de::Error::custom)

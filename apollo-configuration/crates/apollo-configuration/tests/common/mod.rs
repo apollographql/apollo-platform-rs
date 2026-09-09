@@ -6,12 +6,8 @@ use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use miette::EyreContext as _;
 
-/// Parse `yaml` with `${env.NAME}` references resolved from `vars` rather than from the process
-/// environment.
-///
-/// Tests in one binary share a process, and `std::env::set_var` is `unsafe` precisely because it
-/// races any concurrent read -- which is what every other test doing its own expansion is doing.
-/// A per-call variable map has no such reach.
+/// Parse YAML using the supplied variables.
+// A local variable map keeps parallel tests independent of the process environment.
 // Each integration test binary gets its own copy of this module and uses only part of it.
 #[allow(dead_code)]
 pub fn parse_config_with_vars<T: Configuration>(
@@ -27,8 +23,7 @@ pub fn parse_config_with_vars<T: Configuration>(
         .parse(yaml)
 }
 
-/// Renders a diagnostic the way `miette`'s default reporter would print it to a terminal,
-/// without ANSI color codes, so the output is stable in a snapshot or assertion.
+/// Render a diagnostic without ANSI color codes for assertions and snapshots.
 #[allow(dead_code)]
 pub fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
     struct F<'a>(&'a dyn miette::Diagnostic);
