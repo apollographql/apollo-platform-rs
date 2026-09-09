@@ -1,4 +1,6 @@
 //! Deserialization names for locating validation errors in configuration documents.
+//!
+//! These must match serde's own casing exactly, or the span lookup for a diagnostic finds nothing.
 
 use syn::Attribute;
 use syn::Meta;
@@ -90,9 +92,9 @@ impl RenameRule {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ContainerRenames {
-    /// Applies to struct fields, enum variants, or fields within a struct variant.
+    /// Applies to struct fields, enum variants, or a struct variant's fields.
     pub(crate) rename_all: Option<RenameRule>,
-    /// Applies to the fields of an enum's struct variants.
+    /// Cascades to the fields of an enum's struct variants.
     pub(crate) rename_all_fields: Option<RenameRule>,
 }
 
