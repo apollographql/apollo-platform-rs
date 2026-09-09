@@ -8,8 +8,9 @@ struct Config {
 
 fn parse(reference: &str) -> Result<Config, ConfigError> {
     let yaml = serde_json::json!({"value": reference}).to_string();
-    ParseYamlOptions::default()
+    ParseYamlOptions::builder()
         .add_variables(FileVariables)
+        .build()
         .parse(&yaml)
 }
 
@@ -97,10 +98,11 @@ fn first_recognizing_provider_owns_the_result() {
         (Err(LookupError::NotUnicode), None),
         (Err(LookupError::Other("unavailable".into())), None),
     ] {
-        let config = ParseYamlOptions::default()
+        let config = ParseYamlOptions::builder()
             .add_variables(FileVariables)
             .add_variables(Custom(result))
             .add_variables(Unexpected)
+            .build()
             .parse::<Config>("value: ${custom.VALUE:-fallback}");
         match expected {
             Some(value) => assert_eq!(config.unwrap().value, value),
@@ -120,8 +122,9 @@ fn file_values_are_coerced_using_the_schema() {
     let file = directory.path().join("number");
     std::fs::write(&file, "42\r\n").unwrap();
     let yaml = serde_json::json!({"value": format!("${{file.{}}}", file.display())}).to_string();
-    let config: NumberConfig = ParseYamlOptions::default()
+    let config: NumberConfig = ParseYamlOptions::builder()
         .add_variables(FileVariables)
+        .build()
         .parse(&yaml)
         .unwrap();
     assert_eq!(config.value, 42);
@@ -138,13 +141,14 @@ fn injected_file_errors_keep_provenance_and_hide_contents() {
     let file = directory.path().join("secret");
     let secret = "private-value-never-in-diagnostics";
     std::fs::write(&file, secret).unwrap();
-    let error = ParseYamlOptions::default()
+    let error = ParseYamlOptions::builder()
         .add_variables(FileVariables)
         .inject([Injection::cli_flag(
             &["value"],
             serde_json::json!(format!("${{file.{}}}", file.display())),
             "--value",
         )])
+        .build()
         .parse::<SecretConfig>("{}")
         .unwrap_err();
     let report = print_miette(&error);
@@ -158,13 +162,14 @@ fn bare_references_suggest_a_configured_kind() {
     let report = print_miette(&error);
     assert!(report.contains("${kind.NAME}"), "{report}");
     assert!(!report.contains("env.NAME"), "{report}");
-    let error = ParseYamlOptions::default()
+    let error = ParseYamlOptions::builder()
         .add_variables(FileVariables)
         .inject([Injection::cli_flag(
             &["value"],
             serde_json::json!("${VALUE}"),
             "--value",
         )])
+        .build()
         .parse::<Config>("{}")
         .unwrap_err();
     let report = print_miette(&error);

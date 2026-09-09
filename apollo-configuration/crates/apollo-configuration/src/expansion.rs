@@ -58,8 +58,9 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 ///
 /// #[configuration]
 /// struct Config { limit: u32 }
-/// let config: Config = ParseYamlOptions::default()
+/// let config: Config = ParseYamlOptions::builder()
 ///     .add_variables(Settings)
+///     .build()
 ///     .parse("limit: ${settings.LIMIT}")?;
 /// assert_eq!(config.limit, 8);
 /// # Ok::<(), apollo_configuration::ConfigError>(())
