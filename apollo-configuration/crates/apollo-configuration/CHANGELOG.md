@@ -5,6 +5,20 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1]
+
+### 🐛 Bug Fixes
+
+#### highlight invalid YAML values when configuration fields are renamed ([#560](https://github.com/apollographql/apollo-platform-rs/pull/560)) by @BrynCooke
+
+Custom validation errors now highlight the offending YAML value when you rename fields or
+enum variants with Serde's `rename`, `rename_all`, or `rename_all_fields` attributes.
+
+You can also use `#[serde(...)]` attributes on `#[configuration]` structs, including
+`#[serde(rename_all = "camelCase")]` to accept camelCase YAML keys.
+
+
+
 ## [0.6.0]
 
 ### 💥 Breaking Changes
