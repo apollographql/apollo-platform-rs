@@ -159,12 +159,14 @@
 //! Write `$$` for a literal dollar sign while expansion is enabled. Default options
 //! leave expansion syntax unchanged.
 //!
-//! When a `${...}` reference is the field's entire value, the expanded string is coerced to
-//! match the field's type. A `bool` field accepts `true` or `false`. An integer field accepts
-//! signed or unsigned integers; a floating-point field also accepts decimals and exponent
-//! notation. Values must be finite. A value that doesn't parse as the
-//! field's type is an error. A reference embedded in a larger string, such as
-//! `"prefix-${env.X}"`, is never coerced and stays a string.
+//! Whole-value references expand to integers, numbers or booleans when the schema declares
+//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
+//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//!
+//! Type lookup supports object properties, map values, array and tuple elements, local JSON
+//! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
+//! scalar type; their bounds and other validation constraints may differ. Other schema shapes
+//! retain the expanded string and are checked by schema validation.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
@@ -177,10 +179,8 @@
 //!     concurrency: usize,
 //! }
 //!
-//! let options = ParseYamlOptions::default().variables(MapVariables(HashMap::from([(
-//!     "MAX_CONCURRENCY".to_string(),
-//!     "512".to_string(),
-//! )])));
+//! let variables = MapVariables(HashMap::from([("MAX_CONCURRENCY".into(), "512".into())]));
+//! let options = ParseYamlOptions::default().variables(variables);
 //! let config: Config = options.parse("concurrency: ${env.MAX_CONCURRENCY}").unwrap();
 //! assert_eq!(config.concurrency, 512);
 //! ```
