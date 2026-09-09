@@ -1,19 +1,23 @@
 [package]
 name = "apollo-qos"
-version = "0.3.1"
-edition.workspace = true
-license.workspace = true
+version = "0.6.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
+categories = ["web-programming"]
+keywords = ["apollo-platform", "http", "rate-limiting"]
 
 [dependencies]
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
-apollo-opentelemetry = { workspace = true }
+apollo-opentelemetry = { workspace = true, features = ["tower"] }
 bytes = { workspace = true }
 governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"
+thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["filter", "limit", "timeout"] }

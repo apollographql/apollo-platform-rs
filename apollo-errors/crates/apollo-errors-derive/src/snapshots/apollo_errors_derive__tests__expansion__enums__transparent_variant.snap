@@ -383,7 +383,6 @@ fn _apollo_error_errorwithtransparent_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHTRANSPARENT_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithTransparent>(),
     type_name: "ErrorWithTransparent",
     metadata: &_APOLLO_ERROR_ERRORWITHTRANSPARENT_METADATA,
     render_json: _apollo_error_errorwithtransparent_render_json,

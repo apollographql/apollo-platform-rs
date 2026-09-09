@@ -13,6 +13,8 @@ These standards are non-negotiable. Code that violates them will be rejected in 
 - One purpose per file. If a module grows large, refactor into submodules.
 - No dead code. Remove it, don't comment it out.
 - Minimal public API: prefer `private` → `pub(crate)` → `pub`. Only expose what must be public.
+- For groundwork with no caller yet, use `pub(crate)` + `#[allow(dead_code)]` rather than promoting to `pub` ahead of time. The change that wires up the public surface is responsible for removing the annotation and bumping visibility.
+- No internal references in source. Jira keys (e.g. `RR-XXX`), epic names, design-doc names, and PR numbers are opaque to anyone reading later and rot as projects move. Inline the rationale in plain English, or link to a public spec or RFC. Applies to code, comments, docstrings, commit messages, and PR descriptions.
 
 ## Core Libraries
 
@@ -31,8 +33,13 @@ here.
   variable expansion. **Reach for it whenever** a crate needs to read user-supplied config.
 
   **Parsing YAML — always go through apollo-configuration.** Do not hand-roll `serde_yaml::from_str` or
-  similar; `apollo_configuration::parse_yaml` is the only supported entry point and gives you validation,
-  defaults, and the `${...}` expansion that users hit in real configs.
+  similar; `apollo_configuration::parse_yaml` is the only supported entry point for parsing and gives you
+  validation, defaults, and the `${...}` expansion that users hit in real configs.
+
+  **Layering an env-var or CLI-flag override onto a config path — use `ParseYamlOptions::inject`.**
+  It writes a value at a path before parsing, as if the document had set it there, and records
+  where the value came from so a later validation error names that source. Do not hand-roll a
+  post-parse override or a second pass over the deserialized struct.
 
   **Test fixtures — `indoc!` + variable substitution, never `format!`.** Building YAML by `format!`'ing
   string fragments together produces fragile, hard-to-read fixtures and bypasses the expansion path users
@@ -175,18 +182,20 @@ implementation is top-of-mind — resist the temptation to document it.
 
 ## Pull Requests
 
-PRs must follow the repository template at `.github/PULL_REQUEST_TEMPLATE.md`. CI parses the body and the two
-checkboxes to decide whether a missing changeset or a `cargo-semver-checks` finding is a real failure or a
-flagged false positive — replacing the template with a free-form summary breaks that detection and forces
-manual review intervention.
+The repository template at `.github/PULL_REQUEST_TEMPLATE.md` is intentionally minimal: a guidance comment
+plus the two CI-load-bearing checkboxes. CI parses the checkboxes to decide whether a missing changeset or a
+`cargo-semver-checks` finding is a real failure or a flagged false positive — removing them breaks that
+detection.
 
-- **Use the four-section template verbatim:** `## Change`, `## Impact`, `## Review Strategy`, `## Changeset`.
-  The first three may be left empty (or their headings deleted) when there is nothing load-bearing to say,
-  but do not rename or merge sections. The `## Changeset` section and its two checkboxes must always be
-  present — CI reads them to decide whether changeset or breaking-change findings are real failures or
-  flagged false positives.
-- **Title is a single conventional commit line.** Match the format used in commits, including `!` for
-  breaking changes (e.g., `feat(apollo-cache)!: rename Builder::with_ttl`).
+- **The body is the author's words, not a diff summary.** If an agent is drafting, ask it to use your
+  framing verbatim. Add prose only when the title and diff don't speak for themselves — the *why*,
+  breaking-change details, security-relevant surface, or a non-obvious reading order. Otherwise leave
+  the body empty.
+- **Structure is optional.** Plain paragraphs are fine. For larger PRs the conventional headings
+  `## Change`, `## Impact`, and `## Review Strategy` may be used, but never include an empty heading or
+  leftover HTML-comment prompts.
+- **Title is a single conventional commit line**, including `!` for breaking changes
+  (e.g., `feat(apollo-cache)!: rename Builder::with_ttl`).
 - **The two checkboxes are CI-load-bearing.** Do not silently leave them unticked when they apply, and do
   not tick them by default:
   - `[ ] No changeset required (CI, docs, or internal tooling only)` — tick **only** when the PR does not
@@ -194,14 +203,15 @@ manual review intervention.
     present.
   - `[ ] Not a breaking change (cargo-semver-checks false positive)` — tick **only** when
     `cargo-semver-checks` reports a finding that is genuinely a false positive (e.g., an item moved but
-    re-exported at the same path). When ticking it, explain in the `## Impact` section why the finding is a
-    false positive so the reviewer can verify.
-- **Open the PR with `gh pr create`** so the template is populated automatically. Do not pass `--body` with
-  a free-form string that bypasses the template, and do not use `--fill` without then editing the body to
-  match the template.
+    re-exported at the same path). When ticking it, explain in the body why the finding is a false positive
+    so the reviewer can verify.
+- **Open the PR with `gh pr create`** so the template comment is preserved and the checkboxes appear in the
+  body. Do not pass `--body` with a free-form string that drops the checkboxes.
+- **No Jira keys in the body.** The Jira ↔ GitHub connector handles linkage via the branch name; embedding
+  `RR-XXX` (or commented-out `<!-- [RR-XXX] -->`) is noise for anyone reading later.
 
-See [DEVELOPMENT.md](./DEVELOPMENT.md) → "Pull Requests" for the full guidance on title format, body content,
-and changeset rules.
+See [DEVELOPMENT.md](./DEVELOPMENT.md) → "Pull Requests" for body guidance, worked examples, and the full
+list of defensive-negative phrases to avoid.
 
 ## Process
 

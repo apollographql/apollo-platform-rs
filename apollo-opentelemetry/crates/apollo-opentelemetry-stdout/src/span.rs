@@ -89,12 +89,12 @@ impl SpanExporter for StdoutSpanExporter {
         std::future::ready(Ok(()))
     }
 
-    fn shutdown(&mut self) -> OTelSdkResult {
+    fn shutdown(&self) -> OTelSdkResult {
         self.is_shutdown.store(true, Ordering::SeqCst);
         Ok(())
     }
 
-    fn force_flush(&mut self) -> OTelSdkResult {
+    fn force_flush(&self) -> OTelSdkResult {
         Ok(())
     }
 
@@ -174,7 +174,7 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_prevents_export() {
-        let (mut exporter, _buffer) = create_buffer_exporter(OutputFormat::Json);
+        let (exporter, _buffer) = create_buffer_exporter(OutputFormat::Json);
         let span = create_test_span();
 
         exporter.shutdown().unwrap();

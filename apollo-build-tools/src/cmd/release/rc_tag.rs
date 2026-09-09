@@ -3,8 +3,8 @@
 //! This command creates and pushes RC tags after CI has passed.
 //! It reads the RC version from the RC branch's Cargo.toml files.
 
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan;
 use crate::services::Context;
 use crate::support::git;
 use crate::version::tag_name;
@@ -35,17 +35,10 @@ impl RcTagCmd {
             None => ctx.git.current_branch()?,
         };
 
-        // Normalize branch name - strip -rc or -final suffix if present
-        let base_branch = branch
-            .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
-            .unwrap_or(&branch)
-            .to_string();
+        let base_info = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
-
-        let rc_branch = info.rc_branch_name();
+        let rc_branch = base_info.rc_branch_name();
 
         if self.dry_run {
             println!(
@@ -66,19 +59,26 @@ impl RcTagCmd {
         // Checkout the RC branch to read versions
         ctx.git.checkout(&rc_branch)?;
 
-        // Load workspace from RC branch (has RC versions)
-        let workspace = Workspace::load_with_context(ctx)?;
-        let plan = create_release_plan(&workspace, &info.primary_crate)?;
+        // Load workspace from RC branch (has RC versions in Cargo.toml)
+        let workspace = Workspace::load_from_metadata(ctx)?;
 
-        println!("Creating RC tags for: {}", info.branch_name.cyan());
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!(
+                "No .release.json found on branch '{}'",
+                base_info.branch_name
+            )
+        })?;
+        let crate_names: Vec<String> = manifest.releases.into_iter().map(|e| e.name).collect();
+
+        println!("Creating RC tags for: {}", base_info.branch_name.cyan());
         println!();
 
         if self.dry_run {
             println!("{}", "Tags that would be created:".bold());
-            for release in &plan.releases {
+            for name in &crate_names {
                 // Read version from Cargo.toml (it's already the RC version)
-                let crate_info = workspace.get_crate(&release.name).unwrap();
-                let tag = tag_name(&release.name, &crate_info.version);
+                let crate_info = workspace.get_crate(name).unwrap();
+                let tag = tag_name(name, &crate_info.version);
                 println!("  {}", tag.cyan());
             }
             return Ok(());
@@ -86,9 +86,9 @@ impl RcTagCmd {
 
         // Create and push tags
         println!("{}", "Creating and pushing tags:".bold());
-        for release in &plan.releases {
-            let crate_info = workspace.get_crate(&release.name).unwrap();
-            let tag = tag_name(&release.name, &crate_info.version);
+        for name in &crate_names {
+            let crate_info = workspace.get_crate(name).unwrap();
+            let tag = tag_name(name, &crate_info.version);
             println!("  {}", tag.cyan());
             git::create_and_push_tag(&*ctx.git, &tag, false)?;
         }
@@ -162,7 +162,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]

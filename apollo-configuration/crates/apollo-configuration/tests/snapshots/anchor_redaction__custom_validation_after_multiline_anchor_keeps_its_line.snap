@@ -1,0 +1,18 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/anchor_redaction.rs
+expression: report
+---
+apollo::configuration::schema
+
+  × schema validation error
+  ╰─▶ schema validation error
+
+Error: apollo::configuration::validation
+
+  × port is unavailable
+   ╭─[5:7]
+ 4 │ value: [REDACTED]
+ 5 │ port: 8080
+   ·       ──┬─
+   ·         ╰── port is unavailable
+   ╰────

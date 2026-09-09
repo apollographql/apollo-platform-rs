@@ -4,10 +4,17 @@ use apollo_redaction::Redacted;
 
 use crate::ValidationErrors;
 use crate::YamlLocationData;
+use crate::errors::InjectedDiagnostic;
+use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
+use crate::provenance::Provenance;
+use crate::provenance::ProvenanceMap;
+use crate::secrets::Redaction;
+use crate::secrets::strip_matching_quotes;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
+use serde_json::Value;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -15,35 +22,38 @@ use std::sync::Arc;
 ///
 /// When implementing your own validation rule for an object or list of elements, use the
 /// [`ErrorCollector::nest`] method to track the current location for error reporting.
-// XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
-// several methods that take JSON pointers:
-//  - `report_at(JSONPointer, Diagnostic)` (and `report(Diagnostic)`)
-//  - `span_at(JSONPointer)` (and `span()`)
-//  - `at(JSONPointer)`
-// This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
-    location_data: &'e YamlLocationData,
+    context: &'e ValidationContext<'e>,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     path: Location,
 }
 
+pub(crate) struct ValidationContext<'e> {
+    pub(crate) location_data: &'e YamlLocationData,
+    pub(crate) injected: &'e ProvenanceMap,
+    /// Configuration values after injection and expansion.
+    pub(crate) json_instance: &'e Value,
+    // Injected values need schema-based secret checks because they have no YAML spans.
+    pub(crate) schema: &'e Value,
+    pub(crate) redaction: &'e Redaction,
+}
+
 impl<'e> ErrorCollector<'e> {
     pub(crate) fn new(
-        location_data: &'e YamlLocationData,
+        context: &'e ValidationContext<'e>,
         errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
     ) -> Self {
         Self {
-            location_data,
+            context,
             errors,
             path: Location::new(),
         }
     }
 
-    /// Produce a validator for an "inner" type. This means a type that's nested in Rust-land, but
-    /// not in the source YAML.
+    /// Borrow a collector at the same configuration path, for validating a wrapper's inner value.
     pub fn inner(&mut self) -> ErrorCollector<'_> {
         ErrorCollector {
-            location_data: self.location_data,
+            context: self.context,
             errors: self.errors,
             path: self.path.clone(),
         }
@@ -55,76 +65,218 @@ impl<'e> ErrorCollector<'e> {
         segment: impl Into<LocationSegment<'a>>,
     ) -> ErrorCollector<'s> {
         ErrorCollector {
-            location_data: self.location_data,
+            context: self.context,
             errors: self.errors,
             path: self.path.join(segment),
         }
     }
 
-    /// Return the current location.
-    pub fn span(&self) -> miette::SourceSpan {
-        self.location_data
-            .resolve_instance_span(&self.path)
+    /// The original YAML span, including any value replaced by an injection.
+    fn raw_span_opt(&self) -> Option<miette::SourceSpan> {
+        self.context.location_data.resolve_instance_span(&self.path)
+    }
+
+    fn raw_span(&self) -> miette::SourceSpan {
+        self.raw_span_opt()
             .unwrap_or_else(|| miette::SourceSpan::new(0.into(), 0))
+    }
+
+    /// The document text `span` covers, exactly as written.
+    fn raw_text(&self, span: miette::SourceSpan) -> &str {
+        let source = &self.context.location_data.source_code;
+        &source[span.offset()..span.offset() + span.len()]
+    }
+
+    /// The expanded value at the current location.
+    fn json_value(&self) -> Option<&Value> {
+        let mut value = self.context.json_instance;
+        for segment in self.path.iter() {
+            value = match segment {
+                LocationSegment::Property(name) => value.get(name.as_ref())?,
+                LocationSegment::Index(index) => value.get(index)?,
+            };
+        }
+        Some(value)
+    }
+
+    /// The current value's span in the document attached to the diagnostic.
+    ///
+    /// Returns `None` when the value has no document location, including injected overrides.
+    /// Use `Option<SourceSpan>` for a `#[label]` field so a missing span omits the label.
+    pub fn span(&self) -> Option<miette::SourceSpan> {
+        // Check provenance because an injected value may override an existing document span.
+        if self.injected_source().is_some() {
+            return None;
+        }
+        Some(self.context.redaction.map_span(self.raw_span_opt()?))
+    }
+
+    /// Add label text to [`Self::span`], returning `None` when the value has no document span.
+    ///
+    /// Collect labels with `[a.label("…"), b.label("…")].into_iter().flatten()`. Use
+    /// [`Self::report_at`] to name the fields involved in an error.
+    pub fn label(&self, text: impl Into<String>) -> Option<miette::LabeledSpan> {
+        Some(miette::LabeledSpan::at(self.span()?, text))
+    }
+
+    fn injected_source(&self) -> Option<&Provenance> {
+        self.context.injected.lookup(self.path.as_str())
     }
 
     /// Report a validation error at the current location.
     ///
-    /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
-    /// Apollo products is to use [`apollo_errors`], for its error code support.
+    /// Accepts any [`miette::Diagnostic`]. Use [`apollo_errors`] for Apollo error code support.
+    ///
+    /// Names the environment variable or flag that supplied the current value, if injected.
+    ///
+    /// The message is not masked. Callers must keep sensitive values out of it; see [`Validate`].
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        self.errors.push(Box::new(diag));
+        self.report_at(std::iter::empty::<&str>(), diag);
     }
 
-    /// Report a validation error at the current location. This is intended for one-off, simple,
-    /// single-field errors pointing at the current value.
+    /// Report an error involving child properties or array indices of the current location.
     ///
-    /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
-    /// errors, for example for its error codes.
+    /// Names injection sources for the current location and the supplied children. Build any
+    /// document labels with [`Self::span`] or [`Self::label`]. The message is not masked.
+    ///
+    /// For example, `errors.report_at(["left", "right"], diagnostic)` attributes a constraint
+    /// involving both fields. Use [`Self::nest`] to select their containing object first.
+    pub fn report_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        diag: impl Diagnostic + Send + Sync + 'static,
+    ) {
+        let provenance = self.report_provenance(locations);
+        self.push(diag, provenance);
+    }
+
+    fn push(&mut self, diag: impl Diagnostic + Send + Sync + 'static, provenance: Option<String>) {
+        match provenance {
+            None => self.errors.push(Box::new(diag)),
+            Some(provenance) => self.errors.push(Box::new(InjectedDiagnostic {
+                inner: Box::new(diag),
+                provenance,
+            })),
+        }
+    }
+
+    /// Report a simple validation error at the current location.
+    ///
+    /// Document values receive a span label. Injected values receive help text naming their
+    /// environment variable or command-line flag.
+    ///
+    /// For an injected value, replaces the message with `value failed custom validation` if it
+    /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
+    /// when the current schema location is marked secret. These are literal substring checks.
+    ///
+    /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
-        self.report(ValidationError {
-            label: self.span(),
-            message: message.to_string(),
-        });
+        self.report_simple_at(std::iter::empty::<&str>(), message);
+    }
+
+    /// Like [`Self::report_simple`], also naming injection sources for the supplied child
+    /// properties or array indices. The document label and masking check use the current location.
+    pub fn report_simple_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        message: impl Display,
+    ) {
+        const MASKED: &str = "value failed custom validation";
+        let message = message.to_string();
+        let current_injected = self.injected_source().is_some();
+        let provenance = self.report_provenance(locations);
+        if current_injected {
+            let quotes_value = crate::secrets::injected_message_quotes_value(
+                self.context.schema,
+                &self.path,
+                &message,
+                self.json_value(),
+            );
+            // The diagnostic already carries the source in its help text.
+            return self.push(
+                InjectedValueError {
+                    message: if quotes_value {
+                        MASKED.to_string()
+                    } else {
+                        message
+                    },
+                    provenance: provenance.expect("current path is injected"),
+                },
+                None,
+            );
+        }
+        let raw_span = self.raw_span();
+        let message = if self.context.redaction.is_secret(raw_span)
+            && self.message_quotes_secret(raw_span, &message)
+        {
+            MASKED.to_string()
+        } else {
+            message
+        };
+        let label = self.context.redaction.map_span(raw_span);
+        self.push(ValidationError { label, message }, provenance)
+    }
+
+    fn report_provenance<'a>(
+        &self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+    ) -> Option<String> {
+        let mut sources = Vec::new();
+        self.push_provenance(self.path.as_str(), &mut sources);
+        for location in locations {
+            self.push_provenance(self.path.join(location).as_str(), &mut sources);
+        }
+        if sources.is_empty() {
+            None
+        } else {
+            Some(sources.join("\n"))
+        }
+    }
+
+    fn push_provenance(&self, pointer: &str, sources: &mut Vec<String>) {
+        if let Some(source) = self.context.injected.lookup(pointer) {
+            let text = source.to_string();
+            if !sources.contains(&text) {
+                sources.push(text);
+            }
+        }
+    }
+
+    // Check both YAML text and decoded values: messages can contain expanded variables or
+    // unquoted strings. Empty values match every message, so exclude them.
+    fn message_quotes_secret(&self, raw_span: miette::SourceSpan, message: &str) -> bool {
+        let quoted = |candidate: &str| !candidate.is_empty() && message.contains(candidate);
+
+        quoted(strip_matching_quotes(self.raw_text(raw_span)))
+            || self
+                .json_value()
+                .and_then(crate::secrets::json_scalar_as_text)
+                .is_some_and(|expanded| quoted(&expanded))
     }
 
     /// Returns the number of errors already reported.
     ///
-    /// This concerns *all* errors, not just errors generated in the current call to
-    /// [`Validate::validate`] or its descendents. For example, when validating the second item in
-    /// a list, `.len()` will include validation errors from the first item in the list.
+    /// Includes errors from other fields and earlier list items.
     pub fn len(&self) -> usize {
         self.errors.len()
     }
 
-    /// Returns true if any errors have been reported.
+    /// Returns true if no errors have been reported.
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
 }
 
-/// Validation trait for configuration values.
+/// Add custom validation with `#[config(validate = your_function)]`. Implement this trait
+/// when defining a custom configuration type.
 ///
-/// Configuration is primarily validated with JSON Schema. But not all invalid configurations can
-/// be prevented that way -- for example, encoding a constraint across different members of an
-/// object can be difficult or impossible. The `Validate` trait supports running additional
-/// validations on top of JSON Schema.
+/// Validation runs after schema checking and deserialization succeed. Report failures through
+/// [`ErrorCollector`].
 ///
-/// Most of the time, you should not use the `Validate` trait directly, but instead use
-/// `#[config(validate)]` attributes. You can implement the `Validate` trait to use a custom type
-/// as a configuration value.
-///
-/// # Lifecycle
-///
-/// Custom validation works on the actual Rust types. This means that any error that occurs
-/// _before_ values are deserialized into Rust types short-circuits validation. Custom validation
-/// can only enforce _additional constraints_ on top of the other steps.
-///
-/// One way this can manifest is that a user might get a single JSON schema validation error for a
-/// field, but once they fix it, they might start getting an unrelated custom validation error for
-/// a different field. This is similar to how fixing a function signature error in your Rust code
-/// can make your code reach the "next stage" of compilation, so after fixing the one error you
-/// might get dozens of new borrow-checker errors.
+/// Keep secrets out of custom messages, including values obtained through `unredact()`.
+/// Describe the constraint, such as "password must be at least 16 characters".
+/// [`ErrorCollector::report_simple`] checks for literal secret values, but cannot reliably
+/// detect transformed or truncated secrets. [`ErrorCollector::report`] preserves messages as supplied.
 pub trait Validate {
     /// The default implementation of `validate` accepts all inputs.
     fn validate<'a>(&self, _errors: ErrorCollector<'a>) {}
@@ -167,19 +319,27 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 
 /// Validate a programmatically created value.
 ///
-/// This is intended for use in testing custom validation rules, so you can
-/// create a Rust value and just run the validator.
+/// Messages are preserved as supplied. This entry point has no document or schema to
+/// identify secrets. Keep sensitive values out of custom messages, especially values obtained
+/// through `Redacted::unredact()`. Formatting a `Redacted<T>` uses its redaction strategy.
 ///
-/// In the real world, configurations should be deserialized with [`crate::parse_yaml`], and
-/// validation will be done by the apollo-configuration crate.
-///
-/// We also recommend using YAML configurations in tests as much as possible, to make sure
-/// that you're testing configurations that your users can actually write.
+/// Use [`crate::parse_yaml`] when possible to retain source locations and schema validation.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
+    // There is no document or schema to identify secrets in standalone validation.
+    let empty = Value::Object(Default::default());
+    let redaction = Redaction::compute(&location_data, &empty);
+    let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
-    value.validate(ErrorCollector::new(&location_data, &mut errors));
+    let context = ValidationContext {
+        location_data: &location_data,
+        injected: &injected,
+        json_instance: &empty,
+        schema: &empty,
+        redaction: &redaction,
+    };
+    value.validate(ErrorCollector::new(&context, &mut errors));
 
     if errors.is_empty() {
         Ok(value)

@@ -5,6 +5,63 @@ All notable changes to **apollo-opentelemetry-test** will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1]
+
+### 🔧 Other Changes
+
+#### bump opentelemetry dependencies to 0.32 ([#489](https://github.com/apollographql/apollo-platform-rs/pull/489)) by @BrynCooke
+
+Upgrades `opentelemetry` and `opentelemetry_sdk` to their latest releases.
+
+
+
+## [0.5.0]
+
+### 💥 Breaking Changes
+
+#### format span status without debug noise ([#371](https://github.com/apollographql/apollo-platform-rs/pull/371)) by @BrynCooke
+
+The `status` field in serialized spans previously used Rust's `Debug` format, producing output like `Error { description: "..." }`. It now produces clean, human-readable strings: `"Unset"`, `"Ok"`, `"Error"`, or `"Error: <description>"`.
+
+Migration: if you have snapshot tests asserting on serialized span output, update expected `status` values to match the new format.
+
+
+### ✨ Features
+
+#### assert an attribute is absent with `!"key"` in `assert_metric!`, `assert_span!`, `assert_log!`, and `assert_log_contains!` ([#428](https://github.com/apollographql/apollo-platform-rs/pull/428)) by @BrynCooke
+
+The assertion macros can now assert that a named attribute is absent from the
+matched data point, span, or log record. Prefix the key with `!`; absence
+matchers mix freely with the existing `"key" = value` presence matchers in a
+single call:
+
+```rust
+use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+
+let ctx = TelemetryContext::new();
+// ...record a metric with `server.address` but no `server.port`...
+
+assert_metric!(
+    ctx,
+    "http.client.request.duration",
+    "server.address" = "/var/run/app.sock",
+    !"server.port",
+);
+```
+
+A data point matches when it carries every `=` attribute and omits every `!`
+attribute. A failed absence assertion names the value it found, e.g.
+`server.port: expected absent, got I64(8080)`.
+
+
+### 🐛 Bug Fixes
+
+#### include actual status in assert_span! errors ([#321](https://github.com/apollographql/apollo-platform-rs/pull/321)) by @goto-bus-stop
+
+`assert_span!` now prints the actual span status when a status assertion fails, instead of just saying it's "wrong".
+
+
+
 ## [0.4.0]
 
 ### ✨ Features

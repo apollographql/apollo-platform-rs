@@ -30,7 +30,16 @@ impl SemverCallRecorder {
 }
 
 /// In-memory semver operations for testing
-#[derive(Default)]
+///
+/// Clone before passing to `Context` to retain access to the call recorder:
+/// ```ignore
+/// let semver = FakeSemverOps::new().with_released("my-crate");
+/// let recorder = semver.recorder();
+/// let ctx = Context::test_with_all_fakes(..., semver);
+/// cmd.run(&ctx).unwrap();
+/// assert!(!recorder.calls().is_empty());
+/// ```
+#[derive(Clone, Default)]
 pub struct FakeSemverOps {
     /// Pre-configured results by crate name
     results: HashMap<String, SemverCheckResult>,

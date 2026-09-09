@@ -1,8 +1,11 @@
+use std::time::Duration;
+
 use super::Clock;
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, Histogram, UpDownCounter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, UpDownCounter};
 
-use super::{AddValueGuard, RecordDurationGuard, RecordValueGuard, TrackGuard};
+use super::GaugeObserver;
+use super::{AddValueGuard, PollGuard, RecordDurationGuard, RecordValueGuard, TrackGuard};
 
 /// Extension methods on [`Histogram<T>`] for creating RAII recording guards.
 ///
@@ -94,6 +97,65 @@ where
 {
     fn track(&self, attributes: impl Into<Vec<KeyValue>>) -> TrackGuard<T> {
         TrackGuard::new(self.clone(), attributes)
+    }
+}
+
+/// Extension methods on [`Gauge<T>`] for periodic reporting.
+///
+/// Import this trait to use [`poll`](GaugeExt::poll) directly on gauge instruments.
+pub trait GaugeExt<T: Send + 'static> {
+    /// Spawns a background task that calls `callback` every `interval`,
+    /// passing a [`GaugeObserver`] the callback can use to report one or
+    /// more attribute combinations per tick. The first tick fires
+    /// immediately. Cancelled when the returned guard is dropped or
+    /// [shut down](PollGuard::shutdown).
+    ///
+    /// # Panics
+    /// Panics if called outside a tokio runtime, since the task is spawned via [`tokio::spawn`].
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicI64, Ordering};
+    /// use std::time::Duration;
+    ///
+    /// use opentelemetry::KeyValue;
+    /// use opentelemetry::metrics::Gauge;
+    /// use apollo_opentelemetry::metrics::GaugeExt;
+    ///
+    /// // `poll` requires a tokio runtime, so this is shown but not run here —
+    /// // see `PollGuard` for a runnable example.
+    /// fn track_cache_size(gauge: Gauge<i64>, cache_size: Arc<AtomicI64>) {
+    ///     // Samples `cache_size` into the gauge every 5 seconds until the guard is dropped.
+    ///     let _guard = gauge.poll(Duration::from_secs(5), move |observer| {
+    ///         observer.observe(
+    ///             cache_size.load(Ordering::Relaxed),
+    ///             &[KeyValue::new("type", "memory")],
+    ///         );
+    ///     });
+    /// }
+    /// # fn main() {}
+    /// ```
+    #[track_caller]
+    fn poll(
+        &self,
+        interval: Duration,
+        callback: impl Fn(&GaugeObserver<T>) + Send + 'static,
+    ) -> PollGuard;
+}
+
+impl<T: Send + 'static> GaugeExt<T> for Gauge<T>
+where
+    Gauge<T>: Clone + Send + 'static,
+{
+    #[track_caller]
+    fn poll(
+        &self,
+        interval: Duration,
+        callback: impl Fn(&GaugeObserver<T>) + Send + 'static,
+    ) -> PollGuard {
+        PollGuard::new(self.clone(), interval, callback)
     }
 }
 

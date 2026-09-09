@@ -18,7 +18,8 @@ use hyper_util::service::TowerToHyperService;
 use indoc::indoc;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
 use rustls::ServerConfig;
-use rustls::crypto::ring as ring_crypto;
+use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
+use rustls_pki_types::pem::PemObject;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
@@ -98,7 +99,7 @@ async fn spawn_tls_server_with_client_auth(
     key: rustls::pki_types::PrivateKeyDer<'static>,
     client_ca_pem: Option<&str>,
 ) -> SocketAddr {
-    let provider = Arc::new(ring_crypto::default_provider());
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
     let builder = ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .unwrap();
@@ -106,9 +107,8 @@ async fn spawn_tls_server_with_client_auth(
     let builder = match client_ca_pem {
         None => builder.with_no_client_auth(),
         Some(pem) => {
-            let mut reader = std::io::BufReader::new(pem.as_bytes());
             let mut roots = rustls::RootCertStore::empty();
-            for cert in rustls_pemfile::certs(&mut reader) {
+            for cert in rustls::pki_types::CertificateDer::pem_slice_iter(pem.as_bytes()) {
                 roots.add(cert.unwrap()).unwrap();
             }
             let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
@@ -276,14 +276,44 @@ async fn bundle_only_rejects_server_signed_by_native_ca() {
     );
 }
 
+/// A TLS handshake failure against an untrusted server does not leave a broken
+/// entry in the connection pool. The client must attempt a fresh connection on
+/// each request rather than propagating a cached failure.
+#[tokio::test]
+async fn tls_handshake_failure_does_not_cache_failed_entry() {
+    let pki = generate_server_pki();
+    let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
+
+    // Default config: native store only — the private CA is not trusted.
+    let client = new_client(&parse_config("{}"));
+
+    // Request #1: TLS handshake fails (untrusted CA).
+    let err = get_https(&client, addr)
+        .await
+        .expect_err("untrusted CA should be rejected");
+    assert!(
+        matches!(err, HttpClientError::Transport { .. }),
+        "expected Transport error on first request, got {err:?}"
+    );
+
+    // Request #2: must also fail — the pool makes a fresh attempt rather than
+    // returning a cached error.
+    let err = get_https(&client, addr)
+        .await
+        .expect_err("untrusted CA should still be rejected");
+    assert!(
+        matches!(err, HttpClientError::Transport { .. }),
+        "expected Transport error on second request, got {err:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Build-time errors
 // ---------------------------------------------------------------------------
 
 /// Garbage in `certificate_authorities` fails at client construction. Both
-/// non-PEM input and PEM with only non-certificate blocks are caught by
-/// `rustls_pemfile` as "no certificates" — the exact distinction is not
-/// load-bearing for the caller.
+/// non-PEM input and PEM with only non-certificate blocks produce an empty
+/// iterator — the exact distinction is not load-bearing for the caller.
 #[test]
 fn invalid_pem_returns_error_at_construction() {
     let config = parse_config(indoc! {"
@@ -456,6 +486,40 @@ fn encrypted_client_key_returns_targeted_error() {
         matches!(err, HttpClientError::TlsClientKeyEncrypted),
         "expected TlsClientKeyEncrypted, got {err:?}"
     );
+}
+
+#[tokio::test]
+async fn builder_with_tls_config_uses_injected_ca() {
+    let pki = generate_server_pki();
+    let addr = spawn_tls_server(pki.leaf_cert_der, pki.leaf_key_der).await;
+
+    // Build a ClientConfig that trusts the private CA.
+    let provider = Arc::new(aws_lc_rs_crypto::default_provider());
+    let mut root_store = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::CertificateDer::pem_slice_iter(pki.ca_pem.as_bytes()) {
+        root_store.add(cert.unwrap()).unwrap();
+    }
+    let client_config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+
+    // Use a YAML config that would reject the server if consulted for TLS.
+    let config = parse_config(indoc! {"
+        tls:
+          use_native_certificate_store: false
+    "});
+
+    let client = HttpClient::builder(config)
+        .with_tls_config(Arc::new(client_config))
+        .build()
+        .expect("builder with injected TLS config succeeds");
+
+    let body = get_https(&client, addr)
+        .await
+        .expect("request succeeds with injected CA");
+    assert_eq!(body, "hello");
 }
 
 // ---------------------------------------------------------------------------

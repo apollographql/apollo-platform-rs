@@ -5,24 +5,25 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use apollo_opentelemetry::metrics::UpDownCounterExt;
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::pool;
 use hyper_util::client::pool::singleton::Singleton;
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use tower::BoxError;
 use tower::Service;
 use tower::ServiceExt as _;
 
 use super::h1::H1Connector;
 use super::h2::H2Connector;
-use super::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
+use super::handshake::{Http1Handshake, Http2Handshake};
 use super::{
-    HostSender, PoolKey, ProtocolVersionCell, into_http_client_error, retain_predicate,
+    HostSender, Origin, ProtocolVersionCell, into_http_client_error, retain_predicate,
     spawn_eviction_task,
 };
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
+use crate::tls::TlsConnector as HttpsTlsConnector;
 
 // ---- TLS connector ----------------------------------------------------------
 
@@ -32,14 +33,14 @@ use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
 /// Use [`Protocol::Http2`](crate::Protocol::Http2) for HTTP/2 cleartext.
 #[derive(Clone)]
 struct TlsConnector {
-    inner: HttpsConnector<HttpConnector>,
+    inner: HttpsTlsConnector,
     metrics: ConnectionMetrics,
     connect_timeout: Duration,
 }
 
 impl TlsConnector {
     fn new(
-        inner: HttpsConnector<HttpConnector>,
+        inner: HttpsTlsConnector,
         metrics: ConnectionMetrics,
         connect_timeout: Duration,
     ) -> Self {
@@ -51,8 +52,8 @@ impl TlsConnector {
     }
 }
 
-impl Service<PoolKey> for TlsConnector {
-    type Response = <HttpsConnector<HttpConnector> as Service<http::Uri>>::Response;
+impl Service<Origin> for TlsConnector {
+    type Response = <HttpsTlsConnector as Service<http::Uri>>::Response;
     type Error = HttpClientError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
@@ -62,34 +63,23 @@ impl Service<PoolKey> for TlsConnector {
             .map_err(|source| HttpClientError::Transport { source })
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let connector = self.inner.clone();
-        let mut connector = std::mem::replace(&mut self.inner, connector);
+        let connector = std::mem::replace(&mut self.inner, connector);
         let metrics = self.metrics.clone();
         let connect_timeout = self.connect_timeout;
 
         Box::pin(async move {
             // Track as connecting while TCP+TLS handshake runs.
             // Dropped when TLS completes and raw IO is returned to the caller.
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &origin);
+            attrs.push(KeyValue::new(
+                semconv::HTTP_CONNECTION_STATE,
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
-            // The connector uses only scheme + authority to establish the TCP/TLS
-            // connection; a path is required to build a syntactically valid URI.
-            let uri = http::Uri::builder()
-                .scheme(scheme)
-                .authority(authority)
-                .path_and_query("/")
-                .build()
-                .map_err(|source| HttpClientError::InvalidUri { source })?;
-
-            let io = tokio::time::timeout(connect_timeout, connector.call(uri))
-                .await
-                .map_err(|_| HttpClientError::ConnectionTimeout)?
-                .map_err(|source| HttpClientError::Transport { source })?;
-
-            Ok(io)
+            super::connect_with_timeout(connector, origin, connect_timeout).await
         })
     }
 }
@@ -115,7 +105,7 @@ pub(crate) fn new_sender(
     h1_idle_timeout: Duration,
     h2: H2Connector,
     h2_idle_timeout: Duration,
-    key: PoolKey,
+    origin: Origin,
 ) -> HostSender {
     let (h1_inner, h1_metrics, h1_connect_timeout) = h1.into_parts();
     new_sender_with_connector(
@@ -138,13 +128,13 @@ pub(crate) fn new_sender(
             h2_keep_alive_while_idle: h2.keep_alive_while_idle(),
             h2_idle_timeout,
         },
-        key,
+        origin,
     )
 }
 
 /// Creates a [`HostSender`] that negotiates HTTP/1.1 or HTTP/2 via ALPN.
 ///
-/// Accepts any [`Service`] producing a raw IO stream keyed by [`PoolKey`], plus an
+/// Accepts any [`Service`] producing a raw IO stream keyed by [`Origin`], plus an
 /// `inspect` predicate that returns `true` when the IO has negotiated HTTP/2 (e.g.
 /// by reading the ALPN protocol from the underlying TLS session).
 ///
@@ -159,10 +149,10 @@ pub(crate) fn new_sender_with_connector<C, IO, F>(
     inspect: F,
     metrics: ConnectionMetrics,
     config: AlpnPoolConfig,
-    key: PoolKey,
+    origin: Origin,
 ) -> HostSender
 where
-    C: Service<PoolKey, Response = IO> + Clone + Send + Sync + 'static,
+    C: Service<Origin, Response = IO> + Clone + Send + Sync + 'static,
     C::Error: Into<BoxError>,
     C::Future: Send + 'static,
     IO: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
@@ -176,63 +166,35 @@ where
         h2_keep_alive_while_idle,
         h2_idle_timeout,
     } = config;
-    let (scheme, authority) = &key;
 
-    let mut negotiate = pool::negotiate::builder()
-        .connect(connector)
-        .inspect(inspect)
-        .fallback(tower::layer::layer_fn({
-            let metrics = metrics.clone();
-            let scheme = scheme.clone();
-            let authority = authority.clone();
-            move |inspector| {
-                let attrs: AttrsBuilder = Arc::new({
-                    let metrics = metrics.clone();
-                    let scheme = scheme.clone();
-                    let authority = authority.clone();
-                    move |state| {
-                        metrics.connection_attrs(
-                            Some(http::Version::HTTP_11),
-                            &scheme,
-                            &authority,
-                            state,
-                        )
-                    }
-                });
-                pool::cache::builder()
-                    .executor(TokioExecutor::new())
-                    .build(Http1Handshake::new(inspector, metrics.clone(), attrs))
-            }
-        }))
-        .upgrade(tower::layer::layer_fn({
-            let metrics = metrics;
-            let scheme = scheme.clone();
-            let authority = authority.clone();
-            move |inspected| {
-                let attrs: AttrsBuilder = Arc::new({
-                    let metrics = metrics.clone();
-                    let scheme = scheme.clone();
-                    let authority = authority.clone();
-                    move |state| {
-                        metrics.connection_attrs(
-                            Some(http::Version::HTTP_2),
-                            &scheme,
-                            &authority,
-                            state,
-                        )
-                    }
-                });
-                Singleton::new(Http2Handshake {
-                    inner: inspected,
-                    metrics: metrics.clone(),
-                    attrs,
-                    keep_alive_interval: h2_keep_alive_interval,
-                    keep_alive_timeout: h2_keep_alive_timeout,
-                    keep_alive_while_idle: h2_keep_alive_while_idle,
-                })
-            }
-        }))
-        .build::<PoolKey>();
+    let mut negotiate =
+        pool::negotiate::builder()
+            .connect(connector)
+            .inspect(inspect)
+            .fallback(tower::layer::layer_fn({
+                let metrics = metrics.clone();
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_11), &origin);
+                move |inspector| {
+                    pool::cache::builder().executor(TokioExecutor::new()).build(
+                        Http1Handshake::new(inspector, metrics.clone(), attrs.clone()),
+                    )
+                }
+            }))
+            .upgrade(tower::layer::layer_fn({
+                let metrics = metrics;
+                let attrs = metrics.connection_attrs(Some(http::Version::HTTP_2), &origin);
+                move |inspected| {
+                    Singleton::new(Http2Handshake {
+                        inner: inspected,
+                        metrics: metrics.clone(),
+                        attrs: attrs.clone(),
+                        keep_alive_interval: h2_keep_alive_interval,
+                        keep_alive_timeout: h2_keep_alive_timeout,
+                        keep_alive_while_idle: h2_keep_alive_while_idle,
+                    })
+                }
+            }))
+            .build::<Origin>();
 
     // Clone pool services for eviction tasks. Clones share the same internal Arc
     // state as the services inside `negotiate`, so eviction affects the live pools.
@@ -262,7 +224,7 @@ where
         // fire cancel() immediately after new_sender returns.
         let _guards = (&h1_guard, &h2_guard);
         let mut pool = negotiate.clone();
-        let k = key.clone();
+        let k = origin.clone();
         Box::pin(async move {
             pool.ready().await.map_err(into_http_client_error)?;
             let mut svc = pool.call(k).await.map_err(into_http_client_error)?;

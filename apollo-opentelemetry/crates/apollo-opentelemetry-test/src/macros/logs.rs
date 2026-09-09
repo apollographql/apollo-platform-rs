@@ -5,8 +5,8 @@ use std::fmt::Debug;
 use opentelemetry::logs::Severity;
 use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 
-use super::value_match::{describe_any_value, expect_string_body};
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::ExpectedAttr;
+use super::value_match::expect_string_body;
 
 /// Converts a `log::Level` to an OpenTelemetry `Severity`.
 pub fn level_to_severity(level: log::Level) -> opentelemetry::logs::Severity {
@@ -73,40 +73,24 @@ pub fn find_log<'a>(
     })
 }
 
-/// Checks if a log's attributes match all expected attributes.
-pub fn log_attrs_match(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> bool {
-    attrs.iter().all(|expected| {
-        log.record
-            .attributes_iter()
-            .any(|(k, v)| k.as_str() == expected.key && expected.value.matches_any_value(v))
-    })
+/// Looks up the value of `key` on a log record, returning `None` when the attribute is absent.
+fn log_attr<'a>(
+    log: &'a LogDataWithResource,
+    key: &str,
+) -> Option<&'a opentelemetry::logs::AnyValue> {
+    log.record
+        .attributes_iter()
+        .find(|(k, _)| k.as_str() == key)
+        .map(|(_, v)| v)
 }
 
-/// Collects attribute mismatches for error reporting.
-fn collect_log_attr_mismatches(
-    log: &LogDataWithResource,
-    attrs: &[ExpectedAttr<'_>],
-) -> Vec<String> {
-    let mut mismatches = Vec::new();
-    for expected in attrs {
-        if let Some((_, v)) = log
-            .record
-            .attributes_iter()
-            .find(|(k, _)| k.as_str() == expected.key)
-        {
-            if !expected.value.matches_any_value(v) {
-                mismatches.push(format_type_mismatch(
-                    expected.key,
-                    expected.value.expected_type(),
-                    &expected.value,
-                    &describe_any_value(v),
-                ));
-            }
-        } else {
-            mismatches.push(format_attr_not_found(expected.key));
-        }
-    }
-    mismatches
+/// Collects the messages for every expectation a log record fails to satisfy. An
+/// empty result means the record matched all attributes.
+fn log_attr_mismatches(log: &LogDataWithResource, attrs: &[ExpectedAttr<'_>]) -> Vec<String> {
+    attrs
+        .iter()
+        .filter_map(|expected| expected.check_any_value(log_attr(log, expected.key)).err())
+        .collect()
 }
 
 /// Asserts a log exists matching the pattern, optional severity, and attributes.
@@ -119,7 +103,8 @@ pub fn assert_log_with_attrs(
     level_for_error: Option<&dyn Debug>,
     attrs: &[ExpectedAttr<'_>],
 ) {
-    let matching = find_log(logs, msg, severity).filter(|log| log_attrs_match(log, attrs));
+    let matching =
+        find_log(logs, msg, severity).filter(|log| log_attr_mismatches(log, attrs).is_empty());
 
     if matching.is_some() {
         return;
@@ -127,7 +112,7 @@ pub fn assert_log_with_attrs(
 
     // Not found - provide detailed error
     if let Some(log) = find_log(logs, msg, severity) {
-        let mismatches = collect_log_attr_mismatches(log, attrs);
+        let mismatches = log_attr_mismatches(log, attrs);
         if !mismatches.is_empty() {
             match level_for_error {
                 Some(level) => panic!(
@@ -187,26 +172,27 @@ pub fn assert_log_with_attrs(
 ///
 /// // Assert by message and level
 /// assert_log!(ctx, "hello", level = log::Level::Info);
+///
+/// // Assert an attribute is absent: prefix its key with `!`
+/// assert_log!(ctx, "hello", !"user_id");
 /// ```
 #[macro_export]
 macro_rules! assert_log {
-    ($ctx:expr, $msg:expr) => {{
+    ($ctx:expr, $msg:expr $(,)?) => {{
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), None, None, &[]);
     }};
-    ($ctx:expr, $msg:expr, level = $level:expr) => {{
+    ($ctx:expr, $msg:expr, level = $level:expr $(,)?) => {{
         let severity = $crate::private::level_to_severity($level);
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), Some(severity), Some(&$level), &[]);
     }};
-    ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), None, None, attrs);
-    }};
-    ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
+    ($ctx:expr, $msg:expr, level = $level:expr, $($attrs:tt)+) => {{
         let severity = $crate::private::level_to_severity($level);
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), Some(severity), Some(&$level), attrs);
+        let attrs = $crate::__build_attrs!($($attrs)+);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), Some(severity), Some(&$level), &attrs);
+    }};
+    ($ctx:expr, $msg:expr, $($attrs:tt)+) => {{
+        let attrs = $crate::__build_attrs!($($attrs)+);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Exact($msg), None, None, &attrs);
     }};
 }
 
@@ -233,26 +219,27 @@ macro_rules! assert_log {
 ///
 /// // Assert by substring, level, and attributes
 /// assert_log_contains!(ctx, "hello", level = log::Level::Info, "user_id" = 123i64);
+///
+/// // Assert an attribute is absent: prefix its key with `!`
+/// assert_log_contains!(ctx, "hello", "user_id" = 123i64, !"session_id");
 /// ```
 #[macro_export]
 macro_rules! assert_log_contains {
-    ($ctx:expr, $msg:expr) => {{
+    ($ctx:expr, $msg:expr $(,)?) => {{
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, &[]);
     }};
-    ($ctx:expr, $msg:expr, level = $level:expr) => {{
+    ($ctx:expr, $msg:expr, level = $level:expr $(,)?) => {{
         let severity = $crate::private::level_to_severity($level);
         $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), &[]);
     }};
-    ($ctx:expr, $msg:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, attrs);
-    }};
-    ($ctx:expr, $msg:expr, level = $level:expr, $($key:literal = $value:expr),+ $(,)?) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
+    ($ctx:expr, $msg:expr, level = $level:expr, $($attrs:tt)+) => {{
         let severity = $crate::private::level_to_severity($level);
-        let attrs: &[ExpectedAttr<'_>] = &[$(ExpectedAttr { key: $key, value: &$value as &dyn AttributeMatcher }),+];
-        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), attrs);
+        let attrs = $crate::__build_attrs!($($attrs)+);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), Some(severity), Some(&$level), &attrs);
+    }};
+    ($ctx:expr, $msg:expr, $($attrs:tt)+) => {{
+        let attrs = $crate::__build_attrs!($($attrs)+);
+        $crate::private::assert_log_with_attrs(&$ctx.logs(), $crate::private::MessageMatch::Contains($msg), None, None, &attrs);
     }};
 }
 

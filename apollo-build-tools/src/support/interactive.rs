@@ -9,8 +9,14 @@ use miette::{Result, bail};
 use std::io::IsTerminal;
 use std::path::Path;
 
-/// Check if stdin is an interactive terminal
+/// Check if stdin is an interactive terminal.
+///
+/// Returns `false` in test builds and when the `CI` environment variable is
+/// set, so automated runs never block on terminal prompts.
 pub(crate) fn is_interactive() -> bool {
+    if cfg!(test) || std::env::var("CI").is_ok() {
+        return false;
+    }
     std::io::stdin().is_terminal()
 }
 

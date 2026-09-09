@@ -87,6 +87,52 @@ pub async fn spawn_server(router: Router) -> SocketAddr {
     addr
 }
 
+/// Owns a unix-socket axum server bound to a private temporary directory. Dropping
+/// the guard aborts the server task and removes the directory.
+#[cfg(unix)]
+pub struct UnixTestServer {
+    socket_path: String,
+    _tmp: tempfile::TempDir,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(unix)]
+impl UnixTestServer {
+    /// Returns the socket path.
+    pub fn path(&self) -> &str {
+        &self.socket_path
+    }
+}
+
+#[cfg(unix)]
+impl Drop for UnixTestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Spawns an axum server on a Unix socket in a private temporary directory and
+/// returns the [`UnixTestServer`] guard that owns it.
+#[cfg(unix)]
+pub async fn spawn_unix_server(router: Router) -> UnixTestServer {
+    let tmp = tempfile::tempdir().unwrap();
+    let socket_path = tmp
+        .path()
+        .join("test.sock")
+        .into_os_string()
+        .into_string()
+        .expect("tempdir path is UTF-8");
+    let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    UnixTestServer {
+        socket_path,
+        _tmp: tmp,
+        task,
+    }
+}
+
 /// Spawns a raw TCP listener that immediately closes each accepted connection.
 ///
 /// Simulates a server that drops the connection before reading the request —
@@ -132,7 +178,7 @@ pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
     use hyper_util::service::TowerToHyperService;
     use rcgen::{CertificateParams, KeyPair};
     use rustls::ServerConfig;
-    use rustls::crypto::ring as ring_crypto;
+    use rustls::crypto::aws_lc_rs as aws_lc_rs_crypto;
     use tokio_rustls::TlsAcceptor;
 
     let key_pair = KeyPair::generate().unwrap();
@@ -142,7 +188,7 @@ pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
     let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(key_pair.serialize_der().into());
 
     let mut server_config =
-        ServerConfig::builder_with_provider(SyncArc::new(ring_crypto::default_provider()))
+        ServerConfig::builder_with_provider(SyncArc::new(aws_lc_rs_crypto::default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
@@ -206,7 +252,7 @@ pub fn parse_config_with_vars(yaml: &str, vars: &[(&str, &str)]) -> HttpClientCo
         .collect();
     apollo_configuration::parse_yaml(
         yaml,
-        &ParseYamlOptions::default().variables(MapVariables(variables)),
+        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
     )
     .expect("valid config")
 }

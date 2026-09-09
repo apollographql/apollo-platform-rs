@@ -7,7 +7,7 @@ use pin_project_lite::pin_project;
 
 use opentelemetry::Context as OtelContext;
 use opentelemetry::InstrumentationScope;
-use opentelemetry::global::BoxedTracer;
+use opentelemetry::global::{BoxedTracer, tracer_provider};
 use opentelemetry::trace::{SpanBuilder, TraceContextExt, Tracer, TracerProvider};
 use tower::{Layer, Service};
 
@@ -84,7 +84,7 @@ pub struct TracedLayer<F> {
 impl<F> TracedLayer<F> {
     /// Creates a new `TracedLayer` with the given instrumentation scope and [`MakeSpan`] implementation.
     pub fn new(scope: &'static InstrumentationScope, make_span: F) -> Self {
-        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
+        let tracer = tracer_provider().tracer_with_scope(scope.clone());
         Self {
             tracer: Arc::new(tracer),
             make_span,
@@ -131,7 +131,7 @@ impl<S, F> TracedService<S, F> {
     /// Prefer using [`TracedLayer`] or [`ServiceBuilderExt::traced`](super::ServiceBuilderExt::traced)
     /// instead of constructing this directly.
     pub fn new(inner: S, scope: &'static InstrumentationScope, make_span: F) -> Self {
-        let tracer = opentelemetry::global::tracer_provider().tracer_with_scope(scope.clone());
+        let tracer = tracer_provider().tracer_with_scope(scope.clone());
         Self {
             inner,
             tracer: Arc::new(tracer),
@@ -155,13 +155,7 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let builder = self.make_span.make_span(&req);
-        TracedFuture {
-            inner: self.inner.call(req),
-            state: SpanState::Pending {
-                tracer: Arc::clone(&self.tracer),
-                builder: Box::new(builder),
-            },
-        }
+        TracedFuture::with_tracer(self.inner.call(req), Arc::clone(&self.tracer), builder)
     }
 }
 
@@ -190,14 +184,52 @@ impl SpanState {
 }
 
 pin_project! {
-    /// Future returned by [`TracedService`].
+    /// Future combinator that wraps `F` in an OpenTelemetry span.
     ///
-    /// The span is created lazily on first poll, ensuring spans are only
-    /// started when work actually begins.
+    /// The span is started lazily on first poll. A future that is dropped before being
+    /// polled emits no span.
+    ///
+    /// Use [`TracedFutureExt::traced`] for the ergonomic call site, or [`TracedFuture::new`]
+    /// when wrapping by name.
     pub struct TracedFuture<F> {
         #[pin]
         inner: F,
         state: SpanState,
+    }
+}
+
+impl<F> TracedFuture<F> {
+    /// Wrap `inner` so that the first poll opens a span built from `builder` under `scope`.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry::{default_instrumentation_scope, tower::TracedFuture};
+    /// use opentelemetry::trace::SpanBuilder;
+    ///
+    /// # async fn example() {
+    /// let work = async { 42 };
+    /// let traced = TracedFuture::new(
+    ///     work,
+    ///     default_instrumentation_scope!(),
+    ///     SpanBuilder::from_name("compute"),
+    /// );
+    /// assert_eq!(traced.await, 42);
+    /// # }
+    /// ```
+    pub fn new(inner: F, scope: &'static InstrumentationScope, builder: SpanBuilder) -> Self {
+        let tracer = tracer_provider().tracer_with_scope(scope.clone());
+        Self::with_tracer(inner, Arc::new(tracer), builder)
+    }
+
+    fn with_tracer(inner: F, tracer: Arc<BoxedTracer>, builder: SpanBuilder) -> Self {
+        Self {
+            inner,
+            state: SpanState::Pending {
+                tracer,
+                builder: Box::new(builder),
+            },
+        }
     }
 }
 
@@ -210,6 +242,41 @@ impl<F: std::future::Future> std::future::Future for TracedFuture<F> {
         let _guard = span_cx.attach();
         this.inner.poll(cx)
     }
+}
+
+/// Extension trait providing the [`traced`](TracedFutureExt::traced) combinator on any future.
+///
+/// This trait is sealed and cannot be implemented outside this crate.
+pub trait TracedFutureExt: std::future::Future + Sized + private::Sealed {
+    /// Wrap `self` so that the first poll opens a span built from `builder` under `scope`.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry::{default_instrumentation_scope, tower::TracedFutureExt};
+    /// use opentelemetry::trace::SpanBuilder;
+    ///
+    /// # async fn example() {
+    /// let result = async { 42 }
+    ///     .traced(default_instrumentation_scope!(), SpanBuilder::from_name("compute"))
+    ///     .await;
+    /// # assert_eq!(result, 42);
+    /// # }
+    /// ```
+    fn traced(
+        self,
+        scope: &'static InstrumentationScope,
+        builder: SpanBuilder,
+    ) -> TracedFuture<Self> {
+        TracedFuture::new(self, scope, builder)
+    }
+}
+
+impl<F: std::future::Future> TracedFutureExt for F {}
+
+mod private {
+    pub trait Sealed {}
+    impl<F: std::future::Future> Sealed for F {}
 }
 
 #[cfg(test)]
@@ -249,6 +316,41 @@ mod tests {
           attributes:
             input: hello
         "#);
+    }
+
+    #[tokio::test]
+    async fn traced_future_new_emits_span() {
+        let ctx = TelemetryContext::new();
+
+        async { 42 }
+            .traced(
+                test_scope(),
+                SpanBuilder::from_name("work").with_attributes([KeyValue::new("kind", "compute")]),
+            )
+            .await;
+
+        assert_spans_snapshot!(ctx, @r#"
+        - name: work
+          span_kind: Internal
+          is_sampled: true
+          attributes:
+            kind: compute
+        "#);
+    }
+
+    #[tokio::test]
+    async fn traced_future_dropped_before_poll_emits_no_span() {
+        let ctx = TelemetryContext::new();
+
+        // Build but never poll the future, then drop it.
+        let traced = TracedFuture::new(
+            async { 42 },
+            test_scope(),
+            SpanBuilder::from_name("never-started"),
+        );
+        drop(traced);
+
+        assert_spans_snapshot!(ctx, @r"[]");
     }
 
     #[tokio::test]

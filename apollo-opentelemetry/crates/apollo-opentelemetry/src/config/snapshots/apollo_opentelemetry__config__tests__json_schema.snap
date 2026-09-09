@@ -303,7 +303,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/MetadataValue",
+          "$ref": "#/$defs/Redacted_MetadataValue",
           "description": "Datadog API key."
         },
         "compression": {
@@ -344,7 +344,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "Datadog API key."
         },
         "compression": {
@@ -386,7 +386,8 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "properties": {
         "api_key": {
           "description": "Datadog API key.",
-          "type": "string"
+          "type": "string",
+          "x-apollo-secret": true
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
@@ -481,7 +482,8 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "properties": {
         "api_key": {
           "description": "Grafana Cloud API key (typically starts with `glc_...`).",
-          "type": "string"
+          "type": "string",
+          "x-apollo-secret": true
         },
         "compression": {
           "$ref": "#/$defs/Compression",
@@ -530,7 +532,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "Header name."
         },
         "value": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "Header value (may contain sensitive data like API keys)."
         }
       },
@@ -547,14 +549,15 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "type": "string"
     },
     "HeadersList": {
-      "type": "string"
+      "type": "string",
+      "x-apollo-secret": true
     },
     "HoneycombGrpcExporterConfig": {
       "additionalProperties": false,
       "description": "Honeycomb gRPC exporter configuration.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "Honeycomb API key."
         },
         "compression": {
@@ -607,7 +610,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       "description": "Honeycomb HTTP exporter configuration.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "Honeycomb API key."
         },
         "compression": {
@@ -900,9 +903,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
       },
       "type": "object"
     },
-    "MetadataValue": {
-      "type": "string"
-    },
     "MeterProviderConfig": {
       "additionalProperties": false,
       "description": "Meter provider configuration.",
@@ -1103,7 +1103,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "New Relic OTLP endpoint URL.\n\nSee [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#configure-endpoint-port-protocol)\nfor endpoint URLs by region:\n- US: `https://otlp.nr-data.net:4317`\n- EU: `https://otlp.eu01.nr-data.net:4317`\n- FedRAMP: `https://gov-otlp.nr-data.net:4317`"
         },
         "license_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "New Relic license key (Ingest type)."
         },
         "timeout": {
@@ -1144,7 +1144,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
           "description": "New Relic OTLP endpoint URL.\n\nSee [New Relic OTLP endpoints](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/#configure-endpoint-port-protocol)\nfor endpoint URLs by region:\n- US: `https://otlp.nr-data.net:4318`\n- EU: `https://otlp.eu01.nr-data.net:4318`\n- FedRAMP: `https://gov-otlp.nr-data.net:4318`"
         },
         "license_key": {
-          "$ref": "#/$defs/HeaderValue",
+          "$ref": "#/$defs/Redacted_HeaderValue",
           "description": "New Relic license key (Ingest type)."
         },
         "timeout": {
@@ -1563,6 +1563,14 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         "exporter"
       ],
       "type": "object"
+    },
+    "Redacted_HeaderValue": {
+      "type": "string",
+      "x-apollo-secret": true
+    },
+    "Redacted_MetadataValue": {
+      "type": "string",
+      "x-apollo-secret": true
     },
     "ResourceAttribute": {
       "additionalProperties": false,

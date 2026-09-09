@@ -325,7 +325,6 @@ fn _apollo_error_dberror_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_DBERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<DbError>(),
     type_name: "DbError",
     metadata: &_APOLLO_ERROR_DBERROR_METADATA,
     render_json: _apollo_error_dberror_render_json,

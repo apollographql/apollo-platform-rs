@@ -15,6 +15,8 @@ use http::uri::{Authority, Scheme};
 use http_body_util::Empty;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use opentelemetry::KeyValue;
+use opentelemetry_semantic_conventions::attribute as semconv;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -24,8 +26,8 @@ use tower::Service;
 use crate::config::Protocol;
 use crate::error::HttpClientError;
 use crate::metrics::{ConnectionMetrics, STATE_CUSTOM_CONNECTING};
-use crate::protocol::handshake::{AttrsBuilder, Http1Handshake, Http2Handshake};
-use crate::protocol::{HostSender, PoolKey};
+use crate::protocol::handshake::{FixedOrigin, Http1Handshake, Http2Handshake};
+use crate::protocol::{HostSender, Origin};
 
 // ---- ProxySenderConfig -------------------------------------------------------
 
@@ -141,7 +143,7 @@ impl ProxyConnector {
     }
 }
 
-impl Service<PoolKey> for ProxyConnector {
+impl Service<Origin> for ProxyConnector {
     type Response = ProxyStream;
     type Error = BoxError;
     type Future = Pin<Box<dyn Future<Output = Result<ProxyStream, BoxError>> + Send>>;
@@ -150,7 +152,7 @@ impl Service<PoolKey> for ProxyConnector {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, (scheme, authority): PoolKey) -> Self::Future {
+    fn call(&mut self, origin: Origin) -> Self::Future {
         let proxy_host = self.proxy_host.clone();
         let proxy_port = self.proxy_port;
         let proxy_auth = self.proxy_auth.clone();
@@ -161,8 +163,11 @@ impl Service<PoolKey> for ProxyConnector {
         Box::pin(async move {
             let addr = format!("{proxy_host}:{proxy_port}");
 
-            let attrs =
-                metrics.connection_attrs(None, &scheme, &authority, Some(STATE_CUSTOM_CONNECTING));
+            let mut attrs = metrics.connection_attrs(None, &origin);
+            attrs.push(KeyValue::new(
+                semconv::HTTP_CONNECTION_STATE,
+                STATE_CUSTOM_CONNECTING,
+            ));
             let _connecting = metrics.counter().track(attrs);
 
             // The full proxy setup — TCP connect, CONNECT handshake, and tunnel TLS
@@ -175,9 +180,10 @@ impl Service<PoolKey> for ProxyConnector {
                         source: source.into(),
                     }
                 })?;
-                if scheme == Scheme::HTTPS {
+                if origin.scheme == Scheme::HTTPS {
                     let tls =
-                        connect_tunnel(tcp, &authority, proxy_auth.as_ref(), tls_config).await?;
+                        connect_tunnel(tcp, &origin.authority, proxy_auth.as_ref(), tls_config)
+                            .await?;
                     Ok::<_, BoxError>(ProxyStream::Tunnel(Box::new(TokioIo::new(tls))))
                 } else {
                     Ok(ProxyStream::Plain(TokioIo::new(tcp)))
@@ -189,31 +195,6 @@ impl Service<PoolKey> for ProxyConnector {
                 Err(_) => Err(HttpClientError::ConnectionTimeout.into()),
             }
         })
-    }
-}
-
-// ---- FixedKeyConnector -------------------------------------------------------
-
-/// Adapts [`ProxyConnector`] from `Service<PoolKey>` to `Service<()>` by binding
-/// a fixed pool key at construction time. Required by [`Http2Handshake`], which
-/// operates on a singleton connection rather than a per-request key.
-#[derive(Clone)]
-struct FixedKeyConnector {
-    inner: ProxyConnector,
-    key: PoolKey,
-}
-
-impl Service<()> for FixedKeyConnector {
-    type Response = ProxyStream;
-    type Error = BoxError;
-    type Future = <ProxyConnector as Service<PoolKey>>::Future;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, (): ()) -> Self::Future {
-        self.inner.call(self.key.clone())
     }
 }
 
@@ -334,22 +315,18 @@ pub(crate) fn proxy_authorization(url: &url::Url) -> Option<HeaderValue> {
 /// - HTTP/2 HTTPS: uses a single H2 connection through the CONNECT tunnel.
 /// - Everything else (HTTP targets, or HTTP/1.1): uses an H1 connection pool
 ///   with absolute-form request forwarding.
-pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    match (config.protocol, key.0.as_str()) {
-        (Protocol::Alpn, "https") => new_alpn_https_sender(config, key),
-        (Protocol::Http2, "https") => new_h2_sender(config, key),
-        _ => new_h1_sender(config, key),
+pub(crate) fn new_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender {
+    match (config.protocol, origin.scheme.as_str()) {
+        (Protocol::Alpn, "https") => new_alpn_https_sender(config, origin),
+        (Protocol::Http2, "https") => new_h2_sender(config, origin),
+        _ => new_h1_sender(config, origin),
     }
 }
 
-fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_11), &scheme, &authority, state)
-        }
-    });
+fn new_h1_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender {
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_11), &origin);
     let connector = Http1Handshake::new(
         ProxyConnector::from_config(config),
         config.conn_metrics.clone(),
@@ -360,7 +337,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
     // header is sent once during tunnel setup and must not appear in the
     // application request (which is encrypted and goes directly to the backend,
     // never seen by the proxy).
-    let proxy_auth = if key.0 == Scheme::HTTPS {
+    let proxy_auth = if origin.scheme == Scheme::HTTPS {
         None
     } else {
         config.proxy_auth.clone()
@@ -369,7 +346,7 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         connector,
         config.h1_max_idle,
         config.h1_idle_timeout,
-        key,
+        origin,
         move |req| {
             if let Some(auth) = &proxy_auth {
                 req.headers_mut()
@@ -377,21 +354,18 @@ fn new_h1_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
                     .or_insert_with(|| auth.clone());
             }
         },
+        None,
     )
 }
 
-fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
-    let attrs: AttrsBuilder = Arc::new({
-        let metrics = config.conn_metrics.clone();
-        let (scheme, authority) = key.clone();
-        move |state| {
-            metrics.connection_attrs(Some(http::Version::HTTP_2), &scheme, &authority, state)
-        }
-    });
+fn new_h2_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender {
+    let attrs = config
+        .conn_metrics
+        .connection_attrs(Some(http::Version::HTTP_2), &origin);
     let handshake = Http2Handshake {
-        inner: FixedKeyConnector {
+        inner: FixedOrigin {
             inner: ProxyConnector::from_config(config),
-            key,
+            origin,
         },
         metrics: config.conn_metrics.clone(),
         attrs,
@@ -399,10 +373,10 @@ fn new_h2_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
         keep_alive_timeout: config.keep_alive_timeout,
         keep_alive_while_idle: config.keep_alive_while_idle,
     };
-    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {})
+    crate::protocol::h2::new_sender(handshake, config.h2_idle_timeout, (), |_| {}, None)
 }
 
-fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostSender {
+fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, origin: Origin) -> HostSender {
     crate::protocol::alpn::new_sender_with_connector(
         ProxyConnector::from_config(config),
         |io: &ProxyStream| io.alpn_protocol() == Some(b"h2"),
@@ -415,7 +389,7 @@ fn new_alpn_https_sender(config: &Arc<ProxySenderConfig>, key: PoolKey) -> HostS
             h2_keep_alive_while_idle: config.keep_alive_while_idle,
             h2_idle_timeout: config.h2_idle_timeout,
         },
-        key,
+        origin,
     )
 }
 

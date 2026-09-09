@@ -17,10 +17,19 @@ pub(crate) struct StrategyConfig {
     pub publish: PublishStrategy,
 }
 
+/// `[crates_io]` section of `.release.toml`
+#[derive(Debug, Deserialize)]
+struct CratesIoConfig {
+    owner: Option<String>,
+    license: Option<String>,
+    mit_crates: Option<Vec<String>>,
+}
+
 /// Release configuration from `.release.toml`
 #[derive(Debug, Deserialize)]
 struct ReleaseConfigFile {
     strategy: Option<StrategyConfig>,
+    crates_io: Option<CratesIoConfig>,
 }
 
 /// Resolved release configuration
@@ -85,6 +94,54 @@ impl ReleaseConfig {
     pub(crate) fn publish(&self) -> &ResolvedPublish {
         &self.publish
     }
+}
+
+fn read_release_toml(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<ReleaseConfigFile>> {
+    let config_path = workspace_root.join(".release.toml");
+    if !fs.exists(&config_path) {
+        return Ok(None);
+    }
+    let content = fs.read(&config_path)?;
+    Ok(Some(toml::from_str(&content).into_diagnostic()?))
+}
+
+/// Read `[crates_io] owner` from `.release.toml`.
+///
+/// Returns `None` if the file is absent or the field is not set.
+pub(crate) fn read_crates_io_owner(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Option<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.owner))
+}
+
+/// Read `[crates_io] license` from `.release.toml`.
+///
+/// Returns `None` if the file is absent or the field is not set.
+pub(crate) fn read_crates_io_license(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Option<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.license))
+}
+
+/// Read `[crates_io] mit_crates` from `.release.toml`.
+///
+/// This is the explicit allow-list of crates permitted to publish under MIT
+/// instead of the workspace's default `license`. Returns an empty vec if the
+/// file is absent or the field is not set.
+pub(crate) fn read_crates_io_mit_crates(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Vec<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.crates_io)
+        .and_then(|c| c.mit_crates)
+        .unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -160,6 +217,87 @@ publish = "crates-io"
             }
             _ => panic!("Expected Registry strategy from CLI override"),
         }
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nowner = \"github:org:team\"\n",
+        )]);
+        let owner = read_crates_io_owner(&workspace(), &fs).unwrap();
+        assert_eq!(owner, Some("github:org:team".to_string()));
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_absent_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[strategy]\npublish = \"crates-io\"\n",
+        )]);
+        let owner = read_crates_io_owner(&workspace(), &fs).unwrap();
+        assert_eq!(owner, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_owner_absent_when_no_file() {
+        let owner = read_crates_io_owner(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(owner, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_license_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nlicense = \"Elastic-2.0\"\n",
+        )]);
+        let license = read_crates_io_license(&workspace(), &fs).unwrap();
+        assert_eq!(license, Some("Elastic-2.0".to_string()));
+    }
+
+    #[test]
+    fn test_read_crates_io_license_absent_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nowner = \"github:org:team\"\n",
+        )]);
+        let license = read_crates_io_license(&workspace(), &fs).unwrap();
+        assert_eq!(license, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_license_absent_when_no_file() {
+        let license = read_crates_io_license(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(license, None);
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nmit_crates = [\"apollo-redaction\", \"apollo-errors\"]\n",
+        )]);
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &fs).unwrap();
+        assert_eq!(
+            mit_crates,
+            vec!["apollo-redaction".to_string(), "apollo-errors".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_empty_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[crates_io]\nowner = \"github:org:team\"\n",
+        )]);
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &fs).unwrap();
+        assert_eq!(mit_crates, Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_read_crates_io_mit_crates_empty_when_no_file() {
+        let mit_crates = read_crates_io_mit_crates(&workspace(), &FakeFileOps::new()).unwrap();
+        assert_eq!(mit_crates, Vec::<String>::new());
     }
 
     #[test]

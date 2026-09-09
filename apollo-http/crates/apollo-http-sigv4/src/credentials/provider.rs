@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use apollo_http_client::{HttpClient, HttpClientConfig, HttpClientError};
+use apollo_http_client::HttpClient;
 use aws_config::sts::AssumeRoleProvider;
 use aws_config::{BehaviorVersion, SdkConfig};
-use aws_credential_types::Credentials;
+use aws_credential_types::Credentials as AwsCredentials;
 use aws_credential_types::provider::{
     ProvideCredentials, SharedCredentialsProvider, future::ProvideCredentials as ProvideFuture,
 };
@@ -13,8 +13,10 @@ use aws_types::region::Region;
 use tokio::sync::Mutex;
 
 use super::http_client::SmithyHttpClientAdapter;
-use super::source::CredentialsSource;
 use super::{MIN_REMAINING_DURATION, RETRY_DURATION};
+use crate::config::{
+    AssumeRoleCredentials, Credentials, DefaultChainCredentials, HardcodedCredentials,
+};
 
 /// Auto-refreshing AWS credential provider.
 ///
@@ -25,7 +27,7 @@ pub(crate) struct AwsCredentialsProvider(Arc<Inner>);
 
 #[derive(Debug)]
 enum Inner {
-    Static(Credentials),
+    Static(AwsCredentials),
     Refreshing {
         loader: SharedCredentialsProvider,
         time_source: SharedTimeSource,
@@ -35,44 +37,42 @@ enum Inner {
 
 #[derive(Debug, Default)]
 struct CacheState {
-    cached: Option<Credentials>,
+    cached: Option<AwsCredentials>,
     next_retry_at: Option<SystemTime>,
 }
 
 impl AwsCredentialsProvider {
-    /// Build a provider from the supplied source. The supplied region is used
-    /// for STS calls and for region-aware default chain resolution.
-    /// `http_config` configures the HTTP client used for credential-resolution
-    /// traffic (STS, IMDS, SSO); it is unused for [`CredentialsSource::Hardcoded`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the underlying [`HttpClientError`] if the credential-resolution
-    /// HTTP client cannot be constructed — typically a rustls TLS-init failure
-    /// caused by a missing or unreadable native root certificate store.
+    /// Build a provider from the supplied credentials configuration. The
+    /// supplied region is used for STS calls and for region-aware default
+    /// chain resolution. `http_client` routes credential-resolution traffic
+    /// (STS, IMDS, SSO) through the caller's HTTP client; it is unused for
+    /// [`Credentials::Hardcoded`].
     pub(crate) async fn new(
-        source: CredentialsSource,
+        credentials: &Credentials,
         region: Region,
-        http_config: &HttpClientConfig,
-    ) -> Result<Self, HttpClientError> {
+        http_client: HttpClient,
+    ) -> Self {
         let time_source = SharedTimeSource::new(SystemTimeSource::new());
-        let inner = match source {
-            CredentialsSource::Hardcoded {
+        let inner = match credentials {
+            Credentials::Hardcoded(HardcodedCredentials {
                 access_key_id,
                 secret_access_key,
-            } => {
-                let secret = secret_access_key.unredact().clone();
-                let creds = Credentials::from_keys(access_key_id, secret, None);
+            }) => {
+                let creds = AwsCredentials::from_keys(
+                    access_key_id.clone(),
+                    secret_access_key.unredact().clone(),
+                    None,
+                );
                 Inner::Static(creds)
             }
-            CredentialsSource::DefaultChain { profile_name } => {
+            Credentials::DefaultChain(DefaultChainCredentials { profile_name }) => {
                 let base_config = build_base_config(
                     region,
                     time_source.clone(),
                     profile_name.as_deref(),
-                    http_config,
+                    http_client,
                 )
-                .await?;
+                .await;
                 let loader = base_config
                     .credentials_provider()
                     .expect("aws_config::defaults() always supplies a credentials provider");
@@ -82,19 +82,18 @@ impl AwsCredentialsProvider {
                     state: Mutex::new(CacheState::default()),
                 }
             }
-            CredentialsSource::AssumeRole {
+            Credentials::AssumeRole(AssumeRoleCredentials {
                 role_arn,
                 session_name,
                 external_id,
-            } => {
+            }) => {
                 let base_config =
-                    build_base_config(region.clone(), time_source.clone(), None, http_config)
-                        .await?;
-                let mut builder = AssumeRoleProvider::builder(role_arn)
-                    .session_name(session_name)
+                    build_base_config(region.clone(), time_source.clone(), None, http_client).await;
+                let mut builder = AssumeRoleProvider::builder(role_arn.clone())
+                    .session_name(session_name.clone())
                     .region(region);
                 if let Some(eid) = external_id {
-                    builder = builder.external_id(eid);
+                    builder = builder.external_id(eid.clone());
                 }
                 let provider = builder.configure(&base_config).build().await;
                 Inner::Refreshing {
@@ -104,20 +103,35 @@ impl AwsCredentialsProvider {
                 }
             }
         };
-        Ok(Self(Arc::new(inner)))
+        Self(Arc::new(inner))
+    }
+
+    /// Wraps a pre-built [`SharedCredentialsProvider`] in the same refreshing
+    /// cache the public constructors produce. Intended for tests that need to
+    /// drive credential resolution from a scripted provider without spinning
+    /// up the credential-resolution HTTP client.
+    #[cfg(test)]
+    pub(crate) fn from_shared(
+        loader: SharedCredentialsProvider,
+        time_source: SharedTimeSource,
+    ) -> Self {
+        Self(Arc::new(Inner::Refreshing {
+            loader,
+            time_source,
+            state: Mutex::new(CacheState::default()),
+        }))
     }
 }
 
-/// Build an [`SdkConfig`] whose outbound HTTP traffic flows through
-/// [`apollo_http_client`] — so credential-resolution requests (IMDS, SSO,
+/// Build an [`SdkConfig`] whose outbound HTTP traffic flows through the
+/// supplied [`HttpClient`] — so credential-resolution requests (IMDS, SSO,
 /// STS) emit the platform's standard OTel metrics and spans.
 async fn build_base_config(
     region: Region,
     time_source: SharedTimeSource,
     profile_name: Option<&str>,
-    http_config: &HttpClientConfig,
-) -> Result<SdkConfig, HttpClientError> {
-    let http_client = HttpClient::new(http_config)?;
+    http_client: HttpClient,
+) -> SdkConfig {
     let http_client = SmithyHttpClientAdapter::new(http_client);
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .http_client(http_client)
@@ -126,7 +140,7 @@ async fn build_base_config(
     if let Some(name) = profile_name {
         loader = loader.profile_name(name);
     }
-    Ok(loader.load().await)
+    loader.load().await
 }
 
 impl ProvideCredentials for AwsCredentialsProvider {
@@ -151,7 +165,7 @@ async fn refresh_or_serve_cached(
     loader: &SharedCredentialsProvider,
     time_source: &SharedTimeSource,
     state: &Mutex<CacheState>,
-) -> Result<Credentials, aws_credential_types::provider::error::CredentialsError> {
+) -> Result<AwsCredentials, aws_credential_types::provider::error::CredentialsError> {
     let mut state = state.lock().await;
     let now = time_source.now();
 
@@ -189,14 +203,14 @@ async fn refresh_or_serve_cached(
 
 /// Credentials with no expiry never refresh; otherwise refresh once the
 /// remaining lifetime is at or below `MIN_REMAINING_DURATION`.
-fn needs_refresh(creds: &Credentials, now: SystemTime) -> bool {
+fn needs_refresh(creds: &AwsCredentials, now: SystemTime) -> bool {
     match creds.expiry() {
         None => false,
         Some(exp) => remaining(exp, now) <= MIN_REMAINING_DURATION,
     }
 }
 
-fn is_expired(creds: &Credentials, now: SystemTime) -> bool {
+fn is_expired(creds: &AwsCredentials, now: SystemTime) -> bool {
     match creds.expiry() {
         None => false,
         Some(exp) => now >= exp,
@@ -217,6 +231,8 @@ mod tests {
     use aws_credential_types::provider::error::CredentialsError as AwsCredsError;
     use aws_smithy_async::time::TimeSource;
 
+    use apollo_http_client::{HttpClient, HttpClientConfig};
+
     use super::*;
 
     /// A scripted [`ProvideCredentials`] used to drive the cache in tests.
@@ -226,12 +242,12 @@ mod tests {
     /// observe calls from any cloned provider.
     #[derive(Clone, Debug)]
     struct ScriptedProvider {
-        responses: Arc<StdMutex<VecDeque<Result<Credentials, AwsCredsError>>>>,
+        responses: Arc<StdMutex<VecDeque<Result<AwsCredentials, AwsCredsError>>>>,
         calls: Arc<AtomicUsize>,
     }
 
     impl ScriptedProvider {
-        fn new(responses: Vec<Result<Credentials, AwsCredsError>>) -> Self {
+        fn new(responses: Vec<Result<AwsCredentials, AwsCredsError>>) -> Self {
             Self {
                 responses: Arc::new(StdMutex::new(responses.into())),
                 calls: Arc::new(AtomicUsize::new(0)),
@@ -285,8 +301,8 @@ mod tests {
         }
     }
 
-    fn creds_with_lifetime(now: SystemTime, lifetime: Duration) -> Credentials {
-        Credentials::new("AKIDEXAMPLE", "secret", None, Some(now + lifetime), "test")
+    fn creds_with_lifetime(now: SystemTime, lifetime: Duration) -> AwsCredentials {
+        AwsCredentials::new("AKIDEXAMPLE", "secret", None, Some(now + lifetime), "test")
     }
 
     fn refreshing(loader: ScriptedProvider, time: SharedTimeSource) -> AwsCredentialsProvider {
@@ -297,20 +313,23 @@ mod tests {
         }))
     }
 
+    fn test_http_client() -> HttpClient {
+        HttpClient::new(&HttpClientConfig::default()).expect("build test http client")
+    }
+
     #[tokio::test]
     async fn default_chain_source_constructs() {
         // Smoke-test: the default-chain branch wires the builder up and
         // produces a refreshing provider. We do not call
         // `provide_credentials` — that would require ambient AWS state.
         let _provider = AwsCredentialsProvider::new(
-            CredentialsSource::DefaultChain {
+            &Credentials::DefaultChain(DefaultChainCredentials {
                 profile_name: Some("nonexistent-profile".into()),
-            },
+            }),
             Region::new("us-east-1"),
-            &HttpClientConfig::default(),
+            test_http_client(),
         )
-        .await
-        .expect("provider builds");
+        .await;
     }
 
     #[tokio::test]
@@ -319,30 +338,28 @@ mod tests {
         // Construction does not call STS — the assume-role call happens
         // lazily on `provide_credentials`, which we do not invoke here.
         let _provider = AwsCredentialsProvider::new(
-            CredentialsSource::AssumeRole {
+            &Credentials::AssumeRole(AssumeRoleCredentials {
                 role_arn: "arn:aws:iam::123456789012:role/test-role".into(),
                 session_name: "test-session".into(),
                 external_id: Some("test-external-id".into()),
-            },
+            }),
             Region::new("us-east-1"),
-            &HttpClientConfig::default(),
+            test_http_client(),
         )
-        .await
-        .expect("provider builds");
+        .await;
     }
 
     #[tokio::test]
     async fn static_credentials_returned_without_refresh() {
         let provider = AwsCredentialsProvider::new(
-            CredentialsSource::Hardcoded {
+            &Credentials::Hardcoded(HardcodedCredentials {
                 access_key_id: "AKIDEXAMPLE".into(),
                 secret_access_key: Redacted::new("secret".into()),
-            },
+            }),
             Region::new("us-east-1"),
-            &HttpClientConfig::default(),
+            test_http_client(),
         )
-        .await
-        .expect("provider builds");
+        .await;
 
         let first = provider.provide_credentials().await.expect("ok");
         let second = provider.provide_credentials().await.expect("ok");

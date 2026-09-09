@@ -1,0 +1,17 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/anchor_redaction.rs
+expression: report
+---
+apollo::configuration::schema
+
+  × schema validation error
+  ╰─▶ schema validation error
+
+Error: apollo::configuration::validation
+
+  × "wrong" is not of type "integer"
+   ╭────
+ 1 │ {defaults: &password [REDACTED], value: [REDACTED], port: wrong}
+   ·                                                           ──┬──
+   ·                                                             ╰── "wrong" is not of type "integer"
+   ╰────

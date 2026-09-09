@@ -1,15 +1,23 @@
 [package]
 name = "apollo-http-sigv4"
-version = "0.1.0"
-edition.workspace = true
-license.workspace = true
+version = "0.2.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "AWS SigV4 request signing for the Apollo platform"
+categories = ["authentication", "web-programming::http-client"]
+keywords = ["apollo-platform", "authentication", "aws", "sigv4"]
 
 [dependencies]
+apollo-configuration = { workspace = true }
+apollo-errors = { workspace = true }
 apollo-http-client = { workspace = true }
-apollo-redaction = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+apollo-redaction = { workspace = true, features = ["schemars"] }
+opentelemetry = { workspace = true }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true, features = ["hardcoded-credentials"] }
+aws-sigv4 = { workspace = true }
 aws-smithy-async = { workspace = true }
 aws-smithy-runtime-api = { workspace = true }
 aws-smithy-types = { workspace = true }
@@ -18,11 +26,25 @@ bytes = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 http-body-util = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
 sync_wrapper = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true }
 
 [dev-dependencies]
+apollo-configuration = { workspace = true }
+apollo-opentelemetry-test = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
+hex = { workspace = true }
+indoc = "2"
+insta = { workspace = true, features = ["filters"] }
+sha2 = "0.10"
+testcontainers-modules = { workspace = true, features = ["minio"] }
 tokio = { workspace = true, features = ["test-util", "time", "macros"] }
+tower = { workspace = true }
+tower-test = { workspace = true }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }

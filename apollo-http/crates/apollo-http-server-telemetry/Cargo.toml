@@ -1,0 +1,28 @@
+[package]
+name = "apollo-http-server-telemetry"
+version = "0.3.0"
+edition = { workspace = true }
+license = "MIT"
+repository = { workspace = true }
+description = "HTTP server telemetry for Apollo platform following OpenTelemetry semantic conventions"
+categories = ["web-programming::http-server"]
+keywords = ["apollo-platform", "http", "opentelemetry", "server"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+apollo-http-shared = { workspace = true }
+apollo-opentelemetry = { workspace = true, features = ["tower"] }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body = { workspace = true }
+http-body-util = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-semantic-conventions = { workspace = true }
+pin-project-lite = "0.2"
+tower = { workspace = true }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+indoc = "2"
+tokio = { workspace = true }
+tower-test = { workspace = true }

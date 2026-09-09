@@ -152,6 +152,29 @@ fn test_assert_multiple_spans_by_attributes() {
 }
 
 #[test]
+fn test_assert_span_attribute_absent() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("http.method", "GET")],
+    );
+    assert_span!(ctx, "http-span", "http.method" = "GET", !"server.port");
+}
+
+#[test]
+#[should_panic(expected = "server.port: expected absent, got I64(8080)")]
+fn test_assert_span_attribute_absent_fails_when_present() {
+    let ctx = TelemetryContext::new();
+    create_span_with_kind_and_attrs(
+        "http-span",
+        SpanKind::Client,
+        &[KeyValue::new("server.port", 8080i64)],
+    );
+    assert_span!(ctx, "http-span", !"server.port");
+}
+
+#[test]
 fn test_assert_span_combining_assertions() {
     let ctx = TelemetryContext::new();
     let tracer = opentelemetry::global::tracer_provider().tracer("test");

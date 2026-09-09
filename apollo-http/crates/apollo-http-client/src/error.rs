@@ -15,13 +15,22 @@ pub enum HttpClientError {
         source: rustls::Error,
     },
 
+    /// The DNS resolver could not be initialised from the system configuration.
+    #[error("failed to initialise DNS resolver")]
+    #[diagnostic(code(http_client::dns_setup_failed))]
+    DnsSetup {
+        /// The underlying error.
+        #[source]
+        source: BoxError,
+    },
+
     /// `tls.certificate_authorities` could not be parsed as PEM.
     #[error("failed to parse `tls.certificate_authorities` as PEM")]
     #[diagnostic(code(http_client::tls_certificate_authorities_invalid))]
     TlsCertificateAuthoritiesInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.certificate_authorities` contained no PEM certificate blocks.
@@ -44,7 +53,7 @@ pub enum HttpClientError {
     TlsClientCertificateChainInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.client_authentication.certificate_chain` contained no certificates.
@@ -58,7 +67,7 @@ pub enum HttpClientError {
     TlsClientKeyInvalid {
         /// The underlying error.
         #[source]
-        source: std::io::Error,
+        source: rustls_pki_types::pem::Error,
     },
 
     /// `tls.client_authentication.key` contained no recognised private key block.
@@ -176,5 +185,13 @@ pub enum HttpClientError {
         /// The underlying UTF-8 decoding error.
         #[source]
         source: std::string::FromUtf8Error,
+    },
+
+    /// The request URI's scheme is not supported on this platform.
+    #[error("unsupported URI scheme: {scheme:?}")]
+    #[diagnostic(code(http_client::unsupported_scheme))]
+    UnsupportedScheme {
+        /// The scheme from the request URI.
+        scheme: String,
     },
 }

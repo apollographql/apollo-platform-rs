@@ -1,9 +1,12 @@
 [package]
 name = "apollo-cors"
-version = "0.1.2"
-edition.workspace = true
-license.workspace = true
+version = "0.2.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "Cross-Origin Resource Sharing (CORS) for Apollo platform"
+categories = ["web-programming"]
+keywords = ["apollo-platform", "cors"]
 
 [dependencies]
 apollo-configuration = { workspace = true }

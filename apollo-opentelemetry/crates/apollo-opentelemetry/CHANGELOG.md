@@ -5,6 +5,91 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0]
+
+### 🔧 Other Changes
+
+#### relicense under MIT ([#523](https://github.com/apollographql/apollo-platform-rs/pull/523)) by @SharkBaitDLS
+
+This crate, along with `apollo-opentelemetry-macros`, is now licensed under MIT
+instead of the Elastic License 2.0.
+
+
+
+## [0.9.0]
+
+### ✨ Features
+
+#### add PollGuard/GaugeExt::poll for periodic gauge reporting ([#516](https://github.com/apollographql/apollo-platform-rs/pull/516)) by @DMallare
+
+Adds `GaugeExt::poll`, a new RAII guard in `metrics` for state that must be
+sampled periodically rather than recorded at a single point in time (cache
+entry counts, connection pool sizes, and similar). It spawns a background
+task that calls a callback on a fixed interval, passing a `GaugeObserver` the
+callback can use to report one or more attribute combinations per tick:
+
+```rust
+use std::time::Duration;
+use apollo_opentelemetry::metrics::GaugeExt;
+
+let _guard = meter
+    .i64_gauge("apollo.router.cache.size")
+    .build()
+    .poll(Duration::from_secs(5), move |observer| {
+        observer.observe(memory_count.load(Ordering::Relaxed), &[KeyValue::new("type", "memory")]);
+        observer.observe(redis_count.load(Ordering::Relaxed), &[KeyValue::new("type", "redis")]);
+    });
+```
+
+Prefer this over `ObservableGauge` when the sampled state belongs to something
+that may be dropped before the meter provider is. Dropping the returned
+`PollGuard` releases the callback immediately.
+
+Call `PollGuard::shutdown().await` when the caller needs a guarantee that no
+further callback invocations will occur once it returns.
+
+
+
+## [0.8.1]
+
+### 🔧 Other Changes
+
+#### bump opentelemetry dependencies to 0.32 and trim default features ([#489](https://github.com/apollographql/apollo-platform-rs/pull/489)) by @BrynCooke
+
+Upgrades `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`,
+`opentelemetry-http`, `opentelemetry-semantic-conventions`, `opentelemetry-aws`,
+`opentelemetry-datadog`, and `tracing-opentelemetry` to their latest releases, and
+disables default features on the crates that don't need them. `opentelemetry-otlp`
+now enables `tls-aws-lc` explicitly so the OTLP exporter's TLS backend matches the
+`aws-lc-rs` crypto provider already used elsewhere in the workspace.
+
+
+
+## [0.8.0]
+
+### ✨ Features
+
+#### expose TracedFuture::new constructor and TracedFutureExt::traced combinator ([#413](https://github.com/apollographql/apollo-platform-rs/pull/413)) by @SharkBaitDLS
+
+`TracedFuture` now has a public constructor, and any future can be wrapped
+directly via the new `TracedFutureExt::traced` extension trait. Both forms
+create the span lazily on first poll, so a future that is dropped before
+being polled emits no span.
+
+```rust
+use apollo_opentelemetry::tower::TracedFutureExt;
+use opentelemetry::trace::SpanBuilder;
+
+let result = some_future
+    .traced(scope, SpanBuilder::from_name("work"))
+    .await;
+```
+
+This is the recommended way for tower layers to wrap their own response
+futures with a span without forcing callers to compose a separate
+`TracedLayer` through `ServiceBuilder`.
+
+
 ## [0.7.0]
 
 ### 💥 Breaking Changes

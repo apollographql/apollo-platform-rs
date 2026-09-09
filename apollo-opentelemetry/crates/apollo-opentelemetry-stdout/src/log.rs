@@ -61,7 +61,7 @@ impl StdoutLogExporter {
         use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
         use opentelemetry_proto::transform::logs::tonic::group_logs_by_resource_and_scope;
 
-        let resource_logs = group_logs_by_resource_and_scope(batch, &Default::default());
+        let resource_logs = group_logs_by_resource_and_scope(&batch, &Default::default());
 
         let request = ExportLogsServiceRequest { resource_logs };
 

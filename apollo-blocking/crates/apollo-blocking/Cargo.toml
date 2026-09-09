@@ -1,9 +1,12 @@
 [package]
 name = "apollo-blocking"
-version = "0.1.0"
-edition.workspace = true
-license.workspace = true
+version = "0.2.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "Tower service for dispatching CPU-bound work to the tokio blocking thread pool with cooperative cancellation"
+categories = ["asynchronous", "concurrency"]
+keywords = ["apollo-platform", "async", "spawn_blocking"]
 
 [dependencies]
 apollo-opentelemetry = { workspace = true }

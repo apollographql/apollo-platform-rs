@@ -93,8 +93,11 @@
 //! [`FixedRedactor<N>`]: crate::strategy::FixedRedactor
 //!
 //! # Feature flags
-//! - `schemars` enables a transparent [`schemars::JsonSchema`] implementation for `Redacted<T>` when `T`
-//!   implements `schemars::JsonSchema`.
+//! - `schemars` enables a `schemars::JsonSchema` implementation for `Redacted<T>` when `T`
+//!   implements `schemars::JsonSchema`. The generated schema matches `T`'s, with an added
+//!   `x-apollo-secret: true` annotation so a schema-level consumer (validation, diagnostics) can
+//!   tell a secret path apart from an ordinary one before any value has been deserialized into a
+//!   `Redacted<T>`.
 
 use crate::strategy::SimpleRedactor;
 use std::fmt;
@@ -240,17 +243,21 @@ impl<T, R: RedactionStrategy<T>> Debug for Redacted<T, R> {
     }
 }
 
+/// The key of the schema annotation [`Redacted<T>`]'s `schemars::JsonSchema` impl adds to `T`'s
+/// generated schema, marking a path as one whose value must never reach a diagnostic message.
+pub const SECRET_SCHEMA_KEY: &str = "x-apollo-secret";
+
 #[cfg(feature = "schemars")]
 impl<T, R> schemars::JsonSchema for Redacted<T, R>
 where
     T: schemars::JsonSchema,
 {
     fn schema_id() -> std::borrow::Cow<'static, str> {
-        T::schema_id()
+        format!("Redacted<{}>", T::schema_id()).into()
     }
 
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        T::schema_name()
+        format!("Redacted_{}", T::schema_name()).into()
     }
 
     fn inline_schema() -> bool {
@@ -258,7 +265,12 @@ where
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        T::json_schema(generator)
+        // `schema_id`/`schema_name` differ from `T`'s own so this doesn't share `T`'s `$defs`
+        // entry in the generator: an unwrapped `T` field elsewhere in the same schema must not
+        // pick up the `x-apollo-secret` annotation meant only for this field.
+        let mut schema = T::json_schema(generator);
+        schema.insert(SECRET_SCHEMA_KEY.to_string(), serde_json::Value::Bool(true));
+        schema
     }
 }
 
@@ -293,5 +305,24 @@ mod tests {
             !redacted_err.contains("secret-api-key-12345"),
             "Redacted<Url> error must not contain the secret"
         );
+    }
+
+    #[cfg(feature = "schemars")]
+    #[test]
+    fn schema_carries_secret_annotation_and_its_own_identity() {
+        use schemars::JsonSchema;
+
+        let redacted_schema = schemars::schema_for!(Redacted<String>);
+        let plain_schema = schemars::schema_for!(String);
+
+        assert_eq!(
+            redacted_schema
+                .get(SECRET_SCHEMA_KEY)
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_ne!(Redacted::<String>::schema_id(), String::schema_id());
+        assert_ne!(Redacted::<String>::schema_name(), String::schema_name());
+        assert_ne!(redacted_schema, plain_schema);
     }
 }

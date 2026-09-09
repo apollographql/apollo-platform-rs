@@ -467,7 +467,6 @@ fn _apollo_error_configerror_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_CONFIGERROR_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ConfigError>(),
     type_name: "ConfigError",
     metadata: &_APOLLO_ERROR_CONFIGERROR_METADATA,
     render_json: _apollo_error_configerror_render_json,

@@ -331,12 +331,6 @@ impl GitOps for RealGitOps {
             .collect())
     }
 
-    fn show_file(&self, base_ref: &str, path: &str) -> Result<String> {
-        let ref_path = format!("{}:{}", base_ref, path);
-        let output = self.run(&["show", &ref_path])?;
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    }
-
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         let output = self.run(&["config", key])?;
         if output.stdout.is_empty() {
@@ -469,6 +463,41 @@ impl GitOps for RealGitOps {
             if !stderr.contains("remote ref does not exist") {
                 bail!("Failed to delete remote branch '{}': {}", name, stderr);
             }
+        }
+        Ok(())
+    }
+
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()> {
+        let output = Command::new("git")
+            .args(["worktree", "add", "--detach"])
+            .arg(path)
+            .arg(ref_name)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+        if !output.status.success() {
+            bail!(
+                "Failed to add worktree at '{}': {}",
+                path.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(())
+    }
+
+    fn worktree_remove(&self, path: &Path) -> Result<()> {
+        let output = Command::new("git")
+            .args(["worktree", "remove", "--force"])
+            .arg(path)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+        if !output.status.success() {
+            bail!(
+                "Failed to remove worktree at '{}': {}",
+                path.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         Ok(())
     }

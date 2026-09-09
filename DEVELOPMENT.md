@@ -258,54 +258,127 @@ format and uses it as the squash commit.
 
 ```
 feat(apollo-cache): add LRU eviction policy
-fix(apollo-http-server)!: change Layer return type to Result
+fix(apollo-http-server-telemetry)!: change Layer return type to Result
 ```
 
 ### Body
 
-**Less is more.** The PR template (`.github/PULL_REQUEST_TEMPLATE.md`) has
-three sections, but they are prompts, not a checklist. Fill a section only
-when you have something load-bearing to say in it — generic boilerplate
-("look at the diff", "tests cover this", "no perf impact expected") is just
-noise that buries the parts that actually matter.
+**Less is more.** A good PR body is the shortest thing that lets the
+reviewer do a better job than they could from the diff alone. The template
+(`.github/PULL_REQUEST_TEMPLATE.md`) is intentionally minimal — add prose
+only when one of the items below genuinely applies.
 
-A good PR body is the shortest thing that lets the reviewer do a better job
-than they could from the diff alone. If a section's content is obvious from
-the title and diff, leave it empty or delete the heading.
+Plain paragraphs are fine. When the body is large enough to warrant
+structure, the conventional headings `## Change`, `## Impact`, and
+`## Review Strategy` work well (see examples below) — but never include an
+empty heading or leftover HTML-comment prompts.
 
-#### Change
+The body is the author's framing, not a diff summary. If an agent is
+helping, ask it to take your words verbatim and lightly fit them to a
+template; do not accept a body the agent generated from the diff alone.
 
-The *why*, in as few words as it takes. What problem does this solve, what
-constraint forced this approach, what alternative was rejected and why?
+#### What to include
 
-If the title plus a one-line "fixes the X bug introduced in #123" is enough,
-that's enough. Skip the section if the title already says it.
+- **What changed.** The user-visible behaviour and how a caller uses it.
+  Lead with this. Repeating what the changeset says is fine; the changeset
+  speaks to users at release time, the body to the reviewer.
+- **The *why*.** What problem does this solve, what constraint forced this
+  approach, what alternative was rejected and why? Add it sparingly — skip
+  it when the title plus a one-line link to the related issue is enough.
+- **Breaking changes.** Migration notes for callers, with before/after
+  examples. Must match the `!` in the title and the changeset frontmatter.
+- **Non-obvious impact.** Performance characteristics, locking behaviour,
+  security-relevant surface changes — only when the reviewer would
+  otherwise miss it.
+- **Reading order.** When the commit sequence is hard to follow — e.g.
+  "review commit 2 first, the rest is mechanical rename" or "start at
+  `RedisClient::new`". Do not restate that tests exist or that the reviewer
+  should look at the diff.
+- **Caveats and open questions.** Things you weren't sure about, hedges,
+  follow-up ideas. Be honest about what you didn't check.
 
-#### Impact
+#### Avoid defensive negatives
 
-Only the things a reviewer or downstream consumer would otherwise miss:
-breaking API changes (with migration notes), non-obvious performance or
-locking behaviour, security-relevant surface changes, dependency additions.
+Sentences that announce the absence of a problem nobody raised introduce
+doubt where there wasn't any and bury the parts of the body that matter.
+Drop them — from PR bodies, commit messages, changesets, rustdoc, and code
+comments.
 
-If none of those apply, leave the section out. "No impact" tells the
-reviewer nothing.
+- *"Additive."*, *"Net-new."*, *"Net-new crate."* — the changeset type
+  already says minor-not-major. Describe what users gain instead.
+- *"Loosens generic type bounds, so it's not a breaking change."* — the
+  absence of `!` in the title and the changeset's patch/minor type already
+  convey this.
+- *"No backwards-compatibility issues."*, *"No semver impact."*, *"No MSRV
+  bump."* — same reason.
+- *"No additional configuration needed."*, *"No new dependencies."* —
+  describe what was added; the unchanged surface is implicit.
 
-#### Review Strategy
+Acceptable only when omitting the statement would leave a *reasonable*
+reader genuinely wondering — e.g. *"No migration required"* for a change
+that resembles ones that historically required migration. When in doubt,
+omit.
 
-Optional. Use it only when the diff is genuinely hard to read in commit
-order — e.g., "review commit 2 first, the rest is mechanical rename" or
-"the interesting logic is in `foo.rs`, the other files are call-site
-updates". Do not restate that tests exist or that the reviewer should look
-at the diff.
+#### No Jira keys in the body
 
-#### Changeset Checkbox
+The Jira ↔ GitHub connector handles linkage via the branch name; you do
+not need to embed `RR-XXX` (or commented-out `<!-- [RR-XXX] -->`) in the
+PR body. Keys mean nothing to anyone reading the PR a year later and rot
+as projects move. Link the related GitHub issue if there's discussion
+worth pointing at; otherwise leave the body free of internal references.
 
-Tick **No changeset required** only when the criteria in the
-"When a Changeset Is Not Needed" section above apply.
+#### Changeset checkbox
+
+Tick **No changeset required** only when the criteria in the "When a
+Changeset Is Not Needed" section above apply.
 
 Tick **Not a breaking change** only when `cargo-semver-checks` reports a
 false positive (e.g., a moved item that is re-exported at the same path).
 Explain in the body why it is a false positive.
+
+Tick **Behavioral breaking change** for a title carrying `!` when
+`cargo-semver-checks` finds no API-breaking change, because the break is in
+runtime behavior instead — a default that changed, or a validation rule
+that now rejects input it used to accept. Explain in the body what breaks
+for an existing caller.
+
+#### Examples
+
+A small fix that the title already explains — no headings, one paragraph
+of honest context:
+
+> **Title:** `fix(apollo-http-client): propagate readiness from underlying connector`
+>
+> I don't think the hyper connectors actually *exercise* backpressure, but
+> this way they *could*.
+
+A medium PR with sharp Impact and a real question for the reviewer:
+
+> **Title:** `feat(apollo-qos)!: add metric counting rate/concurrency limiting results`
+>
+> ## Change
+> Introduce the `apollo.platform.qos.limits.requests` metric, a counter with
+> attributes `limit.kind`, `limit.scope`, `limit.status`.
+>
+> ## Impact
+> apollo-qos now depends on telemetry crates. **Breaking:** users must
+> provide a scope name to the `RateLimitLayer` and `ConcurrencyLimitLayer`.
+>
+> ## Review Strategy
+> Be critical about the naming. Should rate limits and concurrency limits
+> use the same metric, or separate?
+
+An anti-example — a body that is just the template untouched. This adds
+noise without information; delete the headings instead.
+
+> ## Change
+> `<!-- Describe what this PR changes and why. -->`
+>
+> ## Impact
+> `<!-- Who is affected by this change? -->`
+>
+> ## Review Strategy
+> `<!-- Help reviewers understand how to approach this PR. -->`
 
 ### Validating Before Pushing
 

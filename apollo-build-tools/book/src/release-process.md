@@ -174,11 +174,13 @@ This triggers the RC workflow which:
 
 ### Testing RC Versions
 
-Consumers can depend on the RC tag:
+Consumers reference an RC like any pre-release version on crates.io:
 
 ```toml
-apollo-errors = { git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-errors@0.2.0-rc.1" }
+apollo-errors = "0.2.0-rc.1"
 ```
+
+Cargo does not resolve pre-release versions automatically — the version must be specified exactly.
 
 ### Creating More RCs
 
@@ -234,7 +236,7 @@ The release plan is determined by two factors:
 
 ```
 apollo-cache has: feat(cache): add statistics API
-apollo-cache-memory depends on cache via: git+tag (pinned)
+apollo-cache-memory depends on cache via: path + version (pinned)
 ```
 
 **Result**: Only `apollo-cache` releases:
@@ -244,14 +246,14 @@ apollo-cache-memory depends on cache via: git+tag (pinned)
 Total: 1 crate to release
 ```
 
-`apollo-cache-memory` stays on the previous version and continues using the pinned `apollo-cache@0.1.0`.
+`apollo-cache-memory` stays on the previous version.
 
 ### Example 2: Coordinated Release
 
 ```
 apollo-cache has: feat(cache): add TTL trait
 apollo-cache-memory has:
-  - Unpinned dep to apollo-cache (path)
+  - Unpinned dep to apollo-cache (path, no version)
   - feat(cache-memory): implement TTL trait
 ```
 
@@ -263,14 +265,14 @@ apollo-cache-memory has:
 Total: 2 crates to release
 ```
 
-After release, `apollo-cache-memory`'s dependency is re-pinned to `apollo-cache@0.2.0`.
+After release, `apollo-cache-memory`'s workspace entry gains `version = "0.2.0"`.
 
 ### Example 3: Dependency-Only Bump
 
 ```
 apollo-cache has: fix(cache): handle edge case
 apollo-cache-memory has:
-  - Unpinned dep to apollo-cache (path)
+  - Unpinned dep to apollo-cache (path, no version)
   - No own commits
 ```
 
@@ -294,15 +296,17 @@ apollo-cache-memory@0.2.0
 
 ### Cargo.toml Updates
 
-After release, **all** unpinned dependencies to the released crates are re-pinned:
+After release, unpinned workspace dependencies are pinned by adding a `version` field:
 
 ```toml
-# Before release (in any crate with unpinned dep)
-apollo-cache = { path = "../apollo-cache" }
+# Before release — in [workspace.dependencies]:
+apollo-cache = { path = "apollo-cache/crates/apollo-cache" }
 
-# After release
-apollo-cache = { git = "https://github.com/apollographql/apollo-platform-rs", tag = "apollo-cache@0.2.0" }
+# After release — in [workspace.dependencies]:
+apollo-cache = { path = "apollo-cache/crates/apollo-cache", version = "0.2.0" }
 ```
+
+Individual crates always declare the dependency as `{ workspace = true }` and inherit the version from the workspace entry.
 
 ### Changelogs
 

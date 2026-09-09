@@ -1,10 +1,68 @@
 use apollo_opentelemetry::default_instrumentation_scope;
+use apollo_opentelemetry::tower::TracedFuture;
+use apollo_opentelemetry::tower::TracedFutureExt as _;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
+use opentelemetry::trace::SpanBuilder;
+use std::future::Future;
 use std::sync::Arc;
+
+use crate::body_read_timeout::TimeoutKind;
 
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
+
+/// Which side of the HTTP exchange a body read timeout layer protects.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReadTimeoutDirection {
+    /// Server-side: the layer protects against slow incoming request bodies.
+    Request,
+    /// Client-side: the layer detects stalled upstream response bodies.
+    Response,
+}
+
+/// Counter that records body read timeout events.
+///
+/// Call [`ReadTimeoutCounter::record`] each time a read deadline terminates a body stream.
+/// The counter emits `apollo.qos.body.read.timeout` with `direction` and `timeout.type`
+/// attributes.
+#[derive(Clone, Debug)]
+pub(crate) struct ReadTimeoutCounter {
+    counter: Counter<u64>,
+    direction: ReadTimeoutDirection,
+}
+
+impl ReadTimeoutCounter {
+    /// Creates a counter for the given direction.
+    pub(crate) fn new(direction: ReadTimeoutDirection) -> Self {
+        let counter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
+                .u64_counter("apollo.qos.body.read.timeout")
+                .with_description("Number of body reads terminated by a read deadline")
+                .with_unit("{timeout}")
+                .build();
+        Self { counter, direction }
+    }
+
+    /// Increments the counter, recording which deadline fired.
+    pub(crate) fn record(&self, kind: TimeoutKind) {
+        let direction = match self.direction {
+            ReadTimeoutDirection::Request => "request",
+            ReadTimeoutDirection::Response => "response",
+        };
+        let timeout_type = match kind {
+            TimeoutKind::PerChunk(_) => "per_chunk",
+            TimeoutKind::Total(_) => "total",
+        };
+        self.counter.add(
+            1,
+            &[
+                KeyValue::new("direction", direction),
+                KeyValue::new("timeout.type", timeout_type),
+            ],
+        );
+    }
+}
 
 /// A metric instrument to count possibly limited requests.
 #[derive(Clone, Debug)]
@@ -38,6 +96,25 @@ impl LimitCounter {
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard {
         LimitMetricGuard::new(self.counter.clone(), self.kind, self.name.clone())
+    }
+
+    /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
+    /// tagged with the layer's name under `name_attr`, plus any caller-supplied attributes.
+    pub(crate) fn instrument<F, I>(
+        &self,
+        response: F,
+        span_name: &'static str,
+        name_attr: &'static str,
+        extra_attrs: I,
+    ) -> TracedFuture<F>
+    where
+        F: Future,
+        I: IntoIterator<Item = KeyValue>,
+    {
+        let span = SpanBuilder::from_name(span_name).with_attributes(
+            std::iter::once(KeyValue::new(name_attr, self.name.clone())).chain(extra_attrs),
+        );
+        response.traced(default_instrumentation_scope!(), span)
     }
 }
 

@@ -48,10 +48,11 @@ expression: schema
       "default": null
     },
     "redacted_field": {
-      "type": "string"
+      "type": "string",
+      "x-apollo-secret": true
     },
     "redacted_url_field": {
-      "$ref": "#/$defs/Url"
+      "$ref": "#/$defs/Redacted_Url"
     },
     "regex_field": {
       "$ref": "#/$defs/Regex"
@@ -146,6 +147,11 @@ expression: schema
     },
     "Method": {
       "type": "string"
+    },
+    "Redacted_Url": {
+      "type": "string",
+      "format": "uri",
+      "x-apollo-secret": true
     },
     "Regex": {
       "type": "string"

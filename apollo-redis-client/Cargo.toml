@@ -1,9 +1,12 @@
 [package]
 name = "apollo-redis-client"
-version = "0.1.0"
-edition.workspace = true
-license.workspace = true
+version = "0.4.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
 description = "Redis client for Apollo platform"
+categories = ["database"]
+keywords = ["apollo-platform", "redis", "valkey", "cluster"]
 
 [dependencies]
 apollo-configuration = { workspace = true }
@@ -22,5 +25,5 @@ apollo-opentelemetry-test = { workspace = true }
 insta = { workspace = true }
 indoc = "2"
 quanta = { workspace = true }
-testcontainers-modules = { version = "0.15.0", features = ["redis", "valkey"] }
+testcontainers-modules = { workspace = true, features = ["redis", "valkey"] }
 tokio = { workspace = true }

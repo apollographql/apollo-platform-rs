@@ -9,18 +9,43 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "Client identity used for mutual TLS authentication.\n\nThe certificate is offered to servers during the TLS handshake; servers\nthat do not require client authentication ignore it. Encrypted private\nkeys are not supported.",
       "properties": {
         "certificate_chain": {
-          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nTypically loaded from disk with `${file:./certs/client.pem}`.",
-          "type": "string"
+          "description": "PEM-encoded client certificate followed by any intermediate\ncertificates needed to complete the chain to a CA the server trusts.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/client.pem}`.",
+          "type": "string",
+          "x-apollo-secret": true
         },
         "key": {
-          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nTypically loaded from disk with `${file:./certs/client.key}`.",
-          "type": "string"
+          "description": "PEM-encoded unencrypted private key matching the leaf certificate in\n`certificate_chain`. PKCS#1, PKCS#8, and SEC1 formats are accepted.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/client.key}`.",
+          "type": "string",
+          "x-apollo-secret": true
         }
       },
       "required": [
         "certificate_chain",
         "key"
       ],
+      "type": "object"
+    },
+    "DnsConfig": {
+      "additionalProperties": false,
+      "description": "DNS resolution settings.",
+      "properties": {
+        "resolution_strategy": {
+          "$ref": "#/$defs/ResolutionStrategy",
+          "description": "Which IP address families to use when connecting.\n\n```yaml\ndns:\n  # auto (default): both A and AAAA records; A (IPv4) addresses tried first.\n  # ipv4_only: A records only; AAAA records ignored.\n  # ipv6_only: AAAA records only; A records ignored.\n  # ipv4_then_ipv6: A records first; AAAA only when no A records exist.\n  # ipv6_then_ipv4: AAAA records first; A only when no AAAA records exist.\n  resolution_strategy: auto\n```"
+        },
+        "ttl_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overrides the DNS TTL when scheduling connection re-resolution checks.\n\nWhen omitted, the minimum TTL across all DNS records from the last\nresolution is used. Set this if your DNS TTL is unusually short (causing\nexcessive re-resolution) or unusually long (causing slow detection of IP\nchanges after a deployment or scaling event).\n\n```yaml\ndns:\n  ttl_override: 5m\n```"
+        }
+      },
       "type": "object"
     },
     "Duration": {
@@ -107,29 +132,64 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         },
         {
           "const": "http2",
-          "description": "HTTP/2 only.\n\nOver HTTPS, ALPN is configured automatically — the server selects HTTP/2 during\nthe TLS handshake if it supports it. Over plain HTTP, h2c (HTTP/2 cleartext) is\nused with prior knowledge: the client speaks HTTP/2 directly without an Upgrade\nround trip. Use this only when you know the server supports h2c.",
+          "description": "HTTP/2 only.\n\nOver HTTPS, ALPN is configured automatically — the server selects HTTP/2 during\nthe TLS handshake if it supports it. Over plain HTTP and `unix://`, prior-knowledge\nHTTP/2 is used: the client speaks HTTP/2 directly without an Upgrade round trip.\nUse this only when you know the server supports HTTP/2 on that transport.",
           "type": "string"
         },
         {
           "const": "alpn",
-          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects a protocol during the TLS handshake\nat no extra cost. Over plain HTTP, ALPN is unavailable and the connection always\nfalls back to HTTP/1.1 — use `http2` explicitly if the server supports h2c.",
+          "description": "Negotiate HTTP/1.1 or HTTP/2 automatically.\n\nOver HTTPS, ALPN is used: the server selects HTTP/1.1 or HTTP/2 during the TLS\nhandshake. Over plain HTTP and `unix://`, there is no TLS handshake, so ALPN\ncannot negotiate a protocol and the connection always falls back to HTTP/1.1 —\nuse `http2` explicitly for prior-knowledge HTTP/2 on those transports.",
           "type": "string"
         }
       ]
     },
     "ProxyConfig": {
       "additionalProperties": false,
-      "description": "Proxy server configuration.\n\nRoutes all outbound HTTP and HTTPS requests through a proxy server.\n\n```yaml\nproxy:\n  url: \"http://user:${PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
+      "description": "Proxy server configuration.\n\nRoutes outbound `http://` and `https://` requests through a proxy server.\n`unix://` requests bypass the proxy and reach the socket directly.\n\n```yaml\nproxy:\n  url: \"http://user:${env.PROXY_PASSWORD}@proxy.corp.example.com:3128\"\n```",
       "properties": {
         "url": {
-          "$ref": "#/$defs/Url",
-          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${EGRESS_PROXY_URL}\"`"
+          "$ref": "#/$defs/Redacted_Url",
+          "description": "Proxy server URL.\n\nSupports Basic authentication via embedded credentials:\n`http://user:password@proxy.corp.example.com:3128`\n\nUse env-var expansion to avoid hardcoding addresses or credentials:\n`url: \"${env.EGRESS_PROXY_URL}\"`"
         }
       },
       "required": [
         "url"
       ],
       "type": "object"
+    },
+    "Redacted_Url": {
+      "format": "uri",
+      "type": "string",
+      "x-apollo-secret": true
+    },
+    "ResolutionStrategy": {
+      "description": "Controls which IP address families to use when connecting.\n\nIn dual-stack (IPv4 + IPv6) environments a hostname may resolve to both\nA and AAAA records. This setting controls which are used for connection\nattempts and in what order.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Query both A (IPv4) and AAAA (IPv6) records (default).\nA (IPv4) addresses are tried before AAAA (IPv6) addresses.",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_only",
+          "description": "Use only A (IPv4) records. Connections to hosts with no A records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_only",
+          "description": "Use only AAAA (IPv6) records. Connections to hosts with no AAAA records fail.",
+          "type": "string"
+        },
+        {
+          "const": "ipv4_then_ipv6",
+          "description": "Query A (IPv4) records; query AAAA (IPv6) only if no A records are returned.",
+          "type": "string"
+        },
+        {
+          "const": "ipv6_then_ipv4",
+          "description": "Query AAAA (IPv6) records; query A (IPv4) only if no AAAA records are returned.",
+          "type": "string"
+        }
+      ]
     },
     "SpansConfig": {
       "additionalProperties": false,
@@ -235,11 +295,12 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "description": "TLS settings for outbound connections.",
       "properties": {
         "certificate_authorities": {
-          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nTypically loaded from disk with `${file:./certs/ca.pem}`.",
+          "description": "PEM-encoded CA certificate bundle to trust. Multiple certificates may\nbe concatenated in a single PEM blob. When `use_native_certificate_store`\nis also enabled (the default), these CAs are added to the OS native\nstore; set `use_native_certificate_store: false` to trust only the\nsupplied bundle.\n\nWith `FileVariables` enabled, load from disk with `${file../certs/ca.pem}`.",
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "x-apollo-secret": true
         },
         "client_authentication": {
           "anyOf": [
@@ -264,10 +325,6 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
         }
       },
       "type": "object"
-    },
-    "Url": {
-      "format": "uri",
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -278,6 +335,10 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
       "$ref": "#/$defs/Duration",
       "default": "10s",
       "description": "Connection timeout covering both the TCP dial and TLS handshake."
+    },
+    "dns": {
+      "$ref": "#/$defs/DnsConfig",
+      "description": "DNS resolution settings."
     },
     "http1": {
       "$ref": "#/$defs/Http1Config",
@@ -300,7 +361,7 @@ expression: "apollo_configuration::export_json_schema::<HttpClientConfig>()"
           "type": "null"
         }
       ],
-      "description": "Proxy server configuration. When set, all outbound HTTP and HTTPS\nrequests are routed through the specified proxy.\n\nWhen absent (the default), connections are made directly to the target."
+      "description": "Proxy server configuration. When set, outbound `http://` and `https://`\nrequests are routed through the specified proxy; `unix://` requests\nalways reach the socket directly.\n\nWhen absent (the default), TCP connections are made directly to the target."
     },
     "tcp": {
       "$ref": "#/$defs/TcpConfig",

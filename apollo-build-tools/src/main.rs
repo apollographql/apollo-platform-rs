@@ -64,6 +64,10 @@ struct Cli {
     #[arg(long, global = true, env = "GITHUB_STEP_SUMMARY")]
     summary_file: Option<PathBuf>,
 
+    /// Path to write GitHub Actions step outputs
+    #[arg(long, global = true, env = "GITHUB_OUTPUT")]
+    github_output_file: Option<PathBuf>,
+
     /// GitHub repository (owner/repo) for changelog links
     #[arg(long, global = true, env = "GITHUB_REPOSITORY")]
     github_repo: Option<String>,
@@ -109,6 +113,7 @@ fn main() -> Result<()> {
     let ci_config = CiConfig {
         enabled: cli.ci,
         summary_file: cli.summary_file,
+        github_output_file: cli.github_output_file,
     };
 
     let publish_config = PublishConfig {

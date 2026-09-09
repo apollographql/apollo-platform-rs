@@ -80,9 +80,6 @@ pub(crate) trait GitOps {
     /// Get changed files between base ref and HEAD
     fn changed_files(&self, base_ref: &str) -> Result<Vec<String>>;
 
-    /// Get file content from a specific ref (e.g., "origin/main:path/to/file")
-    fn show_file(&self, base_ref: &str, path: &str) -> Result<String>;
-
     /// Get git config value
     fn config_get(&self, key: &str) -> Result<Option<String>>;
 
@@ -134,4 +131,10 @@ pub(crate) trait GitOps {
 
     /// Delete remote branch
     fn delete_remote_branch(&self, name: &str, dry_run: bool) -> Result<()>;
+
+    /// Create a linked worktree at `path` checked out at `ref_name` (branch or tag)
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
+
+    /// Remove a linked worktree at `path`
+    fn worktree_remove(&self, path: &Path) -> Result<()>;
 }

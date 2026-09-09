@@ -1,0 +1,163 @@
+//! Ready-made classifiers for [`HealthReporterLayer`](crate::HealthReporterLayer).
+//!
+//! # Example
+//!
+//! ```rust
+//! use apollo_healthcheck::{ReadinessSignal, HealthReporterLayer, classifiers};
+//!
+//! let (signal, _indicator) = ReadinessSignal::pair("upstream");
+//!
+//! // Mark unhealthy on any 5xx response.
+//! let _layer = HealthReporterLayer::new(signal.clone(), classifiers::http_server_errors());
+//!
+//! // Mark unhealthy only on tower Err results; all responses are healthy.
+//! let _layer = HealthReporterLayer::new(signal, classifiers::errors_only());
+//! ```
+
+use std::convert::Infallible;
+
+use http::Response;
+
+use crate::reporter::{HealthClassification, HealthClassifier};
+
+/// Classifier that marks unhealthy on 5xx responses.
+///
+/// Returned by [`http_server_errors`].
+
+#[derive(Clone, Copy, Debug)]
+pub struct HttpServerErrors {
+    _private: (),
+}
+
+impl<B> HealthClassifier<Response<B>> for HttpServerErrors {
+    type Reason = String;
+
+    fn classify(&self, response: &Response<B>) -> HealthClassification<String> {
+        let status = response.status();
+        if status.is_server_error() {
+            HealthClassification::Unhealthy(format_reason(status))
+        } else {
+            HealthClassification::Healthy
+        }
+    }
+}
+
+/// Classifier that always returns [`Healthy`](HealthClassification::Healthy),
+/// deferring all unhealthy transitions to the layer's built-in tower `Err` handling.
+
+#[derive(Clone, Copy, Debug)]
+pub struct ErrorsOnly {
+    _private: (),
+}
+
+impl<Res> HealthClassifier<Res> for ErrorsOnly {
+    type Reason = Infallible;
+
+    fn classify(&self, _response: &Res) -> HealthClassification<Infallible> {
+        HealthClassification::Healthy
+    }
+}
+
+/// Returns a classifier that produces [`Unhealthy`](HealthClassification::Unhealthy)
+/// for any 5xx response, with the reason formatted as `"HTTP {status} {reason_phrase}"`.
+/// All other responses produce [`Healthy`](HealthClassification::Healthy).
+///
+/// This is a superset of [`errors_only`] — it additionally triggers on 5xx responses.
+pub fn http_server_errors() -> HttpServerErrors {
+    HttpServerErrors { _private: () }
+}
+
+/// Returns a classifier that produces [`Healthy`](HealthClassification::Healthy)
+/// for every response, regardless of status code. Unhealthy transitions occur only
+/// when the inner service returns a tower `Err`.
+pub fn errors_only() -> ErrorsOnly {
+    ErrorsOnly { _private: () }
+}
+
+fn format_reason(status: http::StatusCode) -> String {
+    format!(
+        "HTTP {} {}",
+        status.as_u16(),
+        status.canonical_reason().unwrap_or("Unknown")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+
+    use http::Response;
+
+    use super::*;
+    use crate::reporter::HealthClassification;
+
+    fn classify_status<C, B>(classifier: &C, status: u16) -> HealthClassification<C::Reason>
+    where
+        C: HealthClassifier<Response<B>>,
+        B: Default,
+    {
+        let response = Response::builder()
+            .status(status)
+            .body(B::default())
+            .unwrap();
+        classifier.classify(&response)
+    }
+
+    // --- http_server_errors ---
+
+    #[test]
+    fn http_server_errors_marks_5xx_unhealthy() {
+        let c = http_server_errors();
+        let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 503) else {
+            panic!("expected Unhealthy for 503");
+        };
+        assert_eq!(reason, "HTTP 503 Service Unavailable");
+
+        let HealthClassification::Unhealthy(reason) = classify_status::<_, ()>(&c, 500) else {
+            panic!("expected Unhealthy for 500");
+        };
+        assert_eq!(reason, "HTTP 500 Internal Server Error");
+    }
+
+    #[test]
+    fn http_server_errors_2xx_is_healthy() {
+        let c = http_server_errors();
+        assert!(matches!(
+            classify_status::<_, ()>(&c, 200),
+            HealthClassification::Healthy
+        ));
+    }
+
+    #[test]
+    fn http_server_errors_4xx_is_healthy() {
+        let c = http_server_errors();
+        assert!(matches!(
+            classify_status::<_, ()>(&c, 404),
+            HealthClassification::Healthy
+        ));
+    }
+
+    #[test]
+    fn http_server_errors_3xx_is_healthy() {
+        let c = http_server_errors();
+        assert!(matches!(
+            classify_status::<_, ()>(&c, 301),
+            HealthClassification::Healthy
+        ));
+    }
+
+    // --- errors_only ---
+
+    #[test]
+    fn errors_only_all_status_codes_are_healthy() {
+        let c = errors_only();
+        for status in [200u16, 201, 204, 301, 400, 404, 500, 503] {
+            assert!(
+                matches!(
+                    classify_status::<_, ()>(&c, status),
+                    HealthClassification::Healthy
+                ),
+                "expected Healthy for {status}"
+            );
+        }
+    }
+}

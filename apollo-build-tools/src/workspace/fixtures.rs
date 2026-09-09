@@ -38,6 +38,7 @@ pub struct CrateBuilder {
     last_tag: Option<String>,
     is_binary: bool,
     is_proc_macro: bool,
+    is_publishable: bool,
 }
 
 impl CrateBuilder {
@@ -51,6 +52,7 @@ impl CrateBuilder {
             last_tag: Some(format!("{name}@0.1.0")),
             is_binary: false,
             is_proc_macro: false,
+            is_publishable: true,
         }
     }
 
@@ -61,6 +63,11 @@ impl CrateBuilder {
 
     pub fn proc_macro(mut self) -> Self {
         self.is_proc_macro = true;
+        self
+    }
+
+    pub fn not_publishable(mut self) -> Self {
+        self.is_publishable = false;
         self
     }
 
@@ -108,6 +115,7 @@ impl CrateBuilder {
             last_tag: self.last_tag,
             is_binary: self.is_binary,
             is_proc_macro: self.is_proc_macro,
+            is_publishable: self.is_publishable,
         }
     }
 }

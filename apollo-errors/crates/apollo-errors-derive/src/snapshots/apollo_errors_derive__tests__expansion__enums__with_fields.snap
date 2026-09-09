@@ -557,7 +557,6 @@ fn _apollo_error_errorwithfields_http_headers(
 #[linkme(crate = ::apollo_errors::private::linkme)]
 #[doc(hidden)]
 static _APOLLO_ERROR_ERRORWITHFIELDS_REGISTRY_ENTRY: ::apollo_errors::private::ErrorRegistryEntry = ::apollo_errors::private::ErrorRegistryEntry {
-    type_id: std::any::TypeId::of::<ErrorWithFields>(),
     type_name: "ErrorWithFields",
     metadata: &_APOLLO_ERROR_ERRORWITHFIELDS_METADATA,
     render_json: _apollo_error_errorwithfields_render_json,
