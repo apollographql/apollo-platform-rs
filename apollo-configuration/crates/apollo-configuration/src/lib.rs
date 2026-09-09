@@ -156,6 +156,35 @@
 //! defaulting syntax can be used to handle optional environment variables:
 //! `${env.VAR_NAME:-default}`.
 //!
+//! Write `$$` for a literal dollar sign while expansion is enabled. Default options
+//! leave expansion syntax unchanged.
+//!
+//! Whole-value references expand to integers, numbers or booleans when the schema declares
+//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
+//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//!
+//! Type lookup supports object properties, map values, array and tuple elements, local JSON
+//! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
+//! scalar type; their bounds and other validation constraints may differ. Other schema shapes
+//! retain the expanded string and are checked by schema validation.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::ParseYamlOptions;
+//! use apollo_configuration::expansion::MapVariables;
+//! use std::collections::HashMap;
+//!
+//! #[configuration]
+//! struct Config {
+//!     concurrency: usize,
+//! }
+//!
+//! let variables = MapVariables(HashMap::from([("MAX_CONCURRENCY".into(), "512".into())]));
+//! let options = ParseYamlOptions::default().variables(variables);
+//! let config: Config = options.parse("concurrency: ${env.MAX_CONCURRENCY}").unwrap();
+//! assert_eq!(config.concurrency, 512);
+//! ```
+//!
 //! If your configuration structure contains secrets, API keys, passwords, or sensitive URLs,
 //! remember to use a redaction helper such as [`apollo-redaction`].
 //!
@@ -951,6 +980,7 @@ pub fn parse_yaml<T: Configuration>(
             &mut raw_instance,
             variables,
             Some(&location_data),
+            schema,
             &injected,
         )
     {
@@ -960,7 +990,11 @@ pub fn parse_yaml<T: Configuration>(
                 ExpandErrorKind::NotPresent { span, .. }
                 | ExpandErrorKind::InvalidExpansion { span }
                 | ExpandErrorKind::NotUnicode { span }
-                | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
+                | ExpandErrorKind::UnprefixedExpansion { span, .. }
+                | ExpandErrorKind::NotANumber { span, .. }
+                | ExpandErrorKind::NotABoolean { span } => span,
+                // Attributed to an injection instead of a document location, so there is no span
+                // to carry over to the redacted copy.
                 ExpandErrorKind::InjectedNotPresent { .. }
                 | ExpandErrorKind::InjectedInvalid { .. } => continue,
             };

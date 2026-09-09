@@ -37,6 +37,23 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
         name: String,
     },
+    // Expanded values may contain secrets; report only the expected type.
+    #[error("expanded value is not {declared}")]
+    #[diagnostic(code(apollo::configuration::env_not_a_number))]
+    #[diagnostic(help("the schema declares this field as {declared}"))]
+    NotANumber {
+        #[label("this value does not parse as {declared}")]
+        span: SourceSpan,
+        /// The declared type, with its article: `an integer` or `a number`.
+        declared: &'static str,
+    },
+    #[error("expanded value is not a boolean")]
+    #[diagnostic(code(apollo::configuration::env_not_a_boolean))]
+    #[diagnostic(help("the schema declares this field as a boolean; use `true` or `false`"))]
+    NotABoolean {
+        #[label("this value does not parse as a boolean")]
+        span: SourceSpan,
+    },
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_missing))]
     InjectedNotPresent {
