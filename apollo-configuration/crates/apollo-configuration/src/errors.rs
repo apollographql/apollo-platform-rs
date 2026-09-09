@@ -243,6 +243,10 @@ impl Diagnostic for InjectedDiagnostic {
         self.inner.related()
     }
 
+    fn diagnostic_source(&self) -> Option<&dyn Diagnostic> {
+        self.inner.diagnostic_source()
+    }
+
     fn help(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
         match self.inner.help() {
             Some(inner) => Some(Box::new(format!("{inner}\n{}", self.provenance))),

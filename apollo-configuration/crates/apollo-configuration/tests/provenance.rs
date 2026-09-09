@@ -724,6 +724,54 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
     );
 }
 
+#[test]
+fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
+    use miette::Diagnostic as _;
+
+    #[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+    #[error("endpoint validation failed")]
+    #[diagnostic(code(example::endpoint))]
+    struct EndpointError {
+        #[diagnostic_source]
+        cause: miette::MietteDiagnostic,
+    }
+
+    fn reject(_value: &String, mut errors: ErrorCollector<'_>) {
+        errors.report(EndpointError {
+            cause: miette::diagnostic!(
+                code = "example::endpoint_cause",
+                help = "choose an enabled endpoint",
+                "endpoint is disabled"
+            ),
+        });
+    }
+
+    #[configuration]
+    struct Config {
+        #[config(validate = reject)]
+        endpoint: String,
+    }
+
+    for options in [
+        ParseYamlOptions::default(),
+        ParseYamlOptions::default().inject([Injection::env(
+            &["endpoint"],
+            json!("injected"),
+            "ENDPOINT",
+        )]),
+    ] {
+        let err = options
+            .parse::<Config>("endpoint: document\n")
+            .expect_err("the endpoint validator rejects the value");
+        let diagnostic = err.related().unwrap().next().unwrap();
+        let cause = diagnostic.diagnostic_source().expect("preserve the cause");
+        assert_eq!(cause.code().unwrap().to_string(), "example::endpoint_cause");
+        let report = print_miette(&err);
+        assert!(report.contains("endpoint is disabled"), "{report}");
+        assert!(report.contains("choose an enabled endpoint"), "{report}");
+    }
+}
+
 /// Unexpected keys from the document and an injection receive separate diagnostics.
 #[test]
 fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
