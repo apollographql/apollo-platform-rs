@@ -10,11 +10,7 @@ use crate::ir::VariantFields;
 use crate::serde_name;
 use crate::serde_name::RenameRule;
 
-/// The casing every configuration enum's variants deserialize from.
-///
-/// Kept next to the `rename_all` attribute below, which is what makes it true. The attribute is
-/// unconditional, so a container cannot supply its own `rename_all` — serde rejects the duplicate
-/// — and only a per-variant `rename` overrides this.
+// Must match the generated enum's `#[serde(rename_all = "snake_case")]`.
 const VARIANT_RENAME_RULE: RenameRule = RenameRule::Snake;
 
 fn generate_serde_default_attribute(
@@ -250,11 +246,7 @@ fn generate_validate_impl<'a>(
                 }
             }
             VariantFields::Struct(fields) => {
-                // XXX(@goto-bus-stop): This is currently _always assuming_ the default serde
-                // strategy of serializing enums as objects with a single property (the variant
-                // name). It will produce incorrect code for other serialization strategies. We
-                // will want to support other (untagged, tagged-by-property) strategies in the
-                // future.
+                // These paths assume externally tagged enums.
                 let rename_all = serde_name::ContainerRenames::from_attrs(&variant.attrs)
                     .rename_all
                     .or(rename_all_fields);

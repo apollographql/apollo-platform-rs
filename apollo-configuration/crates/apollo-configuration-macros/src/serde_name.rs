@@ -1,22 +1,11 @@
-//! The key serde deserializes a field or variant from.
-//!
-//! Validation errors are reported by nesting an [`ErrorCollector`] under a key, and the key is
-//! looked up in the user's document to find the span to point at. A key that never appears in the
-//! document resolves to no span, and the diagnostic points at the start of the file instead of at
-//! the offending value. So the key used for nesting has to be the one serde reads, which is the
-//! Rust identifier only until a `rename` or `rename_all` attribute says otherwise.
-//!
-//! [`ErrorCollector`]: apollo_configuration::ErrorCollector
+//! Deserialization names for locating validation errors in configuration documents.
 
 use syn::Attribute;
 use syn::Meta;
 use syn::Token;
 use syn::punctuated::Punctuated;
 
-/// A serde `rename_all` rule.
-///
-/// The casings are applied exactly as `serde_derive` applies them, including its treatment of
-/// digits and consecutive capitals, so that a key derived here matches the key serde reads.
+/// Serde's casing rules differ for fields and variants.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RenameRule {
     Lower,
@@ -30,7 +19,6 @@ pub(crate) enum RenameRule {
 }
 
 impl RenameRule {
-    /// Returns the rule serde spells `name`, or `None` for a spelling serde does not accept.
     fn parse(name: &str) -> Option<Self> {
         match name {
             "lowercase" => Some(Self::Lower),
@@ -100,10 +88,9 @@ impl RenameRule {
     }
 }
 
-/// The `rename_all` rules a container declares.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ContainerRenames {
-    /// Applies to a struct's fields and to an enum's variants.
+    /// Applies to struct fields, enum variants, or fields within a struct variant.
     pub(crate) rename_all: Option<RenameRule>,
     /// Applies to the fields of an enum's struct variants.
     pub(crate) rename_all_fields: Option<RenameRule>,
@@ -148,27 +135,19 @@ pub(crate) fn variant_key(
         .unwrap_or(ident)
 }
 
-/// The identifier as serde sees it: a raw identifier drops its `r#`.
 fn ident_name(ident: &syn::Ident) -> String {
     ident.to_string().trim_start_matches("r#").to_owned()
 }
 
-/// The name a `#[serde(rename = ...)]` on this item gives it, deserialization side.
 fn explicit_rename(attrs: &[Attribute]) -> Option<String> {
     serde_metas(attrs).find_map(|meta| string_arg(&meta, "rename"))
 }
 
-/// The rule a `#[serde(<key> = ...)]` names, if this meta is that attribute and serde knows the
-/// spelling. An unknown spelling is left alone for serde to reject.
 fn rename_rule(meta: &Meta, key: &str) -> Option<RenameRule> {
     RenameRule::parse(&string_arg(meta, key)?)
 }
 
-/// The deserialization-side string of a serde attribute written either as `<key> = "..."` or as
-/// `<key>(deserialize = "...", serialize = "...")`.
-///
-/// Only the deserialization side is read: configuration is parsed, never written, so the
-/// serialization name never appears in a document a diagnostic points at.
+/// Reads `<key> = "..."` or `<key>(deserialize = "...")`.
 fn string_arg(meta: &Meta, key: &str) -> Option<String> {
     match meta {
         Meta::NameValue(name_value) if name_value.path.is_ident(key) => match &name_value.value {
@@ -187,10 +166,7 @@ fn string_arg(meta: &Meta, key: &str) -> Option<String> {
     }
 }
 
-/// Every comma-separated entry inside every `#[serde(...)]` attribute in `attrs`.
-///
-/// An attribute serde accepts but `syn::Meta` cannot represent is skipped rather than rejected:
-/// this walk exists to find two names, and serde itself reports anything genuinely malformed.
+// Leave malformed attributes for serde to diagnose.
 fn serde_metas(attrs: &[Attribute]) -> impl Iterator<Item = Meta> + '_ {
     attrs
         .iter()

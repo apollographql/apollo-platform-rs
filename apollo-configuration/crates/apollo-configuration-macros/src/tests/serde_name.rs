@@ -1,7 +1,3 @@
-//! The casing tables here restate `serde_derive`'s own, so a divergence shows up as a failing
-//! assertion rather than as a diagnostic pointing at the wrong line. The rename tests in
-//! `apollo-configuration`'s `validation` suite check the same rules against real serde parsing.
-
 use syn::Attribute;
 use syn::parse_quote;
 
@@ -66,8 +62,6 @@ fn a_field_defaults_to_its_identifier() {
     let ident = parse_quote!(max_retry_count);
     assert_eq!(field_key(&[], &ident, None), "max_retry_count");
 
-    // A struct gets no `rename_all` from this macro, so an identifier serde would read verbatim
-    // must not be snake_cased on the way into a diagnostic.
     let ident = parse_quote!(maxAge);
     assert_eq!(field_key(&[], &ident, None), "maxAge");
 }

@@ -622,7 +622,6 @@ e: { invalid: { erroring_field: 0 } }
     ");
 }
 
-/// Reports an error on any value, so a test can assert where the error lands.
 fn always_errors(_v: &usize, mut errors: ErrorCollector<'_>) {
     errors.report_simple("you're cooked");
 }
@@ -833,8 +832,6 @@ fn unconventional_field_name_reports_the_verbatim_key() {
         timeout_secs: usize,
     }
 
-    // A struct has no `rename_all`, so serde deserializes this field from `maxAge`
-    // verbatim. The reported path must agree.
     #[configuration]
     #[allow(non_snake_case)]
     struct Config {

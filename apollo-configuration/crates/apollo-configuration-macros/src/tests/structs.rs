@@ -198,9 +198,6 @@ fn struct_with_cfg_attributes() {
 
 #[test]
 fn struct_container_rename_all_follows_the_derive() {
-    // A `serde` helper attribute is only legal after the derive that introduces it, so the
-    // container's own attributes are emitted below the generated `#[derive(...)]`. The nesting
-    // keys in the `Validate` impl follow the same rule the attribute sets.
     let output = derive_configuration_struct(
         Default::default(),
         syn::parse_quote! {
