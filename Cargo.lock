@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration-macros"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "insta",
  "prettyplease",
