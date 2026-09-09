@@ -237,16 +237,8 @@ impl Redaction {
     }
 }
 
-/// Whether `text`, exactly as written in the document, is nothing but one `${env.NAME}`
-/// reference, with no `:-` fallback default. That's the shape a bare environment-variable
-/// reference leaves behind: the secret value itself lives in the environment and never appears
-/// in `text`, so redacting it would only hide the variable name a reader needs to diagnose a
-/// missing or malformed value. Surrounding quotes are stripped before the check, since a quoted
-/// scalar's span includes them.
-///
-/// Anything else is redacted: a literal value, a placeholder mixed with literal text, or a
-/// `${env.NAME:-literal}` fallback default, whose text after `:-` is a literal secret rather than
-/// a reference to one.
+/// A single `${kind.NAME}` reference contains no literal secret. Keep its name readable,
+/// but redact unprefixed references, fallback text and values mixed with literal text.
 fn is_bare_expansion(text: &str) -> bool {
     let text = strip_matching_quotes(text);
     let Some(inner) = text.strip_prefix("${") else {

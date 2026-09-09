@@ -170,6 +170,7 @@ impl<'e> ErrorCollector<'e> {
     /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
     /// when the current schema location is marked secret. These are literal substring checks.
     ///
+    /// Standalone [`validate`] masks all simple messages because it has no source values to check.
     /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
         self.report_simple_at(std::iter::empty::<&str>(), message);
