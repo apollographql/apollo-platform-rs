@@ -168,8 +168,8 @@
 //!
 //! # Overriding the generated schema
 //!
-//! [`ParseYamlOptions::schema`] validates against a schema you supply, in place of the one
-//! generated for `T`. [`ParseYamlOptions::draft`] pins the draft it is validated under.
+//! See [`ParseYamlOptions::schema`] for custom schemas and [`ParseYamlOptions::draft`] for
+//! selecting a JSON Schema draft.
 //!
 //! # Types for use as configuration values
 //!
@@ -397,8 +397,7 @@ pub use validate::ErrorCollector;
 pub use validate::Validate;
 pub use validate::validate;
 
-/// A version of the JSON Schema specification. Pass one to [`ParseYamlOptions::draft`] to fix the
-/// draft a schema is validated under.
+/// JSON Schema version to use with [`ParseYamlOptions::draft`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Draft {
@@ -673,25 +672,27 @@ impl ParseYamlOptions {
 
     /// Validate against this schema instead of the one [`export_json_schema`] generates for `T`.
     ///
-    /// Use this when `T`'s generated schema needs a change [`export_json_schema`] itself has no
-    /// option for — for example, patching `additionalProperties: false` onto a type that
-    /// flattens another struct with `#[serde(flatten)]`, which rules out `deny_unknown_fields`.
-    /// Call `export_json_schema::<T>()`, edit the result, and pass it here.
+    /// Call `export_json_schema::<T>()`, edit the result, and pass it here. For example, add
+    /// `additionalProperties: false` to reject unknown fields on a type using `#[serde(flatten)]`.
+    ///
+    /// The supplied schema must include redaction metadata for all secret fields. Preserve the
+    /// `x-apollo-secret: true` annotations that [`apollo_redaction::Redacted`] adds to the
+    /// generated schema. Missing annotations can expose secret values in error messages and
+    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`.
+    ///
+    /// Values must still deserialize into `T` and pass its [`Validate`] implementation.
     ///
     /// # Errors
-    /// [`parse`](Self::parse) returns [`errors::ConfigError::InvalidSchema`] when the schema is
-    /// not valid against the JSON Schema meta-schema.
+    /// [`parse`](Self::parse) returns [`errors::ConfigError::InvalidSchema`] if the supplied
+    /// schema is invalid under the selected draft or a validator cannot be built from it.
     pub fn schema(mut self, schema: serde_json::Value) -> Self {
         self.schema = Some(schema);
         self
     }
 
-    /// Validate against this JSON Schema draft.
+    /// Select the JSON Schema draft, overriding the schema's `$schema` declaration.
     ///
-    /// ## Default
-    /// By default the draft comes from the schema's own `$schema` keyword. A schema without that
-    /// keyword is validated as draft 2020-12. Set this when the schema needs a specific draft
-    /// whatever its `$schema` keyword says.
+    /// By default, the draft comes from `$schema`, or defaults to draft 2020-12 when absent.
     pub fn draft(mut self, draft: Draft) -> Self {
         self.draft = Some(draft);
         self
@@ -1101,9 +1102,6 @@ mod tests {
     use crate::YamlLocationData;
     use jsonschema::paths::Location;
 
-    /// Every variant maps to its `jsonschema` counterpart. A wrong arm here would silently
-    /// validate a document against a different specification than the caller pinned, which no
-    /// test asserting a successful parse would notice.
     #[test]
     fn every_draft_maps_to_its_jsonschema_counterpart() {
         for (ours, theirs) in [

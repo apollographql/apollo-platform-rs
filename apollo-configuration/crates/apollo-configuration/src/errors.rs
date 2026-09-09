@@ -258,9 +258,7 @@ pub struct InjectionRefusedError {
     pub(crate) message: String,
 }
 
-/// A schema could not be used to validate a document. Either a schema supplied to
-/// [`ParseYamlOptions::schema`](crate::ParseYamlOptions::schema) failed the JSON Schema
-/// meta-schema check, or no validator could be built from the schema under the draft in force.
+/// The schema is invalid under the selected draft or cannot be used to build a validator.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::invalid_schema))]

@@ -1,7 +1,3 @@
-//! `ParseYamlOptions::schema` and `ParseYamlOptions::draft` let a caller see and influence what
-//! `parse_yaml` validates against, instead of only the schema `export_json_schema` generates and
-//! the draft it auto-detects.
-
 use apollo_configuration::Configuration;
 use apollo_configuration::Draft;
 use apollo_configuration::ParseYamlOptions;
@@ -15,9 +11,6 @@ use serde_json::json;
 mod common;
 use common::print_miette;
 
-/// Configuration a top-level type merges in with `#[serde(flatten)]`, standing in for the
-/// built-in plugin configuration a router-shaped top-level type flattens. Its `Deserialize` impl
-/// tolerates unknown fields, the way an open-ended plugin registry would.
 #[derive(Debug, Clone, JsonSchema, Deserialize)]
 struct Extra {
     #[allow(unused)]
@@ -26,10 +19,8 @@ struct Extra {
 
 impl Validate for Extra {}
 
-/// A top-level type with a `#[serde(flatten)]` field. Serde refuses to combine `flatten` with
-/// `deny_unknown_fields`, so this type implements [`Configuration`] directly instead of going
-/// through the `#[configuration]` macro, which always adds `deny_unknown_fields`. Its generated
-/// schema carries no `additionalProperties: false`.
+// Implement Configuration directly because the configuration macro adds deny_unknown_fields,
+// which serde does not support with flatten.
 #[derive(Debug, Clone, JsonSchema, Deserialize)]
 struct FlattenedConfig {
     #[allow(unused)]
@@ -102,9 +93,7 @@ fn an_invalid_supplied_schema_is_an_error_not_a_panic() {
     "#);
 }
 
-/// A permissive type standing in for a caller's configuration struct: its own `Deserialize`
-/// tolerates unknown fields, so unlocking or rejecting `extra` below comes entirely from the
-/// supplied schema and the draft it's validated under, not from serde.
+// Allow unknown fields in serde so these tests isolate JSON Schema validation.
 #[derive(Debug, Clone, JsonSchema, Deserialize)]
 struct DraftProbeConfig {
     #[allow(unused)]
@@ -170,9 +159,7 @@ fn a_schema_invalid_under_the_selected_draft_is_rejected() {
 
 #[test]
 fn an_explicit_draft_overrides_auto_detection() {
-    // `unevaluatedProperties` exists in draft 2019-09 and 2020-12 but not draft 7. A schema with
-    // no `$schema` keyword is auto-detected as the newest draft `parse_yaml` supports, where the
-    // keyword is enforced; forcing draft 7 makes it inert instead.
+    // Draft 7 ignores unevaluatedProperties; the default draft 2020-12 enforces it.
     let schema = json!({
         "type": "object",
         "properties": { "known": { "type": "boolean" } },
@@ -194,9 +181,7 @@ fn an_explicit_draft_overrides_auto_detection() {
 
 #[test]
 fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
-    // The meta-schema only asks that `$ref` hold a string, so this schema passes the
-    // meta-schema check. Compiling a validator from it then fails, because nothing resolves
-    // the URI.
+    // The reference passes the meta-schema check but cannot be resolved.
     let options =
         ParseYamlOptions::default().schema(json!({ "$ref": "urn:apollo:does-not-exist" }));
 

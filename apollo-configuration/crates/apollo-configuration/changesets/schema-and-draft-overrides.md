@@ -1,10 +1,10 @@
 ---
 type: feat
-description: let a caller supply its own JSON Schema and pin the validation draft, instead of only the schema `parse_yaml` generates and the draft it auto-detects
+description: support custom JSON Schemas and explicit validation drafts
 ---
 
-`ParseYamlOptions::schema` validates against a schema you supply, in place of the one generated from your configuration type. Use it to patch the generated schema before validation — for example, adding `additionalProperties: false` to a top-level type that flattens another struct, where serde does not allow combining `#[serde(flatten)]` with `deny_unknown_fields`.
+Use `ParseYamlOptions::schema` to supply a JSON Schema for configuration validation. Start with `export_json_schema::<T>()` and edit the result—for example, add `additionalProperties: false` to reject unknown fields on a type using `#[serde(flatten)]`. Preserve the generated `x-apollo-secret: true` annotations so diagnostics redact secret values.
 
-`ParseYamlOptions::draft` pins the JSON Schema draft validation uses, in place of the draft `parse_yaml` would otherwise detect from the schema's `$schema` keyword.
+Use `ParseYamlOptions::draft` to select a JSON Schema draft, overriding the schema's `$schema` declaration. Values must still deserialize into your configuration type and pass its custom validation.
 
-A schema passed to `ParseYamlOptions::schema` that fails the JSON Schema meta-schema check now returns `ConfigError::InvalidSchema` instead of panicking.
+Invalid supplied schemas and validator construction failures return `ConfigError::InvalidSchema`.
