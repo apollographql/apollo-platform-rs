@@ -10,7 +10,6 @@ redact matching container values even if another schema evaluates them.
 
 Unprefixed `${...}` values at secret fields are redacted in diagnostic snippets.
 
-Standalone `validate()` now replaces simple custom-validation messages with
-`value failed custom validation`, because it has no source values or schema to
-identify secrets. Callers supplying structured diagnostics must still keep
-sensitive values out of those messages.
+Standalone `validate()` preserves custom messages. Its documentation now explains
+that validators must keep secrets out of those messages; this path has no document
+or schema to identify sensitive values.

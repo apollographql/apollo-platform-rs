@@ -123,11 +123,12 @@ fn reject_password(
     value: &apollo_redaction::Redacted<String>,
     mut errors: apollo_configuration::ErrorCollector<'_>,
 ) {
-    errors.report_simple(format!("invalid password: {}", value.unredact()));
+    errors.report_simple("password must be at least 16 characters");
+    errors.report_simple(format!("invalid password: {}", value));
 }
 
 #[test]
-fn standalone_validation_masks_simple_messages() {
+fn standalone_validation_preserves_messages_with_redacted_values() {
     let error = apollo_configuration::validate(Programmatic {
         password: "private-programmatic-value".to_string().into(),
     })
@@ -135,7 +136,8 @@ fn standalone_validation_masks_simple_messages() {
     let report = print_miette(&error);
     assert!(!report.contains("private-programmatic-value"), "{report}");
     assert!(
-        report.contains("value failed custom validation"),
+        report.contains("password must be at least 16 characters"),
         "{report}"
     );
+    assert!(report.contains("invalid password: [REDACTED]"), "{report}");
 }

@@ -29,7 +29,6 @@ pub struct ErrorCollector<'e> {
 }
 
 pub(crate) struct ValidationContext<'e> {
-    pub(crate) standalone: bool,
     pub(crate) location_data: &'e YamlLocationData,
     pub(crate) injected: &'e ProvenanceMap,
     /// Configuration values after injection and expansion.
@@ -170,7 +169,6 @@ impl<'e> ErrorCollector<'e> {
     /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
     /// when the current schema location is marked secret. These are literal substring checks.
     ///
-    /// Standalone [`validate`] masks all simple messages because it has no source values to check.
     /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
         self.report_simple_at(std::iter::empty::<&str>(), message);
@@ -184,11 +182,7 @@ impl<'e> ErrorCollector<'e> {
         message: impl Display,
     ) {
         const MASKED: &str = "value failed custom validation";
-        let message = if self.context.standalone {
-            MASKED.to_string()
-        } else {
-            message.to_string()
-        };
+        let message = message.to_string();
         let current_injected = self.injected_source().is_some();
         let provenance = self.report_provenance(locations);
         if current_injected {
@@ -325,11 +319,11 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 
 /// Validate a programmatically created value.
 ///
-/// Simple error messages are replaced with `value failed custom validation`: this entry point
-/// has no document or schema to identify secrets. Structured diagnostics supplied through
-/// [`ErrorCollector::report`] remain the caller's responsibility.
+/// Messages are preserved as supplied. This entry point has no document or schema to
+/// identify secrets. Keep sensitive values out of custom messages, especially values obtained
+/// through `Redacted::unredact()`. Formatting a `Redacted<T>` uses its redaction strategy.
 ///
-/// Use [`crate::parse_yaml`] when possible to retain source locations and detailed messages.
+/// Use [`crate::parse_yaml`] when possible to retain source locations and schema validation.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
     // There is no document or schema to identify secrets in standalone validation.
@@ -339,7 +333,6 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
 
     let mut errors = vec![];
     let context = ValidationContext {
-        standalone: true,
         location_data: &location_data,
         injected: &injected,
         json_instance: &empty,

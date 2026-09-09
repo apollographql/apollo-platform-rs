@@ -1113,7 +1113,6 @@ pub fn parse_yaml<T: Configuration>(
 
     let mut errors = vec![];
     let context = validate::ValidationContext {
-        standalone: false,
         location_data: &location_data,
         injected: &injected,
         json_instance: &raw_instance,
