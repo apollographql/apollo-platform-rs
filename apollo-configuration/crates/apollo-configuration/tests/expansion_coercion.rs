@@ -234,3 +234,63 @@ fn tuple_uses_its_generated_schema() {
         .unwrap();
     assert_eq!(config.values, (4, true));
 }
+
+#[configuration]
+#[serde(untagged)]
+#[derive(PartialEq, Eq)]
+enum IntegerOrText {
+    #[config(default)]
+    Integer(usize),
+    Text(String),
+}
+
+#[configuration]
+struct UntaggedConfig {
+    value: IntegerOrText,
+}
+
+#[test]
+fn untagged_integer_or_string_preserves_expanded_text() {
+    let config: UntaggedConfig = options(&[("VALUE", "0042")])
+        .parse("value: ${env.VALUE}")
+        .unwrap();
+    assert_eq!(config.value, IntegerOrText::Text("0042".into()));
+}
+
+#[configuration]
+#[serde(tag = "kind")]
+#[derive(PartialEq, Eq)]
+enum TaggedValue {
+    #[config(default)]
+    Integer {
+        value: usize,
+    },
+    Text {
+        value: String,
+    },
+}
+
+#[test]
+fn tagged_string_variant_preserves_expanded_text() {
+    let config: TaggedValue = options(&[("VALUE", "0042")])
+        .parse("kind: text\nvalue: ${env.VALUE}")
+        .unwrap();
+    assert_eq!(
+        config,
+        TaggedValue::Text {
+            value: "0042".into()
+        }
+    );
+}
+
+#[test]
+fn tag_does_not_select_a_coercion_type() {
+    let options = options(&[("VALUE", "0042")]);
+    let literal: TaggedValue = options.parse("kind: integer\nvalue: 42").unwrap();
+    assert_eq!(literal, TaggedValue::Integer { value: 42 });
+
+    let error = options
+        .parse::<TaggedValue>("kind: integer\nvalue: ${env.VALUE}")
+        .unwrap_err();
+    assert!(matches!(error, ConfigError::ValidationError(_)));
+}
