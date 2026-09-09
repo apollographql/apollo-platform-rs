@@ -62,7 +62,7 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect::<HashMap<_, _>>();
         ParseYamlOptions::default()
-            .variables(MapVariables(map))
+            .add_variables(MapVariables(map))
             .parse(yaml)
     }
 

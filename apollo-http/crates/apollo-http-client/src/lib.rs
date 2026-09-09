@@ -40,13 +40,14 @@
 //!
 //! Configure trust anchors and client identity under `tls`. The example below
 //! trusts a private CA bundle in addition to the OS native store and presents
-//! a client certificate for mutual TLS:
+//! a client certificate for mutual TLS. Enable `FileVariables` when parsing this configuration:
+//! `ParseYamlOptions::default().add_variables(FileVariables)`.
 //!
 //! ```yaml
 //! tls:
 //!   # PEM bundle of CA certificates to trust. Multiple certificates may be
 //!   # concatenated. Loaded from disk via apollo-configuration file expansion.
-//!   certificate_authorities: ${file:./certs/internal-ca.pem}
+//!   certificate_authorities: ${file../certs/internal-ca.pem}
 //!
 //!   # Trust the OS native certificate store in addition to the supplied CAs.
 //!   # Set false to trust only the supplied CAs (air-gapped environments).
@@ -54,10 +55,10 @@
 //!
 //!   client_authentication:
 //!     # PEM chain: leaf certificate followed by intermediates.
-//!     certificate_chain: ${file:./certs/client.pem}
+//!     certificate_chain: ${file../certs/client.pem}
 //!     # PEM-encoded unencrypted private key (PKCS#1, PKCS#8, or SEC1).
 //!     # Encrypted keys are not supported.
-//!     key: ${file:./certs/client.key}
+//!     key: ${file../certs/client.key}
 //! ```
 //!
 //! Invalid PEM, empty bundles, encrypted keys, and configurations with no

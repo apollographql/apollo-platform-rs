@@ -65,4 +65,5 @@ url = ["schemars/url2", "dep:url"]
 indoc = "2"
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
+tempfile.workspace = true
 tinystr = { version = "0.8.2", features = ["serde"] } # Just for a docs example!

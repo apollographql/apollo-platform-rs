@@ -152,9 +152,14 @@
 //! environment variable into the configuration. This can be used to include more dynamic values
 //! or secrets without having to write them into the configuration file.
 //!
-//! It is an error to reference an environment variable that is not defined. The bash-style
-//! defaulting syntax can be used to handle optional environment variables:
-//! `${env.VAR_NAME:-default}`.
+//! Enable environment expansion by adding [`expansion::EnvVariables`] with
+//! [`ParseYamlOptions::add_variables`]. Default options perform no expansion.
+//!
+//! Enable `${file.PATH}` by adding [`expansion::FileVariables`] with
+//! [`ParseYamlOptions::add_variables`]. Files must contain UTF-8; one trailing LF or CRLF is removed.
+//!
+//! It is an error to reference a variable that is not defined. The bash-style defaulting syntax
+//! can be used to handle optional variables: `${env.VAR_NAME:-default}`.
 //!
 //! Write `$$` for a literal dollar sign while expansion is enabled. Default options
 //! leave expansion syntax unchanged.
@@ -180,7 +185,7 @@
 //! }
 //!
 //! let variables = MapVariables(HashMap::from([("MAX_CONCURRENCY".into(), "512".into())]));
-//! let options = ParseYamlOptions::default().variables(variables);
+//! let options = ParseYamlOptions::default().add_variables(variables);
 //! let config: Config = options.parse("concurrency: ${env.MAX_CONCURRENCY}").unwrap();
 //! assert_eq!(config.concurrency, 512);
 //! ```
@@ -650,35 +655,23 @@ impl YamlLocationData {
     }
 }
 
-/// Options for parsing configuration from YAML.
+/// Options for parsing configuration from YAML. Default options leave expansion syntax unchanged.
 #[derive(Default)]
 pub struct ParseYamlOptions {
-    variables: Option<Box<dyn expansion::VariableProvider>>,
+    variables: Vec<Box<dyn expansion::VariableProvider>>,
     injected: Vec<provenance::Injection>,
     schema: Option<serde_json::Value>,
     draft: Option<Draft>,
 }
 
 impl ParseYamlOptions {
-    /// Enable expansion with this provider. Default options leave expansion syntax unchanged.
+    /// Append a provider after the existing providers. The first to recognize the kind handles
+    /// the reference, including missing-value errors and fallbacks.
     ///
-    /// ```rust
-    /// use apollo_configuration::{configuration, ParseYamlOptions};
-    /// use apollo_configuration::expansion::EnvVariables;
-    ///
-    /// #[configuration]
-    /// struct Config { value: String }
-    ///
-    /// let literal: Config = ParseYamlOptions::default().parse("value: ${env.NAME}")?;
-    /// assert_eq!(literal.value, "${env.NAME}");
-    ///
-    /// let options = ParseYamlOptions::default().variables(EnvVariables);
-    /// let expanded: Config = options.parse("value: ${env.NAME:-fallback}")?;
-    /// # let _ = expanded.value;
-    /// # Ok::<_, apollo_configuration::ConfigError>(())
-    /// ```
-    pub fn variables(mut self, variables: impl expansion::VariableProvider + 'static) -> Self {
-        self.variables = Some(Box::new(variables));
+    /// Default options have no providers. Add [`EnvVariables`](expansion::EnvVariables)
+    /// to enable environment expansion.
+    pub fn add_variables(mut self, provider: impl expansion::VariableProvider + 'static) -> Self {
+        self.variables.push(Box::new(provider));
         self
     }
 
@@ -975,10 +968,10 @@ pub fn parse_yaml<T: Configuration>(
         });
     }
 
-    if let Some(variables) = options.variables.as_deref()
+    if !options.variables.is_empty()
         && let Err(mut err) = expansion::expand(
             &mut raw_instance,
-            variables,
+            &options.variables,
             Some(&location_data),
             schema,
             &injected,
@@ -992,11 +985,13 @@ pub fn parse_yaml<T: Configuration>(
                 | ExpandErrorKind::NotUnicode { span }
                 | ExpandErrorKind::UnprefixedExpansion { span, .. }
                 | ExpandErrorKind::NotANumber { span, .. }
-                | ExpandErrorKind::NotABoolean { span } => span,
+                | ExpandErrorKind::NotABoolean { span }
+                | ExpandErrorKind::Unreadable { span, .. } => span,
                 // Attributed to an injection instead of a document location, so there is no span
                 // to carry over to the redacted copy.
                 ExpandErrorKind::InjectedNotPresent { .. }
-                | ExpandErrorKind::InjectedInvalid { .. } => continue,
+                | ExpandErrorKind::InjectedInvalid { .. }
+                | ExpandErrorKind::InjectedUnreadable { .. } => continue,
             };
             *span = redaction.map_span(*span);
         }
