@@ -631,18 +631,23 @@ pub struct ParseYamlOptions {
 }
 
 impl ParseYamlOptions {
-    /// Configure the variable provider for expansion.
+    /// Enable expansion with this provider. Default options leave expansion syntax unchanged.
     ///
-    /// ## Default
-    /// By default, the [`EnvVariables`] provider is used, using environment variables available to
-    /// the process.
+    /// ```rust
+    /// use apollo_configuration::{configuration, ParseYamlOptions};
+    /// use apollo_configuration::expansion::EnvVariables;
     ///
-    /// To disable variable expansion outright, provide the unit type:
-    /// ```rust,ignore
-    /// let options = options.variables(());
+    /// #[configuration]
+    /// struct Config { value: String }
+    ///
+    /// let literal: Config = ParseYamlOptions::default().parse("value: ${env.NAME}")?;
+    /// assert_eq!(literal.value, "${env.NAME}");
+    ///
+    /// let options = ParseYamlOptions::default().variables(EnvVariables);
+    /// let expanded: Config = options.parse("value: ${env.NAME:-fallback}")?;
+    /// # let _ = expanded.value;
+    /// # Ok::<_, apollo_configuration::ConfigError>(())
     /// ```
-    ///
-    /// [`EnvVariables`]: expansion::EnvVariables
     pub fn variables(mut self, variables: impl expansion::VariableProvider + 'static) -> Self {
         self.variables = Some(Box::new(variables));
         self
