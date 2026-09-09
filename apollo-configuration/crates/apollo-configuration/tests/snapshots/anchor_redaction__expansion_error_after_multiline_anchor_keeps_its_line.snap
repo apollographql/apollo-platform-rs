@@ -1,0 +1,18 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/anchor_redaction.rs
+expression: report
+---
+apollo::configuration::expansion
+
+  × could not expand configuration values
+  ╰─▶ could not expand configuration values
+
+Error: apollo::configuration::expansion_missing
+
+  × expansion value not present
+   ╭─[5:7]
+ 4 │ value: [REDACTED]
+ 5 │ port: ${env.MISSING}
+   ·       ───────┬──────
+   ·              ╰── expansion value not present
+   ╰────
