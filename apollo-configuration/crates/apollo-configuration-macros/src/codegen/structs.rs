@@ -1,4 +1,3 @@
-use heck::ToSnakeCase as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -6,6 +5,8 @@ use syn::parse_quote;
 use crate::ir::ConfigStructDefinition;
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
+use crate::serde_name;
+use crate::serde_name::RenameRule;
 
 fn generate_serde_default_attribute(
     field: &FieldDefinition,
@@ -54,14 +55,12 @@ fn generate_validate_impl<'a>(
     ty: &syn::Ident,
     fields: impl Iterator<Item = &'a FieldDefinition>,
     struct_validator: Option<syn::Path>,
+    rename_all: Option<RenameRule>,
 ) -> proc_macro2::TokenStream {
     let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
         let cfg_attrs = &field.cfg_attrs;
-        // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
-        // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
-        // then this is wrong.
-        let serde_name = field.name.to_string().to_snake_case();
+        let serde_name = serde_name::field_key(&field.attrs, &field.name, rename_all);
 
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
@@ -146,9 +145,12 @@ pub(crate) fn generate_configuration_struct(
         vis,
         generics,
         attrs,
+        derive_helper_attrs,
         validator,
         fields,
     } = ir;
+
+    let rename_all = serde_name::ContainerRenames::from_attrs(&derive_helper_attrs).rename_all;
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
@@ -180,7 +182,7 @@ pub(crate) fn generate_configuration_struct(
         Default::default()
     };
 
-    let validate_impl = generate_validate_impl(&name, fields.iter(), validator);
+    let validate_impl = generate_validate_impl(&name, fields.iter(), validator, rename_all);
 
     let mut output_fields = vec![];
     for def in fields {
@@ -214,6 +216,7 @@ pub(crate) fn generate_configuration_struct(
         #[serde(crate = "::apollo_configuration::private::serde")]
         #[schemars(crate = "::apollo_configuration::private::schemars")]
         #[serde(deny_unknown_fields)]
+        #( #derive_helper_attrs )*
         #vis #struct_token #name #generics
         #output_fields
 

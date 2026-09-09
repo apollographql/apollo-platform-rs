@@ -47,6 +47,12 @@ fn derive_configuration_struct(
         semi_token: _,
     } = input;
 
+    // Separate serde/schemars helper attributes from other attributes.
+    // Helper attributes must come AFTER the derive that introduces them.
+    let (derive_helper_attrs, attrs): (Vec<_>, Vec<_>) = attrs
+        .into_iter()
+        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"));
+
     let field_definitions = match fields {
         syn::Fields::Unit => vec![],
         syn::Fields::Named(fields) => fields
@@ -68,6 +74,7 @@ fn derive_configuration_struct(
         vis,
         generics,
         attrs,
+        derive_helper_attrs,
         fields: field_definitions,
         validator: args.validator,
     };
@@ -139,6 +146,8 @@ fn derive_configuration_enum(
 
     Ok(codegen::generate_configuration_enum(ir))
 }
+
+mod serde_name;
 
 #[cfg(test)]
 mod tests;

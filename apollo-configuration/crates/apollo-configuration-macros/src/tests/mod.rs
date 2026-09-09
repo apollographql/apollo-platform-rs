@@ -1,4 +1,5 @@
 mod enums;
+mod serde_name;
 mod structs;
 mod tuples;
 
