@@ -684,24 +684,14 @@ pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
     }
 }
 
-/// Whether `message` quotes any part of the value an injection wrote at `location`.
+/// Whether `message` contains a nonempty string leaf from the injected value at `location`.
 ///
-/// A `Deserialize` impl or a validator is free to embed what it was given in its own message --
-/// `regex::Error` does exactly this -- so a message that quotes an injected value has to be
-/// withheld. What it must not do is edit the message: the value can be a single character, or a
-/// word this crate uses in its own wording, and substituting inside the text mangles it.
+/// Also checks number and boolean leaves when the schema marks `location` secret. Null and
+/// empty strings are ignored. Matching uses literal substrings, so short values can match
+/// unrelated message text.
 ///
-/// Every string leaf counts, not just a string at the top: an injected object or array carries
-/// its strings inside, and `Injection::env`/`cli_flag` accept any [`Value`]. An empty string
-/// never counts -- every message contains it, and a value that holds nothing has nothing to give
-/// away.
-///
-/// Numbers and booleans count only once `schema` marks `location` secret. A scalar's text is
-/// short and often unremarkable -- an injected `1` matches almost any message that mentions a
-/// number -- so counting them withholds messages that give nothing away. That is the right trade
-/// only for a field known to hold a secret, which is the same condition the document-sourced path
-/// checks with [`Redaction::is_secret`] before it masks. An injected value has no span for that
-/// check to look at, so the schema is the only place left to ask.
+/// Callers replace the entire message on a match. Replacing substrings could corrupt words
+/// in the diagnostic when an injected value is short.
 pub(crate) fn injected_message_quotes_value(
     schema: &Value,
     location: &Location,
@@ -716,7 +706,6 @@ pub(crate) fn injected_message_quotes_value(
             Value::Number(_) | Value::Bool(_) => {
                 scalars && json_scalar_as_text(value).is_some_and(|text| message.contains(&text))
             }
-            // A null leaf renders as `null`, which carries nothing of the value away.
             Value::Null => false,
         }
     }
@@ -867,15 +856,13 @@ mod tests {
         assert!(quotes(message, &json!("se")));
     }
 
-    /// The word this crate itself uses as a stand-in is not exempt: a value that happens to equal
-    /// it still has to be withheld, where a replace-with-itself pass silently let it through.
+    /// An injected string that equals the masking placeholder still matches.
     #[test]
     fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
         assert!(quotes("failed to parse value", &json!("value")));
     }
 
-    /// `Injection::env`/`cli_flag` take any JSON, so a secret can sit inside an injected object or
-    /// array rather than at the top. Checking only a top-level string missed those.
+    /// The check includes string leaves nested in injected objects and arrays.
     #[test]
     fn a_string_nested_in_an_injected_value_is_found() {
         let nested = json!({ "credentials": { "password": "hunter2" } });
@@ -884,8 +871,7 @@ mod tests {
         assert!(quotes("saw a-token-value", &json!(["a-token-value"])));
     }
 
-    /// A message that describes the problem without quoting the value is kept: that is the whole
-    /// point of checking rather than always replacing.
+    /// Messages without injected contents are preserved.
     #[test]
     fn a_message_that_quotes_nothing_is_kept() {
         assert!(!quotes(

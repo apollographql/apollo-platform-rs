@@ -179,10 +179,7 @@ fn an_injected_value_is_still_expanded() {
     assert_eq!(config.telemetry.apollo.endpoint, "https://expanded/");
 }
 
-/// An injected path that contradicts the document's structure is refused rather than clobbering
-/// the operator's value: writing an object underneath a path the document made a plain string
-/// would otherwise silently replace what the operator wrote. Parsing fails instead of silently
-/// dropping the override, so whatever built the injection finds out.
+/// An injection with a non-object ancestor fails parsing and names the conflicting path.
 #[test]
 fn an_injection_contradicting_the_document_is_refused() {
     let err = ParseYamlOptions::default()
@@ -208,9 +205,7 @@ fn an_injection_contradicting_the_document_is_refused() {
     );
 }
 
-/// An injection with an empty path is a caller bug — there is nowhere in the document to write
-/// it — and is refused the same way a path that contradicts the document's structure is, rather
-/// than being dropped with no diagnostic at all.
+/// An injection with an empty path is rejected with a diagnostic.
 #[test]
 fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
     let err = ParseYamlOptions::default()
@@ -230,9 +225,7 @@ fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
         "expected InjectionRefused, got: {err:?}"
     );
 
-    // The rendered text matters as much as the variant: routing this through the conflict
-    // wording produced empty backticks, and blamed a document shape that had nothing to do
-    // with the refusal.
+    // An empty path needs a specific error message.
     let report = print_miette(&err);
     assert!(
         report.contains("was given no configuration path"),
@@ -292,10 +285,7 @@ fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
     );
 }
 
-/// A custom `#[config(validate = fn)]` callback can format the invalid value directly into its
-/// message — [`ErrorCollector::report_simple`] must scrub it out anyway when the value was
-/// injected, the same as a JSON-schema or deserialize error would. The callback here does exactly
-/// what a careless implementation might: it interpolates the secret straight into the message.
+/// `report_simple` masks a validator message containing an injected string.
 #[test]
 fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
     #[configuration]
@@ -332,10 +322,7 @@ fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
     );
 }
 
-/// A bad injected value can also fail at deserialization rather than JSON-schema validation —
-/// `types::Regex` accepts any string per the schema, but rejects one the `regex` crate can't
-/// compile. This still names its source, and — unlike JSON-schema errors, which `.masked()`
-/// already covers — the invalid pattern itself must not reach the diagnostic either.
+/// An invalid injected regex names its source and omits the pattern from the diagnostic.
 #[test]
 fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leaking_it() {
     #[configuration]
@@ -365,10 +352,7 @@ fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leak
     );
 }
 
-/// A future `Deserialize` impl might embed the raw value directly in its error, the way
-/// `regex::Error` does before `types::Regex` sanitizes it. This is the crate's other line of
-/// defense: even when a type's own error text isn't sanitized, the generic deserialize-error path
-/// never lets an injected value's raw text through.
+/// Deserialization errors containing an injected string are masked.
 #[test]
 fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
     use apollo_configuration::Validate;
@@ -429,12 +413,8 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
     );
 }
 
-/// An injected value can itself be an unrecognized key next to a document field that's otherwise
-/// fine. JSON-schema reports this as `AdditionalProperties` against the *parent* container, not
-/// the key itself — so the parent's own path is what's in the document, and the injected key's
-/// path is one level deeper, a descendant `ProvenanceMap::lookup` never walks down to on its own.
-/// The diagnostic must still name the injection, not fall back to a byte-0 span as if the key had
-/// no known source.
+/// An injected unexpected key is attributed to its source even though `AdditionalProperties`
+/// reports the error at the parent object.
 #[test]
 fn an_injected_unexpected_key_names_its_source() {
     let err = ParseYamlOptions::default()
@@ -480,10 +460,7 @@ fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
     );
 }
 
-/// An injection that brings a container into existence owns that container too. A validation
-/// error reported against it -- `jsonschema` reports a missing required property at the object,
-/// not at the absent field -- has no line in the document to point at, so without attributing the
-/// created container it falls back to byte 0 of a document that never mentions the path.
+/// Errors on an intermediate object name the injection that created it.
 #[test]
 fn an_error_against_a_container_an_injection_created_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -502,9 +479,7 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
         "the container exists only because of the injection, so the injection must be named as \
          the reason it is there; report was:\n{report}"
     );
-    // But it must not claim the injection *set* the failing field. It said nothing about
-    // `other` -- telling an operator the environment set a value that nothing set is the same
-    // class of mis-attribution this feature exists to remove.
+    // The injection created the section but did not set the missing `other` field.
     assert!(
         report.contains("this section is here because"),
         "a created container should explain why the path exists, not claim the source set the \
@@ -516,9 +491,7 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
     );
 }
 
-/// A validator that reports at the parent after labelling two children -- CORS
-/// `allow_credentials` vs a wildcard, SigV4 `body_signing` vs `service_name`. An injection on
-/// one child must still be named: provenance used to look only at the report site.
+/// A parent diagnostic names injected sources for the child fields it labels.
 #[test]
 fn a_parent_report_names_an_injection_on_a_labelled_child() {
     fn reject_pair(_config: &Pair, mut errors: ErrorCollector<'_>) {
@@ -567,9 +540,7 @@ fn a_parent_report_names_an_injection_on_a_labelled_child() {
     );
 }
 
-/// Two injections at the same path is a caller bug, and silently letting the later one win means
-/// a later diagnostic names only that one -- telling an operator that a variable they never set
-/// is at fault. Refused, like a conflicting path.
+/// Duplicate injection paths are rejected and both sources are named.
 #[test]
 fn two_injections_at_the_same_path_are_refused() {
     let err = ParseYamlOptions::default()
@@ -613,9 +584,7 @@ fn an_injected_value_overrides_the_document() {
     assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
 }
 
-/// Overrides assembled from more than one source -- an environment variable and a command-line
-/// flag, each with its own constructor -- all take effect. `inject` reads as additive, and
-/// discarding the earlier call would silently fall back to the document for those paths.
+/// Repeated `inject` calls append values from each source.
 #[test]
 fn inject_accumulates_across_calls() {
     let config: RootWithOptionalSibling = ParseYamlOptions::default()
@@ -640,9 +609,7 @@ fn inject_accumulates_across_calls() {
 }
 
 fn reject_via_report(_value: &String, mut errors: ErrorCollector<'_>) {
-    // The path CLAUDE.md steers callers toward: build your own diagnostic and report it, rather
-    // than using the convenience method. `span()` is `None` for an injected value, so the label
-    // is simply left off rather than pointing at byte 0.
+    // Build a custom diagnostic, omitting the label when `span()` returns `None`.
     let labels: Vec<_> = errors.label("set here").into_iter().collect();
     errors.report(miette::diagnostic!(
         code = "example::endpoint_rejected",
@@ -673,9 +640,7 @@ struct RootValidatedViaReport {
     telemetry: TelemetryValidatedViaReport,
 }
 
-/// A validator reporting its own diagnostic gets the same attribution as `report_simple`. This is
-/// the path the crate's docs and CLAUDE.md both recommend, so covering only the convenience method
-/// left the recommended one silently pointing at byte 0.
+/// Caller-supplied diagnostics receive injection provenance.
 #[test]
 fn a_custom_diagnostic_reported_via_report_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -697,16 +662,13 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         report.contains("endpoint is not allowed"),
         "the caller's own message must survive; report was:\n{report}"
     );
-    // `span()` returning `None` is what stops a label being built at all. Before it was an
-    // `Option`, a caller had no way to know there was no span and labelled byte 0.
+    // An injected value has no document label.
     assert!(
         !report.contains("[1:1]"),
         "an injected value has no document location, so nothing should be labelled; report \
          was:\n{report}"
     );
-    // The caller's own error code has to survive being wrapped. A code of this crate's choosing
-    // in its place would break any consumer matching on `apollo_errors` codes, and only when the
-    // value happened to be injected.
+    // Preserve the diagnostic code for consumers that match on it.
     assert!(
         report.contains("example::endpoint_rejected"),
         "the caller's diagnostic code must survive; report was:\n{report}"
@@ -715,17 +677,14 @@ fn a_custom_diagnostic_reported_via_report_names_the_injection() {
         !report.contains("apollo::configuration::injected_value"),
         "this crate's code must not replace the caller's; report was:\n{report}"
     );
-    // The caller's help is the remediation for the failure. Replacing it with the provenance
-    // trades the one line that says how to fix the problem for a line about where it came from.
+    // Preserve the original help alongside provenance.
     assert!(
         report.contains("use one of the documented endpoints"),
         "the caller's own help must survive alongside the provenance; report was:\n{report}"
     );
 }
 
-/// `jsonschema` reports every unrecognized key in one object as a single error. When one of those
-/// keys was injected and another is the operator's own typo, a single verdict tells them their
-/// real mistake was made by the environment -- and drops the span that would let them find it.
+/// Unexpected keys from the document and an injection receive separate diagnostics.
 #[test]
 fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
     let err = ParseYamlOptions::default()
@@ -762,10 +721,7 @@ struct EndpointRoot {
     endpoint: String,
 }
 
-/// The changeset advertises that an injected value containing `${env.X}` is still expanded. When
-/// that expansion fails, the failure belongs to the injection: the document's line at that path is
-/// the one the injection overrode, and labelling it tells the operator their own correct value is
-/// at fault while never naming the variable that actually is.
+/// A failed expansion inside an injected value names its source and the missing variable.
 #[test]
 fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
     let err = ParseYamlOptions::default()
@@ -788,17 +744,14 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
         !report.contains("the-operators-correct-value"),
         "the operator's own line is not at fault and must not be labelled; report was:\n{report}"
     );
-    // Naming the injection says where the value came from, not what to do about it. Without a
-    // span to show the reference, the missing variable's name is the only thing that does.
+    // Include the missing variable name as well as the injection source.
     assert!(
         report.contains("MISSING_VAR"),
         "the variable that is actually missing must be named; report was:\n{report}"
     );
 }
 
-/// A bare `${...}` inside an injected value is not a variable reference -- it is a slice of the
-/// value. Quoting it back into the error prints a value this crate withholds everywhere else,
-/// which for a secret an environment variable supplied means printing the secret.
+/// An invalid bare expansion inside an injected value is omitted from the error message.
 #[test]
 fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
     let err = ParseYamlOptions::default()
@@ -823,10 +776,7 @@ fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
     );
 }
 
-/// Writing an ancestor after a descendant replaces the whole subtree the descendant put there.
-/// This test fails if that pair is accepted. Letting it through drops the swallowed value while
-/// the map still attributes the path to the variable that set it, which points an operator at a
-/// source whose value is not the one in effect.
+/// An ancestor injection that would overwrite an earlier descendant injection is rejected.
 #[test]
 fn an_injection_that_swallows_an_earlier_one_is_refused() {
     let err = ParseYamlOptions::default()
@@ -850,8 +800,7 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
     );
 }
 
-/// And the same in the other order: a descendant written into a value an earlier injection
-/// already owns.
+/// A descendant injection inside an earlier injected value is rejected.
 #[test]
 fn an_injection_landing_inside_an_earlier_one_is_refused() {
     let err = ParseYamlOptions::default()
@@ -878,8 +827,7 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
     );
 }
 
-/// An override replacing a scalar is the point. Replacing a populated object is not: every key
-/// under it disappears, including ones the document set and the injection says nothing about.
+/// An injection cannot replace a populated object and discard its existing keys.
 #[test]
 fn an_injection_replacing_a_populated_object_is_refused() {
     let err = ParseYamlOptions::default()
@@ -902,8 +850,7 @@ fn an_injection_replacing_a_populated_object_is_refused() {
         report.contains("APOLLO_BLOCK"),
         "the refusal should name the source; report was:\n{report}"
     );
-    // The section in the way is an object, so the wording for a scalar in the way sends the
-    // operator looking for something that isn't there.
+    // The refusal identifies a populated object.
     assert!(
         !report.contains("non-object"),
         "a populated section is not a non-object value; report was:\n{report}"

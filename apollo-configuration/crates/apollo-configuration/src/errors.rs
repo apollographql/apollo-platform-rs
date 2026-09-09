@@ -37,13 +37,9 @@ pub(crate) enum ExpandErrorKind {
         span: SourceSpan,
         name: String,
     },
-    /// A reference inside an injected value named something that is not set.
+    /// An environment reference inside an injected value names an unset variable.
     ///
-    /// Separate from [`Self::NotPresent`] because there is no document location to label: the
-    /// line the document has at that path is the one the injection overrode, and pointing at it
-    /// would blame the operator for a value they did not write. The code matches its
-    /// document-sourced counterpart, so a consumer matching on codes sees the same failure
-    /// whichever way the value arrived.
+    /// Uses the same diagnostic code as [`Self::NotPresent`] and identifies the injection source.
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_missing))]
     InjectedNotPresent {
@@ -51,8 +47,7 @@ pub(crate) enum ExpandErrorKind {
         #[help]
         provenance: String,
     },
-    /// An expansion inside an injected value was malformed or unusable, with no document location
-    /// to label for the same reason as [`Self::InjectedNotPresent`].
+    /// An expansion inside an injected value is malformed or unusable.
     #[error("{detail}")]
     #[diagnostic(code(apollo::configuration::env_invalid))]
     InjectedInvalid {
@@ -190,15 +185,10 @@ pub enum ConfigError {
     ExpansionError(#[from] ExpandError),
 }
 
-/// A value injected from outside the document -- an environment variable or a command-line flag
-/// -- could not be deserialized into the type the field declares.
+/// An injected value could not be deserialized into the field's declared type.
 ///
-/// Covers deserialization alone. A JSON-schema mismatch or a `#[config(validate = fn)]` check
-/// against an injected value reports through the validation path, which attributes the injection
-/// on the diagnostic it already built.
-///
-/// There is no span to label: the value never appeared in the document, so the provenance is all
-/// there is to point at.
+/// The diagnostic names the environment variable or command-line flag that supplied it.
+/// Schema and custom validation failures use [`ConfigError::ValidationError`].
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injected_value))]
@@ -208,13 +198,7 @@ pub struct InjectedValueError {
     pub(crate) provenance: String,
 }
 
-/// A caller's own diagnostic, reported through
-/// [`ErrorCollector::report`](crate::ErrorCollector::report) against a value that was injected
-/// rather than read from the document.
-///
-/// The caller's diagnostic is kept whole -- its message, its code, anything it labels -- with the
-/// source of the value attached, so an error on an injected value names the environment variable
-/// or flag behind it however the caller chose to report it.
+/// A caller-supplied diagnostic with injection provenance attached as help text.
 #[derive(Debug)]
 pub(crate) struct InjectedDiagnostic {
     pub(crate) inner: Box<dyn Diagnostic + Send + Sync + 'static>,
@@ -233,10 +217,7 @@ impl std::error::Error for InjectedDiagnostic {
     }
 }
 
-// Hand-written rather than derived: a derived `Diagnostic` carries its own `code`, and that code
-// replaces the caller's. Forwarding every accessor keeps the diagnostic the caller built --
-// its code, its labels, its severity -- and adds the provenance as the one thing this wrapper
-// contributes.
+// Forward the original diagnostic metadata and append provenance to its help text.
 impl Diagnostic for InjectedDiagnostic {
     fn code(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
         self.inner.code()
@@ -262,8 +243,6 @@ impl Diagnostic for InjectedDiagnostic {
         self.inner.related()
     }
 
-    // The one accessor that adds rather than forwards. The caller's own help is the remediation
-    // for the failure, so it stays and the provenance follows it.
     fn help(&self) -> Option<Box<dyn std::fmt::Display + '_>> {
         match self.inner.help() {
             Some(inner) => Some(Box::new(format!("{inner}\n{}", self.provenance))),

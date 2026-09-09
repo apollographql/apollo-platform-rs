@@ -1,27 +1,13 @@
-//! Tracking where a configuration value came from, for values that never had a place in the YAML
-//! document.
+//! Sources for configuration values supplied through [`Injection`].
 //!
-//! Every configuration value normally traces back to a span in the document the user wrote, which
-//! is what lets [`crate::parse_yaml`] point a diagnostic at the exact line that is wrong. Some
-//! products also let a value arrive some other way — an environment variable or a command-line
-//! flag that writes directly at a configuration path, bypassing the document entirely. Those
-//! values have no span, so an error on one of them needs to name its real source instead.
+//! Read an environment variable or command-line flag, choose its configuration path, and pass
+//! the value to [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject). Diagnostics for
+//! injected values name their source.
 //!
-//! # Injection is not `${env.X}`
+//! `${env.X}` expands a reference already present in YAML. Diagnostics for those values use
+//! the reference's document span.
 //!
-//! These two are easy to confuse, and only one of them needs anything from this module.
-//!
-//! `${env.X}` is text the operator wrote. The key it sits under has a line in the document.
-//! Expansion swaps the placeholder for the variable's value in place. The span still points at
-//! the line the operator wrote, so a diagnostic has somewhere to point without help.
-//!
-//! An injection is for a value the operator wrote nowhere at all. The host reads the variable or
-//! the flag, decides for itself which configuration path that corresponds to, and supplies it
-//! here. The document may say nothing about the path, and often says nothing at all. That is the
-//! value with no span, and the one this module exists for.
-//!
-//! Use [`Injection::env`] or [`Injection::cli_flag`] to describe such a value, and pass the list to
-//! [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject):
+//! # Example
 //!
 //! ```rust
 //! use apollo_configuration::ParseYamlOptions;
@@ -51,60 +37,31 @@ use jsonschema::paths::Location;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// Why a configuration value or path is not the document's doing.
-///
-/// Only ever reached through [`ProvenanceMap::lookup`], where the absence of an entry is what
-/// says a value came from the document -- and a document value has its own span to label, so
-/// there is nothing to record for it.
-///
-/// [`Set`](Self::Set) covers a value an injection wrote at that path. It names the source to
-/// blame, because there is no span.
-///
-/// [`CreatedBy`](Self::CreatedBy) answers a different question. [`Set`](Self::Set) says who set
-/// the value here. It says why this path is here at all, for a container an injection had to
-/// create on its way to somewhere deeper. Nothing set a value there.
+/// The source of an injected value or an intermediate object created by an injection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Provenance {
-    /// An injection wrote this path directly.
-    ///
-    /// This is distinct from `${env.X}` substitution, which is written in the document and
-    /// therefore keeps a span of its own.
+    /// The source of the value written at this path.
     Set { source: InjectionSource },
-    /// This path is a container that exists only because an injection wrote a value inside it.
+    /// The source that caused this intermediate object to be created.
     ///
-    /// An injection names a whole path, and the document need not have any of it. Injecting
-    /// `telemetry.apollo.endpoint` into the document `{}` has to create `telemetry` and
-    /// `telemetry.apollo` as empty objects before there is anywhere to put the value. Both get
-    /// this variant. The leaf the injection was aiming at gets [`Set`](Self::Set), because that
-    /// is where the source really did set a value.
-    ///
-    /// The distinction shows up when a validation error lands on the container rather than on the
-    /// injected leaf. `jsonschema` reports a missing required property at the object, not at the
-    /// absent field. An error about a sibling of the injected value therefore arrives at this
-    /// path. Both of the obvious answers are wrong there. Naming the source the way
-    /// [`Set`](Self::Set) does blames it for a field it never mentioned. Recording nothing leaves
-    /// the error with no span, pointing at byte 0 of a document that does not mention the path.
-    ///
-    /// So this variant names the source as the reason the section exists, rather than as the
-    /// thing that set the value. A descendant looking for its nearest responsible ancestor walks
-    /// straight past it too.
+    /// Injecting `telemetry.apollo.endpoint` into `{}` creates `telemetry` and
+    /// `telemetry.apollo`. Errors on either object name the injection that created it.
+    /// Descendants do not inherit this provenance; a missing sibling was not injected.
     CreatedBy { source: InjectionSource },
 }
 
 impl Provenance {
-    /// The injection this path is answerable to.
+    /// The environment variable or command-line flag associated with this path.
     pub(crate) fn source(&self) -> &InjectionSource {
         match self {
             Provenance::Set { source } | Provenance::CreatedBy { source } => source,
         }
     }
 
-    /// Whether a descendant of this path inherits this provenance.
+    /// Whether descendants inherit this provenance.
     ///
-    /// An injected *value* owns everything under it -- injecting an object makes its whole subtree
-    /// the injection's doing. A container the injection merely brought into existence does not:
-    /// its other keys are absent, defaulted, or missing-and-required, and none of that is the
-    /// injection's.
+    /// Descendants of an injected value share its source. Descendants of an intermediate
+    /// object created by an injection may have other sources.
     fn is_inherited_by_descendants(&self) -> bool {
         !matches!(self, Provenance::CreatedBy { .. })
     }
@@ -126,13 +83,9 @@ impl std::fmt::Display for Provenance {
     }
 }
 
-/// Where an [`Injection`] wrote its value: the two ways a value can arrive at a configuration
-/// path from outside the document.
+/// The environment variable or command-line flag that supplied an injected value.
 ///
-/// Narrower than [`Provenance`] on purpose. [`Provenance::CreatedBy`] describes a container an
-/// injection created rather than a value it set, and an injection never asks for one; building
-/// [`Injection`]'s `provenance` field from this type instead of [`Provenance`] makes that
-/// unrepresentable, rather than relying on the invariant holding at runtime.
+/// Using this type in [`Injection`] prevents callers from supplying `CreatedBy` provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InjectionSource {
     /// An environment variable wrote this path directly.
@@ -152,16 +105,12 @@ impl std::fmt::Display for InjectionSource {
     }
 }
 
-/// A value written at a configuration path by something other than the document, together with
-/// where it came from.
+/// A configuration value and the environment variable or command-line flag that supplied it.
 ///
-/// Build one with [`Injection::env`] or [`Injection::cli_flag`]. The module documentation covers
-/// when a value needs one, and how this differs from writing `${env.X}` in the document.
+/// Build with [`Injection::env`] or [`Injection::cli_flag`] and pass to
+/// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject).
 ///
-/// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`. They
-/// are not array indices. Missing containers are created as objects, so `["items", "0"]` writes
-/// `{ "items": { "0": … } }`, not `items[0]`. To override a list, inject a JSON array at the
-/// list's own path.
+/// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`.
 #[derive(Debug, Clone)]
 pub struct Injection {
     /// Path segments, outermost first: `["telemetry", "apollo", "endpoint"]`.
@@ -194,24 +143,16 @@ impl Injection {
     }
 }
 
-/// Which instance paths hold a value that did not come from the document.
+/// Injection provenance keyed by JSON pointer.
 ///
-/// Keyed by JSON pointer, so an instance path a `jsonschema` error reports is a key here as it
-/// stands. Every path an injection is answerable for is stored, including the containers it had
-/// to create on the way, so an error against a container that only exists because of an
-/// injection is still attributed to it. A document value has no entry: its span is the whole
-/// answer, so there is nothing to record.
+/// Includes injected values and intermediate objects created by injections.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProvenanceMap {
     responsible: BTreeMap<String, Provenance>,
 }
 
 impl ProvenanceMap {
-    /// Provenance for an instance path, or for its nearest injected ancestor.
-    ///
-    /// Injecting an object writes every path underneath it too, so a validation error reported
-    /// against a descendant path is still the injection's fault. Walking to the ancestor is what
-    /// finds that.
+    /// Provenance for this path or its nearest ancestor with inheritable provenance.
     pub(crate) fn lookup(&self, pointer: &str) -> Option<&Provenance> {
         if let Some(found) = self.responsible.get(pointer) {
             return Some(found);
@@ -231,7 +172,7 @@ impl ProvenanceMap {
         None
     }
 
-    /// True when nothing was injected, so every value came from the document.
+    /// Whether the map has no entries.
     pub(crate) fn is_empty(&self) -> bool {
         self.responsible.is_empty()
     }
@@ -244,17 +185,11 @@ pub(crate) enum RefusalReason {
     NoPath,
     /// A non-object value already sits at `conflict_path`, so there is nowhere to write.
     Conflict,
-    /// A populated object already sits at `conflict_path`. Writing would drop every key under it,
-    /// including ones set deliberately that this injection says nothing about.
+    /// Writing at `conflict_path` would replace a populated object and discard its keys.
     OccupiedObject,
-    /// An earlier injection in the same call already wrote this exact path. Applying both would
-    /// mean one silently winning, and a later diagnostic naming only that one -- telling an
-    /// operator that a variable they never set is at fault.
+    /// An earlier injection already wrote this path.
     Duplicate,
-    /// An earlier injection in the same call already wrote a path this one contains, or is
-    /// contained by. Writing both would drop one of them: an ancestor write replaces the whole
-    /// subtree a descendant write put there, and a descendant write lands inside a value the
-    /// ancestor already owns.
+    /// An earlier injection wrote an ancestor or descendant of this path.
     Overlap,
 }
 
@@ -280,17 +215,13 @@ impl std::fmt::Display for RefusedInjection {
         let source = &self.injection.provenance;
         let path = self.injection.path.join(".");
         let conflict_path = self.conflict_path.join(".");
-        // Set only when the value in the way was an earlier injection rather than the document,
-        // so that the message names it instead of blaming the document for it.
+        // Name the earlier injection when it supplied the conflicting value.
         let blame = self.conflict_source.as_ref().map(Provenance::source);
         match self.reason {
             RefusalReason::NoPath => {
                 write!(f, "{source} was given no configuration path to write to")
             }
-            // A section with settings already in it is not a "non-object value", and telling an
-            // operator to go find a scalar that isn't there sends them looking for the wrong
-            // thing. Worded without naming the other source, because the settings can equally be
-            // the document's or an earlier injection's.
+            // A populated object may contain settings from the document or earlier injections.
             RefusalReason::OccupiedObject => write!(
                 f,
                 "{source} sets `{path}`, but `{conflict_path}` already has settings in it that \
@@ -349,11 +280,8 @@ pub(crate) fn inject(
     for item in injections {
         let pointer = pointer_of(&item.path);
 
-        // Two injections whose paths overlap cannot both take effect: writing the ancestor
-        // replaces the whole subtree the descendant put there, and writing the descendant lands
-        // inside a value the ancestor already owns. Either way one is lost, while the map goes on
-        // attributing the lost path to whoever wrote it -- pointing an operator at a source whose
-        // value is not the one in effect.
+        // Overlapping injections can overwrite values while leaving stale provenance.
+        // Reject both ancestor and descendant overlaps.
         if let Some((other_pointer, other_path)) = written
             .iter()
             .find(|(existing, _)| pointers_overlap(existing, &pointer))
@@ -373,8 +301,7 @@ pub(crate) fn inject(
 
         match write_path(instance, &item.path, item.value.clone()) {
             Ok(created) => {
-                // A container this injection brought into existence belongs to it too: an error
-                // reported against one has no line in the document to point at.
+                // Record the source for errors reported against newly created containers.
                 for container in created {
                     map.responsible.insert(
                         pointer_of(&container),
@@ -427,11 +354,9 @@ fn pointer_of(path: &[String]) -> String {
         .to_string()
 }
 
-/// Convert a `serde_path_to_error` deserialize path into a [`Location`], the walk every caller
-/// that has to look a deserialize failure up by path needs.
+/// Convert a deserialization error path into a [`Location`].
 ///
-/// Returns `None` for a path segment serde could not attribute to a name or index
-/// (`serde_path_to_error::Segment::Unknown`) — there is no location to point at in that case.
+/// Returns `None` if any segment is `serde_path_to_error::Segment::Unknown`.
 pub(crate) fn location_of_error_path(path: &serde_path_to_error::Path) -> Option<Location> {
     let mut location = Location::new();
     for segment in path.iter() {
@@ -445,13 +370,10 @@ pub(crate) fn location_of_error_path(path: &serde_path_to_error::Path) -> Option
     Some(location)
 }
 
-/// Where `path` would write, without touching `instance`.
+/// Check whether `path` can be written and list the containers it would create.
 ///
-/// Returns the container paths the write would have to create, or the path of the value standing
-/// in the way together with why it stands there -- a non-object ancestor, or a populated object at
-/// `path` itself. Separated from the write so a refusal never leaves a half-written tree behind.
-/// Later injections in the same call are then evaluated against the document as it was, which
-/// makes the set of refusals depend on the inputs rather than on the order they were tried in.
+/// On failure, return the conflicting path and reason. Checking before writing ensures
+/// rejected injections leave `instance` unchanged.
 fn plan_write(
     instance: &Value,
     path: &[String],
@@ -480,9 +402,7 @@ fn plan_write(
         return Err((consumed, RefusalReason::Conflict));
     }
 
-    // Replacing a scalar is what an override is for. Replacing a populated object is not: every
-    // key under it disappears, including ones the document set deliberately and this injection
-    // says nothing about.
+    // Reject populated objects to preserve their existing keys.
     if let Some(existing) = cursor.and_then(|value| value.as_object()?.get(last))
         && existing
             .as_object()
@@ -495,12 +415,9 @@ fn plan_write(
     Ok(created)
 }
 
-/// Write `value` at `path`, creating the containers along the way.
+/// Write `value` at `path`, creating missing containers.
 ///
-/// Returns the container paths it created, so [`inject`] can attribute them too: a validation
-/// error reported against a container that exists only because of an injection is the
-/// injection's doing, and without an entry it would fall back to a span into a document that
-/// says nothing about that path.
+/// Returns the created container paths so their provenance can be recorded.
 fn write_path(
     instance: &mut Value,
     path: &[String],
@@ -588,7 +505,7 @@ mod tests {
             )],
         );
         assert!(refused.is_empty());
-        // The error will be reported against the descendant, but the injection is at fault.
+        // Descendant errors use the source of the injected object.
         assert_eq!(
             map.lookup("/telemetry/apollo/endpoint"),
             Some(&Provenance::Set {
@@ -613,7 +530,7 @@ mod tests {
         assert_eq!(instance["supergraph"], json!("not-an-object"));
         assert_eq!(refused.len(), 1);
         assert_eq!(map.lookup("/supergraph/listen"), None);
-        // Nothing else injected the conflicting value, so it must be blamed on the document.
+        // The conflicting value came from the document.
         assert_eq!(refused[0].conflict_source, None);
     }
 

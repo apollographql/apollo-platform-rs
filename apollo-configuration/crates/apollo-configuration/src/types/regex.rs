@@ -19,10 +19,7 @@ impl<'de> Deserialize<'de> for Regex {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        // `regex::Error`'s `Display` echoes the offending pattern back into its message, which
-        // is the detail a user needs to fix a pattern they typed into the document. A pattern
-        // that arrived from outside the document has its message withheld before the error
-        // reaches a caller, so the real one is safe to propagate here.
+        // Preserve the regex error details. Configuration parsing handles injected-value masking.
         regex::Regex::new(&s)
             .map(Self)
             .map_err(serde::de::Error::custom)

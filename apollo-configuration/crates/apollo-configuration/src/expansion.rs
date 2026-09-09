@@ -44,12 +44,9 @@ impl VariableProvider for MapVariables {
     }
 }
 
-/// Re-express an expansion failure as one attributed to the injection that supplied the value.
+/// Attach an injection source to an expansion failure, preserving its diagnostic code.
 ///
-/// The failure keeps the code its document-sourced counterpart carries, so a consumer matching on
-/// codes sees the same failure whichever way the value arrived. Each kind's own help is folded
-/// into the message, because the help slot carries the provenance instead -- which source set the
-/// value is the more useful hint when the value is not in the document at all.
+/// Include the original help in the message and use the help field for provenance.
 fn injected_expansion_error(
     cause: ExpandErrorKind,
     source: &crate::provenance::Provenance,
@@ -57,23 +54,18 @@ fn injected_expansion_error(
     use miette::Diagnostic as _;
 
     let provenance = source.to_string();
-    // Taken from the variant rather than restated, so the two renderings of the same failure
-    // cannot drift apart.
+    // Reuse the original diagnostic message and help.
     let detail = || match cause.help() {
         Some(help) => format!("{cause}; {help}"),
         None => cause.to_string(),
     };
     match &cause {
-        // The name is the argument of an `env.` reference, so it names a variable rather than
-        // repeating any of the value -- and it is the only thing that says what to set, where a
-        // document-sourced failure has the span to show it.
+        // Name the missing environment variable so the user knows which one to set.
         ExpandErrorKind::NotPresent { name, .. } => ExpandErrorKind::InjectedNotPresent {
             detail: format!("the environment variable `{name}` is not present"),
             provenance,
         },
-        // Unlike the `env.` cases, the text of a bare expansion parsed as nothing in particular:
-        // it is a slice of the injected value, and quoting it back would print a value this crate
-        // otherwise withholds. Show the shape to write instead.
+        // A bare expansion may contain secret text. Show the expected syntax.
         ExpandErrorKind::UnprefixedExpansion { .. } => ExpandErrorKind::InjectedInvalid {
             detail: "invalid bare expansion; write `${env.VARIABLE}`".to_string(),
             provenance,
@@ -164,10 +156,7 @@ fn expand_inner(
                     *string = expanded;
                 }
                 Err(err) => {
-                    // A failure inside a value an injection wrote has no document location worth
-                    // labelling: the document's line at this path is the one the injection
-                    // replaced, so labelling it blames the operator for a value they did not
-                    // write. Name the injection instead.
+                    // The document span refers to the overridden value. Attribute this error to the injection.
                     match injected.lookup(&location.to_string()) {
                         Some(source) => errors.push(injected_expansion_error(err.cause, source)),
                         None => errors.push(err.cause),
@@ -400,9 +389,7 @@ mod tests {
         ));
     }
 
-    /// A failure inside an injected value keeps the code its document-sourced counterpart
-    /// carries. Flattening every kind onto one code tells a consumer matching on codes that a
-    /// variable it never set was malformed, when the variable is simply absent.
+    /// Injected expansion failures preserve the diagnostic codes of their document counterparts.
     #[test]
     fn an_injected_failure_keeps_the_code_of_the_failure_it_came_from() {
         use miette::Diagnostic as _;

@@ -117,26 +117,16 @@ impl<'e> ErrorCollector<'e> {
         Some(value)
     }
 
-    /// The current location's span in the document, resolved against the document the resulting
-    /// diagnostic carries. Use it to build a diagnostic of your own and hand it to
-    /// [`Self::report`].
+    /// The current value's span in the document attached to the diagnostic.
     ///
-    /// `None` when the value *in effect* did not come from the document —
-    /// [`crate::ParseYamlOptions::inject`] supplied it from an environment variable or a flag.
-    /// That includes a path the document does have a line for but an injection overrode: the line
-    /// is still there, and labelling it would point at a value no longer in effect.
+    /// Returns `None` for an injected value, including one that overrides a value in the
+    /// document. Use `Option<SourceSpan>` for a `#[label]` field so a missing span omits the label.
     ///
-    /// Give the label `None` too: `#[label]` on an `Option<SourceSpan>` renders no label at all,
-    /// and [`Self::report`] names the source that supplied the value instead.
-    ///
-    /// Taking the span records this location for the next [`Self::report`] or
-    /// [`Self::report_simple`] at this path or an ancestor, so a diagnostic built at a parent
-    /// still names an injection on a child whose label was gathered here.
+    /// Records this location for the next [`Self::report`] or [`Self::report_simple`] at this
+    /// path or an ancestor. This lets a parent diagnostic name sources for its child fields.
     pub fn span(&self) -> Option<miette::SourceSpan> {
         self.record_consulted();
-        // A document span exists for a path an injection *overrode* as well as for one it left
-        // alone, and pointing at it would blame the operator for text that is no longer in
-        // effect. Provenance decides, not the presence of a span.
+        // Check provenance because an injected value may override an existing document span.
         if self.injected_source().is_some() {
             return None;
         }
@@ -159,32 +149,18 @@ impl<'e> ErrorCollector<'e> {
 
     /// Report a validation error at the current location.
     ///
-    /// Any [`miette::Diagnostic`] can be used as the error value, but the recommendation for
-    /// Apollo products is to use [`apollo_errors`], for its error code support.
+    /// Accepts any [`miette::Diagnostic`]. Use [`apollo_errors`] for Apollo error code support.
     ///
-    /// The diagnostic's message is reported as the caller wrote it. Unlike
-    /// [`Self::report_simple`], nothing here inspects it for a secret value, so a message built
-    /// from `unredact()` is printed in full -- see the note on secrets in [`Validate`].
+    /// Preserves the diagnostic and attaches injection provenance as help text. Includes sources
+    /// for child locations whose [`Self::span`] or [`Self::label`] was taken for this report.
     ///
-    /// When the value at the current location was injected by
-    /// [`crate::ParseYamlOptions::inject`] rather than read from the document, the diagnostic is
-    /// reported with the environment variable or flag that set it attached. The same applies to a
-    /// child whose [`Self::span`] or [`Self::label`] was taken for this diagnostic: a
-    /// cross-field error reported at the parent still names the injection, instead of dropping
-    /// the child's label and saying nothing about where the value came from.
-    ///
-    /// The diagnostic itself is untouched -- its message, its code, anything it labels -- so this
-    /// costs the caller nothing and applies however they chose to report.
+    /// The message is not masked. Callers must keep sensitive values out of it; see [`Validate`].
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
         let source = self.take_report_provenance();
         self.push(diag, source);
     }
 
-    /// Record `diag`, attaching `provenance` as a `#[help]` when the value came from outside the
-    /// document.
-    ///
-    /// The one place that decides whether a diagnostic gets wrapped, so a diagnostic that already
-    /// carries its own provenance passes `None` and is not given it twice.
+    /// Record `diag`, attaching any supplied provenance as help text.
     fn push(&mut self, diag: impl Diagnostic + Send + Sync + 'static, provenance: Option<String>) {
         match provenance {
             None => self.errors.push(Box::new(diag)),
@@ -195,20 +171,20 @@ impl<'e> ErrorCollector<'e> {
         }
     }
 
-    /// Report a validation error at the current location. This is intended for one-off, simple,
-    /// single-field errors pointing at the current value.
+    /// Report a simple validation error at the current location.
     ///
-    /// When the value came from the document, the error labels its span. When it was injected by
-    /// [`crate::ParseYamlOptions::inject`] instead, the error names the environment variable or
-    /// CLI flag that set it, since there is no document span to label. In that case, the current
-    /// value's own text is also scrubbed out of `message` — the same masking a JSON-schema or
-    /// deserialize error gets — even if you formatted the value into `message` yourself.
+    /// Document values receive a span label. Injected values receive help text naming their
+    /// environment variable or command-line flag.
     ///
-    /// A parent-level call still names an injection on a child whose [`Self::span`] was taken
-    /// for this error, the same way [`Self::report`] does.
+    /// For an injected value, replaces the message with `value failed custom validation` if it
+    /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
+    /// when the current schema location is marked secret. These are literal substring checks.
     ///
-    /// We generally recommend you use [`apollo_errors`] for errors, even configuration validation
-    /// errors, for example for its error codes.
+    /// A parent diagnostic also names sources for child locations whose [`Self::span`] or
+    /// [`Self::label`] was taken for this report. The injected-value masking check applies only
+    /// when the current location has injection provenance.
+    ///
+    /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
         const MASKED: &str = "value failed custom validation";
         let message = message.to_string();
@@ -238,13 +214,8 @@ impl<'e> ErrorCollector<'e> {
             );
         }
         let raw_span = self.raw_span();
-        // A `Validate` impl that formats a `Redacted<T>` field's own decoded value into its
-        // message (`format!("{value} is not allowed", value = field.unredact())`) is the one
-        // way a secret can still reach a diagnostic after `Redacted<T>`'s own scrubbing
-        // withholds it from the deserialization error `parse_yaml` produces instead. Only
-        // replace the message when it actually contains that value: a validator is free to
-        // describe *something about* a secret field (its scheme, its length) without quoting
-        // the field itself, and that description isn't what this is guarding against.
+        // A custom validator can include decoded secret contents in its message.
+        // Replace messages that contain the secret, preserving descriptions that omit it.
         let message = if self.context.redaction.is_secret(raw_span)
             && self.message_quotes_secret(raw_span, &message)
         {

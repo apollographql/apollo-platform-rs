@@ -21,10 +21,7 @@ fn regex_error_message() {
     let result = parse_yaml::<RegexConfig>(r#"pattern: "[badpattern""#, &Default::default());
     let err = result.expect_err("should reject invalid regex");
     let report = format!("{err}");
-    // This pattern came from the document, not an injected secret, so the user gets the real
-    // `regex` diagnostic — position and reason — instead of a generic message. An injected
-    // pattern is masked by `apollo_configuration` itself before it reaches a caller, regardless
-    // of what this type's own error says.
+    // Document regex errors preserve the compilation failure details.
     assert!(
         report.contains("unclosed character class"),
         "expected the real regex diagnostic, got:\n{report}"

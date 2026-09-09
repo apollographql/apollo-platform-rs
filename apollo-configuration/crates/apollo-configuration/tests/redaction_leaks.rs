@@ -317,9 +317,7 @@ fn reject_and_quote_numeric_secret(account: &Redacted<u64>, mut errors: ErrorCol
     errors.report_simple(format!("account {} is not allowed", account.unredact()));
 }
 
-/// A secret is a secret whichever way it arrived. An injected value has no span, so the check
-/// that masks a document value has nothing to look at, and the schema is the only place left to
-/// ask whether the field holds a secret.
+/// Custom validation messages containing an injected numeric secret are masked.
 #[test]
 fn custom_validation_message_that_quotes_an_injected_numeric_secret_is_replaced() {
     let err = ParseYamlOptions::default()
@@ -344,8 +342,7 @@ fn custom_validation_message_that_quotes_an_injected_numeric_secret_is_replaced(
     );
 }
 
-/// The same field written in the document, to pin the two paths together: whichever way the
-/// value arrives, the message is withheld.
+/// Custom validation messages containing a numeric secret from YAML are masked.
 #[test]
 fn custom_validation_message_that_quotes_a_document_numeric_secret_is_replaced() {
     let err = ParseYamlOptions::default()

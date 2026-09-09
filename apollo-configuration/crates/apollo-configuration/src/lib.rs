@@ -163,10 +163,8 @@
 //!
 //! # Values from outside the document
 //!
-//! Some products let a value reach a configuration path some other way, such as an environment
-//! variable or a command-line flag that overrides what the document says. Use
-//! [`ParseYamlOptions::inject`] to describe values like that; see the [`provenance`] module for a
-//! worked example and how such a value is diagnosed on failure.
+//! Use [`ParseYamlOptions::inject`] to supply configuration values from environment variables
+//! or command-line flags. See [`provenance`] for an example.
 //!
 //! # Types for use as configuration values
 //!
@@ -615,35 +613,24 @@ impl ParseYamlOptions {
         self
     }
 
-    /// Write values at configuration paths before parsing, as if a caller had set them in the
-    /// document — for example, values that an environment variable or a command-line flag
-    /// supplied outside the document.
+    /// Supply values at configuration paths before expansion and validation.
     ///
-    /// This is for a value the operator wrote nowhere: you read the variable or the flag, decide
-    /// which path it corresponds to, and pass it here. Writing `${env.X}` in the document is the
-    /// other mechanism, and needs nothing from this method — the key is already in the document,
-    /// with a line a diagnostic can point at. The [`provenance`] module has the longer version.
+    /// Read the environment variables or command-line flags in the caller and pass their values
+    /// as [`provenance::Injection`] entries. An injected value can contain `${env.X}` references,
+    /// which are expanded after injection.
     ///
-    /// Injections are applied before expansion, so an injected value containing `${env.X}` is
-    /// still expanded.
+    /// Path segments name object keys, outermost first. Missing containers are created as
+    /// objects. `["items", "0"]` writes an object key named `"0"`. To override a list, inject a
+    /// JSON array at the list's path.
     ///
-    /// An injected value replaces whatever scalar the document has at that path. A validation
-    /// error on it names its real source instead of pointing at a location in the document, since
-    /// it has none.
+    /// Validation errors for injected values name the environment variable or flag that
+    /// supplied them. Repeated calls append injections.
     ///
-    /// Path segments name object keys, outermost first. Missing containers along the path are
-    /// created as objects. A segment is not an array index: injecting at `["items", "0"]` writes
-    /// the key `"0"` on an object, it does not replace `items[0]`. To override a list, inject a
-    /// JSON array at the list's own path.
+    /// # Errors
     ///
-    /// An injection whose path conflicts with what is already there is refused rather than
-    /// overwriting it, and [`parse`](Self::parse) returns
-    /// [`errors::ConfigError::InjectionRefused`]. That covers a non-object value in the way of the
-    /// path, a section that already has settings in it, and another injection from the same call.
-    ///
-    /// Adds to whatever was injected before, so a caller assembling overrides from more than one
-    /// source -- environment variables and command-line flags, say -- can call this once per
-    /// source.
+    /// [`parse`](Self::parse) returns [`errors::ConfigError::InjectionRefused`] for an empty
+    /// path, a non-object ancestor, a populated object at the target path, or injections with
+    /// duplicate or overlapping paths.
     pub fn inject(mut self, injected: impl IntoIterator<Item = provenance::Injection>) -> Self {
         self.injected.extend(injected);
         self
@@ -697,14 +684,9 @@ fn resolve_schema_error_span(
     location_data.resolve_instance_span(err.instance_path())
 }
 
-/// Split a combined `AdditionalProperties` error into one diagnostic per unexpected key, when the
-/// keys did not all come from the same place.
+/// Split an `AdditionalProperties` error when its unexpected keys have different sources.
 ///
-/// `jsonschema` reports every unrecognized key in an object as a single error, and a single error
-/// gets a single verdict. With one key injected and another a typo in the document, that verdict
-/// re-labels the operator's own typo as something the environment set — and drops the span that
-/// would let them find it. Returns `None` when every key shares a source, where the combined
-/// error is already right and reads better.
+/// Returns `None` when all keys share a source and can use one diagnostic.
 fn split_additional_properties<'p>(
     err: &jsonschema::ValidationError<'_>,
     unexpected: &[String],
@@ -722,14 +704,10 @@ fn split_additional_properties<'p>(
         .map(|name| injected.lookup(&key_pointer(err, name)))
         .collect();
 
-    // `resolve_schema_error_span` guards the same list with `.first()`, so a non-empty
-    // `unexpected` is not an invariant this file assumes elsewhere. Indexing would turn a
-    // configuration error into a panic inside `parse_yaml`.
+    // Handle an empty key list without indexing into it.
     let first = *sources.first()?;
 
-    // Compared by source, not merely by whether one exists: two keys set by two *different*
-    // sources do not share a source, and leaving them combined names only whichever the lookup
-    // reached first -- pointing an operator chasing one key at the other's variable.
+    // Distinct injected sources need separate diagnostics too.
     if sources.iter().all(|source| *source == first) {
         return None;
     }
@@ -745,9 +723,7 @@ fn split_additional_properties<'p>(
                         provenance: source.to_string(),
                     })
                         as Box<dyn Diagnostic + Send + Sync + 'static>,
-                    // Built the same way as the unsplit error so the two cannot drift: a key
-                    // inside a `Redacted<T>` region must not render in full just because a
-                    // sibling key's differing provenance forced the split.
+                    // Apply the same redaction rules to split and combined errors.
                     None => Box::new(document_validation_error(
                         err,
                         &err.instance_path().join(name.as_str()),
@@ -773,10 +749,8 @@ fn resolve_provenance<'p>(
     injected: &'p provenance::ProvenanceMap,
     err: &jsonschema::ValidationError<'_>,
 ) -> Option<&'p provenance::Provenance> {
-    // For `AdditionalProperties` errors, `instance_path()` names the parent container, not any of
-    // the unexpected keys — the same quirk `resolve_schema_error_span` above works around. Any
-    // key answers for the whole error here: `split_additional_properties` has already run and
-    // pulled apart the one case where the keys do not share a source.
+    // `instance_path()` identifies the parent object. The unexpected keys share a source
+    // because `split_additional_properties` has already separated mixed sources.
     if let Some(name) = additional_properties_unexpected(err).and_then(|keys| keys.first()) {
         return injected.lookup(&key_pointer(err, name));
     }
@@ -976,11 +950,8 @@ pub fn parse_yaml<T: Configuration>(
                     resolve_schema_error_span(&location_data, &err),
                     err.to_string(),
                 ))),
-                // An injected value never went through the document, so nothing has vetted its
-                // content the way writing it into a YAML file would. `.masked()` drops the
-                // instance from most kinds; kinds that still embed it (a custom keyword's own
-                // message, for example) are withheld by the same quote check the deserialize
-                // path uses.
+                // Apply schema masking, then check for injected contents still present in the message,
+                // including text from custom keywords.
                 Some(source) => errors.push(Box::new(errors::InjectedValueError {
                     message: withheld_injected_schema_message(
                         &err,
@@ -1001,10 +972,8 @@ pub fn parse_yaml<T: Configuration>(
     let instance: T = match serde_path_to_error::deserialize(&raw_instance) {
         Ok(instance) => instance,
         Err(err) => {
-            // A type like `types::Url` or `types::Duration` fails here, at deserialization,
-            // rather than at JSON-schema validation above — the schema only asserts `type:
-            // string` for these. An injected value at this path still needs its real source
-            // named, the same as a JSON-schema failure does.
+            // Types such as `Url` and `Duration` validate their string contents during deserialization.
+            // Use the error path to find the injection source.
             let location = provenance::location_of_error_path(err.path());
             let pointer = location.as_ref().map(Location::to_string);
             let source = pointer
@@ -1013,9 +982,7 @@ pub fn parse_yaml<T: Configuration>(
                 .cloned();
             return Err(match source {
                 Some(source) => {
-                    // A `Deserialize` impl is free to embed the value verbatim in its error
-                    // message — `regex::Error` does exactly this. Mask it out of the message the
-                    // same way `.masked()` does for the JSON-schema-validation branch above.
+                    // Check custom deserialization messages for injected contents before reporting them.
                     let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
                     let inner = err.inner().to_string();
                     let quotes_value = location.as_ref().is_some_and(|location| {
