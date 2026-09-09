@@ -319,18 +319,14 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 
 /// Validate a programmatically created value.
 ///
-/// This is intended for use in testing custom validation rules, so you can
-/// create a Rust value and just run the validator.
+/// Messages are preserved as supplied. This entry point has no document or schema to
+/// identify secrets. Keep sensitive values out of custom messages, especially values obtained
+/// through `Redacted::unredact()`. Formatting a `Redacted<T>` uses its redaction strategy.
 ///
-/// In the real world, configurations should be deserialized with [`crate::parse_yaml`], and
-/// validation will be done by the apollo-configuration crate.
-///
-/// We also recommend using YAML configurations in tests as much as possible, to make sure
-/// that you're testing configurations that your users can actually write.
+/// Use [`crate::parse_yaml`] when possible to retain source locations and schema validation.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
-    // No YAML was ever parsed, so there is nothing to redact: an empty schema carries no secret
-    // annotation, and the empty document has no node for one to sit on.
+    // There is no document or schema to identify secrets in standalone validation.
     let empty = Value::Object(Default::default());
     let redaction = Redaction::compute(&location_data, &empty);
     let injected = ProvenanceMap::default();

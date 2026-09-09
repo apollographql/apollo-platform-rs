@@ -237,16 +237,8 @@ impl Redaction {
     }
 }
 
-/// Whether `text`, exactly as written in the document, is nothing but one `${env.NAME}`
-/// reference, with no `:-` fallback default. That's the shape a bare environment-variable
-/// reference leaves behind: the secret value itself lives in the environment and never appears
-/// in `text`, so redacting it would only hide the variable name a reader needs to diagnose a
-/// missing or malformed value. Surrounding quotes are stripped before the check, since a quoted
-/// scalar's span includes them.
-///
-/// Anything else is redacted: a literal value, a placeholder mixed with literal text, or a
-/// `${env.NAME:-literal}` fallback default, whose text after `:-` is a literal secret rather than
-/// a reference to one.
+/// A single `${kind.NAME}` reference contains no literal secret. Keep its name readable,
+/// but redact unprefixed references, fallback text and values mixed with literal text.
 fn is_bare_expansion(text: &str) -> bool {
     let text = strip_matching_quotes(text);
     let Some(inner) = text.strip_prefix("${") else {
@@ -259,7 +251,7 @@ fn is_bare_expansion(text: &str) -> bool {
     let Some(close) = inner.find('}') else {
         return false;
     };
-    close == inner.len() - 1 && !inner[..close].contains(":-")
+    close == inner.len() - 1 && inner[..close].contains('.') && !inner[..close].contains(":-")
 }
 
 /// Strip one matching pair of surrounding `"` or `'` characters from `text`, if present.
@@ -384,6 +376,13 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
                         .values()
                         .any(|subschema| inner(root_schema, subschema, seen_refs))
                 })
+            || ["unevaluatedProperties", "unevaluatedItems"]
+                .iter()
+                .any(|keyword| {
+                    schema
+                        .get(*keyword)
+                        .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
+                })
             || schema
                 .get("additionalProperties")
                 .filter(|value| value.is_object())
@@ -476,9 +475,13 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
         || schema
             .get("additionalProperties")
             .is_some_and(Value::is_object)
-        || schema.get("patternProperties").is_some();
+        || schema.get("patternProperties").is_some()
+        || schema
+            .get("unevaluatedProperties")
+            .is_some_and(Value::is_object);
     let sequence = schema.get("items").is_some_and(Value::is_object)
-        || schema.get("prefixItems").is_some_and(Value::is_array);
+        || schema.get("prefixItems").is_some_and(Value::is_array)
+        || schema.get("unevaluatedItems").is_some_and(Value::is_object);
     (mapping, sequence)
 }
 
@@ -536,18 +539,22 @@ fn walk(
                     let Some(key) = key.data.as_str() else {
                         continue;
                     };
-                    let Some(subschema) = subschema_for_key(schema, key) else {
-                        continue;
-                    };
-                    walk(
-                        location_data,
-                        root_schema,
-                        subschema,
-                        value,
-                        depth + 1,
-                        seen_refs,
-                        spans,
-                    );
+                    // Evaluation can depend on sibling schemas. Treat unevaluated-property
+                    // secret annotations as applying even when another schema names the key.
+                    for subschema in subschema_for_key(schema, key)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedProperties"))
+                    {
+                        walk(
+                            location_data,
+                            root_schema,
+                            subschema,
+                            value,
+                            depth + 1,
+                            seen_refs,
+                            spans,
+                        );
+                    }
                 }
             } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(location_data, node, spans);
@@ -555,18 +562,20 @@ fn walk(
         } else if let Some(sequence) = node.data.as_sequence() {
             if describes_sequence {
                 for (index, value) in sequence.iter().enumerate() {
-                    let Some(item_schema) = subschema_for_index(schema, index) else {
-                        continue;
-                    };
-                    walk(
-                        location_data,
-                        root_schema,
-                        item_schema,
-                        value,
-                        depth + 1,
-                        seen_refs,
-                        spans,
-                    );
+                    for item_schema in subschema_for_index(schema, index)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedItems"))
+                    {
+                        walk(
+                            location_data,
+                            root_schema,
+                            item_schema,
+                            value,
+                            depth + 1,
+                            seen_refs,
+                            spans,
+                        );
+                    }
                 }
             } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(location_data, node, spans);
@@ -653,12 +662,16 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
                 match segments.next() {
                     None => false,
                     Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
-                        .is_some_and(|subschema| {
-                            walk_segments(root_schema, subschema, segments, seen_refs)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedProperties"))
+                        .any(|subschema| {
+                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
                         }),
                     Some(LocationSegment::Index(index)) => subschema_for_index(schema, index)
-                        .is_some_and(|subschema| {
-                            walk_segments(root_schema, subschema, segments, seen_refs)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedItems"))
+                        .any(|subschema| {
+                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
                         }),
                 }
             };

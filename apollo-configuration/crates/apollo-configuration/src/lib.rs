@@ -860,6 +860,7 @@ fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
             | ValidationErrorKind::FalseSchema
             // Draft-07: the message includes the rejected array elements.
             | ValidationErrorKind::AdditionalItems { .. }
+            | ValidationErrorKind::UnevaluatedItems { .. }
     )
 }
 
