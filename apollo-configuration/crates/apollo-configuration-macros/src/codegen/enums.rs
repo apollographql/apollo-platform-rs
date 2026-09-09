@@ -1,4 +1,3 @@
-use heck::ToSnakeCase as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -8,6 +7,11 @@ use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
 use crate::ir::VariantDefinition;
 use crate::ir::VariantFields;
+use crate::serde_name;
+use crate::serde_name::RenameRule;
+
+// Must match the generated enum's `#[serde(rename_all = "snake_case")]`.
+const VARIANT_RENAME_RULE: RenameRule = RenameRule::Snake;
 
 fn generate_serde_default_attribute(
     field: &FieldDefinition,
@@ -196,14 +200,13 @@ fn generate_validate_impl<'a>(
     ty: &syn::Ident,
     variants: impl Iterator<Item = &'a VariantDefinition>,
     enum_validator: Option<syn::Path>,
+    rename_all_fields: Option<RenameRule>,
 ) -> proc_macro2::TokenStream {
     let branches = variants.map(|variant| {
         let name = &variant.name;
         let cfg_attrs = &variant.cfg_attrs;
-        // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
-        // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
-        // then this is wrong.
-        let serde_variant_name = variant.name.to_string().to_snake_case();
+        let serde_variant_name =
+            serde_name::variant_key(&variant.attrs, &variant.name, Some(VARIANT_RENAME_RULE));
 
         match &variant.fields {
             VariantFields::Unit => quote::quote! {
@@ -243,18 +246,15 @@ fn generate_validate_impl<'a>(
                 }
             }
             VariantFields::Struct(fields) => {
-                // XXX(@goto-bus-stop): This is currently _always assuming_ the default serde
-                // strategy of serializing enums as objects with a single property (the variant
-                // name). It will produce incorrect code for other serialization strategies. We
-                // will want to support other (untagged, tagged-by-property) strategies in the
-                // future.
+                // These paths assume externally tagged enums.
+                let rename_all = serde_name::ContainerRenames::from_attrs(&variant.attrs)
+                    .rename_all
+                    .or(rename_all_fields);
                 let validators = fields.iter().flat_map(|field| {
                     let field_name = &field.name;
                     let field_cfg_attrs = &field.cfg_attrs;
-                    // XXX(@goto-bus-stop) Using `.to_snake_case()` because that's what we default _all_ fields to,
-                    // but this is not 100% accurate: a user could `#[serde(rename)]` individual fields and
-                    // then this is wrong.
-                    let serde_field_name = field.name.to_string().to_snake_case();
+                    let serde_field_name =
+                        serde_name::field_key(&field.attrs, &field.name, rename_all);
                     match &field.validator {
                         Some(crate::ir::FieldValidator::Skip) => None,
                         Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
@@ -335,7 +335,11 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         .map(|v| generate_default_impl(&name, &generics, v))
         .unwrap_or_default();
 
-    let validate_impl = generate_validate_impl(&name, variants.iter(), validator);
+    let rename_all_fields =
+        serde_name::ContainerRenames::from_attrs(&derive_helper_attrs).rename_all_fields;
+
+    let validate_impl =
+        generate_validate_impl(&name, variants.iter(), validator, rename_all_fields);
 
     // Generate variants and collect auxiliary functions
     let mut output_variants = vec![];
