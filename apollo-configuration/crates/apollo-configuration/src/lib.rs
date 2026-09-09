@@ -248,22 +248,8 @@
 //!
 //! See the [`apollo-redaction`] crate for details.
 //!
-//! ## Limitation: secrets written as YAML anchors
-//!
-//! A secret's value is kept out of error messages and out of the document snippet printed
-//! around them. That protection is keyed on *where the value sits in the document*, so it does
-//! not follow a YAML alias back to its anchor:
-//!
-//! ```yaml
-//! defaults: &pw hunter2   # <- printed as written
-//! redis:
-//!   password: *pw         # <- printed as `[REDACTED]`
-//! ```
-//!
-//! The field itself is redacted, but the anchor that supplies its value is at an ordinary,
-//! non-secret path, and any error reported near that line prints it in full. Write secrets
-//! directly at the field that consumes them, or supply them through `${env.VAR}`, which is
-//! never resolved in the document at all.
+//! A secret supplied through a YAML alias is also redacted at its anchor. Public fields
+//! beside a secret inside an anchored object remain visible in diagnostic snippets.
 //!
 //! ## Other types
 //!
@@ -420,6 +406,7 @@ pub mod provenance;
 mod secrets;
 pub mod types;
 mod validate;
+mod yaml_aliases;
 
 use secrets::Redaction;
 use secrets::is_secret_schema_path;
@@ -554,6 +541,7 @@ fn yaml_to_json<'a, 'b>(
 struct YamlLocationData {
     source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
+    aliases: Vec<yaml_aliases::Alias>,
     /// The byte offset of each character, for a document that is not all ASCII.
     ///
     /// `saphyr` counts its markers in characters, not bytes -- its `Marker::index` docstring says
@@ -567,7 +555,7 @@ struct YamlLocationData {
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code: Arc<str> = Arc::from(text);
-        let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
+        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
         let char_offsets = (!source_code.is_ascii()).then(|| {
             source_code
                 .char_indices()
@@ -580,6 +568,7 @@ impl YamlLocationData {
             _ => Ok(Self {
                 source_code,
                 marked_yaml: loaded.remove(0),
+                aliases,
                 char_offsets,
             }),
         }
@@ -589,6 +578,7 @@ impl YamlLocationData {
         Self {
             source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+            aliases: Vec::new(),
             char_offsets: None,
         }
     }
