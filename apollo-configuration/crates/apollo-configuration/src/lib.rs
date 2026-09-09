@@ -758,31 +758,10 @@ fn resolve_provenance<'p>(
     injected.lookup(err.instance_path().as_str())
 }
 
-/// The diagnostic for a schema error whose value came from the document: `message`, labelled at
-/// `resolved`, with the message replaced by a non-committal one when printing it would give away
-/// a secret.
-///
-/// `path` is the schema path of the value the message is actually about -- for a split
-/// `AdditionalProperties` error this is one unexpected key, not `err.instance_path()`, which
-/// names the parent object. `resolved` is that value's span in the document, or `None` when its
-/// path resolved to no span at all.
-fn document_validation_error(
-    err: &jsonschema::ValidationError<'_>,
-    path: &Location,
-    schema: &serde_json::Value,
-    redaction: &Redaction,
-    resolved: Option<SourceSpan>,
-    message: String,
-) -> errors::ValidationError {
-    let label = resolved.unwrap_or_else(empty_span);
-    // Only these kinds' `jsonschema` message serializes the whole instance at the label's own,
-    // possibly-ancestor path -- an `Option<T>` field's `anyOf` wrapper embedding a secret nested
-    // inside it, or a container-level constraint printing the whole array or object it rejected.
-    // Everything else's message either names a field (`required`, `additionalProperties`) or
-    // quotes a scalar that's already at the label's own span, so only a label sitting inside a
-    // secret -- never one a secret merely sits inside -- needs scrubbing there.
-    let embeds_instance_subtree = matches!(
-        err.kind(),
+/// Whether the message can serialize descendants of the error's instance path.
+fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
+    matches!(
+        kind,
         ValidationErrorKind::AnyOf { .. }
             | ValidationErrorKind::OneOfNotValid { .. }
             | ValidationErrorKind::OneOfMultipleValid { .. }
@@ -803,12 +782,31 @@ fn document_validation_error(
             // becomes reachable as soon as a caller can supply a draft-07 schema, where a tuple is
             // `items` plus `additionalItems`.
             | ValidationErrorKind::AdditionalItems { .. }
-    );
+    )
+}
+
+/// The diagnostic for a schema error whose value came from the document: `message`, labelled at
+/// `resolved`, with the message replaced by a non-committal one when printing it would give away
+/// a secret.
+///
+/// `path` is the schema path of the value the message is actually about -- for a split
+/// `AdditionalProperties` error this is one unexpected key, not `err.instance_path()`, which
+/// names the parent object. `resolved` is that value's span in the document, or `None` when its
+/// path resolved to no span at all.
+fn document_validation_error(
+    err: &jsonschema::ValidationError<'_>,
+    path: &Location,
+    schema: &serde_json::Value,
+    redaction: &Redaction,
+    resolved: Option<SourceSpan>,
+    message: String,
+) -> errors::ValidationError {
+    let label = resolved.unwrap_or_else(empty_span);
     // `resolved.is_none()` means the label never resolved to a real span at all, so
     // `redaction.is_secret(label)` — which only checks spans `walk` actually recorded — has
     // nothing to compare against and would wrongly say "not secret". Fall back to walking the
     // schema along the error's own path directly.
-    let is_secret = if embeds_instance_subtree {
+    let is_secret = if schema_error_embeds_subtree(err.kind()) {
         redaction.is_secret_or_encloses_one(label)
     } else {
         redaction.is_secret(label)
@@ -942,14 +940,44 @@ pub fn parse_yaml<T: Configuration>(
                 continue;
             }
             match resolve_provenance(&injected, &err) {
-                None => errors.push(Box::new(document_validation_error(
-                    &err,
-                    err.instance_path(),
-                    &schema,
-                    &redaction,
-                    resolve_schema_error_span(&location_data, &err),
-                    err.to_string(),
-                ))),
+                None => {
+                    // A document container can include injected children that its YAML spans
+                    // cannot account for. Mask the message before it serializes those values.
+                    let sources: std::collections::BTreeSet<_> =
+                        if schema_error_embeds_subtree(err.kind()) {
+                            injected
+                                .descendants(err.instance_path().as_str())
+                                .map(ToString::to_string)
+                                .collect()
+                        } else {
+                            Default::default()
+                        };
+                    let message = if sources.is_empty() {
+                        err.to_string()
+                    } else {
+                        withheld_injected_schema_message(
+                            &err,
+                            &schema,
+                            instance_value(&raw_instance, err.instance_path()),
+                        )
+                    };
+                    let diagnostic = document_validation_error(
+                        &err,
+                        err.instance_path(),
+                        &schema,
+                        &redaction,
+                        resolve_schema_error_span(&location_data, &err),
+                        message,
+                    );
+                    if sources.is_empty() {
+                        errors.push(Box::new(diagnostic));
+                    } else {
+                        errors.push(Box::new(errors::InjectedDiagnostic {
+                            inner: Box::new(diagnostic),
+                            provenance: sources.into_iter().collect::<Vec<_>>().join("\n"),
+                        }));
+                    }
+                }
                 // Apply schema masking, then check for injected contents still present in the message,
                 // including text from custom keywords.
                 Some(source) => errors.push(Box::new(errors::InjectedValueError {

@@ -152,6 +152,20 @@ pub(crate) struct ProvenanceMap {
 }
 
 impl ProvenanceMap {
+    /// Injections below an existing document container, excluding intermediate created objects.
+    pub(crate) fn descendants<'a>(
+        &'a self,
+        pointer: &'a str,
+    ) -> impl Iterator<Item = &'a Provenance> {
+        self.responsible.iter().filter_map(move |(path, source)| {
+            (path
+                .strip_prefix(pointer)
+                .is_some_and(|tail| tail.starts_with('/'))
+                && matches!(source, Provenance::Set { .. }))
+            .then_some(source)
+        })
+    }
+
     /// Provenance for this path or its nearest ancestor with inheritable provenance.
     pub(crate) fn lookup(&self, pointer: &str) -> Option<&Provenance> {
         if let Some(found) = self.responsible.get(pointer) {
@@ -447,6 +461,23 @@ fn write_path(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn descendants_use_pointer_boundaries_and_skip_created_containers() {
+        let mut instance = json!({"a/b": {}});
+        let (map, refused) = inject(
+            &mut instance,
+            &[
+                Injection::env(&["a/b", "nested", "value"], json!("x"), "NESTED"),
+                Injection::env(&["a/bc"], json!("y"), "SIBLING"),
+            ],
+        );
+        assert!(refused.is_empty());
+        let descendants: Vec<_> = map.descendants("/a~1b").collect();
+        assert_eq!(descendants, vec![map.lookup("/a~1b/nested/value").unwrap()]);
+        assert_eq!(map.descendants("").count(), 2);
+        assert_eq!(map.descendants("/a~1b/nested/value").count(), 0);
+    }
 
     #[test]
     fn injections_beat_the_document_and_are_recorded() {

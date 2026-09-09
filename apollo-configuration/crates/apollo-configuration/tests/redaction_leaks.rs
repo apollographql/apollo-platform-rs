@@ -573,6 +573,35 @@ struct WithOptionalNestedSecretStruct {
 }
 
 #[test]
+fn anyof_error_on_a_document_parent_masks_injected_descendants() {
+    for (yaml, password) in [
+        ("redis: {}\n", serde_json::json!(["injected-secret"])),
+        (
+            indoc! {r#"
+                redis:
+                  pool_size: invalid
+            "#},
+            serde_json::json!("injected-secret"),
+        ),
+    ] {
+        let err = ParseYamlOptions::default()
+            .inject([Injection::env(
+                &["redis", "password"],
+                password,
+                "REDIS_PASSWORD",
+            )])
+            .parse::<WithOptionalNestedSecretStruct>(yaml)
+            .expect_err("the optional Redis configuration is invalid");
+
+        let report = print_miette(&err);
+        assert!(!report.contains("injected-secret"), "{report}");
+        assert!(report.contains("REDIS_PASSWORD"), "{report}");
+        assert!(report.contains("anyOf"), "{report}");
+        assert!(report.contains("redis:"), "{report}");
+    }
+}
+
+#[test]
 fn anyof_error_on_the_optional_wrapper_does_not_embed_the_nested_secret() {
     // `Option<Redis>` schematizes as `anyOf: [Redis, null]`. Neither alternative matches this
     // instance (it's neither `null` nor a `Redis` with a valid `pool_size`), so `jsonschema`
