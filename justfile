@@ -66,6 +66,10 @@ dependents crate="":
 deps crate="":
     cargo run -p apollo-build-tools -- info deps {{ if crate != "" { crate } else { "" } }}
 
+# Validate publishable crates carry the expected LICENSE
+license-check:
+    cargo run -p apollo-build-tools -- check licenses
+
 # Validate PR (title, body, changesets)
 pr-check pr="" crate="":
     cargo run -p apollo-build-tools -- check pr {{ if pr != "" { pr } else { "" } }} {{ if crate != "" { "--crate-path " + crate } else { "" } }}

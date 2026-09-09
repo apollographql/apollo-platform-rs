@@ -6,10 +6,13 @@
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
 use crate::release_plan::{
-    create_release_plan, create_release_plan_with_additions, expand_plan_for_version_override,
+    ReleasePlan, create_release_plan, create_release_plan_with_additions,
+    expand_plan_for_version_override,
 };
 use crate::services::{Context, GitOps};
+use crate::support::config::{read_crates_io_license, read_crates_io_mit_crates};
 use crate::support::interactive;
+use crate::support::license::validate_licenses;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -274,6 +277,13 @@ impl StartCmd {
                 dep_list.into_iter().cloned().collect::<Vec<_>>().join(", ")
             ))
             .into_diagnostic()?;
+            return Ok(());
+        }
+
+        // Check licenses (blocking issue)
+        if let Err(err) = validate_plan_licenses(ctx, &workspace, &plan) {
+            log::error(format!("{err}")).into_diagnostic()?;
+            outro_cancel("Fix the licenses above before starting the release").into_diagnostic()?;
             return Ok(());
         }
 
@@ -557,6 +567,9 @@ impl StartCmd {
             );
         }
 
+        // Check licenses (blocking issue)
+        validate_plan_licenses(ctx, &workspace, &plan)?;
+
         let mut plan = plan;
 
         // Override version if specified
@@ -644,6 +657,28 @@ impl StartCmd {
     }
 }
 
+/// Check every crate in the plan carries the license `.release.toml` expects.
+///
+/// Publishing rejects a crate whose LICENSE file or license field is wrong, so the
+/// release is blocked here rather than after tags have been pushed.
+fn validate_plan_licenses(ctx: &Context, workspace: &Workspace, plan: &ReleasePlan) -> Result<()> {
+    let workspace_root = ctx.workspace_root();
+    let Some(default_license) = read_crates_io_license(workspace_root, &*ctx.fs)? else {
+        return Ok(());
+    };
+    let mit_crates = read_crates_io_mit_crates(workspace_root, &*ctx.fs)?;
+    let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
+
+    validate_licenses(
+        &names,
+        workspace,
+        workspace_root,
+        &default_license,
+        &mit_crates,
+        &*ctx.fs,
+    )
+}
+
 /// Generate a unique release branch name that doesn't yet exist on the remote.
 fn generate_unique_branch_name(ctx: &Context) -> Result<String> {
     for _ in 0..20 {
@@ -693,7 +728,11 @@ fn show_cascade_feedback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::fake::FakeGitOps;
+    use crate::services::CrateMeta;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::workspace::fixtures;
 
     #[test]
     fn test_release_branch_info_parse_random_format() {
@@ -795,5 +834,120 @@ mod tests {
     #[test]
     fn test_from_any_branch_invalid() {
         assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
+    }
+
+    /// Context for the license gate, with `.release.toml` expecting Elastic-2.0.
+    fn license_context(files: Vec<(&str, &str)>) -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::with_files(files),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn license_files() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "/test/workspace/.release.toml",
+                "[crates_io]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            ("/test/workspace/LICENSE", "Elastic License 2.0 text"),
+            (
+                "/test/workspace/Cargo.toml",
+                "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+            ),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nlicense = { workspace = true }\n",
+            ),
+        ]
+    }
+
+    #[test]
+    fn test_validate_plan_licenses_passes_when_license_present() {
+        let workspace = fixtures::single_crate_with_changes();
+        let plan = create_release_plan(&workspace, "my-crate").unwrap();
+        let mut files = license_files();
+        files.push((
+            "/test/workspace/crates/my-crate/LICENSE",
+            "Elastic License 2.0 text",
+        ));
+
+        let result = validate_plan_licenses(&license_context(files), &workspace, &plan);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn test_validate_plan_licenses_fails_when_license_missing() {
+        let workspace = fixtures::single_crate_with_changes();
+        let plan = create_release_plan(&workspace, "my-crate").unwrap();
+
+        let err = validate_plan_licenses(&license_context(license_files()), &workspace, &plan)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("crates/my-crate/LICENSE"), "got: {err}");
+    }
+
+    #[test]
+    fn test_validate_plan_licenses_skips_when_no_license_configured() {
+        let workspace = fixtures::single_crate_with_changes();
+        let plan = create_release_plan(&workspace, "my-crate").unwrap();
+        let files = vec![(
+            "/test/workspace/Cargo.toml",
+            "[workspace.package]\nlicense = \"Elastic-2.0\"\n",
+        )];
+
+        assert!(
+            validate_plan_licenses(&license_context(files), &workspace, &plan).is_ok(),
+            "with no [crates_io] license in .release.toml there is nothing to check"
+        );
+    }
+
+    fn start_cmd(crate_name: &str) -> StartCmd {
+        StartCmd {
+            crate_name: Some(crate_name.to_string()),
+            version: None,
+            git_ref: "main".to_string(),
+            dry_run: true,
+            force: true,
+        }
+    }
+
+    /// Context whose workspace holds a single crate at `crates/my-crate`.
+    fn start_context(files: Vec<(&str, &str)>) -> Context {
+        Context::test_with_all_fakes(
+            FakeGitOps::new(),
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::with_files(files),
+            FakeMetadataOps::new().with_crate(
+                CrateMeta::library("my-crate", "crates/my-crate").with_version("0.1.0"),
+            ),
+            FakeSemverOps::new(),
+        )
+    }
+
+    #[test]
+    fn test_start_blocks_when_a_crate_has_no_license() {
+        let err = start_cmd("my-crate")
+            .run_non_interactive(&start_context(license_files()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("crates/my-crate/LICENSE"), "got: {err}");
+    }
+
+    #[test]
+    fn test_start_proceeds_when_licenses_are_valid() {
+        let mut files = license_files();
+        files.push((
+            "/test/workspace/crates/my-crate/LICENSE",
+            "Elastic License 2.0 text",
+        ));
+
+        let result = start_cmd("my-crate").run_non_interactive(&start_context(files));
+        assert!(result.is_ok(), "{result:?}");
     }
 }

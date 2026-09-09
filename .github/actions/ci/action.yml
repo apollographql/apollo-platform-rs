@@ -19,6 +19,10 @@ runs:
       shell: bash
       run: just fmt-check
 
+    - name: Check crate licenses
+      shell: bash
+      run: just license-check
+
     - name: Run clippy
       shell: bash
       run: just lint
