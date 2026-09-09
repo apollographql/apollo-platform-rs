@@ -1020,7 +1020,6 @@ pub fn parse_yaml<T: Configuration>(
         json_instance: &raw_instance,
         schema: &schema,
         redaction: &redaction,
-        consulted: std::cell::RefCell::new(Vec::new()),
     };
     instance.validate(ErrorCollector::new(&context, &mut errors));
     if !errors.is_empty() {

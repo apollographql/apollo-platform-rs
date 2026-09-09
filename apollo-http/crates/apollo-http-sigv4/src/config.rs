@@ -197,9 +197,8 @@ fn validate_role_arn(value: &str, mut errors: ErrorCollector<'_>) {
 
 fn validate_body_signing(config: &SigV4Config, mut errors: ErrorCollector<'_>) {
     if matches!(config.body_signing, BodySigning::Chunked(_)) && config.service_name != "s3" {
-        let _ = errors.nest("body_signing").span();
-        let _ = errors.nest("service_name").span();
-        errors.report_simple(
+        errors.report_simple_at(
+            ["body_signing", "service_name"],
             "body_signing: chunked is only supported for service_name \"s3\"; \
              Cloudflare R2, DigitalOcean Spaces, Backblaze B2, and other \
              S3-compatible providers do not accept the aws-chunked wire format",
@@ -218,12 +217,13 @@ fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorColle
         ));
     }
     if config.threshold < config.chunk_size {
-        let _ = errors.nest("threshold").span();
-        let _ = errors.nest("chunk_size").span();
-        errors.report_simple(format!(
-            "threshold ({}) must be at least chunk_size ({})",
-            config.threshold, config.chunk_size
-        ));
+        errors.report_simple_at(
+            ["threshold", "chunk_size"],
+            format!(
+                "threshold ({}) must be at least chunk_size ({})",
+                config.threshold, config.chunk_size
+            ),
+        );
     }
     // The signing layer uses chunk_size as a buffer capacity (usize). Reject
     // values that would truncate on this platform.

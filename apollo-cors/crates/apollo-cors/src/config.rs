@@ -137,7 +137,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_origins").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_origins"], error);
         }
 
         if policy.allow_headers.is_any() {
@@ -145,7 +145,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_headers").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_headers"], error);
         }
 
         if policy.allow_methods.is_any() {
@@ -153,7 +153,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("allow_methods").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "allow_methods"], error);
         }
 
         if policy.expose_headers.is_any() {
@@ -161,7 +161,7 @@ fn validate_policy(policy: &PolicyConfig, mut errors: ErrorCollector<'_>) {
                 credentials: errors.nest("allow_credentials").span(),
                 conflict: errors.nest("expose_headers").span(),
             };
-            errors.report(error);
+            errors.report_at(["allow_credentials", "expose_headers"], error);
         }
     }
 }

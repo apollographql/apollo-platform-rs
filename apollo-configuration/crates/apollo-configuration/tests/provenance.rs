@@ -491,9 +491,9 @@ fn an_error_against_a_container_an_injection_created_names_the_injection() {
     );
 }
 
-/// A parent diagnostic names injected sources for the child fields it labels.
+/// A parent diagnostic names the explicitly supplied child sources.
 #[test]
-fn a_parent_report_names_an_injection_on_a_labelled_child() {
+fn a_parent_report_names_explicit_child_sources() {
     fn reject_pair(_config: &Pair, mut errors: ErrorCollector<'_>) {
         let labels: Vec<_> = [
             errors.nest("left").label("left here"),
@@ -502,10 +502,10 @@ fn a_parent_report_names_an_injection_on_a_labelled_child() {
         .into_iter()
         .flatten()
         .collect();
-        errors.report(miette::diagnostic!(
-            labels = labels,
-            "left and right cannot be combined"
-        ));
+        errors.report_at(
+            ["left", "right"],
+            miette::diagnostic!(labels = labels, "left and right cannot be combined"),
+        );
     }
 
     #[configuration(validate = reject_pair)]
@@ -538,6 +538,46 @@ fn a_parent_report_names_an_injection_on_a_labelled_child() {
         !report.contains("from-env"),
         "the injected child's value must not be labelled in the document; report was:\n{report}"
     );
+}
+
+#[test]
+fn report_sources_are_explicit_and_independent_of_span_reads() {
+    use miette::Diagnostic as _;
+
+    fn reject(_config: &Pair, mut errors: ErrorCollector<'_>) {
+        let _ = errors.nest("right").span();
+        errors.report(miette::diagnostic!("unrelated error"));
+        errors.report_at(["left"], miette::diagnostic!("left error"));
+        errors.report_simple_at(["right"], "right error");
+        errors.report_at(["right"], miette::diagnostic!("another right error"));
+    }
+
+    #[configuration(validate = reject)]
+    struct Pair {
+        left: String,
+        right: String,
+    }
+
+    let err = ParseYamlOptions::default()
+        .inject([
+            Injection::env(&["left"], json!("left value"), "LEFT"),
+            Injection::env(&["right"], json!("right value"), "RIGHT"),
+        ])
+        .parse::<Pair>("{}")
+        .expect_err("the validator rejects each field");
+
+    let reports: Vec<_> = err.related().unwrap().collect();
+    assert_eq!(reports.len(), 4);
+    assert!(reports[0].help().is_none());
+    for (report, expected, unrelated) in [
+        (reports[1], "LEFT", "RIGHT"),
+        (reports[2], "RIGHT", "LEFT"),
+        (reports[3], "RIGHT", "LEFT"),
+    ] {
+        let help = report.help().unwrap().to_string();
+        assert!(help.contains(expected), "{help}");
+        assert!(!help.contains(unrelated), "{help}");
+    }
 }
 
 /// Duplicate injection paths are rejected and both sources are named.

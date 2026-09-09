@@ -15,7 +15,6 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use serde_json::Value;
-use std::cell::RefCell;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -23,12 +22,6 @@ use std::sync::Arc;
 ///
 /// When implementing your own validation rule for an object or list of elements, use the
 /// [`ErrorCollector::nest`] method to track the current location for error reporting.
-// XXX(@goto-bus-stop): an alternative API could not use the `.nest(property)` style, but have
-// several methods that take JSON pointers:
-//  - `report_at(JSONPointer, Diagnostic)` (and `report(Diagnostic)`)
-//  - `span_at(JSONPointer)` (and `span()`)
-//  - `at(JSONPointer)`
-// This may be nicer to use, but I think we can start with this more minimal, more manual approach.
 pub struct ErrorCollector<'e> {
     context: &'e ValidationContext<'e>,
     errors: &'e mut Vec<Box<dyn Diagnostic + Send + Sync + 'static>>,
@@ -44,9 +37,6 @@ pub(crate) struct ValidationContext<'e> {
     /// The generated schema, for the secret check an injected value cannot make from a span.
     pub(crate) schema: &'e Value,
     pub(crate) redaction: &'e Redaction,
-    /// Paths whose [`ErrorCollector::span`] or [`ErrorCollector::label`] was taken, so a later
-    /// [`ErrorCollector::report`] at an ancestor can still name an injection on a child.
-    pub(crate) consulted: RefCell<Vec<String>>,
 }
 
 impl<'e> ErrorCollector<'e> {
@@ -121,11 +111,7 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// Returns `None` for an injected value, including one that overrides a value in the
     /// document. Use `Option<SourceSpan>` for a `#[label]` field so a missing span omits the label.
-    ///
-    /// Records this location for the next [`Self::report`] or [`Self::report_simple`] at this
-    /// path or an ancestor. This lets a parent diagnostic name sources for its child fields.
     pub fn span(&self) -> Option<miette::SourceSpan> {
-        self.record_consulted();
         // Check provenance because an injected value may override an existing document span.
         if self.injected_source().is_some() {
             return None;
@@ -151,13 +137,27 @@ impl<'e> ErrorCollector<'e> {
     ///
     /// Accepts any [`miette::Diagnostic`]. Use [`apollo_errors`] for Apollo error code support.
     ///
-    /// Preserves the diagnostic and attaches injection provenance as help text. Includes sources
-    /// for child locations whose [`Self::span`] or [`Self::label`] was taken for this report.
+    /// Preserves the diagnostic and attaches injection provenance as help text.
     ///
     /// The message is not masked. Callers must keep sensitive values out of it; see [`Validate`].
     pub fn report(&mut self, diag: impl Diagnostic + Send + Sync + 'static) {
-        let source = self.take_report_provenance();
-        self.push(diag, source);
+        self.report_at(std::iter::empty::<&str>(), diag);
+    }
+
+    /// Report an error involving child properties or array indices of the current location.
+    ///
+    /// Names injection sources for the current location and the supplied children. Build any
+    /// document labels with [`Self::span`] or [`Self::label`]. The message is not masked.
+    ///
+    /// For example, `errors.report_at(["left", "right"], diagnostic)` attributes a constraint
+    /// involving both fields. Use [`Self::nest`] to select their containing object first.
+    pub fn report_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        diag: impl Diagnostic + Send + Sync + 'static,
+    ) {
+        let provenance = self.report_provenance(locations);
+        self.push(diag, provenance);
     }
 
     /// Record `diag`, attaching any supplied provenance as help text.
@@ -180,18 +180,24 @@ impl<'e> ErrorCollector<'e> {
     /// contains a nonempty string leaf from that value. Numbers and booleans are checked only
     /// when the current schema location is marked secret. These are literal substring checks.
     ///
-    /// A parent diagnostic also names sources for child locations whose [`Self::span`] or
-    /// [`Self::label`] was taken for this report. The injected-value masking check applies only
-    /// when the current location has injection provenance.
+    /// The injected-value masking check applies when the current location has injection provenance.
     ///
     /// Use [`Self::report`] with [`apollo_errors`] for a diagnostic with an error code.
     pub fn report_simple(&mut self, message: impl Display) {
+        self.report_simple_at(std::iter::empty::<&str>(), message);
+    }
+
+    /// Like [`Self::report_simple`], also naming injection sources for the supplied child
+    /// properties or array indices. The document label and masking check use the current location.
+    pub fn report_simple_at<'a>(
+        &mut self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+        message: impl Display,
+    ) {
         const MASKED: &str = "value failed custom validation";
         let message = message.to_string();
-        // Provenance is taken before the document vs injected split so a parent-level call still
-        // names a child whose [`Self::span`] was taken for this error.
         let current_injected = self.injected_source().is_some();
-        let provenance = self.take_report_provenance();
+        let provenance = self.report_provenance(locations);
         if current_injected {
             let quotes_value = crate::secrets::injected_message_quotes_value(
                 self.context.schema,
@@ -227,27 +233,15 @@ impl<'e> ErrorCollector<'e> {
         self.push(ValidationError { label, message }, provenance)
     }
 
-    fn record_consulted(&self) {
-        self.context
-            .consulted
-            .borrow_mut()
-            .push(self.path.to_string());
-    }
-
-    /// Provenance for this report: the current path, plus every nested path whose span was taken
-    /// for a label on this diagnostic. Nested entries are consumed so a later report at a
-    /// different ancestor does not inherit them; paths outside this location stay queued.
-    fn take_report_provenance(&self) -> Option<String> {
+    fn report_provenance<'a>(
+        &self,
+        locations: impl IntoIterator<Item = impl Into<LocationSegment<'a>>>,
+    ) -> Option<String> {
         let mut sources = Vec::new();
         self.push_provenance(self.path.as_str(), &mut sources);
-        self.context.consulted.borrow_mut().retain(|pointer| {
-            if pointer_is_under(self.path.as_str(), pointer) {
-                self.push_provenance(pointer, &mut sources);
-                false
-            } else {
-                true
-            }
-        });
+        for location in locations {
+            self.push_provenance(self.path.join(location).as_str(), &mut sources);
+        }
         if sources.is_empty() {
             None
         } else {
@@ -300,15 +294,6 @@ impl<'e> ErrorCollector<'e> {
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
-}
-
-/// Whether `child` is `parent` or a path underneath it, compared at segment boundaries.
-fn pointer_is_under(parent: &str, child: &str) -> bool {
-    parent.is_empty()
-        || child == parent
-        || (child.len() > parent.len()
-            && child.as_bytes()[parent.len()] == b'/'
-            && child.starts_with(parent))
 }
 
 /// Validation trait for configuration values.
@@ -421,7 +406,6 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
         json_instance: &empty,
         schema: &empty,
         redaction: &redaction,
-        consulted: RefCell::new(Vec::new()),
     };
     value.validate(ErrorCollector::new(&context, &mut errors));
 
