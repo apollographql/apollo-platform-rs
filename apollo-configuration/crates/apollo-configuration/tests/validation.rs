@@ -757,6 +757,86 @@ fn acronym_variant_name_uses_serde_casing() {
 }
 
 #[test]
+fn custom_field_validator_reports_the_renamed_value() {
+    #[configuration]
+    struct Config {
+        #[serde(rename = "retryLimit")]
+        #[config(validate = always_errors)]
+        retry_limit: usize,
+    }
+
+    let err = parse_yaml::<Config>("retryLimit: 0", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ retryLimit: 0
+       ·             ┬
+       ·             ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn custom_struct_validator_labels_renamed_fields() {
+    #[configuration(validate = validate_limits)]
+    #[serde(rename_all = "camelCase")]
+    struct Config {
+        min_limit: usize,
+        max_limit: usize,
+    }
+
+    fn validate_limits(config: &Config, mut errors: ErrorCollector<'_>) {
+        if config.min_limit > config.max_limit {
+            let labels: Vec<_> = [
+                errors.nest("minLimit").label("minimum specified here"),
+                errors.nest("maxLimit").label("maximum specified here"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            errors.report(miette::diagnostic!(
+                code = "test::conflicting_limits",
+                labels = labels,
+                "minimum must not exceed maximum",
+            ));
+        }
+    }
+
+    let yaml = indoc::indoc! {"
+        minLimit: 10
+        maxLimit: 5
+    "};
+    let err = parse_yaml::<Config>(yaml, &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @r"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: test::conflicting_limits
+
+      × minimum must not exceed maximum
+       ╭─[1:11]
+     1 │ minLimit: 10
+       ·           ─┬
+       ·            ╰── minimum specified here
+     2 │ maxLimit: 5
+       ·           ┬
+       ·           ╰── maximum specified here
+       ╰────
+    ");
+}
+
+#[test]
 fn renamed_field_reports_the_renamed_key() {
     #[configuration]
     struct Nested {
