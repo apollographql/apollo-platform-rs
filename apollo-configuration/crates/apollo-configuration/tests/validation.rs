@@ -352,7 +352,7 @@ fn custom_tye_validation_through_overrides() {
     parse_yaml::<Config>(
         "
 alpha:
-    global: abcdef123
+    default: abcdef123
     overrides:
         key: abcdef456
     ",
@@ -363,13 +363,13 @@ alpha:
     let err = parse_yaml::<Config>(
         "
 alpha:
-    global: abcdef!123
+    default: abcdef!123
     overrides:
         key: abcdef456
     ",
         &Default::default(),
     )
-    .expect_err("should report a validation error in the global part");
+    .expect_err("should report a validation error in the default part");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -379,11 +379,11 @@ alpha:
     Error: apollo::configuration::validation
 
       × must be alphanumeric
-       ╭─[3:13]
+       ╭─[3:14]
      2 │ alpha:
-     3 │     global: abcdef!123
-       ·             ─────┬────
-       ·                  ╰── must be alphanumeric
+     3 │     default: abcdef!123
+       ·              ─────┬────
+       ·                   ╰── must be alphanumeric
      4 │     overrides:
        ╰────
     ");
@@ -391,7 +391,7 @@ alpha:
     let err = parse_yaml::<Config>(
         "
 alpha:
-    global: abcdef123
+    default: abcdef123
     overrides:
         key: abcdef!456
     ",
