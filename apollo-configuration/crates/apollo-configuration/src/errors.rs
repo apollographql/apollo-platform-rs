@@ -177,6 +177,10 @@ pub enum ConfigError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     ExpansionError(#[from] ExpandError),
+
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    InvalidSchema(InvalidSchemaError),
 }
 
 /// An invalid injected value. The diagnostic's help names its environment variable or CLI flag.
@@ -251,5 +255,13 @@ impl Diagnostic for InjectedDiagnostic {
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::injection_refused))]
 pub struct InjectionRefusedError {
+    pub(crate) message: String,
+}
+
+/// The schema is invalid under the selected draft or cannot be used to build a validator.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::invalid_schema))]
+pub struct InvalidSchemaError {
     pub(crate) message: String,
 }
