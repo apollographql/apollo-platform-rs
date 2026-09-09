@@ -5,7 +5,9 @@ description: support file expansion and custom expansion kinds
 
 Enable `${file.PATH}` with `ParseYamlOptions::default().add_variables(FileVariables)`.
 Files must contain UTF-8. Expansion removes one trailing LF or CRLF; a missing file
-uses `:-fallback` when supplied and otherwise produces an error.
+uses `:-fallback` when supplied and otherwise produces an error. Other failures,
+including invalid UTF-8 and unreadable files, remain errors even with a fallback.
+Relative paths resolve against the process working directory.
 
 **Migration:** custom providers now receive the kind prefix and return
 `Result<String, LookupError>`:

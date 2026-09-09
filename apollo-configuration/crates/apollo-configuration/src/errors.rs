@@ -38,10 +38,10 @@ pub(crate) enum ExpandErrorKind {
     },
     #[error("invalid bare expansion")]
     #[diagnostic(code(apollo::configuration::expansion_invalid))]
+    #[diagnostic(help("use `${{kind.NAME}}` with a configured provider"))]
     UnprefixedExpansion {
-        #[label("change this to `${{env.{name}}}`")]
+        #[label("include a configured kind prefix")]
         span: SourceSpan,
-        name: String,
     },
     // Expanded values may contain secrets; report only the expected type.
     #[error("expanded value is not {declared}")]

@@ -26,7 +26,8 @@ pub enum LookupError {
     /// The resolved value is not valid UTF-8.
     NotUnicode,
     /// The value could not be resolved for a reason not covered by the other variants, such as a
-    /// file that exists but could not be read. The message is suitable for showing to the user.
+    /// file that exists but could not be read. The message is shown to the user; it must not
+    /// contain credentials or expanded values.
     Other(String),
 }
 
@@ -40,6 +41,29 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 
 /// Trait for resolving a `${...}` expansion reference, such as `env.VAR_NAME` or
 /// `file./run/secrets/my_secret`.
+///
+/// ```
+/// use apollo_configuration::{configuration, ParseYamlOptions};
+/// use apollo_configuration::expansion::{argument_for_kind, LookupError, VariableProvider};
+///
+/// struct Settings;
+/// impl VariableProvider for Settings {
+///     fn get(&self, reference: &str) -> Result<String, LookupError> {
+///         match argument_for_kind(reference, "settings")? {
+///             "LIMIT" => Ok("8".into()),
+///             _ => Err(LookupError::NotPresent),
+///         }
+///     }
+/// }
+///
+/// #[configuration]
+/// struct Config { limit: u32 }
+/// let config: Config = ParseYamlOptions::default()
+///     .add_variables(Settings)
+///     .parse("limit: ${settings.LIMIT}")?;
+/// assert_eq!(config.limit, 8);
+/// # Ok::<(), apollo_configuration::ConfigError>(())
+/// ```
 pub trait VariableProvider {
     /// Resolve a reference including its kind prefix, excluding the `:-fallback` suffix.
     ///
@@ -64,6 +88,8 @@ impl VariableProvider for EnvVariables {
 
 /// Read UTF-8 files for `${file.PATH}` references, removing one trailing LF or CRLF.
 ///
+/// Relative paths resolve against the process working directory.
+///
 /// Enable with `.add_variables(FileVariables)`. Default options perform no expansion.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FileVariables;
@@ -74,12 +100,14 @@ impl VariableProvider for FileVariables {
             std::io::ErrorKind::NotFound => LookupError::NotPresent,
             _ => LookupError::Other(err.to_string()),
         })?;
-        let text = String::from_utf8(bytes).map_err(|_| LookupError::NotUnicode)?;
-        let trimmed = text
-            .strip_suffix('\n')
-            .map(|rest| rest.strip_suffix('\r').unwrap_or(rest))
-            .unwrap_or(&text);
-        Ok(trimmed.to_string())
+        let mut text = String::from_utf8(bytes).map_err(|_| LookupError::NotUnicode)?;
+        if text.ends_with('\n') {
+            text.pop();
+            if text.ends_with('\r') {
+                text.pop();
+            }
+        }
+        Ok(text)
     }
 }
 
@@ -112,12 +140,8 @@ fn injected_expansion_error(
             detail: format!("the expansion reference `{name}` is not present"),
             provenance,
         },
-        // A bare expansion may contain secret text. Show the expected syntax.
-        ExpandErrorKind::UnprefixedExpansion { .. } => ExpandErrorKind::InjectedInvalid {
-            detail: "invalid bare expansion; write `${env.VARIABLE}`".to_string(),
-            provenance,
-        },
-        ExpandErrorKind::NotUnicode { .. }
+        ExpandErrorKind::UnprefixedExpansion { .. }
+        | ExpandErrorKind::NotUnicode { .. }
         | ExpandErrorKind::InvalidExpansion { .. }
         | ExpandErrorKind::NotANumber { .. }
         | ExpandErrorKind::NotABoolean { .. } => ExpandErrorKind::InjectedInvalid {
@@ -139,17 +163,9 @@ fn expand_variable(
     span: SourceSpan,
     providers: &[Box<dyn VariableProvider>],
 ) -> Result<String, ExpandErrorKind> {
-    // A reference with no `.` at all can't name a kind, whatever the providers recognize — this
-    // is a syntax check on what the user wrote, not a decision about which kind matches.
     if !variable.contains('.') {
-        return Err(ExpandErrorKind::UnprefixedExpansion {
-            span,
-            name: variable.to_string(),
-        });
+        return Err(ExpandErrorKind::UnprefixedExpansion { span });
     }
-    // Providers run in the order they were added; the first to recognize the reference's kind
-    // decides the outcome. One that doesn't recognize the kind is skipped rather than treated as
-    // a failure, so a later provider still gets a chance at it.
     for provider in providers {
         match provider.get(variable) {
             Err(LookupError::UnrecognizedKind) => continue,
@@ -166,8 +182,6 @@ fn expand_variable(
             }
         }
     }
-    // No provider recognized the reference's kind at all, including when there were no providers
-    // to ask.
     Err(ExpandErrorKind::InvalidExpansion { span })
 }
 
@@ -216,14 +230,29 @@ fn expand_inner<'a>(
             let span = location_data
                 .resolve_instance_span(&location)
                 .unwrap_or_else(|| SourceSpan::new(0.into(), 0));
-            let result = match shellexpand::env_with_context(original.as_str(), |name| {
-                expand_variable(name, span, providers).map(Some)
-            }) {
-                Ok(Cow::Borrowed(_)) => return,
-                Ok(Cow::Owned(expanded)) => {
+            // shellexpand applies fallbacks to any lookup error. Preserve non-missing failures
+            // separately so that a fallback cannot suppress them.
+            let mut lookup_failure = None;
+            let expanded = shellexpand::env_with_context(original.as_str(), |name| {
+                if lookup_failure.is_some() {
+                    return Ok(None);
+                }
+                match expand_variable(name, span, providers) {
+                    Ok(value) => Ok(Some(value)),
+                    Err(error @ ExpandErrorKind::NotPresent { .. }) => Err(error),
+                    Err(error) => {
+                        lookup_failure = Some(error);
+                        Ok(None)
+                    }
+                }
+            });
+            let result = match (lookup_failure, expanded) {
+                (Some(error), _) => Err(error),
+                (None, Ok(Cow::Borrowed(_))) => return,
+                (None, Ok(Cow::Owned(expanded))) => {
                     coercion::coerce(original, expanded, schema, path, span)
                 }
-                Err(error) => Err(error.cause),
+                (None, Err(error)) => Err(error.cause),
             };
             match result {
                 Ok(expanded) => *value = expanded,
@@ -457,9 +486,10 @@ mod tests {
          1 │ 
          2 │           - '$REPLACE ${other.REPLACE}'
            ·             ─────────────┬─────────────
-           ·                          ╰── change this to `${env.REPLACE}`
+           ·                          ╰── include a configured kind prefix
          3 │           - works: ${env.REPLACE}
            ╰────
+          help: use `${kind.NAME}` with a configured provider
 
         Error: apollo::configuration::expansion_missing
 
@@ -523,10 +553,7 @@ mod tests {
                 span: span(),
                 message: String::new(),
             },
-            super::ExpandErrorKind::UnprefixedExpansion {
-                span: span(),
-                name: String::new(),
-            },
+            super::ExpandErrorKind::UnprefixedExpansion { span: span() },
             super::ExpandErrorKind::NotANumber {
                 span: span(),
                 declared: "an integer",
@@ -637,13 +664,7 @@ mod tests {
         (json, source_code)
     }
 
-    /// Like [`file_expansion_document`], but the YAML source shown in a rendered diagnostic
-    /// names `display_path` while the value actually looked up is `real_path`.
-    ///
-    /// [`crate::YamlLocationData`] locates a diagnostic's span by walking the JSON structure
-    /// (matching keys and indices), not by matching the field's text against the source, so the
-    /// two paths can differ freely. That split keeps a snapshotted diagnostic's rendered width
-    /// stable across machines even though a real temp file's path is not.
+    // Use a stable display path so snapshots do not depend on temporary-directory names.
     fn file_expansion_document_with_display_path(
         display_path: &str,
         real_path: &std::path::Path,
@@ -762,9 +783,7 @@ mod tests {
     fn file_expansion_unreadable_path_is_a_clear_diagnostic() {
         use super::FileVariables;
 
-        // A directory is not `NotFound`, but `std::fs::read` still can't produce a string from
-        // it — a portable stand-in for "exists but unreadable" that doesn't depend on
-        // permissions, which behave differently across platforms and CI users.
+        // Reading a directory fails even when the test runs with elevated permissions.
         let dir = tempfile::tempdir().expect("can create temp dir");
         let (mut json, source_code) =
             file_expansion_document_with_display_path("/secret/dir", dir.path());
@@ -782,9 +801,7 @@ mod tests {
             err.errors.as_slice(),
             [super::ExpandErrorKind::Unreadable { .. }]
         ));
-        // The io error message after "help:" is the OS's own wording for "this is a directory",
-        // which is not the same string on every platform, so it is redacted before the
-        // diagnostic text is pinned in the snapshot below.
+        // Normalize OS-specific error wording in the snapshot.
         let rendered = print_miette(&err)
             .lines()
             .map(|line| {
@@ -815,20 +832,24 @@ mod tests {
 
     #[test]
     fn multiple_providers_resolve_each_others_kinds() {
-        use super::EnvVariables;
         use super::FileVariables;
         use std::io::Write as _;
 
         let mut file = tempfile::NamedTempFile::new().expect("can create temp file");
         file.write_all(b"from-file").expect("can write temp file");
         let mut json = json!({
-            "from_env": "${env.CARGO_PKG_NAME}",
+            "from_env": "${env.VALUE}",
             "from_file": format!("${{file.{}}}", file.path().display()),
         });
-        let vars: Vec<Box<dyn VariableProvider>> =
-            vec![Box::new(EnvVariables), Box::new(FileVariables)];
+        let vars: Vec<Box<dyn VariableProvider>> = vec![
+            Box::new(MapVariables(HashMap::from([(
+                "VALUE".into(),
+                "from-map".into(),
+            )]))),
+            Box::new(FileVariables),
+        ];
         expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
-        assert_eq!(json["from_env"], json!(env!("CARGO_PKG_NAME")));
+        assert_eq!(json["from_env"], json!("from-map"));
         assert_eq!(json["from_file"], json!("from-file"));
     }
 
