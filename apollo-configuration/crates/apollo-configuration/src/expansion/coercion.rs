@@ -6,6 +6,7 @@ enum DeclaredKind {
     Integer,
     Number,
     Boolean,
+    Unspecified,
     Other,
 }
 
@@ -47,7 +48,20 @@ fn consensus(mut kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
     }
 }
 
-// None excludes an alternative; Other keeps an unconstrained or unsupported one ambiguous.
+// An annotation-only `allOf` member adds no type constraint. Unsupported or conflicting
+// declarations still prevent coercion.
+fn agreement(kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
+    let mut agreed = None;
+    for kind in kinds.filter(|kind| *kind != DeclaredKind::Unspecified) {
+        match agreed {
+            Some(existing) if existing != kind => return DeclaredKind::Other,
+            _ => agreed = Some(kind),
+        }
+    }
+    agreed.unwrap_or(DeclaredKind::Unspecified)
+}
+
+// None excludes an alternative; Unspecified contributes no type constraint; Other prevents coercion.
 fn kind_at(
     root: &Value,
     node: &Value,
@@ -107,14 +121,30 @@ fn kind_at(
     if depth == 0 {
         return Some(DeclaredKind::Other);
     }
+    // Sibling `allOf`, `anyOf` and `oneOf` keywords all constrain the same value.
+    //
+    // Draft 7 ignores keywords beside `$ref`, so a generator targeting it wraps the reference
+    // in `allOf` to keep a description or default. References in such a schema mostly arrive
+    // wrapped, and ignoring `allOf` leaves them with no declared type.
+    let mut candidates = Vec::new();
+    if let Some(Value::Array(members)) = node.get("allOf") {
+        let mut kinds = Vec::with_capacity(members.len());
+        for member in members {
+            // An excluded member makes the whole intersection ineligible.
+            kinds.push(kind_at(root, member, path, depth - 1)?);
+        }
+        candidates.push(agreement(kinds.into_iter()));
+    }
     for combinator in ["anyOf", "oneOf"] {
         if let Some(Value::Array(alternatives)) = node.get(combinator) {
-            return Some(consensus(alternatives.iter().filter_map(|alternative| {
-                kind_at(root, alternative, path, depth - 1)
-            })));
+            candidates.push(consensus(
+                alternatives
+                    .iter()
+                    .filter_map(|alternative| kind_at(root, alternative, path, depth - 1)),
+            ));
         }
     }
-    Some(DeclaredKind::Other)
+    Some(agreement(candidates.into_iter()))
 }
 
 fn is_whole_expansion(original: &str) -> bool {
@@ -173,7 +203,7 @@ pub(super) fn coerce(
             .parse::<bool>()
             .map(Value::Bool)
             .map_err(|_| ExpandErrorKind::NotABoolean { span }),
-        DeclaredKind::Other => Ok(Value::String(expanded)),
+        DeclaredKind::Other | DeclaredKind::Unspecified => Ok(Value::String(expanded)),
     }
 }
 

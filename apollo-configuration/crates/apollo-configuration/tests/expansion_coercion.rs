@@ -57,6 +57,7 @@ fn a_value_that_does_not_parse_as_the_declared_boolean_type_is_an_expansion_erro
 }
 
 #[configuration]
+#[derive(serde::Serialize)]
 struct Timeouts {
     millis: u64,
 }
@@ -64,6 +65,63 @@ struct Timeouts {
 #[configuration]
 struct OptionalSection {
     timeouts: Option<Timeouts>,
+}
+
+#[configuration]
+#[derive(serde::Serialize)]
+struct DocumentedSection {
+    /// Request time limits.
+    timeouts: Timeouts,
+}
+
+#[configuration]
+struct DefaultedSection {
+    section: DocumentedSection,
+}
+
+fn draft7_nested_schema() -> Value {
+    let schema = schemars::generate::SchemaSettings::draft07()
+        .into_generator()
+        .into_root_schema_for::<DefaultedSection>()
+        .to_value();
+    assert!(
+        schema["properties"]["section"]["allOf"][0]["$ref"].is_string(),
+        "{schema:#}"
+    );
+    assert!(
+        schema["definitions"]["DocumentedSection"]["properties"]["timeouts"]["allOf"][0]["$ref"]
+            .is_string()
+    );
+    schema
+}
+
+#[test]
+fn nested_documented_and_defaulted_fields_expand_through_draft7_schema() {
+    let config: DefaultedSection = options(&[("TIMEOUT_MS", "250")])
+        .schema(draft7_nested_schema())
+        .parse(indoc::indoc! {"
+            section:
+              timeouts:
+                millis: ${env.TIMEOUT_MS}
+        "})
+        .unwrap();
+    assert_eq!(config.section.timeouts.millis, 250);
+}
+
+#[test]
+fn invalid_expansion_below_draft7_wrappers_reports_the_declared_type() {
+    let error = options(&[("TIMEOUT_MS", "invalid-private-number")])
+        .schema(draft7_nested_schema())
+        .parse::<DefaultedSection>(indoc::indoc! {"
+            section:
+              timeouts:
+                millis: ${env.TIMEOUT_MS}
+        "})
+        .unwrap_err();
+    assert!(matches!(error, ConfigError::ExpansionError(_)));
+    let report = format!("{:?}", miette::Report::new(error));
+    assert!(report.contains("integer"), "{report}");
+    assert!(!report.contains("invalid-private-number"), "{report}");
 }
 
 #[test]

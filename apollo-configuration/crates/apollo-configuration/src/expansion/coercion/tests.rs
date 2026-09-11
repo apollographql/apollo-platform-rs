@@ -245,6 +245,233 @@ fn a_type_array_with_two_disagreeing_kinds_stays_a_string() {
 }
 
 #[test]
+fn a_field_wrapped_in_a_single_member_all_of_ref_still_coerces() {
+    let mut json = json!({ "supergraph": { "introspection": "${env.INTROSPECTION}" } });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "supergraph": {
+                "description": "Supergraph-related configuration.",
+                "default": {},
+                "allOf": [{ "$ref": "#/$defs/Supergraph" }],
+            },
+        },
+        "$defs": {
+            "Supergraph": {
+                "type": "object",
+                "properties": { "introspection": { "type": "boolean" } },
+            },
+        },
+    });
+    let vars = MapVariables(HashMap::from([(
+        "INTROSPECTION".to_string(),
+        "true".to_string(),
+    )]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["supergraph"]["introspection"], json!(true));
+}
+
+#[test]
+fn an_all_of_member_that_only_declares_a_description_is_ignored() {
+    let mut json = json!({ "limit": "${env.LIMIT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "limit": {
+                "allOf": [
+                    { "description": "An upper bound." },
+                    { "type": "integer" },
+                ],
+            },
+        },
+    });
+    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["limit"], json!(9));
+}
+
+#[test]
+fn all_of_members_that_declare_conflicting_kinds_stay_a_string() {
+    let mut json = json!({ "limit": "${env.LIMIT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "limit": {
+                "allOf": [
+                    { "type": "integer" },
+                    { "type": "boolean" },
+                ],
+            },
+        },
+    });
+    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["limit"], json!("9"));
+}
+
+#[test]
+fn all_of_wrapped_refs_nest_two_levels_deep() {
+    let mut json = json!({ "outer": { "inner": { "leaf": "${env.LEAF}" } } });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "outer": {
+                "description": "Outer.",
+                "allOf": [{ "$ref": "#/$defs/Outer" }],
+            },
+        },
+        "$defs": {
+            "Outer": {
+                "type": "object",
+                "properties": {
+                    "inner": {
+                        "description": "Inner.",
+                        "allOf": [{ "$ref": "#/$defs/Inner" }],
+                    },
+                },
+            },
+            "Inner": {
+                "type": "object",
+                "properties": { "leaf": { "type": "integer" } },
+            },
+        },
+    });
+    let vars = MapVariables(HashMap::from([("LEAF".to_string(), "3".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["outer"]["inner"]["leaf"], json!(3));
+}
+
+#[test]
+fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
+    let mut json = json!({ "value": "${env.VALUE}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "value": {
+                "description": "Undeclared.",
+                "allOf": [{ "$ref": "#/$defs/Undeclared" }],
+            },
+        },
+        "$defs": { "Undeclared": {} },
+    });
+    let vars = MapVariables(HashMap::from([("VALUE".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["value"], json!("9"));
+}
+
+#[test]
+fn all_of_and_any_of_on_the_same_node_combine_by_agreement() {
+    // Numeric bounds constrain values without declaring their type.
+    let mut json = json!({ "limit": "${env.LIMIT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "limit": {
+                "allOf": [{ "$ref": "#/$defs/Limit" }],
+                "anyOf": [{ "maximum": 0 }, { "minimum": 1 }],
+            },
+        },
+        "$defs": { "Limit": { "type": "integer" } },
+    });
+    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["limit"], json!(9));
+}
+
+#[test]
+fn all_of_and_any_of_on_the_same_node_conflict_stays_a_string() {
+    let mut json = json!({ "limit": "${env.LIMIT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "limit": {
+                "allOf": [{ "$ref": "#/$defs/Limit" }],
+                "anyOf": [{ "type": "boolean" }, { "type": "boolean" }],
+            },
+        },
+        "$defs": { "Limit": { "type": "integer" } },
+    });
+    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["limit"], json!("9"));
+}
+
+#[test]
+fn an_all_of_member_that_excludes_the_value_excludes_the_whole_alternative() {
+    // Expansion produces a non-null value, excluding the null-only alternative.
+    let mut json = json!({ "limit": "${env.LIMIT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "limit": {
+                "anyOf": [
+                    { "allOf": [{ "type": "null" }] },
+                    { "type": "integer" },
+                ],
+            },
+        },
+    });
+    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["limit"], json!(9));
+}
+
+#[test]
+fn all_of_preserves_unsupported_and_ambiguous_members() {
+    for member in [
+        json!({ "type": "string" }),
+        json!({ "type": ["integer", "string"] }),
+        json!({ "allOf": [{ "type": "integer" }, { "type": "boolean" }] }),
+        json!({ "anyOf": [{ "type": "integer" }, {}] }),
+        json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }] }),
+    ] {
+        let mut value = json!({ "limit": "${env.LIMIT}" });
+        let schema = json!({
+            "properties": { "limit": {
+                "allOf": [{ "type": "integer" }, member],
+            } },
+        });
+        let vars = MapVariables(HashMap::from([("LIMIT".into(), "0042".into())]));
+        expand(
+            &mut value,
+            &providers(vars),
+            None,
+            &schema,
+            &no_injections(),
+        )
+        .unwrap();
+        assert_eq!(value["limit"], json!("0042"), "{schema}");
+    }
+}
+
+#[test]
+fn all_of_checks_both_sibling_disjunctions() {
+    for one_of in [
+        json!([{ "type": "boolean" }]),
+        json!([{ "type": "integer" }, { "type": "string" }]),
+    ] {
+        let mut value = json!({ "limit": "${env.LIMIT}" });
+        let schema = json!({
+            "properties": { "limit": {
+                "allOf": [{ "type": "integer" }],
+                "anyOf": [{ "minimum": 0 }],
+                "oneOf": one_of,
+            } },
+        });
+        let vars = MapVariables(HashMap::from([("LIMIT".into(), "0042".into())]));
+        expand(
+            &mut value,
+            &providers(vars),
+            None,
+            &schema,
+            &no_injections(),
+        )
+        .unwrap();
+        assert_eq!(value["limit"], json!("0042"), "{schema}");
+    }
+}
+
+#[test]
 fn a_field_below_a_combinator_still_coerces() {
     // The shape `Option<Struct>` and a `#[configuration]` enum's mode-selection variants
     // both produce: the node at `outer` declares no `properties` of its own.
