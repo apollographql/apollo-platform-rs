@@ -170,7 +170,9 @@
 //!
 //! Type lookup supports object properties, map values, array and tuple elements, local JSON
 //! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
-//! scalar type; their bounds and other validation constraints may differ. Other schema shapes
+//! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
+//! through nested references and ignores members that declare no type. Conflicting or unsupported
+//! declared types preserve the expanded string. Other schema shapes
 //! retain the expanded string and are checked by schema validation.
 //!
 //! ```rust
