@@ -405,6 +405,7 @@ mod overridable;
 #[doc(hidden)]
 pub mod private;
 pub mod provenance;
+mod schema_ref;
 mod secrets;
 pub mod types;
 mod validate;

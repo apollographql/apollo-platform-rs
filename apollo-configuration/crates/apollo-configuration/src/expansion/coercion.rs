@@ -1,6 +1,8 @@
 use jsonschema::paths::LocationSegment;
 use serde_json::Value;
 
+use crate::schema_ref::follow_ref_once;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeclaredKind {
     Integer,
@@ -24,12 +26,7 @@ const MAX_SCHEMA_DEPTH: usize = 16;
 
 fn resolve_ref<'a>(root: &'a Value, mut node: &'a Value) -> &'a Value {
     for _ in 0..MAX_SCHEMA_DEPTH {
-        let Some(target) = node
-            .get("$ref")
-            .and_then(Value::as_str)
-            .and_then(|reference| reference.strip_prefix('#'))
-            .and_then(|pointer| root.pointer(pointer))
-        else {
+        let Some(target) = follow_ref_once(root, node) else {
             return node;
         };
         node = target;
