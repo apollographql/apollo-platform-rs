@@ -158,7 +158,7 @@ apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.8.0
 apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , version = "0.6.0"}
 
 # Internal crates - apollo-configuration
-apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.6.1"}
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.6.2"}
 
 # Internal crates - layers
 apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.0"}
