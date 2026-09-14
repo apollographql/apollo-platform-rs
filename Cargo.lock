@@ -206,6 +206,7 @@ dependencies = [
  "insta",
  "jsonschema",
  "miette",
+ "referencing",
  "regex",
  "saphyr",
  "saphyr-parser",
