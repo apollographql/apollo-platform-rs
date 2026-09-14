@@ -168,8 +168,9 @@
 //! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
 //! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
 //!
-//! Type lookup supports object properties, map values, array and tuple elements, local JSON
-//! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
+//! Type lookup supports object properties, map values, array and tuple elements, nullable types,
+//! and references to JSON Pointers, `$id` resources, and named anchors within the schema.
+//! `anyOf` and `oneOf` alternatives must agree on the
 //! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
 //! through nested references and ignores members that declare no type. Conflicting or unsupported
 //! declared types preserve the expanded string. Other schema shapes

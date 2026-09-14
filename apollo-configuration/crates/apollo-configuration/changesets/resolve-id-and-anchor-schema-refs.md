@@ -3,7 +3,7 @@ type: fix
 description: resolve $id- and $anchor-based schema references
 ---
 
-Redaction and `${...}` expansion now resolve a `$ref` naming a subschema's `$id` or a named
-`$anchor`, not only a `#/...` JSON Pointer. Previously, a secret field reached only through such
-a reference could reach a diagnostic in clear text, and its declared type went undetected during
-expansion.
+Secret redaction and `${...}` expansion now follow references to `$id` resources and named
+anchors within a custom schema, including relative references beneath a nested `$id`.
+This prevents referenced secrets from appearing in diagnostics and lets expanded values use
+the referenced field's declared type. Reference resolution uses the selected or declared draft.

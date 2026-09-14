@@ -40,10 +40,7 @@ struct SecretSpan {
     end: usize,
 }
 
-/// What [`walk`] collects a secret schema's span into: `to_blank` when it should be replaced by
-/// [`PLACEHOLDER`] in the snippet, and `all_locations` regardless, for
-/// [`Redaction::is_secret`] to check messages against. Bundled into one argument so `walk` stays
-/// under clippy's argument-count limit.
+/// Secret locations include bare expansion references, whose variable names stay visible.
 struct SecretSpans {
     to_blank: Vec<SecretSpan>,
     all_locations: Vec<SecretSpan>,
@@ -82,7 +79,7 @@ pub(crate) struct Redaction {
 /// Sort `spans` by `start` and merge any that overlap or touch, so the result is a strictly
 /// increasing sequence of disjoint ranges. Two schema alternatives that both mark the same
 /// document location secret each push their own `SecretSpan` for it; without merging, the
-/// blanking loop in [`Redaction::compute`] would walk backwards from a later span into an earlier
+/// blanking loop in [`Redaction::from_registry`] would walk backwards from a later span into an earlier
 /// one and panic slicing `source[cursor..span.start]`.
 ///
 /// Empty spans are dropped rather than merged. A key written with no value at all -- `password:`
@@ -183,11 +180,7 @@ impl Redaction {
         &self.registry
     }
 
-    /// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
-    /// names a value that lies under a schema location marked secret. The fallback for when
-    /// [`YamlLocationData::resolve_instance_span`] can't resolve `path`: with no span,
-    /// [`Redaction::is_secret`] has nothing recorded to check a message against, so this walks
-    /// the schema directly along `path`'s segments instead of via a resolved location.
+    /// Checks secret annotations when an instance path has no YAML span, including injected values.
     pub(crate) fn is_secret_schema_path(&self, path: &Location) -> bool {
         let resolver = schema_ref::root_resolver(&self.registry, self.draft);
         walk_segments_from_root(&resolver, path)
@@ -302,14 +295,8 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
-/// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
-/// the one the chain ends at.
-///
-/// `Redacted<T>` adds its annotation to whatever `T`'s own `json_schema` returned. When that impl
-/// delegates -- `generator.subschema_for::<U>()`, which a newtype wrapper or a hand-written impl
-/// produces -- the returned value *is* a `$ref`, so the annotation lands as a sibling of it:
-/// `{"$ref": "#/$defs/U", "x-apollo-secret": true}`. Resolving the reference first and reading the
-/// key afterwards discards exactly that, and the value is never recorded as secret.
+/// Checks annotations at each reference hop, including siblings of `$ref`.
+/// Treats failed or overlong reference chains as secret.
 fn marks_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
     let mut current = schema;
     let mut resolver = resolver.clone();
@@ -350,10 +337,7 @@ fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
         })
 }
 
-/// Whether a secret schema is reachable anywhere under `schema`, through `properties`, `items`,
-/// `additionalProperties`, `patternProperties`, `oneOf`/`anyOf`, or a `$ref` — used by [`walk`]
-/// once [`shape_diverges`] has already ruled out following `instance` into `schema` structurally,
-/// to decide whether the mismatched node still needs blanking as a whole.
+/// Checks for secrets beneath a container whose shape does not match the document.
 fn schema_subtree_has_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
     fn inner<'a>(
         resolver: &Resolver<'a>,
@@ -556,28 +540,9 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
     (mapping, sequence)
 }
 
-/// Recurse through the marked YAML document alongside `schema`, and record the span of every node
-/// whose (`$ref`-resolved) schema carries [`SECRET_SCHEMA_KEY`] into `spans` (see [`SecretSpans`]).
-///
-/// The document drives the recursion and the schema is consulted at each step to decide how to
-/// descend. No value is ever read: finding secrets needs only a node's shape and its span, both of
-/// which the marked tree carries, which is why this can run before a JSON instance exists.
-///
-/// Recursion stops at the first secret schema on a path -- `Redacted<T>` covers everything beneath
-/// it, so nothing nested inside needs its own check -- and at a node whose schema describes the
-/// other kind of container, where there is no way down. Such a mismatch is a YAML author's
-/// mistake, a mapping written as a one-item sequence say, and `jsonschema` serializes the whole
-/// offending subtree into its own message, so a secret schema anywhere underneath means blanking
-/// the node entire rather than letting it go unrecorded.
-///
-/// The document is a finite tree, so descending into a mapping's value or a sequence's element
-/// always terminates. What can loop is the schema: an alternation cycling back through a `$ref` to
-/// itself recurses on the *same* node, at the same `depth`. `seen_refs` guards exactly that, keyed
-/// on `depth` alongside the reference -- matching [`is_secret_schema_path`], which keys on how much
-/// of the path is left for the same reason. Entries are inserted on the way in and removed on the
-/// way out, so the set only ever holds the current path's ancestors and `depth` identifies a
-/// position along it unambiguously. A recursive type re-entering the same `$ref` one level further
-/// down the document arrives at a greater `depth`, and is not mistaken for a cycle.
+/// Records secret spans before expansion or deserialization can fail.
+/// A container with the wrong shape needs full redaction if its schema contains a secret.
+/// `seen_refs` tracks schema nodes at each document depth so recursive types can still descend.
 fn walk<'a>(
     location_data: &YamlLocationData,
     resolver: &Resolver<'a>,
@@ -699,11 +664,7 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
         segments: std::vec::IntoIter<LocationSegment<'_>>,
         seen_refs: &mut HashSet<(usize, usize)>,
     ) -> bool {
-        // Keyed on the remaining segment count rather than the reference alone: consuming a
-        // `Property`/`Index` segment is this function's equivalent of `walk` advancing to a new
-        // `location`, so a recursive type re-entering the same `$ref` one segment further down
-        // `path` (`/child/child/secret`) must not be mistaken for the `oneOf`/`anyOf` loop
-        // cycling back to itself with no segment consumed at all.
+        // Re-entering a schema after consuming a path segment is valid recursion.
         let ref_key = schema.get("$ref").map(|_| {
             (
                 segments.as_slice().len(),
@@ -713,11 +674,6 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
         if let Some(key) = &ref_key
             && !seen_refs.insert(*key)
         {
-            // Already on this recursion path at this same position in `path`: an alternation
-            // cycling back to itself without consuming a segment, not a secret leaf. Without
-            // this guard a `$ref` cycling back through its own `oneOf`/`anyOf` (a schema
-            // `schemars` emits for a recursive type) recurses forever, since the loop below
-            // tries every alternative without consuming a path segment.
             return false;
         }
         let found = marks_secret(resolver, schema);
@@ -1294,8 +1250,6 @@ mod tests {
 
     #[test]
     fn secret_reached_through_a_ref_naming_a_subschemas_id_is_redacted() {
-        // A pointer never reaches this: the `$ref` names `Secret`'s own `$id`, an absolute URI
-        // unrelated to `Secret`'s position under `$defs`.
         let schema = serde_json::json!({
             "$defs": {
                 "Secret": {
@@ -1322,7 +1276,6 @@ mod tests {
 
     #[test]
     fn secret_reached_through_a_named_anchor_is_redacted() {
-        // A pointer never reaches this: `#Secret` is a name, not a path into the document.
         let schema = serde_json::json!({
             "$defs": {
                 "Secret": {
@@ -1349,8 +1302,6 @@ mod tests {
 
     #[test]
     fn secret_reached_through_a_draft4_legacy_id_anchor_is_redacted() {
-        // Draft 4 writes an anchor as a fragment-only `id`, not `$anchor` -- a subresource this
-        // draft's own rules make addressable that 2019-09+'s anchor keyword does not cover.
         let schema = serde_json::json!({
             "$schema": "http://json-schema.org/draft-04/schema#",
             "definitions": {
