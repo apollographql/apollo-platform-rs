@@ -19,6 +19,7 @@ use apollo_redaction::SECRET_SCHEMA_KEY;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
+use referencing::Registry;
 use referencing::Resolver;
 use saphyr::MarkedYamlOwned;
 use serde_json::Value;
@@ -73,6 +74,11 @@ pub(crate) struct Redaction {
     // though the snippet next to it never shows it. Merged the same way as `spans`, for the same
     // reason.
     secret_locations: Vec<SecretSpan>,
+    // The schema's reference index, kept rather than rebuilt. `Registry::try_new` clones and
+    // walks the whole schema, so building one per diagnostic would repeat that work for every
+    // error a document produces; `compute` already builds one, and every later schema lookup
+    // reuses it.
+    registry: Registry,
 }
 
 /// Sort `spans` by `start` and merge any that overlap or touch, so the result is a strictly
@@ -163,7 +169,18 @@ impl Redaction {
             redacted_source: Arc::from(redacted_source),
             spans: blanked,
             secret_locations,
+            registry,
         }
+    }
+
+    /// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
+    /// names a value that lies under a schema location marked secret. The fallback for when
+    /// [`YamlLocationData::resolve_instance_span`] can't resolve `path`: with no span,
+    /// [`Redaction::is_secret`] has nothing recorded to check a message against, so this walks
+    /// the schema directly along `path`'s segments instead of via a resolved location.
+    pub(crate) fn is_secret_schema_path(&self, path: &Location) -> bool {
+        let resolver = schema_ref::root_resolver(&self.registry);
+        walk_segments_from_root(&resolver, path)
     }
 
     /// The copy of the document to attach to a diagnostic's `#[source_code]` in place of the
@@ -664,18 +681,7 @@ fn walk<'a>(
     }
 }
 
-/// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
-/// names a value that lies under a schema location marked secret. The fallback for when
-/// [`YamlLocationData::resolve_instance_span`] can't resolve `path`: with no span,
-/// [`Redaction::is_secret`] has nothing recorded to check a message against, so this walks
-/// `schema` directly along `path`'s segments instead of via a resolved location.
-pub(crate) fn is_secret_schema_path(schema: &Value, path: &Location) -> bool {
-    let registry = schema_ref::registry_for(schema);
-    let resolver = schema_ref::root_resolver(&registry);
-    walk_segments_from_root(&resolver, path)
-}
-
-/// [`is_secret_schema_path`], for a caller that already has a [`Resolver`] over the schema.
+/// [`Redaction::is_secret_schema_path`], for a caller that already has a [`Resolver`].
 fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
     fn walk_segments<'a>(
         resolver: &Resolver<'a>,
@@ -766,7 +772,7 @@ pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
 ///
 /// Replace the entire message on a match; replacing short substrings can corrupt unrelated words.
 pub(crate) fn injected_message_quotes_value(
-    schema: &Value,
+    redaction: &Redaction,
     location: &Location,
     message: &str,
     raw_value: Option<&Value>,
@@ -783,9 +789,7 @@ pub(crate) fn injected_message_quotes_value(
         }
     }
 
-    let registry = schema_ref::registry_for(schema);
-    let resolver = schema_ref::root_resolver(&registry);
-    let scalars = walk_segments_from_root(&resolver, location);
+    let scalars = redaction.is_secret_schema_path(location);
     raw_value.is_some_and(|value| walk(value, message, scalars))
 }
 
@@ -811,6 +815,7 @@ mod tests {
                 replacement: PLACEHOLDER.len(),
             }],
             secret_locations: vec![SecretSpan { start, end }],
+            registry: schema_ref::registry_for(&json!({})),
         }
     }
 
@@ -847,6 +852,7 @@ mod tests {
             redacted_source: Arc::from("password: ${env.DB_PASS}"),
             spans: Vec::new(),
             secret_locations: vec![SecretSpan { start: 10, end: 25 }],
+            registry: schema_ref::registry_for(&json!({})),
         };
 
         assert!(redaction.is_secret(SourceSpan::new(10.into(), 15)));
@@ -917,8 +923,17 @@ mod tests {
         Value::Object(Default::default())
     }
 
+    fn redaction_for(schema: &Value) -> Redaction {
+        Redaction::compute(&YamlLocationData::empty(), schema)
+    }
+
     fn quotes(message: &str, value: &Value) -> bool {
-        injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
+        injected_message_quotes_value(
+            &redaction_for(&no_secrets()),
+            &Location::new(),
+            message,
+            Some(value),
+        )
     }
 
     #[test]
@@ -948,7 +963,7 @@ mod tests {
             &json!("https://example.test/")
         ));
         assert!(!injected_message_quotes_value(
-            &no_secrets(),
+            &redaction_for(&no_secrets()),
             &Location::new(),
             "anything at all",
             None
@@ -965,7 +980,7 @@ mod tests {
             "properties": { "account": { SECRET_SCHEMA_KEY: true } }
         });
         assert!(injected_message_quotes_value(
-            &secret_schema,
+            &redaction_for(&secret_schema),
             &Location::new().join("account"),
             message,
             Some(&json!(987654321u64))
@@ -990,11 +1005,13 @@ mod tests {
             },
         });
 
+        let redaction = redaction_for(&schema);
+
         let secret_path = Location::new().join("servers").join(0).join("password");
-        assert!(is_secret_schema_path(&schema, &secret_path));
+        assert!(redaction.is_secret_schema_path(&secret_path));
 
         let non_secret_path = Location::new().join("servers").join(0).join("host");
-        assert!(!is_secret_schema_path(&schema, &non_secret_path));
+        assert!(!redaction.is_secret_schema_path(&non_secret_path));
     }
 
     #[test]
@@ -1020,7 +1037,7 @@ mod tests {
         });
 
         let path = Location::new().join("auth").join("token");
-        assert!(is_secret_schema_path(&schema, &path));
+        assert!(redaction_for(&schema).is_secret_schema_path(&path));
     }
 
     #[test]
@@ -1035,7 +1052,8 @@ mod tests {
                 "type": "object",
                 "properties": { "w": { "$ref": "#/$defs/W" } },
             });
-            let _ = is_secret_schema_path(&schema, &Location::new().join("w").join("inner"));
+            let _ = redaction_for(&schema)
+                .is_secret_schema_path(&Location::new().join("w").join("inner"));
             return;
         }
 
