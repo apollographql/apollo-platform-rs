@@ -3,7 +3,7 @@ use referencing::Resolver;
 use serde_json::Value;
 
 use crate::schema_ref;
-use crate::schema_ref::follow_ref_once;
+use crate::schema_ref::resolve_ref;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeclaredKind {
@@ -25,16 +25,6 @@ fn kind_of(type_name: &str) -> DeclaredKind {
 
 // Bound recursive schema references and alternatives.
 const MAX_SCHEMA_DEPTH: usize = 16;
-
-fn resolve_ref<'a>(resolver: &Resolver<'a>, mut node: &'a Value) -> &'a Value {
-    for _ in 0..MAX_SCHEMA_DEPTH {
-        let Some(target) = follow_ref_once(resolver, node) else {
-            return node;
-        };
-        node = target;
-    }
-    node
-}
 
 fn consensus(mut kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
     let Some(first) = kinds.next() else {

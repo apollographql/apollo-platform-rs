@@ -27,6 +27,7 @@ use serde_json::Value;
 use crate::YamlLocationData;
 use crate::schema_ref;
 use crate::schema_ref::follow_ref_once;
+use crate::schema_ref::resolve_ref;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -296,24 +297,6 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
-/// The number of `$ref` hops [`resolve_ref`] will follow before giving up. A chain longer than
-/// this is a schema that refers to itself in a loop; the bound is what stops the walk following it
-/// forever, and is far beyond any chain a real schema produces.
-const MAX_REF_HOPS: usize = 32;
-
-/// Follow local references for up to [`MAX_REF_HOPS`] hops. Return the last node reached
-/// when a reference is absent or unresolved, or the hop limit is reached.
-fn resolve_ref<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> &'a Value {
-    let mut current = schema;
-    for _ in 0..MAX_REF_HOPS {
-        let Some(target) = follow_ref_once(resolver, current) else {
-            return current;
-        };
-        current = target;
-    }
-    current
-}
-
 /// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
 /// the one the chain ends at.
 ///
@@ -324,7 +307,7 @@ fn resolve_ref<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> &'a Value {
 /// key afterwards discards exactly that, and the value is never recorded as secret.
 fn marks_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
     let mut current = schema;
-    for _ in 0..=MAX_REF_HOPS {
+    for _ in 0..=schema_ref::MAX_REF_HOPS {
         if current.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
             return true;
         }

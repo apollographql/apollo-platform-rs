@@ -76,6 +76,30 @@ pub(crate) fn follow_ref_once<'a>(resolver: &Resolver<'a>, schema: &Value) -> Op
         .map(|resolved| resolved.contents())
 }
 
+/// The number of `$ref` hops [`resolve_ref`] follows before giving up. A chain longer than this
+/// is a schema that refers to itself in a loop; the bound is what stops the walk following it
+/// forever, and is far beyond any chain a real schema produces.
+pub(crate) const MAX_REF_HOPS: usize = 32;
+
+/// Follow `schema`'s references until one reaches a node that is not itself a reference, for at
+/// most [`MAX_REF_HOPS`] hops.
+///
+/// A single hop would stop on a definition that is just another `$ref` -- which a hand-written
+/// `JsonSchema` impl can produce -- and a caller reading `properties` off the result would find
+/// none and record nothing, indistinguishable at runtime from there being no secret underneath.
+///
+/// Returns the last node reached when a reference is absent or unresolved, or when the hop limit
+/// is reached.
+pub(crate) fn resolve_ref<'a>(resolver: &Resolver<'a>, mut schema: &'a Value) -> &'a Value {
+    for _ in 0..MAX_REF_HOPS {
+        let Some(target) = follow_ref_once(resolver, schema) else {
+            return schema;
+        };
+        schema = target;
+    }
+    schema
+}
+
 /// The schema `resolver` was built from.
 pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
     resolver
