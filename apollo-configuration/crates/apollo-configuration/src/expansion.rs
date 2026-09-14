@@ -189,7 +189,7 @@ fn expand_inner<'a>(
     value: &'a mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: &YamlLocationData,
-    resolver: &referencing::Resolver<'_>,
+    resolver: &crate::schema_ref::Resolver<'_>,
     injected: &crate::provenance::ProvenanceMap,
     path: &mut Vec<LocationSegment<'a>>,
     errors: &mut Vec<ExpandErrorKind>,
@@ -269,6 +269,7 @@ fn expand_inner<'a>(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
@@ -277,14 +278,22 @@ pub(crate) fn expand(
     draft: Option<jsonschema::Draft>,
     injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
+    let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+    let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
+    expand_with_registry(value, providers, location_data, &registry, draft, injected)
+}
+
+pub(crate) fn expand_with_registry(
+    value: &mut serde_json::Value,
+    providers: &[Box<dyn VariableProvider>],
+    location_data: Option<&YamlLocationData>,
+    registry: &referencing::Registry,
+    draft: jsonschema::Draft,
+    injected: &crate::provenance::ProvenanceMap,
+) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
-    // Built once for the whole walk: `coerce` needs a schema lookup for every expanded value,
-    // and rebuilding a `Registry` per value measured at 4.4ms against a 258KB schema -- tens of
-    // milliseconds added to every parse of a document with a handful of `${...}` references, on
-    // a path the router re-runs on every hot reload.
-    let registry = crate::schema_ref::registry_for(schema, draft);
-    let resolver = crate::schema_ref::root_resolver(&registry);
+    let resolver = crate::schema_ref::root_resolver(registry, draft);
     expand_inner(
         value,
         providers,

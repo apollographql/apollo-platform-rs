@@ -5,6 +5,204 @@ use serde_json::{Value, json};
 mod common;
 use common::print_miette;
 
+fn scoped_schema(reference: Option<&str>) -> Value {
+    let child = json!({
+        "$id": "child/",
+        "$defs": {
+            "Secret": {"type": "string", "x-apollo-secret": true},
+            "Count": {"$id": "count", "type": "integer"}
+        },
+        "type": "object",
+        "properties": {
+            "password": {"$ref": "#/$defs/Secret"},
+            "port": {"$ref": "count"}
+        }
+    });
+    json!({
+        "$id": "https://example.test/config/",
+        "$defs": {"Child": child, "Bridge": {"$ref": "child/"}},
+        "type": "object",
+        "properties": {"value": reference.map_or(child, |target| json!({"$ref": target}))}
+    })
+}
+
+#[test]
+fn diagnostics_redact_references_relative_to_a_nested_id() {
+    for reference in [
+        None,
+        Some("child/"),
+        Some("#/$defs/Child"),
+        Some("#/$defs/Bridge"),
+    ] {
+        let error = ParseYamlOptions::default()
+            .schema(scoped_schema(reference))
+            .parse::<Config>(indoc! {"
+                value:
+                  password: private-literal
+                  port: invalid-port
+            "})
+            .unwrap_err();
+        let report = print_miette(&error);
+        assert!(!report.contains("private-literal"), "{report}");
+        assert!(report.contains("[REDACTED]"), "{report}");
+        assert!(report.contains("invalid-port"), "{report}");
+    }
+}
+
+#[test]
+fn expansion_coerces_references_relative_to_a_nested_id() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    for reference in [
+        None,
+        Some("child/"),
+        Some("#/$defs/Child"),
+        Some("#/$defs/Bridge"),
+    ] {
+        let config = ParseYamlOptions::default()
+            .schema(scoped_schema(reference))
+            .add_variables(MapVariables(HashMap::from([(
+                "PORT".into(),
+                "8080".into(),
+            )])))
+            .parse::<Config>(indoc! {"
+                value:
+                  password: private-literal
+                  port: ${env.PORT}
+            "})
+            .unwrap();
+        assert_eq!(config.value["port"], json!(8080));
+    }
+}
+
+#[test]
+fn scoped_secret_annotations_apply_to_injected_numbers() {
+    use apollo_configuration::provenance::Injection;
+
+    let schema = json!({
+        "$id": "https://example.test/config/",
+        "properties": {
+            "value": {
+                "$id": "child/",
+                "$defs": {"Secret": {"type": "integer", "x-apollo-secret": true, "maximum": 1}},
+                "$ref": "#/$defs/Secret"
+            }
+        }
+    });
+    let error = ParseYamlOptions::default()
+        .schema(schema)
+        .inject([Injection::env(&["value"], json!(987654321), "TEST_SECRET")])
+        .parse::<Config>("{}")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("987654321"), "{report}");
+    assert!(report.contains("TEST_SECRET"), "{report}");
+}
+
+#[test]
+fn a_container_mismatch_redacts_secrets_beneath_scoped_references() {
+    let error = ParseYamlOptions::default()
+        .schema(scoped_schema(Some("child/")))
+        .parse::<Config>(indoc! {"
+            value:
+              - password: private-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn identical_anchor_names_in_nested_resources_are_not_a_cycle() {
+    let schema = json!({
+        "properties": {"value": {
+            "$id": "https://example.test/outer/",
+            "$ref": "#entry",
+            "$defs": {"Outer": {
+                "$anchor": "entry",
+                "allOf": [{
+                    "$id": "inner/",
+                    "$ref": "#entry",
+                    "$defs": {"Inner": {"$anchor": "entry", "type": "integer", "x-apollo-secret": true}}
+                }]
+            }}
+        }}
+    });
+    let error = ParseYamlOptions::default()
+        .schema(schema)
+        .parse::<Config>("value: private-literal")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn anchor_resolution_uses_the_selected_or_declared_draft() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    for (draft, uri, id_key) in [
+        (
+            Draft::Draft4,
+            "http://json-schema.org/draft-04/schema#",
+            "id",
+        ),
+        (
+            Draft::Draft6,
+            "http://json-schema.org/draft-06/schema#",
+            "$id",
+        ),
+        (
+            Draft::Draft7,
+            "http://json-schema.org/draft-07/schema#",
+            "$id",
+        ),
+        (
+            Draft::Draft201909,
+            "https://json-schema.org/draft/2019-09/schema",
+            "$anchor",
+        ),
+        (
+            Draft::Draft202012,
+            "https://json-schema.org/draft/2020-12/schema",
+            "$anchor",
+        ),
+    ] {
+        for explicit in [false, true] {
+            let anchor = if id_key == "$anchor" {
+                "Secret"
+            } else {
+                "#Secret"
+            };
+            let mut schema = json!({
+                "definitions": {"Secret": {id_key: anchor, "type": "integer", "x-apollo-secret": true}},
+                "properties": {"value": {"$ref": "#Secret"}}
+            });
+            let mut options = ParseYamlOptions::default();
+            if explicit {
+                options = options.draft(draft);
+            } else {
+                schema["$schema"] = json!(uri);
+            }
+            let options = options
+                .schema(schema)
+                .add_variables(MapVariables(HashMap::from([("VALUE".into(), "42".into())])));
+            let config = options.parse::<Config>("value: ${env.VALUE}").unwrap();
+            assert_eq!(config.value, json!(42), "{uri}, explicit={explicit}");
+
+            let error = options
+                .parse::<Config>("value: private-literal")
+                .unwrap_err();
+            let report = print_miette(&error);
+            assert!(!report.contains("private-literal"), "{uri}: {report}");
+            assert!(report.contains("[REDACTED]"), "{uri}: {report}");
+        }
+    }
+}
+
 #[configuration]
 struct Config {
     #[allow(dead_code)]

@@ -1,5 +1,5 @@
+use crate::schema_ref::Resolver;
 use jsonschema::paths::LocationSegment;
-use referencing::Resolver;
 use serde_json::Value;
 
 use crate::schema_ref;
@@ -57,7 +57,10 @@ fn kind_at<'a>(
     path: &[LocationSegment<'_>],
     depth: usize,
 ) -> Option<DeclaredKind> {
-    let node = resolve_ref(resolver, node);
+    let Ok((resolver, node)) = resolve_ref(resolver, node) else {
+        return Some(DeclaredKind::Other);
+    };
+    let resolver = &resolver;
     if node == &Value::Bool(false) || node.get("type").and_then(Value::as_str) == Some("null") {
         return None;
     }

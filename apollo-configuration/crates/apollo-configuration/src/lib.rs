@@ -915,19 +915,19 @@ pub fn parse_yaml<T: Configuration>(
             &generated
         }
     };
-    let validator = match options.draft {
-        Some(draft) => jsonschema::options()
-            .with_draft(draft.to_jsonschema())
-            .build(schema),
-        None => jsonschema::validator_for(schema),
+    let draft = options
+        .draft
+        .map(Draft::to_jsonschema)
+        .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+    let registry = schema_ref::build_registry(schema, draft).map_err(invalid_schema)?;
+    let mut validation_options = jsonschema::options()
+        .with_registry(registry.clone())
+        .with_base_uri(schema_ref::BASE_URI);
+    if draft != jsonschema::Draft::Unknown {
+        validation_options = validation_options.with_draft(draft);
     }
-    .map_err(invalid_schema)?;
-
-    // Which spans hold secrets depends only on the schema and the parsed document, and both are
-    // fixed by this point, so one `Redaction` serves every error path below -- including the ones
-    // that report before a JSON instance exists.
-    let draft = options.draft.map(Draft::to_jsonschema);
-    let redaction = Redaction::compute(&location_data, schema, draft);
+    let validator = validation_options.build(schema).map_err(invalid_schema)?;
+    let redaction = Redaction::from_registry(&location_data, registry, draft);
 
     let instance = serde_yaml::from_str(text)?;
     let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
@@ -960,11 +960,11 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     if !options.variables.is_empty()
-        && let Err(mut err) = expansion::expand(
+        && let Err(mut err) = expansion::expand_with_registry(
             &mut raw_instance,
             &options.variables,
             Some(&location_data),
-            schema,
+            redaction.registry(),
             draft,
             &injected,
         )

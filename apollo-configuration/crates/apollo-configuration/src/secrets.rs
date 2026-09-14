@@ -15,12 +15,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::schema_ref::Resolver;
 use apollo_redaction::SECRET_SCHEMA_KEY;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
 use referencing::Registry;
-use referencing::Resolver;
 use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
@@ -75,11 +75,8 @@ pub(crate) struct Redaction {
     // though the snippet next to it never shows it. Merged the same way as `spans`, for the same
     // reason.
     secret_locations: Vec<SecretSpan>,
-    // The schema's reference index, kept rather than rebuilt. `Registry::try_new` clones and
-    // walks the whole schema, so building one per diagnostic would repeat that work for every
-    // error a document produces; `compute` already builds one, and every later schema lookup
-    // reuses it.
     registry: Registry,
+    draft: jsonschema::Draft,
 }
 
 /// Sort `spans` by `start` and merge any that overlap or touch, so the result is a strictly
@@ -108,27 +105,30 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
 }
 
 impl Redaction {
-    /// Walk `schema` alongside `location_data`'s parsed document, collecting the span of every
-    /// value the schema marks secret, and build the redacted copy of the source those spans are
-    /// replaced in.
-    ///
-    /// Takes no instance: the walk reads shapes and spans, both of which the marked document
-    /// carries, so this is computable from the moment the document parses -- including on the
-    /// paths that fail before any JSON instance could be built.
+    #[cfg(test)]
     pub(crate) fn compute(
         location_data: &YamlLocationData,
         schema: &Value,
         draft: Option<jsonschema::Draft>,
     ) -> Self {
-        let registry = schema_ref::registry_for(schema, draft);
-        let resolver = schema_ref::root_resolver(&registry);
+        let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+        let registry = schema_ref::build_registry(schema, draft).expect("valid test schema");
+        Self::from_registry(location_data, registry, draft)
+    }
+
+    pub(crate) fn from_registry(
+        location_data: &YamlLocationData,
+        registry: Registry,
+        draft: jsonschema::Draft,
+    ) -> Self {
+        let resolver = schema_ref::root_resolver(&registry, draft);
         let root = schema_ref::root(&resolver);
 
         let mut collected = SecretSpans {
             to_blank: Vec::new(),
             all_locations: Vec::new(),
         };
-        let mut seen_refs: HashSet<(usize, String)> = HashSet::new();
+        let mut seen_refs = HashSet::new();
         walk(
             location_data,
             &resolver,
@@ -175,7 +175,12 @@ impl Redaction {
             spans: blanked,
             secret_locations,
             registry,
+            draft,
         }
+    }
+
+    pub(crate) fn registry(&self) -> &Registry {
+        &self.registry
     }
 
     /// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
@@ -184,7 +189,7 @@ impl Redaction {
     /// [`Redaction::is_secret`] has nothing recorded to check a message against, so this walks
     /// the schema directly along `path`'s segments instead of via a resolved location.
     pub(crate) fn is_secret_schema_path(&self, path: &Location) -> bool {
-        let resolver = schema_ref::root_resolver(&self.registry);
+        let resolver = schema_ref::root_resolver(&self.registry, self.draft);
         walk_segments_from_root(&resolver, path)
     }
 
@@ -307,16 +312,18 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
 /// key afterwards discards exactly that, and the value is never recorded as secret.
 fn marks_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
     let mut current = schema;
+    let mut resolver = resolver.clone();
     for _ in 0..=schema_ref::MAX_REF_HOPS {
         if current.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
             return true;
         }
-        match follow_ref_once(resolver, current) {
-            Some(target) => current = target,
-            None => return false,
+        match follow_ref_once(&mut resolver, current) {
+            Ok(Some(target)) => current = target,
+            Ok(None) => return false,
+            Err(_) => return true,
         }
     }
-    false
+    true
 }
 
 /// The subschema that governs an object's `key`, checked in the order `properties`,
@@ -351,17 +358,22 @@ fn schema_subtree_has_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> 
     fn inner<'a>(
         resolver: &Resolver<'a>,
         schema: &'a Value,
-        seen_refs: &mut HashSet<String>,
+        seen_refs: &mut HashSet<usize>,
     ) -> bool {
-        let reference = schema.get("$ref").and_then(Value::as_str);
+        let reference = schema
+            .get("$ref")
+            .map(|_| std::ptr::from_ref(schema) as usize);
         if let Some(reference) = reference
-            && !seen_refs.insert(reference.to_string())
+            && !seen_refs.insert(reference)
         {
             // Already on this recursion path: a self-referential schema, not a secret leaf.
             return false;
         }
         let found = marks_secret(resolver, schema);
-        let schema = resolve_ref(resolver, schema);
+        let Ok((resolver, schema)) = resolve_ref(resolver, schema) else {
+            return true;
+        };
+        let resolver = &resolver;
 
         let found = found
             || schema
@@ -415,7 +427,7 @@ fn schema_subtree_has_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> 
             });
 
         if let Some(reference) = reference {
-            seen_refs.remove(reference);
+            seen_refs.remove(&reference);
         }
         found
     }
@@ -572,20 +584,31 @@ fn walk<'a>(
     schema: &'a Value,
     node: &MarkedYamlOwned,
     depth: usize,
-    seen_refs: &mut HashSet<(usize, String)>,
+    seen_refs: &mut HashSet<(usize, usize)>,
     spans: &mut SecretSpans,
 ) {
-    let reference = schema.get("$ref").and_then(Value::as_str);
-    let ref_key = reference.map(|reference| (depth, reference.to_string()));
+    let ref_key = schema
+        .get("$ref")
+        .map(|_| (depth, std::ptr::from_ref(schema) as usize));
     if let Some(key) = &ref_key
-        && !seen_refs.insert(key.clone())
+        && !seen_refs.insert(*key)
     {
         // Already on this recursion path at this same depth: an alternation cycling back to itself
         // without descending into the document, not a secret leaf.
         return;
     }
     let is_secret = marks_secret(resolver, schema);
-    let schema = resolve_ref(resolver, schema);
+    let resolved = resolve_ref(resolver, schema);
+    let (resolver, schema) = match &resolved {
+        Ok((resolver, schema)) => (resolver, *schema),
+        Err(_) => {
+            record_secret(location_data, node, spans);
+            if let Some(key) = &ref_key {
+                seen_refs.remove(key);
+            }
+            return;
+        }
+    };
 
     if is_secret {
         record_secret(location_data, node, spans);
@@ -674,17 +697,21 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
         resolver: &Resolver<'a>,
         schema: &'a Value,
         segments: std::vec::IntoIter<LocationSegment<'_>>,
-        seen_refs: &mut HashSet<(usize, String)>,
+        seen_refs: &mut HashSet<(usize, usize)>,
     ) -> bool {
         // Keyed on the remaining segment count rather than the reference alone: consuming a
         // `Property`/`Index` segment is this function's equivalent of `walk` advancing to a new
         // `location`, so a recursive type re-entering the same `$ref` one segment further down
         // `path` (`/child/child/secret`) must not be mistaken for the `oneOf`/`anyOf` loop
         // cycling back to itself with no segment consumed at all.
-        let reference = schema.get("$ref").and_then(Value::as_str);
-        let ref_key = reference.map(|reference| (segments.as_slice().len(), reference.to_string()));
+        let ref_key = schema.get("$ref").map(|_| {
+            (
+                segments.as_slice().len(),
+                std::ptr::from_ref(schema) as usize,
+            )
+        });
         if let Some(key) = &ref_key
-            && !seen_refs.insert(key.clone())
+            && !seen_refs.insert(*key)
         {
             // Already on this recursion path at this same position in `path`: an alternation
             // cycling back to itself without consuming a segment, not a secret leaf. Without
@@ -694,7 +721,10 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
             return false;
         }
         let found = marks_secret(resolver, schema);
-        let schema = resolve_ref(resolver, schema);
+        let Ok((resolver, schema)) = resolve_ref(resolver, schema) else {
+            return true;
+        };
+        let resolver = &resolver;
 
         let found = found
             || {
@@ -802,7 +832,9 @@ mod tests {
                 replacement: PLACEHOLDER.len(),
             }],
             secret_locations: vec![SecretSpan { start, end }],
-            registry: schema_ref::registry_for(&json!({}), None),
+            registry: schema_ref::build_registry(&json!({}), jsonschema::Draft::default())
+                .expect("valid test schema"),
+            draft: jsonschema::Draft::default(),
         }
     }
 
@@ -839,7 +871,9 @@ mod tests {
             redacted_source: Arc::from("password: ${env.DB_PASS}"),
             spans: Vec::new(),
             secret_locations: vec![SecretSpan { start: 10, end: 25 }],
-            registry: schema_ref::registry_for(&json!({}), None),
+            registry: schema_ref::build_registry(&json!({}), jsonschema::Draft::default())
+                .expect("valid test schema"),
+            draft: jsonschema::Draft::default(),
         };
 
         assert!(redaction.is_secret(SourceSpan::new(10.into(), 15)));
@@ -1349,19 +1383,20 @@ mod tests {
                 "Loop": { "$ref": "#/definitions/Loop" },
             },
         });
-        let registry = crate::schema_ref::registry_for(&schema, None);
-        let resolver = crate::schema_ref::root_resolver(&registry);
+        let registry = crate::schema_ref::build_registry(&schema, jsonschema::Draft::default())
+            .expect("valid test schema");
+        let resolver = crate::schema_ref::root_resolver(&registry, jsonschema::Draft::default());
         let loop_ref = crate::schema_ref::root(&resolver)
             .pointer("/definitions/Loop")
             .expect("present in the schema above");
 
         let resolved = resolve_ref(&resolver, loop_ref);
 
-        assert_eq!(resolved, loop_ref);
+        assert!(matches!(resolved, Err(schema_ref::ResolveError::HopLimit)));
     }
 
     #[test]
-    fn a_ref_to_a_missing_definition_leaves_the_value_unredacted() {
+    fn a_ref_to_a_missing_definition_redacts_the_value() {
         let schema = serde_json::json!({
             "definitions": {
                 "Secret": { "type": "string", "x-apollo-secret": true },
@@ -1378,7 +1413,7 @@ mod tests {
 
         let redaction = Redaction::compute(&location_data, &schema, None);
 
-        assert!(redaction.source_code().contains("hunter2"));
-        assert!(!redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("[REDACTED]"));
     }
 }
