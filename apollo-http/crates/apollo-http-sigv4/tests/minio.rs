@@ -22,10 +22,7 @@ use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use tower::ServiceExt as _;
 
 const MINIO_PORT: u16 = 9000;
-/// `minio/minio` now requires authentication to pull, so the upstream image the
-/// testcontainers module names is unreachable from CI. Silo is a fork that kept the
-/// container contract: the same port, the same `MINIO_ROOT_*` credentials, and the same
-/// release-tag scheme.
+/// silo is a community-maintaned fork of MinIO.
 const IMAGE_NAME: &str = "pgsty/silo";
 const IMAGE_TAG: &str = "RELEASE.2026-09-03T13-18-01Z";
 const ACCESS_KEY: &str = "minioadmin";
