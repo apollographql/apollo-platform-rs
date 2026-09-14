@@ -17,10 +17,17 @@ use http_body_util::{BodyExt as _, Full};
 use indoc::indoc;
 use std::collections::HashMap;
 use testcontainers_modules::minio::MinIO;
+use testcontainers_modules::testcontainers::ImageExt as _;
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use tower::ServiceExt as _;
 
 const MINIO_PORT: u16 = 9000;
+/// `minio/minio` now requires authentication to pull, so the upstream image the
+/// testcontainers module names is unreachable from CI. Silo is a fork that kept the
+/// container contract: the same port, the same `MINIO_ROOT_*` credentials, and the same
+/// release-tag scheme.
+const IMAGE_NAME: &str = "pgsty/silo";
+const IMAGE_TAG: &str = "RELEASE.2026-09-03T13-18-01Z";
 const ACCESS_KEY: &str = "minioadmin";
 const SECRET_KEY: &str = "minioadmin";
 
@@ -196,7 +203,12 @@ struct Case {
     ignore = "Docker not available in macOS CI"
 )]
 async fn chunked_signing_upload_accepted_by_minio() {
-    let container = MinIO::default().start().await.expect(MINIO_SETUP_ERR);
+    let container = MinIO::default()
+        .with_name(IMAGE_NAME)
+        .with_tag(IMAGE_TAG)
+        .start()
+        .await
+        .expect(MINIO_SETUP_ERR);
     let host = container.get_host().await.unwrap();
     let port = container.get_host_port_ipv4(MINIO_PORT).await.unwrap();
     let endpoint = format!("http://{host}:{port}");
