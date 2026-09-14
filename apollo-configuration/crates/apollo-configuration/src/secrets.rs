@@ -23,6 +23,7 @@ use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
+use crate::schema_ref::follow_ref_once;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -273,15 +274,8 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
 /// forever, and is far beyond any chain a real schema produces.
 const MAX_REF_HOPS: usize = 32;
 
-/// Resolve a `$ref` against `root_schema`, following the two shapes `schemars` generates: a
-/// pointer into `$defs`, and the bare `#` it emits for a type that refers to itself when that type
-/// is the root of the schema rather than an entry in `$defs`. Returns `schema` unchanged if it
-/// isn't a `$ref`, or if the reference can't be resolved.
-///
-/// A reference is followed until it reaches something that is not itself a reference. A single hop
-/// would stop on a `$defs` entry that is just another `$ref` -- which a hand-written `JsonSchema`
-/// impl can produce -- and the walk would then find no `properties` and record nothing, which is
-/// indistinguishable at runtime from there being no secret underneath.
+/// Follow local references for up to [`MAX_REF_HOPS`] hops. Return the last node reached
+/// when a reference is absent or unresolved, or the hop limit is reached.
 fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
     let mut current = schema;
     for _ in 0..MAX_REF_HOPS {
@@ -291,19 +285,6 @@ fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
         current = target;
     }
     current
-}
-
-/// Follow `schema`'s `$ref` by one hop, if it has one that resolves.
-fn follow_ref_once<'a>(root_schema: &'a Value, schema: &'a Value) -> Option<&'a Value> {
-    schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(|reference| match reference {
-            "#" => Some(root_schema),
-            _ => reference
-                .strip_prefix("#/$defs/")
-                .and_then(|name| root_schema.get("$defs")?.get(name)),
-        })
 }
 
 /// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
@@ -791,6 +772,7 @@ pub(crate) fn injected_message_quotes_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::indoc;
     use serde_json::json;
 
     /// A `Redacted<Struct>` blanks its whole span as one placeholder, so a nested field's own
@@ -1089,12 +1071,201 @@ mod tests {
                 },
             },
         });
-        let location_data =
-            YamlLocationData::parse("value:\n  secret: hunter2\n").expect("valid yaml");
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              secret: hunter2
+        "})
+        .expect("valid yaml");
 
         let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_definitions_ref_is_redacted() {
+        // Draft 7 -- what `SchemaSettings::draft07()` generates -- writes definitions under
+        // `definitions` and points `$ref` at `#/definitions/Name`, not `#/$defs/Name`.
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_defs_ref_is_redacted() {
+        // Cover the 2020-12 dialect alongside draft 7.
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/$defs/Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_bare_root_ref_is_redacted() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "secret": { "type": "string", "x-apollo-secret": true },
+                "next": { "$ref": "#" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            next:
+              secret: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_two_definitions_hops_deep_is_redacted() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+                "Outer": {
+                    "type": "object",
+                    "properties": { "inner": { "$ref": "#/definitions/Secret" } },
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Outer" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              inner: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_two_defs_hops_deep_is_redacted() {
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+                "Outer": {
+                    "type": "object",
+                    "properties": { "inner": { "$ref": "#/$defs/Secret" } },
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/$defs/Outer" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              inner: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secrets_under_both_definitions_and_defs_are_redacted_in_one_schema() {
+        // Both definition maps can appear in the same schema.
+        let schema = serde_json::json!({
+            "definitions": {
+                "Old": { "type": "string", "x-apollo-secret": true },
+            },
+            "$defs": {
+                "New": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "old_style": { "$ref": "#/definitions/Old" },
+                "new_style": { "$ref": "#/$defs/New" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            old_style: hunter2
+            new_style: hunter3
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(!redaction.source_code().contains("hunter3"));
+    }
+
+    #[test]
+    fn a_self_referential_definitions_ref_terminates_instead_of_looping_forever() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Loop": { "$ref": "#/definitions/Loop" },
+            },
+        });
+        let loop_ref = &schema["definitions"]["Loop"];
+
+        let resolved = resolve_ref(&schema, loop_ref);
+
+        assert_eq!(resolved, loop_ref);
+    }
+
+    #[test]
+    fn a_ref_to_a_missing_definition_leaves_the_value_unredacted() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Missing" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("hunter2"));
+        assert!(!redaction.source_code().contains("[REDACTED]"));
     }
 }
