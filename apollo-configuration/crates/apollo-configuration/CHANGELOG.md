@@ -5,6 +5,20 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2]
+
+### 🐛 Bug Fixes
+
+#### expand numeric and boolean values in nested configuration with allOf schemas ([#563](https://github.com/apollographql/apollo-platform-rs/pull/563)) by @BrynCooke
+
+Whole-value `${...}` references now expand to numbers and booleans in nested configuration
+when the supplied schema wraps a field reference in `allOf`.
+
+This includes Draft 7 schemas with descriptions or defaults alongside field references.
+Conflicting or unsupported declared types keep the expanded value as a string.
+
+
+
 ## [0.6.1]
 
 ### 🐛 Bug Fixes
