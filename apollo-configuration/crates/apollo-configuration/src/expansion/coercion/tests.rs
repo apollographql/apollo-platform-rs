@@ -763,6 +763,30 @@ fn a_trailing_brace_after_the_reference_is_not_a_whole_expansion() {
     assert_eq!(json["limit"], json!("9}"));
 }
 
+#[test]
+fn coerces_a_field_whose_type_is_reached_through_a_named_anchor() {
+    let mut json = json!({ "concurrency": "${env.MAX_CONCURRENCY}" });
+    let schema = json!({
+        "$defs": { "Concurrency": { "$anchor": "Concurrency", "type": "integer" } },
+        "type": "object",
+        "properties": { "concurrency": { "$ref": "#Concurrency" } },
+    });
+    let vars = MapVariables(HashMap::from([(
+        "MAX_CONCURRENCY".to_string(),
+        "512".to_string(),
+    )]));
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
+    assert_eq!(json["concurrency"], json!(512));
+}
+
 fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableProvider>> {
     vec![Box::new(provider)]
 }
