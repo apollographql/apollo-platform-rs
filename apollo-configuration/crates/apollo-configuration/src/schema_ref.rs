@@ -29,8 +29,15 @@ pub(crate) fn build_registry(
     Registry::try_new(BASE_URI, draft.create_resource(schema.clone()))
 }
 
-/// [`build_registry`] over `schema`, under the draft its own `$schema` declares (defaulting to
-/// 2020-12), falling back to a registry over an empty schema when `schema` cannot be registered.
+/// [`build_registry`] over `schema`, under `draft` when the caller selected one and otherwise
+/// the draft `schema`'s own `$schema` declares (defaulting to 2020-12), falling back to a
+/// registry over an empty schema when `schema` cannot be registered.
+///
+/// The draft has to match the one the validator was built with. Which keyword makes a subschema
+/// addressable is the draft's own choice -- draft 4 and 7 read a fragment-only `id`/`$id`,
+/// 2019-09 onwards read `$anchor` -- so a registry built under a different draft than the
+/// document is validated against misses anchors the validator resolves, and a secret behind one
+/// of them reaches a diagnostic in clear text.
 ///
 /// The empty schema resolves no `$ref` at all, so every caller here already treats an
 /// unresolvable reference as "not found" rather than an error -- [`follow_ref_once`] does that
@@ -40,8 +47,8 @@ pub(crate) fn build_registry(
 /// caller of this function, and surfaces that same failure as `ConfigError::InvalidSchema`, so on
 /// that path this fallback is never observed; it exists for a caller working from a schema value
 /// directly, such as a test.
-pub(crate) fn registry_for(schema: &Value) -> Registry {
-    let draft = jsonschema::Draft::default().detect(schema);
+pub(crate) fn registry_for(schema: &Value, draft: Option<jsonschema::Draft>) -> Registry {
+    let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
     build_registry(schema, draft).unwrap_or_else(|_| {
         build_registry(&Value::Bool(true), draft).expect("an empty schema always registers")
     })

@@ -326,7 +326,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
     // There is no document or schema to identify secrets in standalone validation.
     let empty = Value::Object(Default::default());
-    let redaction = Redaction::compute(&location_data, &empty);
+    let redaction = Redaction::compute(&location_data, &empty, None);
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];

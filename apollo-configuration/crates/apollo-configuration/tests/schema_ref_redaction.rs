@@ -71,3 +71,39 @@ fn missing_reference_returns_an_invalid_schema_diagnostic() {
     );
     assert!(!report.contains("example"), "{report}");
 }
+
+#[test]
+fn an_explicitly_selected_draft_resolves_that_draft_s_own_anchors() {
+    // Draft 7 makes a subschema addressable with a fragment-only `$id`, which 2020-12 does not
+    // read as an anchor. The schema declares no `$schema`, so only the caller's `.draft()`
+    // selection says which set of rules applies.
+    let schema = json!({
+        "definitions": {
+            "Secret": {
+                "$id": "#Secret",
+                "type": "object",
+                "properties": {
+                    "password": {"type": "string", "x-apollo-secret": true},
+                    "port": {"type": "integer"}
+                }
+            }
+        },
+        "type": "object",
+        "properties": {"value": {"$ref": "#Secret"}}
+    });
+    let options = ParseYamlOptions::default()
+        .draft(Draft::Draft7)
+        .schema(schema);
+
+    let error = options
+        .parse::<Config>(indoc! {"
+            value:
+              password: private-literal
+              port: invalid-port
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}

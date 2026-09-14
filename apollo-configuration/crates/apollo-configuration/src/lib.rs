@@ -926,7 +926,8 @@ pub fn parse_yaml<T: Configuration>(
     // Which spans hold secrets depends only on the schema and the parsed document, and both are
     // fixed by this point, so one `Redaction` serves every error path below -- including the ones
     // that report before a JSON instance exists.
-    let redaction = Redaction::compute(&location_data, schema);
+    let draft = options.draft.map(Draft::to_jsonschema);
+    let redaction = Redaction::compute(&location_data, schema, draft);
 
     let instance = serde_yaml::from_str(text)?;
     let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
@@ -964,6 +965,7 @@ pub fn parse_yaml<T: Configuration>(
             &options.variables,
             Some(&location_data),
             schema,
+            draft,
             &injected,
         )
     {
@@ -1179,8 +1181,11 @@ mod tests {
     fn a_custom_schema_message_that_quotes_the_instance_is_withheld() {
         let secret = serde_json::json!("super-secret-value");
         let err = jsonschema::ValidationError::custom(format!("got {secret}"));
-        let redaction =
-            crate::secrets::Redaction::compute(&YamlLocationData::empty(), &serde_json::json!({}));
+        let redaction = crate::secrets::Redaction::compute(
+            &YamlLocationData::empty(),
+            &serde_json::json!({}),
+            None,
+        );
         let message = super::withheld_injected_schema_message(&err, &redaction, Some(&secret));
         assert!(
             !message.contains("super-secret-value"),

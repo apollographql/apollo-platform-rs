@@ -114,8 +114,12 @@ impl Redaction {
     /// Takes no instance: the walk reads shapes and spans, both of which the marked document
     /// carries, so this is computable from the moment the document parses -- including on the
     /// paths that fail before any JSON instance could be built.
-    pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
-        let registry = schema_ref::registry_for(schema);
+    pub(crate) fn compute(
+        location_data: &YamlLocationData,
+        schema: &Value,
+        draft: Option<jsonschema::Draft>,
+    ) -> Self {
+        let registry = schema_ref::registry_for(schema, draft);
         let resolver = schema_ref::root_resolver(&registry);
         let root = schema_ref::root(&resolver);
 
@@ -815,7 +819,7 @@ mod tests {
                 replacement: PLACEHOLDER.len(),
             }],
             secret_locations: vec![SecretSpan { start, end }],
-            registry: schema_ref::registry_for(&json!({})),
+            registry: schema_ref::registry_for(&json!({}), None),
         }
     }
 
@@ -852,7 +856,7 @@ mod tests {
             redacted_source: Arc::from("password: ${env.DB_PASS}"),
             spans: Vec::new(),
             secret_locations: vec![SecretSpan { start: 10, end: 25 }],
-            registry: schema_ref::registry_for(&json!({})),
+            registry: schema_ref::registry_for(&json!({}), None),
         };
 
         assert!(redaction.is_secret(SourceSpan::new(10.into(), 15)));
@@ -924,7 +928,7 @@ mod tests {
     }
 
     fn redaction_for(schema: &Value) -> Redaction {
-        Redaction::compute(&YamlLocationData::empty(), schema)
+        Redaction::compute(&YamlLocationData::empty(), schema, None)
     }
 
     fn quotes(message: &str, value: &Value) -> bool {
@@ -1115,7 +1119,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1139,7 +1143,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1162,7 +1166,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1183,7 +1187,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1210,7 +1214,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1237,7 +1241,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1265,7 +1269,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(!redaction.source_code().contains("hunter2"));
         assert!(!redaction.source_code().contains("hunter3"));
@@ -1293,7 +1297,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1320,7 +1324,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1349,7 +1353,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1362,7 +1366,7 @@ mod tests {
                 "Loop": { "$ref": "#/definitions/Loop" },
             },
         });
-        let registry = crate::schema_ref::registry_for(&schema);
+        let registry = crate::schema_ref::registry_for(&schema, None);
         let resolver = crate::schema_ref::root_resolver(&registry);
         let loop_ref = crate::schema_ref::root(&resolver)
             .pointer("/definitions/Loop")
@@ -1389,7 +1393,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema);
+        let redaction = Redaction::compute(&location_data, &schema, None);
 
         assert!(redaction.source_code().contains("hunter2"));
         assert!(!redaction.source_code().contains("[REDACTED]"));

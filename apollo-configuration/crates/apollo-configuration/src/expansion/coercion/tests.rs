@@ -19,7 +19,15 @@ fn coerces_numeric_field_declared_by_the_schema() {
         "MAX_CONCURRENCY".to_string(),
         "512".to_string(),
     )]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["concurrency"], json!(512));
 }
 
@@ -31,7 +39,15 @@ fn coerces_boolean_field_declared_by_the_schema() {
         "properties": { "enabled": { "type": "boolean" } },
     });
     let vars = MapVariables(HashMap::from([("ENABLED".to_string(), "true".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["enabled"], json!(true));
 }
 
@@ -46,8 +62,15 @@ fn non_numeric_value_at_a_numeric_field_is_a_diagnostic_not_a_string_fallback() 
         "MAX_CONCURRENCY".to_string(),
         "not-a-number".to_string(),
     )]));
-    let err = expand(&mut json, &providers(vars), None, &schema, &no_injections())
-        .expect_err("should fail");
+    let err = expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect_err("should fail");
     assert!(matches!(
         err.errors.as_slice(),
         [ExpandErrorKind::NotANumber { .. }]
@@ -67,7 +90,15 @@ fn partial_expansion_stays_a_string_even_for_a_numeric_field() {
         "MAX_CONCURRENCY".to_string(),
         "512".to_string(),
     )]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["concurrency"], json!("count-512"));
 }
 
@@ -79,7 +110,15 @@ fn plain_string_field_is_never_coerced() {
         "properties": { "name": { "type": "string" } },
     });
     let vars = MapVariables(HashMap::from([("NAME".to_string(), "512".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["name"], json!("512"));
 }
 
@@ -93,7 +132,15 @@ fn optional_numeric_field_still_coerces() {
         "properties": { "limit": { "type": ["integer", "null"] } },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "10".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!(10));
 }
 
@@ -106,7 +153,15 @@ fn ref_to_a_numeric_definition_still_coerces() {
         "$defs": { "Count": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::from([("COUNT".to_string(), "7".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["count"], json!(7));
 }
 
@@ -118,8 +173,15 @@ fn a_non_integral_value_at_an_integer_field_is_a_diagnostic() {
         "properties": { "port": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::from([("PORT".to_string(), "1.5".to_string())]));
-    let err = expand(&mut json, &providers(vars), None, &schema, &no_injections())
-        .expect_err("should fail");
+    let err = expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect_err("should fail");
     assert!(matches!(
         err.errors.as_slice(),
         [ExpandErrorKind::NotANumber { .. }]
@@ -135,7 +197,15 @@ fn a_non_integral_value_at_a_number_field_coerces_to_a_float() {
         "properties": { "ratio": { "type": "number" } },
     });
     let vars = MapVariables(HashMap::from([("RATIO".to_string(), "1.5".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["ratio"], json!(1.5));
 }
 
@@ -154,8 +224,15 @@ fn a_non_boolean_value_at_a_boolean_field_is_a_diagnostic_not_a_string_fallback(
             spelling.to_string(),
         )]));
         let mut json = json.clone();
-        let err = expand(&mut json, &providers(vars), None, &schema, &no_injections())
-            .expect_err("should fail");
+        let err = expand(
+            &mut json,
+            &providers(vars),
+            None,
+            &schema,
+            None,
+            &no_injections(),
+        )
+        .expect_err("should fail");
         assert!(
             matches!(err.errors.as_slice(), [ExpandErrorKind::NotABoolean { .. }]),
             "{spelling} should not parse as a boolean"
@@ -177,7 +254,15 @@ fn map_value_field_coerces_through_additional_properties() {
         },
     });
     let vars = MapVariables(HashMap::from([("OVERRIDE".to_string(), "3".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["overrides"]["some_key"], json!(3));
 }
 
@@ -194,7 +279,15 @@ fn an_all_digit_map_key_still_coerces() {
         },
     });
     let vars = MapVariables(HashMap::from([("OVERRIDE".to_string(), "3".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["overrides"]["1"], json!(3));
 }
 
@@ -209,8 +302,15 @@ fn combinator_alternatives_that_agree_on_a_kind_coerce() {
             },
         });
         let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-        expand(&mut json, &providers(vars), None, &schema, &no_injections())
-            .expect("should succeed");
+        expand(
+            &mut json,
+            &providers(vars),
+            None,
+            &schema,
+            None,
+            &no_injections(),
+        )
+        .expect("should succeed");
         assert_eq!(json["limit"], json!(9), "{combinator}");
     }
 }
@@ -226,8 +326,15 @@ fn combinator_alternatives_that_disagree_stay_a_string() {
             },
         });
         let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-        expand(&mut json, &providers(vars), None, &schema, &no_injections())
-            .expect("should succeed");
+        expand(
+            &mut json,
+            &providers(vars),
+            None,
+            &schema,
+            None,
+            &no_injections(),
+        )
+        .expect("should succeed");
         assert_eq!(json["limit"], json!("9"), "{combinator}");
     }
 }
@@ -240,7 +347,15 @@ fn a_type_array_with_two_disagreeing_kinds_stays_a_string() {
         "properties": { "limit": { "type": ["integer", "boolean"] } },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!("9"));
 }
 
@@ -267,7 +382,15 @@ fn a_field_wrapped_in_a_single_member_all_of_ref_still_coerces() {
         "INTROSPECTION".to_string(),
         "true".to_string(),
     )]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["supergraph"]["introspection"], json!(true));
 }
 
@@ -286,7 +409,15 @@ fn an_all_of_member_that_only_declares_a_description_is_ignored() {
         },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!(9));
 }
 
@@ -305,7 +436,15 @@ fn all_of_members_that_declare_conflicting_kinds_stay_a_string() {
         },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!("9"));
 }
 
@@ -337,7 +476,15 @@ fn all_of_wrapped_refs_nest_two_levels_deep() {
         },
     });
     let vars = MapVariables(HashMap::from([("LEAF".to_string(), "3".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["outer"]["inner"]["leaf"], json!(3));
 }
 
@@ -355,7 +502,15 @@ fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
         "$defs": { "Undeclared": {} },
     });
     let vars = MapVariables(HashMap::from([("VALUE".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["value"], json!("9"));
 }
 
@@ -374,7 +529,15 @@ fn all_of_and_any_of_on_the_same_node_combine_by_agreement() {
         "$defs": { "Limit": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!(9));
 }
 
@@ -392,7 +555,15 @@ fn all_of_and_any_of_on_the_same_node_conflict_stays_a_string() {
         "$defs": { "Limit": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!("9"));
 }
 
@@ -412,7 +583,15 @@ fn an_all_of_member_that_excludes_the_value_excludes_the_whole_alternative() {
         },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!(9));
 }
 
@@ -437,6 +616,7 @@ fn all_of_preserves_unsupported_and_ambiguous_members() {
             &providers(vars),
             None,
             &schema,
+            None,
             &no_injections(),
         )
         .unwrap();
@@ -464,6 +644,7 @@ fn all_of_checks_both_sibling_disjunctions() {
             &providers(vars),
             None,
             &schema,
+            None,
             &no_injections(),
         )
         .unwrap();
@@ -491,7 +672,15 @@ fn a_field_below_a_combinator_still_coerces() {
         },
     });
     let vars = MapVariables(HashMap::from([("COUNT".to_string(), "4".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["outer"]["count"], json!(4));
 }
 
@@ -517,7 +706,15 @@ fn a_self_referential_schema_terminates() {
         },
     });
     let vars = MapVariables(HashMap::from([("COUNT".to_string(), "4".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["outer"]["count"], json!("4"));
     assert_eq!(json["direct"], json!("4"));
 }
@@ -530,8 +727,15 @@ fn a_default_containing_a_dollar_is_still_a_whole_expansion() {
         "properties": { "limit": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::new());
-    let err = expand(&mut json, &providers(vars), None, &schema, &no_injections())
-        .expect_err("should fail");
+    let err = expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect_err("should fail");
     // Dollar signs inside a fallback do not make the reference a partial expansion.
     assert!(matches!(
         err.errors.as_slice(),
@@ -547,7 +751,15 @@ fn a_trailing_brace_after_the_reference_is_not_a_whole_expansion() {
         "properties": { "limit": { "type": "integer" } },
     });
     let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
     assert_eq!(json["limit"], json!("9}"));
 }
 
