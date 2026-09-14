@@ -19,13 +19,15 @@ fn unique_headers(headers: &[HeaderOverride], mut errors: ErrorCollector<'_>) {
 
     for (index, header) in headers.iter().enumerate() {
         if let Some(prev_index) = seen_headers.insert(&header.name, index) {
-            let labels = vec![
-                miette::LabeledSpan::at(
-                    errors.nest(prev_index).span(),
-                    "header first overridden here",
-                ),
-                miette::LabeledSpan::at(errors.nest(index).span(), "header overridden again here"),
-            ];
+            let labels: Vec<_> = [
+                errors
+                    .nest(prev_index)
+                    .label("header first overridden here"),
+                errors.nest(index).label("header overridden again here"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             errors.report(miette::diagnostic!(
                 code = "example::duplicate_header",
                 labels = labels,

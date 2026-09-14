@@ -23,6 +23,7 @@ use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
+use crate::schema_ref::follow_ref_once;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -120,6 +121,7 @@ impl Redaction {
             &mut seen_refs,
             &mut collected,
         );
+        follow_aliases(location_data, &mut collected);
         let SecretSpans {
             to_blank,
             all_locations,
@@ -237,16 +239,8 @@ impl Redaction {
     }
 }
 
-/// Whether `text`, exactly as written in the document, is nothing but one `${env.NAME}`
-/// reference, with no `:-` fallback default. That's the shape a bare environment-variable
-/// reference leaves behind: the secret value itself lives in the environment and never appears
-/// in `text`, so redacting it would only hide the variable name a reader needs to diagnose a
-/// missing or malformed value. Surrounding quotes are stripped before the check, since a quoted
-/// scalar's span includes them.
-///
-/// Anything else is redacted: a literal value, a placeholder mixed with literal text, or a
-/// `${env.NAME:-literal}` fallback default, whose text after `:-` is a literal secret rather than
-/// a reference to one.
+/// A single `${kind.NAME}` reference contains no literal secret. Keep its name readable,
+/// but redact unprefixed references, fallback text and values mixed with literal text.
 fn is_bare_expansion(text: &str) -> bool {
     let text = strip_matching_quotes(text);
     let Some(inner) = text.strip_prefix("${") else {
@@ -259,7 +253,7 @@ fn is_bare_expansion(text: &str) -> bool {
     let Some(close) = inner.find('}') else {
         return false;
     };
-    close == inner.len() - 1 && !inner[..close].contains(":-")
+    close == inner.len() - 1 && inner[..close].contains('.') && !inner[..close].contains(":-")
 }
 
 /// Strip one matching pair of surrounding `"` or `'` characters from `text`, if present.
@@ -280,15 +274,8 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
 /// forever, and is far beyond any chain a real schema produces.
 const MAX_REF_HOPS: usize = 32;
 
-/// Resolve a `$ref` against `root_schema`, following the two shapes `schemars` generates: a
-/// pointer into `$defs`, and the bare `#` it emits for a type that refers to itself when that type
-/// is the root of the schema rather than an entry in `$defs`. Returns `schema` unchanged if it
-/// isn't a `$ref`, or if the reference can't be resolved.
-///
-/// A reference is followed until it reaches something that is not itself a reference. A single hop
-/// would stop on a `$defs` entry that is just another `$ref` -- which a hand-written `JsonSchema`
-/// impl can produce -- and the walk would then find no `properties` and record nothing, which is
-/// indistinguishable at runtime from there being no secret underneath.
+/// Follow local references for up to [`MAX_REF_HOPS`] hops. Return the last node reached
+/// when a reference is absent or unresolved, or the hop limit is reached.
 fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
     let mut current = schema;
     for _ in 0..MAX_REF_HOPS {
@@ -298,19 +285,6 @@ fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
         current = target;
     }
     current
-}
-
-/// Follow `schema`'s `$ref` by one hop, if it has one that resolves.
-fn follow_ref_once<'a>(root_schema: &'a Value, schema: &'a Value) -> Option<&'a Value> {
-    schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(|reference| match reference {
-            "#" => Some(root_schema),
-            _ => reference
-                .strip_prefix("#/$defs/")
-                .and_then(|name| root_schema.get("$defs")?.get(name)),
-        })
 }
 
 /// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
@@ -384,6 +358,13 @@ fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
                         .values()
                         .any(|subschema| inner(root_schema, subschema, seen_refs))
                 })
+            || ["unevaluatedProperties", "unevaluatedItems"]
+                .iter()
+                .any(|keyword| {
+                    schema
+                        .get(*keyword)
+                        .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
+                })
             || schema
                 .get("additionalProperties")
                 .filter(|value| value.is_object())
@@ -437,7 +418,14 @@ fn record_secret(
     node: &MarkedYamlOwned,
     spans: &mut SecretSpans,
 ) {
-    let raw = location_data.to_miette_span(node.span);
+    record_secret_span(
+        location_data,
+        location_data.to_miette_span(node.span),
+        spans,
+    );
+}
+
+fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: &mut SecretSpans) {
     let start = raw.offset();
     let end = raw.offset() + raw.len();
 
@@ -458,6 +446,62 @@ fn record_secret(
     spans.all_locations.push(span);
 }
 
+/// A secret alias also makes its source secret. Container aliases retain their children's
+/// source spans, so mark their reference spans separately for diagnostics on the container.
+fn follow_aliases(location_data: &YamlLocationData, spans: &mut SecretSpans) {
+    let aliases: Vec<_> = location_data
+        .aliases
+        .iter()
+        .map(|alias| {
+            (
+                location_data.to_miette_span(alias.span),
+                location_data.to_miette_span(alias.anchor),
+            )
+        })
+        .collect();
+    let mut followed = HashSet::new();
+    loop {
+        let mut changed = false;
+        for (index, (alias, anchor)) in aliases.iter().enumerate() {
+            if !followed.contains(&index)
+                && spans.all_locations.iter().any(|secret| {
+                    secret.start <= alias.offset() && alias.offset() + alias.len() <= secret.end
+                })
+            {
+                followed.insert(index);
+                record_secret_span(location_data, *anchor, spans);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Classifying an alias to a partly secret container must not blank its public children.
+    followed.clear();
+    loop {
+        let mut changed = false;
+        for (index, (alias, anchor)) in aliases.iter().enumerate() {
+            if !followed.contains(&index)
+                && spans.all_locations.iter().any(|secret| {
+                    secret.start < anchor.offset() + anchor.len() && anchor.offset() < secret.end
+                })
+            {
+                followed.insert(index);
+                spans.all_locations.push(SecretSpan {
+                    start: alias.offset(),
+                    end: alias.offset() + alias.len(),
+                });
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 /// The subschema governing element `index` of a sequence: its own entry in `prefixItems` if there
 /// is one, otherwise `items`, which covers everything past the fixed prefix.
 fn subschema_for_index(schema: &Value, index: usize) -> Option<&Value> {
@@ -476,9 +520,13 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
         || schema
             .get("additionalProperties")
             .is_some_and(Value::is_object)
-        || schema.get("patternProperties").is_some();
+        || schema.get("patternProperties").is_some()
+        || schema
+            .get("unevaluatedProperties")
+            .is_some_and(Value::is_object);
     let sequence = schema.get("items").is_some_and(Value::is_object)
-        || schema.get("prefixItems").is_some_and(Value::is_array);
+        || schema.get("prefixItems").is_some_and(Value::is_array)
+        || schema.get("unevaluatedItems").is_some_and(Value::is_object);
     (mapping, sequence)
 }
 
@@ -536,18 +584,22 @@ fn walk(
                     let Some(key) = key.data.as_str() else {
                         continue;
                     };
-                    let Some(subschema) = subschema_for_key(schema, key) else {
-                        continue;
-                    };
-                    walk(
-                        location_data,
-                        root_schema,
-                        subschema,
-                        value,
-                        depth + 1,
-                        seen_refs,
-                        spans,
-                    );
+                    // Evaluation can depend on sibling schemas. Treat unevaluated-property
+                    // secret annotations as applying even when another schema names the key.
+                    for subschema in subschema_for_key(schema, key)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedProperties"))
+                    {
+                        walk(
+                            location_data,
+                            root_schema,
+                            subschema,
+                            value,
+                            depth + 1,
+                            seen_refs,
+                            spans,
+                        );
+                    }
                 }
             } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(location_data, node, spans);
@@ -555,18 +607,20 @@ fn walk(
         } else if let Some(sequence) = node.data.as_sequence() {
             if describes_sequence {
                 for (index, value) in sequence.iter().enumerate() {
-                    let Some(item_schema) = subschema_for_index(schema, index) else {
-                        continue;
-                    };
-                    walk(
-                        location_data,
-                        root_schema,
-                        item_schema,
-                        value,
-                        depth + 1,
-                        seen_refs,
-                        spans,
-                    );
+                    for item_schema in subschema_for_index(schema, index)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedItems"))
+                    {
+                        walk(
+                            location_data,
+                            root_schema,
+                            item_schema,
+                            value,
+                            depth + 1,
+                            seen_refs,
+                            spans,
+                        );
+                    }
                 }
             } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
                 record_secret(location_data, node, spans);
@@ -653,12 +707,16 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
                 match segments.next() {
                     None => false,
                     Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
-                        .is_some_and(|subschema| {
-                            walk_segments(root_schema, subschema, segments, seen_refs)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedProperties"))
+                        .any(|subschema| {
+                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
                         }),
                     Some(LocationSegment::Index(index)) => subschema_for_index(schema, index)
-                        .is_some_and(|subschema| {
-                            walk_segments(root_schema, subschema, segments, seen_refs)
+                        .into_iter()
+                        .chain(schema.get("unevaluatedItems"))
+                        .any(|subschema| {
+                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
                         }),
                 }
             };
@@ -672,9 +730,50 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
     walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
 }
 
+/// Render strings, numbers, and booleans as text; return `None` for other JSON values.
+pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Null | Value::Object(_) | Value::Array(_) => None,
+    }
+}
+
+/// Whether `message` contains a nonempty string leaf from the injected value at `location`.
+///
+/// Also checks number and boolean leaves when the schema marks `location` secret. Null and
+/// empty strings are ignored. Matching uses literal substrings, so short values can match
+/// unrelated message text.
+///
+/// Replace the entire message on a match; replacing short substrings can corrupt unrelated words.
+pub(crate) fn injected_message_quotes_value(
+    schema: &Value,
+    location: &Location,
+    message: &str,
+    raw_value: Option<&Value>,
+) -> bool {
+    fn walk(value: &Value, message: &str, scalars: bool) -> bool {
+        match value {
+            Value::String(text) => !text.is_empty() && message.contains(text.as_str()),
+            Value::Array(items) => items.iter().any(|item| walk(item, message, scalars)),
+            Value::Object(map) => map.values().any(|item| walk(item, message, scalars)),
+            Value::Number(_) | Value::Bool(_) => {
+                scalars && json_scalar_as_text(value).is_some_and(|text| message.contains(&text))
+            }
+            Value::Null => false,
+        }
+    }
+
+    let scalars = is_secret_schema_path(schema, location);
+    raw_value.is_some_and(|value| walk(value, message, scalars))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::indoc;
+    use serde_json::json;
 
     /// A `Redacted<Struct>` blanks its whole span as one placeholder, so a nested field's own
     /// span — where a schema-validation error on that field points — falls inside the outer span
@@ -792,6 +891,65 @@ mod tests {
 
         let ranges: Vec<(usize, usize)> = merged.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(ranges, vec![(20, 30)]);
+    }
+
+    fn no_secrets() -> Value {
+        Value::Object(Default::default())
+    }
+
+    fn quotes(message: &str, value: &Value) -> bool {
+        injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
+    }
+
+    #[test]
+    fn a_short_injected_value_does_not_shred_the_message() {
+        let message = "must be a well-formed service name";
+        assert!(quotes(message, &json!("e")));
+        assert!(quotes(message, &json!("se")));
+    }
+
+    #[test]
+    fn an_injected_value_equal_to_the_placeholder_is_still_caught() {
+        assert!(quotes("failed to parse value", &json!("value")));
+    }
+
+    #[test]
+    fn a_string_nested_in_an_injected_value_is_found() {
+        let nested = json!({ "credentials": { "password": "hunter2" } });
+        assert!(quotes("got hunter2", &nested));
+
+        assert!(quotes("saw a-token-value", &json!(["a-token-value"])));
+    }
+
+    #[test]
+    fn a_message_that_quotes_nothing_is_kept() {
+        assert!(!quotes(
+            "must be a well-formed service name",
+            &json!("https://example.test/")
+        ));
+        assert!(!injected_message_quotes_value(
+            &no_secrets(),
+            &Location::new(),
+            "anything at all",
+            None
+        ));
+        assert!(!quotes("anything", &json!("")));
+    }
+
+    #[test]
+    fn a_number_counts_only_for_a_field_the_schema_marks_secret() {
+        let message = "account 987654321 is not allowed";
+        assert!(!quotes(message, &json!(987654321u64)));
+
+        let secret_schema = json!({
+            "properties": { "account": { SECRET_SCHEMA_KEY: true } }
+        });
+        assert!(injected_message_quotes_value(
+            &secret_schema,
+            &Location::new().join("account"),
+            message,
+            Some(&json!(987654321u64))
+        ));
     }
 
     #[test]
@@ -913,12 +1071,201 @@ mod tests {
                 },
             },
         });
-        let location_data =
-            YamlLocationData::parse("value:\n  secret: hunter2\n").expect("valid yaml");
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              secret: hunter2
+        "})
+        .expect("valid yaml");
 
         let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_definitions_ref_is_redacted() {
+        // Draft 7 -- what `SchemaSettings::draft07()` generates -- writes definitions under
+        // `definitions` and points `$ref` at `#/definitions/Name`, not `#/$defs/Name`.
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_defs_ref_is_redacted() {
+        // Cover the 2020-12 dialect alongside draft 7.
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/$defs/Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_behind_a_bare_root_ref_is_redacted() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "secret": { "type": "string", "x-apollo-secret": true },
+                "next": { "$ref": "#" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            next:
+              secret: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_two_definitions_hops_deep_is_redacted() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+                "Outer": {
+                    "type": "object",
+                    "properties": { "inner": { "$ref": "#/definitions/Secret" } },
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Outer" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              inner: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_two_defs_hops_deep_is_redacted() {
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+                "Outer": {
+                    "type": "object",
+                    "properties": { "inner": { "$ref": "#/$defs/Secret" } },
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/$defs/Outer" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value:
+              inner: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secrets_under_both_definitions_and_defs_are_redacted_in_one_schema() {
+        // Both definition maps can appear in the same schema.
+        let schema = serde_json::json!({
+            "definitions": {
+                "Old": { "type": "string", "x-apollo-secret": true },
+            },
+            "$defs": {
+                "New": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "old_style": { "$ref": "#/definitions/Old" },
+                "new_style": { "$ref": "#/$defs/New" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            old_style: hunter2
+            new_style: hunter3
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(!redaction.source_code().contains("hunter3"));
+    }
+
+    #[test]
+    fn a_self_referential_definitions_ref_terminates_instead_of_looping_forever() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Loop": { "$ref": "#/definitions/Loop" },
+            },
+        });
+        let loop_ref = &schema["definitions"]["Loop"];
+
+        let resolved = resolve_ref(&schema, loop_ref);
+
+        assert_eq!(resolved, loop_ref);
+    }
+
+    #[test]
+    fn a_ref_to_a_missing_definition_leaves_the_value_unredacted() {
+        let schema = serde_json::json!({
+            "definitions": {
+                "Secret": { "type": "string", "x-apollo-secret": true },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#/definitions/Missing" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("hunter2"));
+        assert!(!redaction.source_code().contains("[REDACTED]"));
     }
 }

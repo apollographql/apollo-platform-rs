@@ -1,0 +1,18 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/anchor_redaction.rs
+expression: report
+---
+apollo::configuration::schema
+
+  × schema validation error
+  ╰─▶ schema validation error
+
+Error: apollo::configuration::validation
+
+  × value failed schema validation (type)
+   ╭─[2:8]
+ 1 │ defaults: &password [REDACTED]
+ 2 │ value: [REDACTED]
+   ·        ─────┬────
+   ·             ╰── value failed schema validation (type)
+   ╰────

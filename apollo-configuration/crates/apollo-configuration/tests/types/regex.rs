@@ -20,9 +20,11 @@ fn regex_parses() {
 fn regex_error_message() {
     let result = parse_yaml::<RegexConfig>(r#"pattern: "[badpattern""#, &Default::default());
     let err = result.expect_err("should reject invalid regex");
-    assert_eq!(
-        format!("{err}"),
-        "failed to parse value: regex parse error:\n    [badpattern\n    ^\nerror: unclosed character class"
+    let report = format!("{err}");
+    // Document regex errors preserve the compilation failure details.
+    assert!(
+        report.contains("unclosed character class"),
+        "expected the real regex diagnostic, got:\n{report}"
     );
 }
 

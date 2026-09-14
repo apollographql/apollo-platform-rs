@@ -3,6 +3,7 @@
 use crate::services::{CrateMeta, InternalDep, MetadataOps};
 use miette::Result;
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -45,7 +46,7 @@ impl MetadataOps for FakeMetadataOps {
             .iter()
             .map(|c| (c.name.clone(), c.path.clone()))
             .collect();
-        paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
+        paths.sort_by_key(|(_, path)| Reverse(path.as_os_str().len()));
         Ok(paths)
     }
 

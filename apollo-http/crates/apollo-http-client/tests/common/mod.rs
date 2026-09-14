@@ -252,7 +252,7 @@ pub fn parse_config_with_vars(yaml: &str, vars: &[(&str, &str)]) -> HttpClientCo
         .collect();
     apollo_configuration::parse_yaml(
         yaml,
-        &ParseYamlOptions::default().variables(MapVariables(variables)),
+        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
     )
     .expect("valid config")
 }

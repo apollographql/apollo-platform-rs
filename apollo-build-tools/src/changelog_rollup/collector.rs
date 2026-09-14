@@ -7,6 +7,7 @@ use crate::support::commit_types::ChangeType;
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
 /// Collector for changelog entries from a crate's changelog directory
@@ -71,7 +72,7 @@ impl<'a> ChangelogCollector<'a> {
         }
 
         // Sort by date added
-        entries.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        entries.sort_by_key(|entry| Reverse(entry.added_at));
 
         Ok(entries)
     }

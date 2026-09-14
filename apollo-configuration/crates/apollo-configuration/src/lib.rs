@@ -152,14 +152,60 @@
 //! environment variable into the configuration. This can be used to include more dynamic values
 //! or secrets without having to write them into the configuration file.
 //!
-//! It is an error to reference an environment variable that is not defined. The bash-style
-//! defaulting syntax can be used to handle optional environment variables:
-//! `${env.VAR_NAME:-default}`.
+//! Enable environment expansion by adding [`expansion::EnvVariables`] with
+//! [`ParseYamlOptions::add_variables`]. Default options perform no expansion.
+//!
+//! Enable `${file.PATH}` by adding [`expansion::FileVariables`] with
+//! [`ParseYamlOptions::add_variables`]. Files must contain UTF-8; one trailing LF or CRLF is removed.
+//!
+//! It is an error to reference a variable that is not defined. The bash-style defaulting syntax
+//! can be used to handle optional variables: `${env.VAR_NAME:-default}`.
+//!
+//! Write `$$` for a literal dollar sign while expansion is enabled. Default options
+//! leave expansion syntax unchanged.
+//!
+//! Whole-value references expand to integers, numbers or booleans when the schema declares
+//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
+//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//!
+//! Type lookup supports object properties, map values, array and tuple elements, local JSON
+//! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
+//! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
+//! through nested references and ignores members that declare no type. Conflicting or unsupported
+//! declared types preserve the expanded string. Other schema shapes
+//! retain the expanded string and are checked by schema validation.
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_configuration::ParseYamlOptions;
+//! use apollo_configuration::expansion::MapVariables;
+//! use std::collections::HashMap;
+//!
+//! #[configuration]
+//! struct Config {
+//!     concurrency: usize,
+//! }
+//!
+//! let variables = MapVariables(HashMap::from([("MAX_CONCURRENCY".into(), "512".into())]));
+//! let options = ParseYamlOptions::default().add_variables(variables);
+//! let config: Config = options.parse("concurrency: ${env.MAX_CONCURRENCY}").unwrap();
+//! assert_eq!(config.concurrency, 512);
+//! ```
 //!
 //! If your configuration structure contains secrets, API keys, passwords, or sensitive URLs,
 //! remember to use a redaction helper such as [`apollo-redaction`].
 //!
 //! [`apollo-redaction`]: https://docs.rs/apollo-redaction
+//!
+//! # Values from outside the document
+//!
+//! Use [`ParseYamlOptions::inject`] to supply configuration values from environment variables
+//! or command-line flags. See [`provenance`] for an example.
+//!
+//! # Overriding the generated schema
+//!
+//! See [`ParseYamlOptions::schema`] for custom schemas and [`ParseYamlOptions::draft`] for
+//! selecting a JSON Schema draft.
 //!
 //! # Types for use as configuration values
 //!
@@ -204,22 +250,8 @@
 //!
 //! See the [`apollo-redaction`] crate for details.
 //!
-//! ## Limitation: secrets written as YAML anchors
-//!
-//! A secret's value is kept out of error messages and out of the document snippet printed
-//! around them. That protection is keyed on *where the value sits in the document*, so it does
-//! not follow a YAML alias back to its anchor:
-//!
-//! ```yaml
-//! defaults: &pw hunter2   # <- printed as written
-//! redis:
-//!   password: *pw         # <- printed as `[REDACTED]`
-//! ```
-//!
-//! The field itself is redacted, but the anchor that supplies its value is at an ordinary,
-//! non-secret path, and any error reported near that line prints it in full. Write secrets
-//! directly at the field that consumes them, or supply them through `${env.VAR}`, which is
-//! never resolved in the document at all.
+//! A secret supplied through a YAML alias is also redacted at its anchor. Public fields
+//! beside a secret inside an anchored object remain visible in diagnostic snippets.
 //!
 //! ## Other types
 //!
@@ -372,9 +404,12 @@ pub mod expansion;
 mod overridable;
 #[doc(hidden)]
 pub mod private;
+pub mod provenance;
+mod schema_ref;
 mod secrets;
 pub mod types;
 mod validate;
+mod yaml_aliases;
 
 use secrets::Redaction;
 use secrets::is_secret_schema_path;
@@ -385,6 +420,34 @@ pub use overridable::Overridable;
 pub use validate::ErrorCollector;
 pub use validate::Validate;
 pub use validate::validate;
+
+/// JSON Schema version to use with [`ParseYamlOptions::draft`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Draft {
+    /// JSON Schema Draft 4.
+    Draft4,
+    /// JSON Schema Draft 6.
+    Draft6,
+    /// JSON Schema Draft 7.
+    Draft7,
+    /// JSON Schema Draft 2019-09.
+    Draft201909,
+    /// JSON Schema Draft 2020-12.
+    Draft202012,
+}
+
+impl Draft {
+    fn to_jsonschema(self) -> jsonschema::Draft {
+        match self {
+            Draft::Draft4 => jsonschema::Draft::Draft4,
+            Draft::Draft6 => jsonschema::Draft::Draft6,
+            Draft::Draft7 => jsonschema::Draft::Draft7,
+            Draft::Draft201909 => jsonschema::Draft::Draft201909,
+            Draft::Draft202012 => jsonschema::Draft::Draft202012,
+        }
+    }
+}
 
 /// Marker trait for configuration structs. See the [`#[configuration]`][configuration] proc macro for
 /// documentation.
@@ -481,6 +544,7 @@ fn yaml_to_json<'a, 'b>(
 struct YamlLocationData {
     source_code: Arc<str>,
     marked_yaml: MarkedYamlOwned,
+    aliases: Vec<yaml_aliases::Alias>,
     /// The byte offset of each character, for a document that is not all ASCII.
     ///
     /// `saphyr` counts its markers in characters, not bytes -- its `Marker::index` docstring says
@@ -494,7 +558,7 @@ struct YamlLocationData {
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code: Arc<str> = Arc::from(text);
-        let mut loaded = MarkedYamlOwned::load_from_str(&source_code)?;
+        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
         let char_offsets = (!source_code.is_ascii()).then(|| {
             source_code
                 .char_indices()
@@ -507,6 +571,7 @@ impl YamlLocationData {
             _ => Ok(Self {
                 source_code,
                 marked_yaml: loaded.remove(0),
+                aliases,
                 char_offsets,
             }),
         }
@@ -516,6 +581,7 @@ impl YamlLocationData {
         Self {
             source_code: Arc::from(""),
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
+            aliases: Vec::new(),
             char_offsets: None,
         }
     }
@@ -577,52 +643,92 @@ impl YamlLocationData {
     }
 
     fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
-        let mut element = &self.marked_yaml;
-        for segment in path.iter() {
-            match segment {
-                serde_path_to_error::Segment::Unknown => return None,
-                serde_path_to_error::Segment::Seq { index } => {
-                    element = element.data.as_sequence_get(*index)?;
-                }
-                serde_path_to_error::Segment::Map { key } => {
-                    element = element.data.as_mapping_get(key)?;
-                }
-                serde_path_to_error::Segment::Enum { variant } => {
-                    element = element.data.as_mapping_get(variant)?;
-                }
-            }
-        }
-
-        Some(self.to_miette_span(element.span))
+        let location = provenance::location_of_error_path(path)?;
+        self.resolve_instance_span(&location)
     }
 }
 
-/// Options for parsing configuration from YAML.
+/// Options for parsing configuration from YAML. Default options leave expansion syntax unchanged.
 #[derive(Default)]
 pub struct ParseYamlOptions {
-    variables: Option<Box<dyn expansion::VariableProvider>>,
+    variables: Vec<Box<dyn expansion::VariableProvider>>,
+    injected: Vec<provenance::Injection>,
+    schema: Option<serde_json::Value>,
+    draft: Option<Draft>,
 }
 
 impl ParseYamlOptions {
-    /// Configure the variable provider for expansion.
+    /// Append a provider after the existing providers. The first to recognize the kind handles
+    /// the reference, including missing-value errors and fallbacks.
     ///
-    /// ## Default
-    /// By default, the [`EnvVariables`] provider is used, using environment variables available to
-    /// the process.
+    /// Default options have no providers. Add [`EnvVariables`](expansion::EnvVariables)
+    /// to enable environment expansion.
+    pub fn add_variables(mut self, provider: impl expansion::VariableProvider + 'static) -> Self {
+        self.variables.push(Box::new(provider));
+        self
+    }
+
+    /// Override configuration values with values supplied by environment variables or CLI flags.
     ///
-    /// To disable variable expansion outright, provide the unit type:
-    /// ```rust,ignore
-    /// let options = options.variables(());
-    /// ```
+    /// Read each variable or flag in the caller and pass its value as a [`provenance::Injection`].
+    /// `${env.X}` references within injected values expand when a variable provider is configured.
     ///
-    /// [`EnvVariables`]: expansion::EnvVariables
-    pub fn variables(mut self, variables: impl expansion::VariableProvider + 'static) -> Self {
-        self.variables = Some(Box::new(variables));
+    /// Path segments name object keys, outermost first. Missing containers are created as
+    /// objects. `["items", "0"]` writes an object key named `"0"`. To override a list, inject a
+    /// JSON array at the list's path.
+    ///
+    /// Validation errors for injected values name the environment variable or flag that
+    /// supplied them. Repeated calls append injections.
+    ///
+    /// # Errors
+    ///
+    /// [`parse`](Self::parse) returns [`ConfigError::InjectionRefused`] for an empty
+    /// path, a non-object ancestor, a populated object at the target path, or injections with
+    /// duplicate or overlapping paths.
+    pub fn inject(mut self, injected: impl IntoIterator<Item = provenance::Injection>) -> Self {
+        self.injected.extend(injected);
+        self
+    }
+
+    /// Validate against this schema instead of the one [`export_json_schema`] generates for `T`.
+    ///
+    /// Call `export_json_schema::<T>()`, edit the result, and pass it here. For example, add
+    /// `additionalProperties: false` to reject unknown fields on a type using `#[serde(flatten)]`.
+    ///
+    /// The supplied schema must include redaction metadata for all secret fields. Preserve the
+    /// `x-apollo-secret: true` annotations that [`apollo_redaction::Redacted`] adds to the
+    /// generated schema. Missing annotations can expose secret values in error messages and
+    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`.
+    ///
+    /// Values must still deserialize into `T` and pass its [`Validate`] implementation.
+    ///
+    /// # Errors
+    /// [`parse`](Self::parse) returns [`errors::ConfigError::InvalidSchema`] if the supplied
+    /// schema is invalid under the selected draft or a validator cannot be built from it.
+    pub fn schema(mut self, schema: serde_json::Value) -> Self {
+        self.schema = Some(schema);
+        self
+    }
+
+    /// Select the JSON Schema draft, overriding the schema's `$schema` declaration.
+    ///
+    /// By default, the draft comes from `$schema`, or defaults to draft 2020-12 when absent.
+    pub fn draft(mut self, draft: Draft) -> Self {
+        self.draft = Some(draft);
         self
     }
 
     pub fn parse<T: Configuration>(&self, text: &str) -> Result<T, errors::ConfigError> {
         parse_yaml(text, self)
+    }
+}
+
+fn additional_properties_unexpected<'a>(
+    err: &'a jsonschema::ValidationError<'_>,
+) -> Option<&'a [String]> {
+    match err.kind() {
+        ValidationErrorKind::AdditionalProperties { unexpected } => Some(unexpected),
+        _ => None,
     }
 }
 
@@ -640,8 +746,7 @@ fn resolve_schema_error_span(
     err: &jsonschema::ValidationError<'_>,
 ) -> Option<SourceSpan> {
     // For AdditionalProperties errors, highlight the unexpected key name
-    if let ValidationErrorKind::AdditionalProperties { unexpected } = err.kind()
-        && let Some(first_unexpected) = unexpected.first()
+    if let Some(first_unexpected) = additional_properties_unexpected(err).and_then(|u| u.first())
         && let Some(span) = location_data.resolve_key_span(err.instance_path(), first_unexpected)
     {
         return Some(span);
@@ -655,22 +760,180 @@ fn resolve_schema_error_span(
     location_data.resolve_instance_span(err.instance_path())
 }
 
+/// Split an `AdditionalProperties` error when its unexpected keys have different sources.
+///
+/// Returns `None` when all keys share a source and can use one diagnostic.
+fn split_additional_properties<'p>(
+    err: &jsonschema::ValidationError<'_>,
+    unexpected: &[String],
+    injected: &'p provenance::ProvenanceMap,
+    schema: &serde_json::Value,
+    location_data: &YamlLocationData,
+    redaction: &Redaction,
+) -> Option<Vec<Box<dyn Diagnostic + Send + Sync + 'static>>> {
+    if injected.is_empty() {
+        return None;
+    }
+    let sources: Vec<Option<&'p provenance::Provenance>> = unexpected
+        .iter()
+        .map(|name| injected.lookup(&key_pointer(err, name)))
+        .collect();
+
+    let first = *sources.first()?;
+
+    if sources.iter().all(|source| *source == first) {
+        return None;
+    }
+
+    Some(
+        std::iter::zip(unexpected, sources)
+            .map(|(name, source)| {
+                let message =
+                    format!("Additional properties are not allowed ('{name}' was unexpected)");
+                match source {
+                    Some(source) => Box::new(errors::InjectedValueError {
+                        message,
+                        provenance: source.to_string(),
+                    })
+                        as Box<dyn Diagnostic + Send + Sync + 'static>,
+                    None => Box::new(document_validation_error(
+                        err,
+                        &err.instance_path().join(name.as_str()),
+                        schema,
+                        redaction,
+                        location_data.resolve_key_span(err.instance_path(), name),
+                        message,
+                    )) as Box<dyn Diagnostic + Send + Sync + 'static>,
+                }
+            })
+            .collect(),
+    )
+}
+
+fn key_pointer(err: &jsonschema::ValidationError<'_>, name: &str) -> String {
+    err.instance_path().join(name).to_string()
+}
+
+fn resolve_provenance<'p>(
+    injected: &'p provenance::ProvenanceMap,
+    err: &jsonschema::ValidationError<'_>,
+) -> Option<&'p provenance::Provenance> {
+    // `instance_path()` identifies the parent object. The unexpected keys share a source
+    // because `split_additional_properties` has already separated mixed sources.
+    if let Some(name) = additional_properties_unexpected(err).and_then(|keys| keys.first()) {
+        return injected.lookup(&key_pointer(err, name));
+    }
+
+    injected.lookup(err.instance_path().as_str())
+}
+
+fn invalid_schema(err: impl ToString) -> ConfigError {
+    ConfigError::InvalidSchema(errors::InvalidSchemaError {
+        message: err.to_string(),
+    })
+}
+
+/// Whether the message can serialize descendants of the error's instance path.
+fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
+    matches!(
+        kind,
+        ValidationErrorKind::AnyOf { .. }
+            | ValidationErrorKind::OneOfNotValid { .. }
+            | ValidationErrorKind::OneOfMultipleValid { .. }
+            | ValidationErrorKind::Type { .. }
+            | ValidationErrorKind::Enum { .. }
+            | ValidationErrorKind::Constant { .. }
+            | ValidationErrorKind::MinItems { .. }
+            | ValidationErrorKind::MaxItems { .. }
+            | ValidationErrorKind::UniqueItems
+            | ValidationErrorKind::Contains
+            | ValidationErrorKind::MinProperties { .. }
+            | ValidationErrorKind::MaxProperties { .. }
+            | ValidationErrorKind::Not { .. }
+            | ValidationErrorKind::FalseSchema
+            // Draft-07: the message includes the rejected array elements.
+            | ValidationErrorKind::AdditionalItems { .. }
+            | ValidationErrorKind::UnevaluatedItems { .. }
+    )
+}
+
+/// Label a document value and mask messages that could contain secrets.
+///
+/// For a split `AdditionalProperties` error, pass the unexpected key's instance path and span.
+fn document_validation_error(
+    err: &jsonschema::ValidationError<'_>,
+    path: &Location,
+    schema: &serde_json::Value,
+    redaction: &Redaction,
+    resolved: Option<SourceSpan>,
+    message: String,
+) -> errors::ValidationError {
+    let label = resolved.unwrap_or_else(empty_span);
+    // Without a YAML span, only the schema can identify a secret.
+    let is_secret = if schema_error_embeds_subtree(err.kind()) {
+        redaction.is_secret_or_encloses_one(label)
+    } else {
+        redaction.is_secret(label)
+    } || (resolved.is_none() && is_secret_schema_path(schema, path));
+    errors::ValidationError {
+        label: redaction.map_span(label),
+        message: if is_secret {
+            format!("value failed schema validation ({})", err.kind().keyword())
+        } else {
+            message
+        },
+    }
+}
+
+fn instance_value<'a>(
+    instance: &'a serde_json::Value,
+    path: &Location,
+) -> Option<&'a serde_json::Value> {
+    instance.pointer(path.as_str())
+}
+
+// Some masked errors, including custom keyword errors, still contain instance text.
+fn withheld_injected_schema_message(
+    err: &jsonschema::ValidationError<'_>,
+    schema: &serde_json::Value,
+    raw_value: Option<&serde_json::Value>,
+) -> String {
+    let message = err.masked().to_string();
+    if secrets::injected_message_quotes_value(schema, err.instance_path(), &message, raw_value) {
+        format!("value failed schema validation ({})", err.kind().keyword())
+    } else {
+        message
+    }
+}
+
 pub fn parse_yaml<T: Configuration>(
     text: &str,
     options: &ParseYamlOptions,
 ) -> Result<T, errors::ConfigError> {
     let location_data = YamlLocationData::parse(text)?;
-    // `export_json_schema::<T>()` only depends on `T`, not on anything parsed from `text`, so it
-    // can run up front: every branch below needs it to find secret paths.
-    let schema = export_json_schema::<T>();
+    let generated;
+    let schema = match &options.schema {
+        Some(schema) => schema,
+        None => {
+            generated = export_json_schema::<T>();
+            &generated
+        }
+    };
+    let validator = match options.draft {
+        Some(draft) => jsonschema::options()
+            .with_draft(draft.to_jsonschema())
+            .build(schema),
+        None => jsonschema::validator_for(schema),
+    }
+    .map_err(invalid_schema)?;
 
     // Which spans hold secrets depends only on the schema and the parsed document, and both are
     // fixed by this point, so one `Redaction` serves every error path below -- including the ones
     // that report before a JSON instance exists.
-    let redaction = Redaction::compute(&location_data, &schema);
+    let redaction = Redaction::compute(&location_data, schema);
 
     let instance = serde_yaml::from_str(text)?;
-    let mut instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
+    let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
         serde_json::Value::Object(Default::default())
     } else {
         yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
@@ -686,86 +949,116 @@ pub fn parse_yaml<T: Configuration>(
         })?
     };
 
-    if let Some(variables) = options.variables.as_deref()
-        && let Err(mut err) = expansion::expand(&mut instance, variables, Some(&location_data))
+    // Inject first so references inside overrides expand too.
+    let (injected, refused) = provenance::inject(&mut raw_instance, &options.injected);
+    if !refused.is_empty() {
+        return Err(ConfigError::InjectionRefused {
+            errors: refused
+                .into_iter()
+                .map(|item| errors::InjectionRefusedError {
+                    message: item.to_string(),
+                })
+                .collect(),
+        });
+    }
+
+    if !options.variables.is_empty()
+        && let Err(mut err) = expansion::expand(
+            &mut raw_instance,
+            &options.variables,
+            Some(&location_data),
+            schema,
+            &injected,
+        )
     {
         err.source_code = redaction.source_code();
         for kind in &mut err.errors {
             let span = match kind {
-                ExpandErrorKind::NotPresent { span }
+                ExpandErrorKind::NotPresent { span, .. }
                 | ExpandErrorKind::InvalidExpansion { span }
                 | ExpandErrorKind::NotUnicode { span }
-                | ExpandErrorKind::UnprefixedExpansion { span, .. } => span,
+                | ExpandErrorKind::UnprefixedExpansion { span, .. }
+                | ExpandErrorKind::NotANumber { span, .. }
+                | ExpandErrorKind::NotABoolean { span }
+                | ExpandErrorKind::Unreadable { span, .. } => span,
+                // Attributed to an injection instead of a document location, so there is no span
+                // to carry over to the redacted copy.
+                ExpandErrorKind::InjectedNotPresent { .. }
+                | ExpandErrorKind::InjectedInvalid { .. }
+                | ExpandErrorKind::InjectedUnreadable { .. } => continue,
             };
             *span = redaction.map_span(*span);
         }
         return Err(err.into());
     }
 
-    let validator = jsonschema::validator_for(&schema).expect("schema is known to be valid");
-    let schema_errors = validator.iter_errors(&instance).collect::<Vec<_>>();
+    let schema_errors = validator.iter_errors(&raw_instance).collect::<Vec<_>>();
     if !schema_errors.is_empty() {
-        // Schema validation runs on the untyped `instance`, before any field has become a
-        // `Redacted<T>`. `Redaction` is what stands in for it here: it finds the same secret
-        // paths from the schema annotation `Redacted<T>`'s `JsonSchema` impl adds, so a secret
-        // value is scrubbed from both the message and the document snippet even though no
-        // `Redacted<T>` exists yet to do it itself.
-        let errors = schema_errors
-            .into_iter()
-            .map(|err| {
-                let resolved = resolve_schema_error_span(&location_data, &err);
-                let label = resolved.unwrap_or_else(empty_span);
-                // Only these kinds' `jsonschema` message serializes the whole instance at the
-                // label's own, possibly-ancestor path -- an `Option<T>` field's `anyOf` wrapper
-                // embedding a secret nested inside it, or a container-level constraint printing
-                // the whole array or object it rejected. Everything else's message either names a
-                // field (`required`, `additionalProperties`) or quotes a scalar that's already at
-                // the label's own span, so only a label sitting inside a secret -- never one a
-                // secret merely sits inside -- needs scrubbing there.
-                let embeds_instance_subtree = matches!(
-                    err.kind(),
-                    ValidationErrorKind::AnyOf { .. }
-                        | ValidationErrorKind::OneOfNotValid { .. }
-                        | ValidationErrorKind::OneOfMultipleValid { .. }
-                        | ValidationErrorKind::Type { .. }
-                        | ValidationErrorKind::Enum { .. }
-                        | ValidationErrorKind::Constant { .. }
-                        | ValidationErrorKind::MinItems { .. }
-                        | ValidationErrorKind::MaxItems { .. }
-                        | ValidationErrorKind::UniqueItems
-                        | ValidationErrorKind::Contains
-                        | ValidationErrorKind::MinProperties { .. }
-                        | ValidationErrorKind::MaxProperties { .. }
-                        | ValidationErrorKind::Not { .. }
-                        | ValidationErrorKind::FalseSchema
-                        // Not reachable while every schema is 2020-12, where `additionalItems`
-                        // is not a keyword. Listed because it is the same shape as the others --
-                        // its message prints the offending array elements at a label that is the
-                        // array enclosing them -- and it becomes reachable as soon as a caller can
-                        // supply a draft-07 schema, where a tuple is `items` plus `additionalItems`.
-                        | ValidationErrorKind::AdditionalItems { .. }
-                );
-                // `resolved.is_none()` means the label never resolved to a real span at all, so
-                // `redaction.is_secret(label)` — which only checks spans `walk` actually
-                // recorded — has nothing to compare against and would wrongly say "not secret".
-                // Fall back to walking the schema along the error's own path directly.
-                let is_secret = if embeds_instance_subtree {
-                    redaction.is_secret_or_encloses_one(label)
-                } else {
-                    redaction.is_secret(label)
-                } || (resolved.is_none()
-                    && is_secret_schema_path(&schema, err.instance_path()));
-                let message = if is_secret {
-                    format!("value failed schema validation ({})", err.kind().keyword())
-                } else {
-                    err.to_string()
-                };
-                Box::new(errors::ValidationError {
-                    label: redaction.map_span(label),
-                    message,
-                }) as Box<dyn Diagnostic + Send + Sync + 'static>
-            })
-            .collect::<Vec<_>>();
+        // Values are not yet wrapped in Redacted<T>; mask schema errors and YAML snippets here.
+        let mut errors: Vec<Box<dyn Diagnostic + Send + Sync + 'static>> = Vec::new();
+        for err in schema_errors {
+            if let Some(unexpected) = additional_properties_unexpected(&err)
+                && let Some(split) = split_additional_properties(
+                    &err,
+                    unexpected,
+                    &injected,
+                    schema,
+                    &location_data,
+                    &redaction,
+                )
+            {
+                errors.extend(split);
+                continue;
+            }
+            match resolve_provenance(&injected, &err) {
+                None => {
+                    // A document container can include injected children that its YAML spans
+                    // cannot account for. Mask the message before it serializes those values.
+                    let sources: std::collections::BTreeSet<_> =
+                        if schema_error_embeds_subtree(err.kind()) {
+                            injected
+                                .descendants(err.instance_path().as_str())
+                                .map(ToString::to_string)
+                                .collect()
+                        } else {
+                            Default::default()
+                        };
+                    let message = if sources.is_empty() {
+                        err.to_string()
+                    } else {
+                        withheld_injected_schema_message(
+                            &err,
+                            schema,
+                            instance_value(&raw_instance, err.instance_path()),
+                        )
+                    };
+                    let diagnostic = document_validation_error(
+                        &err,
+                        err.instance_path(),
+                        schema,
+                        &redaction,
+                        resolve_schema_error_span(&location_data, &err),
+                        message,
+                    );
+                    if sources.is_empty() {
+                        errors.push(Box::new(diagnostic));
+                    } else {
+                        errors.push(Box::new(errors::InjectedDiagnostic {
+                            inner: Box::new(diagnostic),
+                            provenance: sources.into_iter().collect::<Vec<_>>().join("\n"),
+                        }));
+                    }
+                }
+                Some(source) => errors.push(Box::new(errors::InjectedValueError {
+                    message: withheld_injected_schema_message(
+                        &err,
+                        schema,
+                        instance_value(&raw_instance, err.instance_path()),
+                    ),
+                    provenance: source.to_string(),
+                })),
+            }
+        }
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: redaction.source_code(),
             errors,
@@ -773,39 +1066,55 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     // XXX(@goto-bus-stop): it would be nice to accumulate errors here, for example with https://docs.rs/serdev
-    // `instance` is about to be shadowed by the typed value below. Keep this binding to the
-    // untyped value around under its own name, so the final `validate` branch can still compute
-    // a `Redaction` from it.
-    let json_instance = instance;
-    let instance: T = match serde_path_to_error::deserialize(&json_instance) {
+    let instance: T = match serde_path_to_error::deserialize(&raw_instance) {
         Ok(instance) => instance,
         Err(err) => {
-            // `Redacted<T>` already scrubs this error's message (`err`); it can't scrub
-            // `source_code`, the whole document attached for the snippet miette renders around
-            // `label`. Redact that here instead, so the value the message withheld doesn't
-            // reappear a few lines down in the same report.
-            let label = location_data.resolve_error_path(err.path());
-            return Err(ConfigError::InvalidValue {
-                source_code: redaction.source_code(),
-                label: redaction.map_span_option(label),
-                error: err.into_inner(),
+            let location = provenance::location_of_error_path(err.path());
+            let pointer = location.as_ref().map(Location::to_string);
+            let source = pointer
+                .as_deref()
+                .and_then(|pointer| injected.lookup(pointer))
+                .cloned();
+            return Err(match source {
+                Some(source) => {
+                    let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
+                    let inner = err.inner().to_string();
+                    let quotes_value = location.as_ref().is_some_and(|location| {
+                        secrets::injected_message_quotes_value(schema, location, &inner, raw_value)
+                    });
+                    ConfigError::InjectedValue(errors::InjectedValueError {
+                        message: if quotes_value {
+                            "failed to parse value".to_string()
+                        } else {
+                            format!("failed to parse value: {inner}")
+                        },
+                        provenance: source.to_string(),
+                    })
+                }
+                None => {
+                    // Redacted<T> masks its error message, but the YAML snippet also needs redaction.
+                    let label = location_data.resolve_error_path(err.path());
+                    ConfigError::InvalidValue {
+                        source_code: redaction.source_code(),
+                        label: redaction.map_span_option(label),
+                        error: err.into_inner(),
+                    }
+                }
             });
         }
     };
 
     let mut errors = vec![];
-    instance.validate(ErrorCollector::new(
-        &location_data,
-        &json_instance,
-        &redaction,
-        &mut errors,
-    ));
+    let context = validate::ValidationContext {
+        location_data: &location_data,
+        injected: &injected,
+        json_instance: &raw_instance,
+        schema,
+        redaction: &redaction,
+    };
+    instance.validate(ErrorCollector::new(&context, &mut errors));
     if !errors.is_empty() {
-        // Every reported error already carries a span mapped onto the redacted document —
-        // `ErrorCollector::span()` does that at the point the error is built, whether the caller
-        // used `report_simple` or built their own diagnostic via `report` — and `report_simple`
-        // additionally scrubs its own message when it quotes a secret value. Only the batch's
-        // shared `source_code` remains to attach here.
+        // Collector labels already refer to the redacted document.
         return Err(ConfigError::ValidationError(ValidationErrors {
             source_code: redaction.source_code(),
             errors,
@@ -817,8 +1126,22 @@ pub fn parse_yaml<T: Configuration>(
 
 #[cfg(test)]
 mod tests {
+    use crate::Draft;
     use crate::YamlLocationData;
     use jsonschema::paths::Location;
+
+    #[test]
+    fn every_draft_maps_to_its_jsonschema_counterpart() {
+        for (ours, theirs) in [
+            (Draft::Draft4, jsonschema::Draft::Draft4),
+            (Draft::Draft6, jsonschema::Draft::Draft6),
+            (Draft::Draft7, jsonschema::Draft::Draft7),
+            (Draft::Draft201909, jsonschema::Draft::Draft201909),
+            (Draft::Draft202012, jsonschema::Draft::Draft202012),
+        ] {
+            assert_eq!(ours.to_jsonschema(), theirs, "wrong mapping for {ours:?}");
+        }
+    }
 
     #[test]
     fn json_schema_instance_path() {
@@ -854,6 +1177,22 @@ mod tests {
         assert_eq!(
             YamlLocationData::parse("").unwrap(),
             YamlLocationData::empty()
+        );
+    }
+
+    #[test]
+    fn a_custom_schema_message_that_quotes_the_instance_is_withheld() {
+        let secret = serde_json::json!("super-secret-value");
+        let err = jsonschema::ValidationError::custom(format!("got {secret}"));
+        let message =
+            super::withheld_injected_schema_message(&err, &serde_json::json!({}), Some(&secret));
+        assert!(
+            !message.contains("super-secret-value"),
+            "the instance must not reach the diagnostic: {message}"
+        );
+        assert!(
+            message.contains("schema validation"),
+            "expected the non-committal stand-in, got: {message}"
         );
     }
 }
