@@ -23,7 +23,7 @@ pub fn parse_config_with_vars<T: Configuration>(
         .parse(yaml)
 }
 
-/// Render a diagnostic without ANSI color codes for assertions and snapshots.
+/// Render a diagnostic without ANSI color codes and line wrapping for assertions and snapshots.
 #[allow(dead_code)]
 pub fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
     struct F<'a>(&'a dyn miette::Diagnostic);
@@ -31,6 +31,7 @@ pub fn print_miette(diagnostic: &dyn miette::Diagnostic) -> String {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             miette::MietteHandlerOpts::new()
                 .color(false)
+                .wrap_lines(false)
                 .build()
                 .debug(self.0, f)
         }
