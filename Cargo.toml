@@ -53,6 +53,10 @@ futures = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
+serde_path_to_error = "0.1.20"
+saphyr = "0.0.12"
+saphyr-parser = "0.0.12"
+humantime-serde = "1.1.1"
 
 # Encoding
 base64 = "0.22"
@@ -92,11 +96,15 @@ log = "0.4.29"
 
 # JSON Schema
 schemars = "1"
+jsonschema = { version = "0.56", default-features = false }
+referencing = "0.56"
 
 # Proc macro
-syn = { version = "2.0", features = ["full", "extra-traits"] }
-quote = "1.0"
-proc-macro2 = "1.0"
+syn = { version = "2.0.110", features = ["full", "extra-traits"] }
+quote = "1.0.42"
+proc-macro2 = "1.0.103"
+regex-syntax = "0.8.8"
+prettyplease = "0.2"
 
 # Derive macros
 derive_more = { version = "2", default-features = false }
@@ -110,6 +118,8 @@ anyhow = "1" # Crates should only use this in tests!
 # Testing
 insta = { version = "1.0", features = ["json", "yaml"] }
 tempfile = "3"
+indoc = "2.0.7"
+tinystr = "0.8.2"
 
 # Cache
 moka = { version = "0.12.15", features = ["sync"] }
@@ -120,6 +130,10 @@ governor = "0.10"
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
 quanta = "0.12.6"
+
+# Text
+regex = "1.12.2"
+shellexpand = "3.1.1"
 
 # URL
 percent-encoding = "2.3.1"
