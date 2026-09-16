@@ -270,7 +270,7 @@ fn expand_inner<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn expand(
+fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: Option<&YamlLocationData>,
