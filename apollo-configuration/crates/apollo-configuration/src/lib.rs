@@ -831,6 +831,7 @@ fn invalid_schema(err: impl ToString) -> ConfigError {
     })
 }
 
+
 /// Whether the message can serialize descendants of the error's instance path.
 fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
     matches!(
@@ -922,7 +923,7 @@ pub fn parse_yaml<T: Configuration>(
         .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
     let registry = schema_ref::build_registry(schema, draft).map_err(invalid_schema)?;
     let mut validation_options = jsonschema::options()
-        .with_registry(registry.clone())
+        .with_registry(&registry)
         .with_base_uri(schema_ref::BASE_URI);
     if draft != jsonschema::Draft::Unknown {
         validation_options = validation_options.with_draft(draft);

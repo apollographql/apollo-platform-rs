@@ -14,7 +14,7 @@ apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 jsonschema = { version = "0.56", default-features = false }
 miette = { workspace = true }
-referencing = "0.45"
+referencing = "0.56"
 saphyr = { version = "0.0.12" }
 saphyr-parser = { version = "0.0.12" }
 schemars = { workspace = true }

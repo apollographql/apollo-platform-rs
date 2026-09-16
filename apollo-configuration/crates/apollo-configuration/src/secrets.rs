@@ -72,7 +72,7 @@ pub(crate) struct Redaction {
     // though the snippet next to it never shows it. Merged the same way as `spans`, for the same
     // reason.
     secret_locations: Vec<SecretSpan>,
-    registry: Registry,
+    registry: Registry<'static>,
     draft: jsonschema::Draft,
 }
 
@@ -115,7 +115,7 @@ impl Redaction {
 
     pub(crate) fn from_registry(
         location_data: &YamlLocationData,
-        registry: Registry,
+        registry: Registry<'static>,
         draft: jsonschema::Draft,
     ) -> Self {
         let resolver = schema_ref::root_resolver(&registry, draft);
@@ -176,7 +176,7 @@ impl Redaction {
         }
     }
 
-    pub(crate) fn registry(&self) -> &Registry {
+    pub(crate) fn registry(&self) -> &Registry<'static> {
         &self.registry
     }
 

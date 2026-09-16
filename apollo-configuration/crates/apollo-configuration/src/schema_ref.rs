@@ -4,10 +4,14 @@ use serde_json::Value;
 pub(crate) const BASE_URI: &str = "json-schema:///";
 pub(crate) const MAX_REF_HOPS: usize = 32;
 
-pub(crate) fn build_registry(schema: &Value, draft: Draft) -> Result<Registry, referencing::Error> {
-    Registry::options()
+pub(crate) fn build_registry(
+    schema: &Value,
+    draft: Draft,
+) -> Result<Registry<'static>, referencing::Error> {
+    Registry::new()
         .draft(draft)
-        .build([(BASE_URI, draft.create_resource(schema.clone()))])
+        .add(BASE_URI, draft.create_resource(schema.clone()))?
+        .prepare()
 }
 
 // Keep the resolved node's scope: a fragment refers to its resource, which may have its own $id.
@@ -39,10 +43,9 @@ impl<'a> Resolver<'a> {
     }
 }
 
-pub(crate) fn root_resolver(registry: &Registry, draft: Draft) -> Resolver<'_> {
-    let inner = registry
-        .try_resolver(BASE_URI)
-        .expect("registered base URI");
+pub(crate) fn root_resolver<'a>(registry: &'a Registry<'a>, draft: Draft) -> Resolver<'a> {
+    let base_uri = referencing::uri::from_str(BASE_URI).expect("valid base URI");
+    let inner = registry.resolver(base_uri);
     let node = inner.lookup("").expect("registered root").contents();
     let inner = inner
         .in_subresource(draft.create_resource_ref(node))
