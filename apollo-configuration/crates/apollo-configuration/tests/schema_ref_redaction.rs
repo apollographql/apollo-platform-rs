@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 mod common;
 use common::print_miette;
 
+/// The `child` resource reached four ways: inlined, and through each of three references to it.
+/// It is emitted exactly once either way, since two copies would both claim
+/// `https://example.test/config/child/`.
 fn scoped_schema(reference: Option<&str>) -> Value {
     let child = json!({
         "$id": "child/",
@@ -18,11 +21,18 @@ fn scoped_schema(reference: Option<&str>) -> Value {
             "port": {"$ref": "count"}
         }
     });
+    let (defs, value) = match reference {
+        None => (json!({}), child),
+        Some(target) => (
+            json!({"Child": child, "Bridge": {"$ref": "child/"}}),
+            json!({"$ref": target}),
+        ),
+    };
     json!({
         "$id": "https://example.test/config/",
-        "$defs": {"Child": child, "Bridge": {"$ref": "child/"}},
+        "$defs": defs,
         "type": "object",
-        "properties": {"value": reference.map_or(child, |target| json!({"$ref": target}))}
+        "properties": {"value": value}
     })
 }
 
@@ -385,4 +395,76 @@ fn an_explicitly_selected_draft_resolves_that_draft_s_own_anchors() {
 
     assert!(!report.contains("private-literal"), "{report}");
     assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("invalid-port"), "{report}");
+}
+
+#[test]
+fn two_resources_claiming_one_id_are_rejected() {
+    // Whichever twin a reference selects is arbitrary, so `x-apollo-secret` on the other would be
+    // dropped and the value printed in the clear. The schema is refused instead.
+    let twin = |secret: bool| {
+        json!({
+            "$id": "https://example.test/dup/",
+            "$defs": {"Secret": {"type": "string", "x-apollo-secret": secret}},
+            "type": "object",
+            "properties": {"password": {"$ref": "#/$defs/Secret"}}
+        })
+    };
+    let error = ParseYamlOptions::default()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {"Unused": twin(true)},
+            "type": "object",
+            "properties": {"value": twin(false)}
+        }))
+        .parse::<Config>("value:\n  password: private-literal\n")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(
+        report.contains("apollo::configuration::invalid_schema"),
+        "{report}"
+    );
+    assert!(report.contains("https://example.test/dup/"), "{report}");
+    assert!(!report.contains("private-literal"), "{report}");
+}
+
+#[test]
+fn one_id_string_in_two_scopes_is_not_a_duplicate() {
+    // Both nested resources say `$id: "dup/"`, resolving to `config/dup/` and `config/a/dup/`.
+    let nested = |secret: bool| {
+        json!({
+            "$id": "dup/",
+            "$defs": {"Secret": {"type": "string", "x-apollo-secret": secret}},
+            "type": "object",
+            "properties": {
+                "password": {"$ref": "#/$defs/Secret"},
+                "port": {"type": "integer"}
+            }
+        })
+    };
+    let error = ParseYamlOptions::default()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "type": "object",
+            "properties": {
+                "value": nested(true),
+                "other": {"$id": "a/", "properties": {"inner": nested(false)}}
+            }
+        }))
+        .parse::<Config>(indoc! {"
+            value:
+              password: private-literal
+              port: invalid-port
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(
+        !report.contains("apollo::configuration::invalid_schema"),
+        "{report}"
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("invalid-port"), "{report}");
 }

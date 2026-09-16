@@ -1,17 +1,68 @@
+use std::collections::HashSet;
+
 use referencing::{Draft, Registry};
 use serde_json::Value;
 
 pub(crate) const BASE_URI: &str = "json-schema:///";
 pub(crate) const MAX_REF_HOPS: usize = 32;
 
+#[derive(Debug)]
+pub(crate) enum BuildError {
+    Registry(referencing::Error),
+    DuplicateResourceId(String),
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Registry(error) => error.fmt(f),
+            Self::DuplicateResourceId(uri) => write!(
+                f,
+                "two schemas resolve to the id '{uri}': each '$id' must name a distinct URI"
+            ),
+        }
+    }
+}
+
 pub(crate) fn build_registry(
     schema: &Value,
     draft: Draft,
-) -> Result<Registry<'static>, referencing::Error> {
-    Registry::new()
+) -> Result<Registry<'static>, BuildError> {
+    let registry = Registry::new()
         .draft(draft)
-        .add(BASE_URI, draft.create_resource(schema.clone()))?
-        .prepare()
+        .add(BASE_URI, draft.create_resource(schema.clone()))
+        .and_then(|registry| registry.prepare())
+        .map_err(BuildError::Registry)?;
+    reject_duplicate_ids(&registry, draft)?;
+    Ok(registry)
+}
+
+// Two resources can resolve to the same URI, and which one a reference then selects is arbitrary.
+// Keywords on the loser are read from neither, so refuse the schema rather than apply half of it.
+fn reject_duplicate_ids(registry: &Registry<'_>, draft: Draft) -> Result<(), BuildError> {
+    fn walk<'a>(
+        resolver: &Resolver<'a>,
+        node: &'a Value,
+        seen: &mut HashSet<String>,
+    ) -> Result<(), BuildError> {
+        // A subresource that cannot be entered is reported by the path that reads it.
+        let Ok(resolver) = resolver.at(node) else {
+            return Ok(());
+        };
+        if resolver.draft.create_resource_ref(node).id().is_some() {
+            let uri = resolver.inner.base_uri().as_str().to_owned();
+            if !seen.insert(uri.clone()) {
+                return Err(BuildError::DuplicateResourceId(uri));
+            }
+        }
+        for subresource in resolver.draft.subresources_of(node) {
+            walk(&resolver, subresource, seen)?;
+        }
+        Ok(())
+    }
+
+    let resolver = root_resolver(registry, draft);
+    walk(&resolver, root(&resolver), &mut HashSet::new())
 }
 
 // Keep the resolved node's scope: a fragment refers to its resource, which may have its own $id.

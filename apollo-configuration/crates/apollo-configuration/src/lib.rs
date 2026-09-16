@@ -832,11 +832,13 @@ fn invalid_schema(err: impl ToString) -> ConfigError {
 }
 
 /// Restates a failure to register the schema in terms of the `$ref` the user wrote.
-fn unresolved_reference(err: referencing::Error) -> ConfigError {
+fn unresolved_reference(err: schema_ref::BuildError) -> ConfigError {
     match err {
-        referencing::Error::Unretrievable { uri, .. } => invalid_schema(format_args!(
-            "the reference '{uri}' does not resolve: references must point inside the supplied schema"
-        )),
+        schema_ref::BuildError::Registry(referencing::Error::Unretrievable { uri, .. }) => {
+            invalid_schema(format_args!(
+                "the reference '{uri}' does not resolve: references must point inside the supplied schema"
+            ))
+        }
         other => invalid_schema(other),
     }
 }
