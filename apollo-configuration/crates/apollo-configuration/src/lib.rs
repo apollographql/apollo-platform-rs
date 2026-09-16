@@ -971,7 +971,7 @@ pub fn parse_yaml<T: Configuration>(
     }
 
     if !options.variables.is_empty()
-        && let Err(mut err) = expansion::expand_with_registry(
+        && let Err(mut err) = expansion::expand(
             &mut raw_instance,
             &options.variables,
             Some(&location_data),

@@ -1,5 +1,6 @@
 use crate::errors::ExpandErrorKind;
-use crate::expansion::{MapVariables, VariableProvider, expand};
+use crate::expansion::tests::expand;
+use crate::expansion::{MapVariables, VariableProvider};
 use crate::provenance::ProvenanceMap;
 use serde_json::json;
 use std::collections::HashMap;

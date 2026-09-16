@@ -269,21 +269,7 @@ fn expand_inner<'a>(
     }
 }
 
-#[cfg(test)]
-fn expand(
-    value: &mut serde_json::Value,
-    providers: &[Box<dyn VariableProvider>],
-    location_data: Option<&YamlLocationData>,
-    schema: &serde_json::Value,
-    draft: Option<jsonschema::Draft>,
-    injected: &crate::provenance::ProvenanceMap,
-) -> Result<(), ExpandError> {
-    let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
-    let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
-    expand_with_registry(value, providers, location_data, &registry, draft, injected)
-}
-
-pub(crate) fn expand_with_registry(
+pub(crate) fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: Option<&YamlLocationData>,
@@ -318,14 +304,29 @@ pub(crate) fn expand_with_registry(
 
 #[cfg(test)]
 mod tests {
+    use super::ExpandError;
     use super::LookupError;
     use super::MapVariables;
     use super::VariableProvider;
-    use super::expand;
+    use super::YamlLocationData;
     use crate::provenance::ProvenanceMap;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;
+
+    /// Expands against a registry built from `schema`, detecting the draft when none is given.
+    pub(super) fn expand(
+        value: &mut serde_json::Value,
+        providers: &[Box<dyn VariableProvider>],
+        location_data: Option<&YamlLocationData>,
+        schema: &serde_json::Value,
+        draft: Option<jsonschema::Draft>,
+        injected: &ProvenanceMap,
+    ) -> Result<(), ExpandError> {
+        let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+        let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
+        super::expand(value, providers, location_data, &registry, draft, injected)
+    }
 
     fn no_injections() -> ProvenanceMap {
         ProvenanceMap::default()
