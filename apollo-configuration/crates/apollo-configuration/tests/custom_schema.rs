@@ -86,10 +86,8 @@ fn an_invalid_supplied_schema_is_an_error_not_a_panic() {
     insta::assert_snapshot!(print_miette(&err), @r#"
     apollo::configuration::invalid_schema
 
-      × "not-a-real-type" is not valid under any of the schemas listed in the
-      │ 'anyOf' keyword
-      ╰─▶ "not-a-real-type" is not valid under any of the schemas listed in the
-          'anyOf' keyword
+      × "not-a-real-type" is not valid under any of the schemas listed in the 'anyOf' keyword
+      ╰─▶ "not-a-real-type" is not valid under any of the schemas listed in the 'anyOf' keyword
     "#);
 }
 
@@ -188,7 +186,7 @@ fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
     let err = options
         .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
         .expect_err("a schema that passes the meta-schema but will not compile is rejected");
-    insta::assert_snapshot!(print_miette(&err), @r"
+    insta::assert_snapshot!(print_miette(&err), @"
     apollo::configuration::invalid_schema
 
       × Resource 'urn:apollo:does-not-exist' is not present in a registry and
