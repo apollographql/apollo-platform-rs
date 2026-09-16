@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn test_check_crate_released_no_breaking() {
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
             crate::services::FakeCargoOps::new(),
@@ -69,12 +69,11 @@ mod tests {
         let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(result.is_released);
         assert!(!result.has_breaking_changes);
-        assert_eq!(result.latest_tag, Some("my-crate@1.0.0".to_string()));
     }
 
     #[test]
     fn test_check_crate_with_breaking_changes() {
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
             crate::services::FakeCargoOps::new(),

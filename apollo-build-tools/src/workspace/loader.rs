@@ -13,25 +13,13 @@ use std::path::Path;
 struct WorkspaceLoader<'a> {
     workspace_root: std::path::PathBuf,
     fs: &'a dyn FileOps,
-    git: Option<&'a dyn GitOps>,
 }
 
 impl<'a> WorkspaceLoader<'a> {
-    /// Create a new loader for the given workspace root
     fn new(workspace_root: &Path, fs: &'a dyn FileOps) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
             fs,
-            git: None,
-        }
-    }
-
-    /// Create a new loader with GitOps for commit information
-    fn with_git(workspace_root: &Path, fs: &'a dyn FileOps, git: &'a dyn GitOps) -> Self {
-        Self {
-            workspace_root: workspace_root.to_path_buf(),
-            fs,
-            git: Some(git),
         }
     }
 
@@ -45,6 +33,7 @@ impl<'a> WorkspaceLoader<'a> {
 
         let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
+        let publishable_members = self.get_publishable_members(&metadata);
 
         let mut crates = Vec::new();
 
@@ -65,27 +54,18 @@ impl<'a> WorkspaceLoader<'a> {
                 .to_path_buf();
 
             // Parse internal dependencies using cargo_metadata
-            let internal_deps =
-                self.parse_internal_dependencies(&package.dependencies, &workspace_members);
+            let internal_deps = self.parse_internal_dependencies(
+                &package.dependencies,
+                &workspace_members,
+                &publishable_members,
+            );
 
             // Parse external git dependencies that may need publishing
             let external_git_deps =
                 self.parse_external_git_dependencies(&package.dependencies, &workspace_members);
 
-            // Get commits since last tag (only if GitOps is available)
-            let (last_tag, commits_since_tag) = if let Some(git) = self.git {
-                let pattern = format!("{}@*", package.name);
-                let last_tag = git
-                    .tags_sorted(&pattern)
-                    .ok()
-                    .and_then(|tags| tags.into_iter().next());
-                let crate_path_str = crate_path.to_str();
-                let commits =
-                    self.get_commits_for_crate(git, &package.name, crate_path_str, &last_tag)?;
-                (last_tag, commits)
-            } else {
-                (None, Vec::new())
-            };
+            let last_tag = None;
+            let commits_since_tag = Vec::new();
 
             let version = Version::parse(&package.version.to_string()).into_diagnostic()?;
 
@@ -103,6 +83,9 @@ impl<'a> WorkspaceLoader<'a> {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
             });
 
+            // publish = false is represented as Some([]) in cargo_metadata
+            let is_publishable = package.publish.as_deref() != Some(&[]);
+
             crates.push(CrateInfo {
                 name: package.name.clone(),
                 version,
@@ -113,6 +96,7 @@ impl<'a> WorkspaceLoader<'a> {
                 last_tag,
                 is_binary,
                 is_proc_macro,
+                is_publishable,
             });
         }
 
@@ -158,11 +142,23 @@ impl<'a> WorkspaceLoader<'a> {
             .collect()
     }
 
+    /// Get set of publishable workspace member names (excludes `publish = false` crates)
+    fn get_publishable_members(&self, metadata: &Metadata) -> HashSet<String> {
+        metadata
+            .workspace_members
+            .iter()
+            .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
+            .filter(|p| p.publish.as_deref() != Some(&[]))
+            .map(|p| p.name.clone())
+            .collect()
+    }
+
     /// Parse internal dependencies from cargo_metadata
     fn parse_internal_dependencies(
         &self,
         dependencies: &[Dependency],
         workspace_members: &HashSet<String>,
+        publishable_members: &HashSet<String>,
     ) -> HashMap<String, DependencyState> {
         let mut deps = HashMap::new();
 
@@ -172,8 +168,12 @@ impl<'a> WorkspaceLoader<'a> {
                 continue;
             }
 
-            // Skip dev-dependencies - they don't affect release ordering
-            if dep.kind == cargo_metadata::DependencyKind::Development {
+            // Skip dev-dependencies unless the dep is publishable. Publishable
+            // dev-deps must exist on the registry before cargo will accept the
+            // publishing crate, so they must be released in the same batch.
+            if dep.kind == cargo_metadata::DependencyKind::Development
+                && !publishable_members.contains(&dep.name)
+            {
                 continue;
             }
 
@@ -418,27 +418,25 @@ impl<'a> WorkspaceLoader<'a> {
 
 /// Extension trait for loading workspace
 impl Workspace {
-    /// Load workspace from the given root directory
+    /// Load workspace from the given root directory.
     ///
-    /// This loads workspace metadata but does NOT populate commit information.
-    /// Use `load_with_context` if you need commit history for release planning.
+    /// Does not populate commit history. Use [`Workspace::load_from_metadata`] when
+    /// commit history is needed.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         WorkspaceLoader::new(workspace_root, fs).load()
     }
 
-    /// Load workspace with full commit information from Context
+    /// Load workspace from Context's metadata and git services.
     ///
-    /// This includes commit history since last tag, needed for release planning.
-    pub(crate) fn load_with_context(ctx: &Context) -> Result<Self> {
-        WorkspaceLoader::with_git(ctx.workspace_root(), &*ctx.fs, &*ctx.git).load()
-    }
-
-    /// Load a minimal workspace from Context's metadata service
+    /// Uses `ctx.metadata` for crate structure (mockable via `FakeMetadataOps`) and
+    /// `ctx.git` for commit history since last tag (mockable via `FakeGitOps`).
     ///
-    /// This creates a workspace from the injected MetadataOps, allowing tests
-    /// to use FakeMetadataOps. Does NOT include commit history.
+    /// Note: `external_git_deps` is always empty — `CrateMeta` does not carry that
+    /// field yet.
     pub(crate) fn load_from_metadata(ctx: &Context) -> Result<Self> {
         use super::CrateInfo;
+
+        let loader = WorkspaceLoader::new(ctx.workspace_root(), &*ctx.fs);
 
         let crate_metas = ctx.metadata.all_crates()?;
         let repo_url = ctx
@@ -448,7 +446,7 @@ impl Workspace {
 
         let crates: Vec<CrateInfo> = crate_metas
             .into_iter()
-            .map(|meta| {
+            .map(|meta| -> Result<CrateInfo> {
                 let internal_deps = meta
                     .internal_deps
                     .into_iter()
@@ -462,20 +460,35 @@ impl Workspace {
                     })
                     .collect();
 
-                CrateInfo {
+                let pattern = format!("{}@*", meta.name);
+                let last_tag = ctx
+                    .git
+                    .tags_sorted(&pattern)
+                    .ok()
+                    .and_then(|tags| tags.into_iter().next());
+                let crate_path_str = meta.path.to_str().map(|s| s.to_string());
+                let commits_since_tag = loader.get_commits_for_crate(
+                    &*ctx.git,
+                    &meta.name,
+                    crate_path_str.as_deref(),
+                    &last_tag,
+                )?;
+
+                Ok(CrateInfo {
                     name: meta.name,
                     version: semver::Version::parse(&meta.version)
                         .unwrap_or(semver::Version::new(0, 1, 0)),
                     path: meta.path,
                     internal_deps,
                     external_git_deps: Vec::new(),
-                    commits_since_tag: Vec::new(),
-                    last_tag: None,
+                    commits_since_tag,
+                    last_tag,
                     is_binary: meta.is_binary,
                     is_proc_macro: meta.is_proc_macro,
-                }
+                    is_publishable: meta.is_publishable,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
 
         Ok(Workspace::from_crates(repo_url, crates))
     }

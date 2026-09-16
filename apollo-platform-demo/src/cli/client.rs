@@ -8,7 +8,7 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry_sdk::Resource;
-use rmcp::model::{CallToolRequestParam, ClientInfo, Implementation, ProtocolVersion};
+use rmcp::model::{CallToolRequestParams, ClientInfo, Implementation, ProtocolVersion};
 use rmcp::service::ServiceExt;
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -81,22 +81,15 @@ impl ClientArgs {
 
         let transport = StreamableHttpClientTransport::with_client(
             tower_client,
-            StreamableHttpClientTransportConfig {
-                uri: url.clone().into(),
-                ..Default::default()
-            },
+            StreamableHttpClientTransportConfig::with_uri(url.clone()),
         );
 
         // Create client info - this implements ClientHandler
-        let client_info = ClientInfo {
-            protocol_version: ProtocolVersion::V_2024_11_05,
-            capabilities: Default::default(),
-            client_info: Implementation {
-                name: "demo-client".to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                ..Default::default()
-            },
-        };
+        let client_info = ClientInfo::new(
+            Default::default(),
+            Implementation::new("demo-client", env!("CARGO_PKG_VERSION")),
+        )
+        .with_protocol_version(ProtocolVersion::V_2024_11_05);
 
         // Connect to the server (initialization happens automatically)
         let client = client_info
@@ -138,11 +131,7 @@ impl ClientArgs {
                 serde_json::from_str(&self.args).into_diagnostic()?;
 
             let result = client
-                .call_tool(CallToolRequestParam {
-                    name: tool_name.clone().into(),
-                    arguments: Some(arguments),
-                    task: None,
-                })
+                .call_tool(CallToolRequestParams::new(tool_name.clone()).with_arguments(arguments))
                 .await
                 .into_diagnostic()?;
 

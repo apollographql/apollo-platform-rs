@@ -1,9 +1,12 @@
 [package]
 name = "apollo-opentelemetry"
-version = "0.6.1"
-edition.workspace = true
-license.workspace = true
+version = "0.10.1"
+edition = { workspace = true }
+license = "MIT"
+repository = { workspace = true }
 description = "OpenTelemetry configuration types for Apollo platform"
+categories = ["development-tools::debugging", "web-programming"]
+keywords = ["apollo-platform", "opentelemetry", "logging", "metrics", "tracing"]
 
 [features]
 default = [
@@ -45,7 +48,7 @@ apollo-errors = { workspace = true }
 apollo-opentelemetry-macros = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
 base64 = { workspace = true }
-env_filter = "0.1"
+env_filter = "1.0"
 governor = {workspace = true}
 log = { workspace = true }
 miette = { workspace = true }
@@ -67,7 +70,7 @@ tracing-subscriber = { workspace = true }
 url = { workspace = true }
 http = { workspace = true }
 pin-project-lite = "0.2"
-quanta = "0.12.6"
+quanta = { workspace = true }
 
 [dev-dependencies]
 http = { workspace = true }

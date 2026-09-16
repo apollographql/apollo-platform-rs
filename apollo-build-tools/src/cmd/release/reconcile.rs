@@ -4,6 +4,7 @@
 //! the release branch back into main, bringing version bumps and
 //! changelog updates.
 
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
@@ -75,13 +76,25 @@ impl ReconcileCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
+        // Load manifest for primary_crate/version before deleting it.
+        let manifest = ReleaseManifest::read(ctx)?.ok_or_else(|| {
+            miette::miette!("No .release.json found on branch '{}'", info.branch_name)
+        })?;
+        let primary_crate = manifest.primary_crate.clone();
+        let version = manifest.version.clone();
+
+        // Remove the release manifest before opening the reconciliation PR so
+        // it doesn't land on main — it was only needed during the release.
+        ReleaseManifest::delete(ctx)?;
+
         // Update Cargo.lock now that tags are pushed and stable.
         // This ensures the lockfile has valid git SHAs that won't change.
         println!("{}", "Updating Cargo.lock:".bold());
         ctx.cargo.update_lockfile()?;
 
-        // Commit and push. If lockfile changed, commit it. Otherwise create an
-        // empty commit to ensure CI runs on the PR.
+        // Commit and push. If either the lockfile or manifest removal produced
+        // changes, commit them. Otherwise create an empty commit to ensure CI
+        // runs on the PR.
         if git::has_uncommitted_changes(&*ctx.git)? {
             ctx.git.add_all()?;
             ctx.git.commit("chore: update Cargo.lock after release")?;
@@ -94,10 +107,7 @@ impl ReconcileCmd {
 
         // Create the PR
         // Use chore(reconcile) prefix so PR checks skip validation
-        let title = format!(
-            "chore(reconcile): {} v{} release",
-            info.primary_crate, info.version
-        );
+        let title = format!("chore(reconcile): {} v{} release", primary_crate, version);
 
         let body = format!(
             r#"## Summary
@@ -113,7 +123,7 @@ This brings:
 
 This PR should be a fast-forward merge or have minimal conflicts.
 If there are conflicts, resolve them carefully to preserve both main and release changes."#,
-            info.version
+            version
         );
 
         let pr_url = ctx
@@ -147,6 +157,17 @@ mod tests {
             FakeCargoOps::new(),
             github,
             FakeFileOps::new(),
+            FakeMetadataOps::new(),
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn test_context_with_fs(git: FakeGitOps, github: FakeGithubOps, fs: FakeFileOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
         )
@@ -228,16 +249,16 @@ mod tests {
         let git = FakeGitOps::new()
             .with_current_branch("release/my-crate@1.0.0")
             .with_branches(["release/my-crate@1.0.0"]);
-        // No existing PR (default behavior - pr_list returns None)
         let github = FakeGithubOps::new();
-        let ctx = test_context(git, github);
+        let manifest_json = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest_json)]);
+        let ctx = test_context_with_fs(git, github, fs);
 
         let cmd = ReconcileCmd {
             branch: None,
             dry_run: false,
         };
 
-        // Should complete the full flow: checkout, commit, push, create PR
         let result = cmd.run(&ctx);
         assert!(result.is_ok(), "PR creation should succeed: {:?}", result);
     }

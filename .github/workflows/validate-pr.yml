@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: Validate PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Validate PR (title, changesets)
+        if: "!startsWith(github.base_ref, 'release/')"
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --changesets
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Validate release PR (title, no unprocessed changesets)
+        if: startsWith(github.base_ref, 'release/')
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
+        env:
+          GH_TOKEN: ${{ github.token }}

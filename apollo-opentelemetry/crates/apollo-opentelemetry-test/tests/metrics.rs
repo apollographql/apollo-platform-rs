@@ -73,6 +73,64 @@ fn test_assert_metric_by_attributes() {
     assert_metric!(ctx, "http-requests", "method" = "GET");
 }
 
+// --- Attribute absence (`!"key"`) ---
+
+/// `!"key"` passes when the named attribute is not on the data point.
+#[test]
+fn test_assert_metric_attribute_absent() {
+    let ctx = TelemetryContext::new();
+    record_counter(
+        "http-requests",
+        1,
+        &[KeyValue::new("server.address", "/var/run/app.sock")],
+    );
+    assert_metric!(
+        ctx,
+        "http-requests",
+        "server.address" = "/var/run/app.sock",
+        !"server.port"
+    );
+}
+
+/// An absence assertion fails when the attribute is in fact present on the
+/// matched data point.
+#[test]
+#[should_panic(expected = "server.port: expected absent, got I64(8080)")]
+fn test_assert_metric_attribute_absent_fails_when_present() {
+    let ctx = TelemetryContext::new();
+    record_counter("http-requests", 1, &[KeyValue::new("server.port", 8080i64)]);
+    assert_metric!(ctx, "http-requests", !"server.port");
+}
+
+/// Absence and presence matchers compose in a single call — every `=` attribute
+/// must match and every `!` attribute must be absent on the same data point.
+#[test]
+fn test_assert_metric_mixed_presence_and_absence() {
+    let ctx = TelemetryContext::new();
+    record_counter("http-requests", 1, &[KeyValue::new("method", "GET")]);
+    assert_metric!(
+        ctx,
+        "http-requests",
+        "method" = "GET",
+        !"server.port",
+        !"network.protocol.version"
+    );
+}
+
+/// Absence assertions also compose with the value matcher.
+#[test]
+fn test_assert_metric_value_with_absence() {
+    let ctx = TelemetryContext::new();
+    record_counter("http-requests", 5, &[KeyValue::new("method", "GET")]);
+    assert_metric!(
+        ctx,
+        "http-requests",
+        value: 5,
+        "method" = "GET",
+        !"server.port"
+    );
+}
+
 #[test]
 fn test_assert_metric_multiple_attribute_values() {
     let ctx = TelemetryContext::new();

@@ -339,8 +339,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]

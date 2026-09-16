@@ -65,7 +65,7 @@ impl PlanCmd {
         // Load workspace
         let sp = spinner();
         sp.start("Loading workspace...");
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         sp.stop(format!("Found {} crates", workspace.crates.len()));
 
         // Check for related crates with changes
@@ -207,7 +207,7 @@ impl PlanCmd {
             self.show_diff(ctx, &workspace, &release_plan)?;
         }
 
-        outro(format!("Branch: {}", release_plan.branch_name())).into_diagnostic()?;
+        outro("Run `release start` to begin this release.").into_diagnostic()?;
 
         Ok(())
     }
@@ -218,7 +218,7 @@ impl PlanCmd {
             .as_ref()
             .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
 
-        let workspace = Workspace::load_with_context(ctx)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
         let release_plan = create_release_plan(&workspace, crate_name)?;
 
         if !release_plan.primary_has_changes {

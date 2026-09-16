@@ -64,6 +64,10 @@ struct Cli {
     #[arg(long, global = true, env = "GITHUB_STEP_SUMMARY")]
     summary_file: Option<PathBuf>,
 
+    /// Path to write GitHub Actions step outputs
+    #[arg(long, global = true, env = "GITHUB_OUTPUT")]
+    github_output_file: Option<PathBuf>,
+
     /// GitHub repository (owner/repo) for changelog links
     #[arg(long, global = true, env = "GITHUB_REPOSITORY")]
     github_repo: Option<String>,
@@ -91,10 +95,6 @@ enum Commands {
     #[command(subcommand)]
     Info(cmd::info::InfoCommands),
 
-    /// Pull request management
-    #[command(subcommand)]
-    Pr(cmd::pr::PrCommands),
-
     /// Publish external git dependencies to private registry
     PublishExternal(cmd::publish_external::PublishExternalCmd),
 
@@ -113,6 +113,7 @@ fn main() -> Result<()> {
     let ci_config = CiConfig {
         enabled: cli.ci,
         summary_file: cli.summary_file,
+        github_output_file: cli.github_output_file,
     };
 
     let publish_config = PublishConfig {
@@ -126,7 +127,6 @@ fn main() -> Result<()> {
         Commands::Changeset(cmd) => cmd.run(&ctx),
         Commands::Check(cmd) => cmd.run(&ctx),
         Commands::Info(cmd) => cmd.run(&ctx),
-        Commands::Pr(cmd) => cmd.run(&ctx),
         Commands::PublishExternal(cmd) => cmd.run(&ctx),
         Commands::Release(cmd) => cmd.run(&ctx),
     }

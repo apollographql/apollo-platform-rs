@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  test:
+    name: Test
+    runs-on:
+      labels: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: rust-8c
+          - runner: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+        with:
+          # base_ref is empty on push to main, so startsWith returns false → codecov always runs
+          codecov-token: ${{ !startsWith(github.base_ref, 'release/') && secrets.CODECOV_TOKEN || '' }}

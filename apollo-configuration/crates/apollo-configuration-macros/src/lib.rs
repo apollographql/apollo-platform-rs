@@ -5,6 +5,7 @@ extern crate proc_macro;
 mod codegen;
 mod ir;
 mod parse;
+mod serde_name;
 
 /// Turn a Rust structure or enum into a configuration structure.
 ///
@@ -47,6 +48,8 @@ fn derive_configuration_struct(
         semi_token: _,
     } = input;
 
+    let (derive_helper_attrs, attrs) = partition_derive_helper_attrs(attrs);
+
     let field_definitions = match fields {
         syn::Fields::Unit => vec![],
         syn::Fields::Named(fields) => fields
@@ -68,6 +71,7 @@ fn derive_configuration_struct(
         vis,
         generics,
         attrs,
+        derive_helper_attrs,
         fields: field_definitions,
         validator: args.validator,
     };
@@ -89,11 +93,7 @@ fn derive_configuration_enum(
         brace_token: _,
     } = input;
 
-    // Separate serde/schemars helper attributes from other attributes.
-    // Helper attributes must come AFTER the derive that introduces them.
-    let (derive_helper_attrs, attrs): (Vec<_>, Vec<_>) = attrs
-        .into_iter()
-        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"));
+    let (derive_helper_attrs, attrs) = partition_derive_helper_attrs(attrs);
 
     let variant_definitions = variants
         .into_iter()
@@ -138,6 +138,14 @@ fn derive_configuration_enum(
     };
 
     Ok(codegen::generate_configuration_enum(ir))
+}
+
+fn partition_derive_helper_attrs(
+    attrs: Vec<syn::Attribute>,
+) -> (Vec<syn::Attribute>, Vec<syn::Attribute>) {
+    attrs
+        .into_iter()
+        .partition(|attr| attr.path().is_ident("serde") || attr.path().is_ident("schemars"))
 }
 
 #[cfg(test)]

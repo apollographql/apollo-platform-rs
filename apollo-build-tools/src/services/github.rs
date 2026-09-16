@@ -57,18 +57,6 @@ pub(crate) trait GithubOps {
     /// Create a PR and return the output (URL)
     fn pr_create(&self, base: &str, head: &str, title: &str, body: &str) -> Result<String>;
 
-    /// Create a PR with draft option
-    fn pr_create_with_options(
-        &self,
-        base: &str,
-        title: &str,
-        body: &str,
-        draft: bool,
-    ) -> Result<String>;
-
-    /// Edit a PR title
-    fn pr_edit_title(&self, pr_number: u32, title: &str) -> Result<()>;
-
     /// Edit a PR body
     fn pr_edit_body(&self, pr_number: u32, body: &str) -> Result<()>;
 

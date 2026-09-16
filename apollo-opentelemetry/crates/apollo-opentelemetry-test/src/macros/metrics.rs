@@ -3,8 +3,8 @@
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
 
-use super::value_match::{AggregatedValue, MatchMetricValue, describe_value};
-use super::{ExpectedAttr, format_attr_not_found, format_type_mismatch};
+use super::ExpectedAttr;
+use super::value_match::{AggregatedValue, MatchMetricValue};
 
 /// Iterate over all the metrics that were recorded.
 fn all_metrics(metrics: &[ResourceMetrics]) -> impl Iterator<Item = &Metric> {
@@ -57,9 +57,11 @@ where
     let check_dp_attrs = |dp_attrs: &mut dyn Iterator<Item = &KeyValue>| {
         let dp_attrs: Vec<_> = dp_attrs.collect();
         attrs.iter().all(|expected| {
-            dp_attrs.iter().any(|kv| {
-                kv.key.as_str() == expected.key && expected.value.matches_value(&kv.value)
-            })
+            let found = dp_attrs
+                .iter()
+                .find(|kv| kv.key.as_str() == expected.key)
+                .map(|kv| &kv.value);
+            expected.check_value(found).is_ok()
         })
     };
 
@@ -105,20 +107,12 @@ fn collect_metric_attr_mismatches(
         };
 
         for expected in attrs {
-            if let Some(kv) = metric_attrs
+            let found = metric_attrs
                 .iter()
                 .find(|kv| kv.key.as_str() == expected.key)
-            {
-                if !expected.value.matches_value(&kv.value) {
-                    mismatches.push(format_type_mismatch(
-                        expected.key,
-                        expected.value.expected_type(),
-                        &expected.value,
-                        &describe_value(&kv.value),
-                    ));
-                }
-            } else {
-                mismatches.push(format_attr_not_found(expected.key));
+                .map(|kv| &kv.value);
+            if let Err(message) = expected.check_value(found) {
+                mismatches.push(message);
             }
         }
     }
@@ -204,34 +198,53 @@ pub fn assert_metric(
 /// assert_metric!(ctx, "example", count: 2);
 /// assert_metric!(ctx, "example", sum: 3);
 /// ```
+///
+/// Assert attribute presence with `"key" = value` and absence with `!"key"`,
+/// mixing both in one call. A data point matches when it carries every `=`
+/// attribute and omits every `!` attribute:
+///
+/// ```
+/// use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+/// use opentelemetry::metrics::MeterProvider;
+/// use opentelemetry::KeyValue;
+///
+/// let ctx = TelemetryContext::new();
+/// let counter = opentelemetry::global::meter_provider()
+///     .meter("test")
+///     .u64_counter("requests")
+///     .build();
+/// counter.add(1, &[KeyValue::new("server.address", "/var/run/app.sock")]);
+///
+/// assert_metric!(
+///     ctx,
+///     "requests",
+///     "server.address" = "/var/run/app.sock",
+///     !"server.port",
+/// );
+/// ```
 #[macro_export]
 macro_rules! assert_metric {
     // assert_metric!(cx, "example");
-    ($ctx:expr, $name:expr) => {{
+    ($ctx:expr, $name:expr $(,)?) => {{
         $crate::private::assert_metric(&$ctx.metrics(), $name, None, &[]);
-    }};
-    // assert_metric!(cx, "example", "attr" = "value");
-    ($ctx:expr, $name:expr, $($key:literal = $attr_value:expr),+ $(,)?) => {{
-        let attrs = $crate::assert_metric!(@attrs $($key = $attr_value),+);
-        $crate::private::assert_metric(&$ctx.metrics(), $name, None, attrs);
     }};
 
     // assert_metric!(cx, "example", value: 6);
-    ($ctx:expr, $name:expr, $measure_type:ident: $value:literal) => {{
+    ($ctx:expr, $name:expr, $measure_type:ident: $value:literal $(,)?) => {{
         let expected = $crate::assert_metric!(@metric_value $measure_type: $value);
         $crate::private::assert_metric(&$ctx.metrics(), $name, Some(expected), &[]);
     }};
-    // assert_metric!(cx, "example", sum: 7, "attr" = "value");
-    ($ctx:expr, $name:expr, $measure_type:ident: $value:literal, $($key:literal = $attr_value:expr),+ $(,)?) => {{
-        let attrs = $crate::assert_metric!(@attrs $($key = $attr_value),+);
+    // assert_metric!(cx, "example", sum: 7, "attr" = "value", !"absent_attr");
+    ($ctx:expr, $name:expr, $measure_type:ident: $value:literal, $($attrs:tt)+) => {{
+        let attrs = $crate::__build_attrs!($($attrs)+);
         let expected = $crate::assert_metric!(@metric_value $measure_type: $value);
-        $crate::private::assert_metric(&$ctx.metrics(), $name, Some(expected), attrs);
+        $crate::private::assert_metric(&$ctx.metrics(), $name, Some(expected), &attrs);
     }};
 
-    // Build an expected attributes matcher
-    (@attrs $($key:literal = $attr_value:expr),+) => {{
-        use $crate::private::{ExpectedAttr, AttributeMatcher};
-        &[$(ExpectedAttr { key: $key, value: &$attr_value as &dyn AttributeMatcher }),+]
+    // assert_metric!(cx, "example", "attr" = "value", !"absent_attr");
+    ($ctx:expr, $name:expr, $($attrs:tt)+) => {{
+        let attrs = $crate::__build_attrs!($($attrs)+);
+        $crate::private::assert_metric(&$ctx.metrics(), $name, None, &attrs);
     }};
 
     // Build an expected metric value matcher

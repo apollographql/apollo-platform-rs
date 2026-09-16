@@ -13,6 +13,8 @@ pub(crate) struct CrateMeta {
     pub path: PathBuf,
     pub is_proc_macro: bool,
     pub is_binary: bool,
+    /// Whether this crate can be published to a registry (`publish` is not an empty list)
+    pub is_publishable: bool,
     /// Internal dependencies (workspace members only)
     pub internal_deps: Vec<InternalDep>,
 }

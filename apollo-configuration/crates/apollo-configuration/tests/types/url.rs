@@ -33,6 +33,12 @@ struct SerializableUrlConfig {
 }
 
 #[test]
+fn url_as_ref_str() {
+    let url: Url = "https://example.com/api".parse().unwrap();
+    assert_eq!(<Url as AsRef<str>>::as_ref(&url), "https://example.com/api");
+}
+
+#[test]
 fn url_serializes() {
     let config: SerializableUrlConfig =
         serde_yaml::from_str("url: https://example.com/path").unwrap();

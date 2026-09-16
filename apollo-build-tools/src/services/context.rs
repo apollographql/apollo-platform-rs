@@ -18,6 +18,8 @@ pub(crate) struct CiConfig {
     pub enabled: bool,
     /// Path to write job summaries
     pub summary_file: Option<PathBuf>,
+    /// Path to write GitHub Actions outputs ($GITHUB_OUTPUT)
+    pub github_output_file: Option<PathBuf>,
 }
 
 /// Publishing configuration
@@ -133,6 +135,13 @@ impl Context {
     #[cfg(test)]
     pub fn with_workspace_root(mut self, path: PathBuf) -> Self {
         self.workspace_root = path;
+        self
+    }
+
+    /// Set the publish config for testing
+    #[cfg(test)]
+    pub fn with_publish_config(mut self, publish: PublishConfig) -> Self {
+        self.publish = publish;
         self
     }
 }

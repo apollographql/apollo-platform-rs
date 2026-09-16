@@ -5,6 +5,172 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2]
+
+### 🐛 Bug Fixes
+
+#### expand numeric and boolean values in nested configuration with allOf schemas ([#563](https://github.com/apollographql/apollo-platform-rs/pull/563)) by @BrynCooke
+
+Whole-value `${...}` references now expand to numbers and booleans in nested configuration
+when the supplied schema wraps a field reference in `allOf`.
+
+This includes Draft 7 schemas with descriptions or defaults alongside field references.
+Conflicting or unsupported declared types keep the expanded value as a string.
+
+
+
+## [0.6.1]
+
+### 🐛 Bug Fixes
+
+#### highlight invalid YAML values when configuration fields are renamed ([#560](https://github.com/apollographql/apollo-platform-rs/pull/560)) by @BrynCooke
+
+Custom validation errors now highlight the offending YAML value when you rename fields or
+enum variants with Serde's `rename`, `rename_all`, or `rename_all_fields` attributes.
+
+You can also use `#[serde(...)]` attributes on `#[configuration]` structs, including
+`#[serde(rename_all = "camelCase")]` to accept camelCase YAML keys.
+
+
+
+## [0.6.0]
+
+### 💥 Breaking Changes
+
+#### rename the Overridable fallback to default ([#555](https://github.com/apollographql/apollo-platform-rs/pull/555)) by @BrynCooke
+
+Rename `Overridable::global` to `default` in Rust and configuration documents.
+`resolve(key)` uses `default` when the key has no override. Overrides still replace
+the whole value.
+
+Replace `global:` with `default:`. The old spelling and other unknown fields are rejected.
+
+#### support file expansion and custom expansion kinds ([#543](https://github.com/apollographql/apollo-platform-rs/pull/543)) by @BrynCooke
+
+Enable `${file.PATH}` with `ParseYamlOptions::default().add_variables(FileVariables)`.
+Files must contain UTF-8. Expansion removes one trailing LF or CRLF; a missing file
+uses `:-fallback` when supplied and otherwise produces an error. Other failures,
+including invalid UTF-8 and unreadable files, remain errors even with a fallback.
+Relative paths resolve against the process working directory.
+
+**Migration:** custom providers now receive the kind prefix and return
+`Result<String, LookupError>`:
+
+```rust
+// Before
+fn get<'a>(&'a self, name: &str) -> Result<Cow<'a, str>, VarError>;
+
+// After
+fn get(&self, reference: &str) -> Result<String, LookupError>;
+```
+
+Use `argument_for_kind(reference, "env")` to extract a name. Return
+`LookupError::UnrecognizedKind` to try the next provider. The first provider
+recognizing the kind determines the result. The reference excludes its fallback suffix.
+
+Diagnostic codes now use `apollo::configuration::expansion_*` instead of `env_*`.
+
+Expansion remains opt-in. Replace `.variables(provider)` with `.add_variables(provider)`.
+Repeated calls append providers in lookup order; default options contain none.
+
+#### name environment variables and CLI flags in diagnostics for injected configuration values ([#539](https://github.com/apollographql/apollo-platform-rs/pull/539)) by @BrynCooke
+
+Use `ParseYamlOptions::inject` to override configuration values with values read from environment
+variables or CLI flags. Errors name the variable or flag that supplied an invalid value.
+With a variable provider configured, `${env.X}` references in overrides expand too.
+Empty paths, non-object ancestors, populated objects at the target path, and duplicate or
+overlapping injections are rejected.
+
+Schema errors mask injected values, including values inside a YAML section that failed
+validation. Deserialization and simple validation errors also replace messages containing a
+literal, nonempty string from an injected value. Numbers and booleans are checked when the
+error location is marked secret. Keep secrets out of custom diagnostic messages passed to
+`ErrorCollector::report` or `report_at`; these messages are printed as supplied.
+
+For errors involving several fields, use `errors.report_at(["left", "right"], diagnostic)`
+or `errors.report_simple_at(["left", "right"], message)` to name their injection sources.
+Pass child property names or array indices relative to the current collector.
+
+**Migration:** change `#[label]` fields supplied by `ErrorCollector::span()` from
+`SourceSpan` to `Option<SourceSpan>` so injected values omit the YAML label. For multiple
+labels, collect `[a.label("…"), b.label("…")].into_iter().flatten()`.
+
+
+### ✨ Features
+
+#### expand numeric and boolean values using their schema types ([#544](https://github.com/apollographql/apollo-platform-rs/pull/544)) by @BrynCooke
+
+Whole-value references such as `concurrency: ${env.MAX_CONCURRENCY}` become numbers
+or booleans when the schema declares that type. Invalid values produce an expansion
+diagnostic identifying the configuration field or injected input.
+
+String fields, partial substitutions such as `prefix-${env.X}`, and ambiguous schema
+alternatives preserve the expanded text.
+
+#### support custom JSON Schemas and explicit validation drafts ([#542](https://github.com/apollographql/apollo-platform-rs/pull/542)) by @BrynCooke
+
+Use `ParseYamlOptions::schema` to supply a JSON Schema for configuration validation. Start with `export_json_schema::<T>()` and edit the result—for example, add `additionalProperties: false` to reject unknown fields on a type using `#[serde(flatten)]`. Preserve the generated `x-apollo-secret: true` annotations so diagnostics redact secret values.
+
+Use `ParseYamlOptions::draft` to select a JSON Schema draft, overriding the schema's `$schema` declaration. Values must still deserialize into your configuration type and pass its custom validation.
+
+Invalid supplied schemas and validator construction failures return `ConfigError::InvalidSchema`.
+
+
+### 🐛 Bug Fixes
+
+#### redact YAML anchor sources used by secret fields ([#553](https://github.com/apollographql/apollo-platform-rs/pull/553)) by @BrynCooke
+
+Diagnostics now redact the original anchor when a secret field uses a YAML alias.
+Aliases to objects and arrays preserve redaction of their secret children while
+keeping public siblings readable.
+
+#### redact secrets in unevaluated schema values and invalid expansion references ([#554](https://github.com/apollographql/apollo-platform-rs/pull/554)) by @BrynCooke
+
+Diagnostics now honor secret annotations under `unevaluatedProperties` and
+`unevaluatedItems`, including errors that quote an array's rejected items.
+Because evaluation can depend on sibling schemas, these annotations conservatively
+redact matching container values even if another schema evaluates them.
+
+Unprefixed `${...}` values at secret fields are redacted in diagnostic snippets.
+
+Keep secrets out of custom validation messages. Standalone `validate()` preserves
+these messages as supplied, so avoid calling `unredact()` when constructing them.
+
+#### hide secret values in configuration errors ([#540](https://github.com/apollographql/apollo-platform-rs/pull/540)) by @BrynCooke
+
+Configuration errors now hide `Redacted<T>` values in YAML snippets and
+schema-validation messages. Environment-variable references such as `${env.VAR}`
+remain readable.
+
+#### parse YAML through the maintained saphyr crates instead of a pinned fork ([#548](https://github.com/apollographql/apollo-platform-rs/pull/548)) by @BrynCooke
+
+`apollo-configuration` now depends directly on the upstream `saphyr` and `saphyr-parser` crates instead of an internal fork pinned to their 0.0.7 release. That release could enter an infinite loop on certain malformed or short YAML input. Parsing untrusted or malformed configuration now returns a parse error instead of hanging.
+
+
+
+## [0.5.0]
+
+### 🔧 Other Changes
+
+#### relicense under MIT ([#523](https://github.com/apollographql/apollo-platform-rs/pull/523)) by @SharkBaitDLS
+
+This crate, along with `apollo-configuration-macros`, is now licensed under MIT
+instead of the Elastic License 2.0.
+
+
+
+## [0.4.0]
+
+### ✨ Features
+
+#### impl `AsRef<str>` for `Url` ([#386](https://github.com/apollographql/apollo-platform-rs/pull/386)) by @BrynCooke
+
+Mirrors the impl on the underlying `url::Url`, allowing `Url` values to be passed
+to APIs that accept `&str` borrows (for example, redaction strategies bounded on
+`T: AsRef<str>`).
+
+
+
 ## [0.3.0]
 
 ### ✨ Features

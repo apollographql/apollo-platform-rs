@@ -17,13 +17,6 @@ on:
         type: boolean
         default: false
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  CARGO_NET_RETRY: 10
-  RUST_BACKTRACE: short
-  RUSTUP_MAX_RETRIES: 10
-
 jobs:
   create-rc-branch:
     name: Create RC Branch
@@ -31,36 +24,36 @@ jobs:
     permissions:
       contents: write
     outputs:
-      rc_branch: ${{ steps.rc.outputs.branch }}
+      rc_branch: ${{ steps.rc.outputs.rc_branch }}
     steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app_token.outputs.token }}
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup SSH deploy key
-        uses: ./.github/actions/setup-ssh
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
         with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
+          token: ${{ steps.app_token.outputs.token }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
-        env:
-          CARGO_REGISTRIES_APOLLOGRAPHQL_APOLLO_PLATFORM_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
       - name: Checkout release branch
         run: git checkout "${{ inputs.branch }}"
 
       - name: Create RC branch
         id: rc
-        env:
-          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
         run: |
-          # Output RC branch name for subsequent jobs
-          echo "branch=${{ inputs.branch }}-rc" >> $GITHUB_OUTPUT
-
           if [ "${{ inputs.dry_run }}" == "true" ]; then
             apollo-build-tools release rc-create --dry-run
           else
@@ -80,9 +73,17 @@ jobs:
           - runner: rust-8c
           - runner: macos-latest
     steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
       - name: Checkout RC branch
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app_token.outputs.token }}
           ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
           fetch-depth: 0
           fetch-tags: true
@@ -101,23 +102,31 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
       - name: Checkout RC branch
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app_token.outputs.token }}
           ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup SSH deploy key
-        uses: ./.github/actions/setup-ssh
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
         with:
-          deploy-key: ${{ secrets.DEPLOY_KEY }}
+          token: ${{ steps.app_token.outputs.token }}
 
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
       - name: Create and push RC tags
-        run: apollo-build-tools release rc-tag
+        run: apollo-build-tools release rc-tag "${{ needs.create-rc-branch.outputs.rc_branch }}"
 
   cargo-publish:
     name: Publish RC to Registry
@@ -135,9 +144,7 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Publish RC crates to registry
+      - name: Publish RC crates to crates.io
         env:
-          CARGO_PUBLISH_STRATEGY: ${{ vars.CARGO_PUBLISH_STRATEGY }}
-          CARGO_REGISTRY_NAME: ${{ vars.CARGO_REGISTRY_NAME }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: apollo-build-tools release cargo-publish

@@ -30,7 +30,16 @@ impl SemverCallRecorder {
 }
 
 /// In-memory semver operations for testing
-#[derive(Default)]
+///
+/// Clone before passing to `Context` to retain access to the call recorder:
+/// ```ignore
+/// let semver = FakeSemverOps::new().with_released("my-crate");
+/// let recorder = semver.recorder();
+/// let ctx = Context::test_with_all_fakes(..., semver);
+/// cmd.run(&ctx).unwrap();
+/// assert!(!recorder.calls().is_empty());
+/// ```
+#[derive(Clone, Default)]
 pub struct FakeSemverOps {
     /// Pre-configured results by crate name
     results: HashMap<String, SemverCheckResult>,
@@ -45,7 +54,6 @@ impl FakeSemverOps {
         Self {
             default_result: SemverCheckResult {
                 is_released: false,
-                latest_tag: None,
                 has_breaking_changes: false,
                 output: None,
             },
@@ -65,7 +73,6 @@ impl FakeSemverOps {
             crate_name,
             SemverCheckResult {
                 is_released: false,
-                latest_tag: None,
                 has_breaking_changes: false,
                 output: None,
             },
@@ -73,12 +80,11 @@ impl FakeSemverOps {
     }
 
     /// Configure a crate as released with no breaking changes
-    pub fn with_released(self, crate_name: impl Into<String>, tag: impl Into<String>) -> Self {
+    pub fn with_released(self, crate_name: impl Into<String>) -> Self {
         self.with_result(
             crate_name,
             SemverCheckResult {
                 is_released: true,
-                latest_tag: Some(tag.into()),
                 has_breaking_changes: false,
                 output: Some("No breaking changes detected".to_string()),
             },
@@ -86,12 +92,11 @@ impl FakeSemverOps {
     }
 
     /// Configure a crate as having breaking changes
-    pub fn with_breaking(self, crate_name: impl Into<String>, tag: impl Into<String>) -> Self {
+    pub fn with_breaking(self, crate_name: impl Into<String>) -> Self {
         self.with_result(
             crate_name,
             SemverCheckResult {
                 is_released: true,
-                latest_tag: Some(tag.into()),
                 has_breaking_changes: true,
                 output: Some("Breaking changes detected:\n- removed function foo".to_string()),
             },

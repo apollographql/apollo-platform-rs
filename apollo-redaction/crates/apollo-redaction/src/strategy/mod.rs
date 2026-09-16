@@ -22,6 +22,7 @@ pub use ip::IpRedactor;
 pub use last4::Last4Redactor;
 pub use password::PasswordRedactor;
 pub use url::UrlHostRedactor;
+pub use url::UrlPasswordRedactor;
 
 /// A redactor that does not redact. The value to be redacted must implement both [`Display`] and
 /// [`Debug`].

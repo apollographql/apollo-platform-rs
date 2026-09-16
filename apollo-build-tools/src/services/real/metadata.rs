@@ -3,6 +3,7 @@
 use crate::services::{CrateMeta, InternalDep, MetadataOps};
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -41,7 +42,7 @@ impl MetadataOps for RealMetadataOps {
         }
 
         // Sort by path length descending for most-specific-first matching
-        paths.sort_by(|a, b| b.1.as_os_str().len().cmp(&a.1.as_os_str().len()));
+        paths.sort_by_key(|(_, path)| Reverse(path.as_os_str().len()));
         Ok(paths)
     }
 
@@ -109,6 +110,9 @@ impl MetadataOps for RealMetadataOps {
                     .any(|k| matches!(k, cargo_metadata::TargetKind::Bin))
             });
 
+            // publish = false is represented as Some([]) in cargo_metadata
+            let is_publishable = package.publish.as_deref() != Some(&[]);
+
             // Filter to internal dependencies only (exclude dev dependencies)
             let internal_deps: Vec<InternalDep> = package
                 .dependencies
@@ -127,6 +131,7 @@ impl MetadataOps for RealMetadataOps {
                 path,
                 is_proc_macro,
                 is_binary,
+                is_publishable,
                 internal_deps,
             });
         }

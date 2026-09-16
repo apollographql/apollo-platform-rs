@@ -31,10 +31,6 @@ impl FileOps for RealFileOps {
         path.exists()
     }
 
-    fn create_dir_all(&self, path: &Path) -> Result<()> {
-        std::fs::create_dir_all(path).into_diagnostic()
-    }
-
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
         let entries = std::fs::read_dir(path).into_diagnostic()?;
         entries

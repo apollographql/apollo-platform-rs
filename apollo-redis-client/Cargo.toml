@@ -1,0 +1,29 @@
+[package]
+name = "apollo-redis-client"
+version = "0.5.0"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Redis client for Apollo platform"
+categories = ["database"]
+keywords = ["apollo-platform", "redis", "valkey", "cluster"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+apollo-redaction = { workspace = true }
+bb8 = "0.9.1"
+opentelemetry = { workspace = true }
+opentelemetry-semantic-conventions = { workspace = true, features = ["semconv_experimental"] }
+redis = { workspace = true, features = ["bb8", "cluster-async"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+insta = { workspace = true }
+indoc = "2"
+quanta = { workspace = true }
+testcontainers-modules = { workspace = true, features = ["redis", "valkey"] }
+tokio = { workspace = true }

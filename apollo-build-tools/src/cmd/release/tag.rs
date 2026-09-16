@@ -2,8 +2,8 @@
 //!
 //! This command is used by CI to tag releases after the final PR is merged.
 
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::{CrateRelease, create_release_plan_from_git};
 use crate::services::Context;
 use crate::support::git;
 use crate::version::tag_name;
@@ -12,6 +12,7 @@ use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
+use semver::Version;
 
 /// Create git tags for a release
 ///
@@ -54,41 +55,36 @@ impl TagCmd {
 
     /// Tag from a final branch
     fn tag_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
-        // Parse the final branch name to get the base release info
-        // release/apollo-errors@0.2.0-final -> release/apollo-errors@0.2.0
         let base_branch = branch
             .strip_suffix("-final")
             .ok_or_else(|| miette::miette!("Invalid final branch name: {}", branch))?;
 
-        let info = ReleaseBranchInfo::parse(base_branch)
+        ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
-        // Check for uncommitted changes
         if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        // Checkout the final branch
         ctx.git.checkout(branch)?;
 
-        // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
-        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
-
-        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
-            tag_name(&release.name, &release.new_version)
-        })
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
+        let tags: Vec<String> = manifest
+            .releases
+            .iter()
+            .map(|e| format!("{}@{}", e.name, e.version))
+            .collect();
+        self.handle_tags(ctx, &tags)
     }
 
     /// Tag an RC release
     fn tag_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
-        // Parse the RC branch name to get the base release info
-        // release/apollo-errors@0.2.0-rc -> release/apollo-errors@0.2.0
         let base_branch = branch
             .strip_suffix("-rc")
             .ok_or_else(|| miette::miette!("Invalid RC branch name: {}", branch))?;
 
-        let info = ReleaseBranchInfo::parse(base_branch)
+        ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
 
         if self.dry_run {
@@ -99,32 +95,34 @@ impl TagCmd {
             println!();
         }
 
-        // Check for uncommitted changes
         if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        // Checkout the RC branch
         ctx.git.checkout(branch)?;
 
-        // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
-        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
+        let workspace = Workspace::load_from_metadata(ctx)?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
+        let primary_crate = manifest.primary_crate.clone();
 
-        // Get the current RC number from the Cargo.toml version on the RC branch
-        let current_rc = self.get_current_rc_number(ctx, &workspace, &info)?;
+        let current_rc = self.get_current_rc_number(ctx, &workspace, &primary_crate)?;
 
-        println!(
-            "Tagging RC.{} for release '{}'...",
-            current_rc, info.branch_name
-        );
+        println!("Tagging RC.{} for release '{}'...", current_rc, base_branch);
         println!();
 
-        // Create RC tags using handle_tags
-        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
-            let rc_version = crate::version::make_rc_version(&release.new_version, current_rc);
-            tag_name(&release.name, &rc_version)
-        })
+        let tags: Vec<String> = manifest
+            .releases
+            .iter()
+            .map(|entry| {
+                let final_version =
+                    Version::parse(&entry.version).unwrap_or_else(|_| Version::new(0, 0, 0));
+                let rc_version = crate::version::make_rc_version(&final_version, current_rc);
+                tag_name(&entry.name, &rc_version)
+            })
+            .collect();
+
+        self.handle_tags(ctx, &tags)
     }
 
     /// Tag a final release
@@ -140,27 +138,24 @@ impl TagCmd {
             println!();
         }
 
-        // Check for uncommitted changes
         if git::has_uncommitted_changes(&*ctx.git)? {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        // Checkout the release branch
         ctx.git.checkout(&info.branch_name)?;
-
-        // Load workspace and extract bumped crates from git history
-        let workspace = Workspace::load_with_context(ctx)?;
-        let plan = self.create_plan_from_git(ctx, &workspace, &info)?;
 
         println!("Tagging final release for '{}'...", info.branch_name);
         println!();
 
-        // Create final tags using handle_tags
-        self.handle_tags(ctx, &workspace, &plan.releases, |release| {
-            tag_name(&release.name, &release.new_version)
-        })?;
+        let manifest = ReleaseManifest::read(ctx)?
+            .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", branch))?;
+        let tags: Vec<String> = manifest
+            .releases
+            .iter()
+            .map(|e| format!("{}@{}", e.name, e.version))
+            .collect();
+        self.handle_tags(ctx, &tags)?;
 
-        // Print next steps only if we pushed tags
         if self.push {
             println!();
             println!("Next steps:");
@@ -171,27 +166,12 @@ impl TagCmd {
         Ok(())
     }
 
-    /// Handle tag creation based on flags
-    ///
-    /// - Default: Create tags locally only (safe for CI pre-build)
-    /// - `--push`: Create and push tags to remote
-    fn handle_tags<F>(
-        &self,
-        ctx: &Context,
-        _workspace: &Workspace,
-        releases: &[CrateRelease],
-        tag_fn: F,
-    ) -> Result<()>
-    where
-        F: Fn(&CrateRelease) -> String,
-    {
-        let tags: Vec<String> = releases.iter().map(&tag_fn).collect();
-
+    /// Create or push tags, skipping any that already exist.
+    fn handle_tags(&self, ctx: &Context, tags: &[String]) -> Result<()> {
         if self.push {
-            // Create and push tags (skip any that already exist)
             println!("{}", "Creating and pushing tags:".bold());
             let mut any_created = false;
-            for tag in &tags {
+            for tag in tags {
                 if ctx.git.tag_exists(tag)? {
                     println!("  {} {}", tag.cyan(), "(already exists, skipped)".dimmed());
                 } else {
@@ -207,9 +187,8 @@ impl TagCmd {
                 println!("{}", "All tags already exist, nothing to push.".yellow());
             }
         } else {
-            // Create local tags for CI verification
             println!("{}", "Creating local tags:".bold());
-            for tag in &tags {
+            for tag in tags {
                 if ctx.git.tag_exists(tag)? {
                     println!("  {} {}", tag.cyan(), "(already exists)".dimmed());
                 } else {
@@ -235,17 +214,16 @@ impl TagCmd {
         &self,
         ctx: &Context,
         workspace: &Workspace,
-        info: &ReleaseBranchInfo,
+        primary_crate: &str,
     ) -> Result<u32> {
         let workspace_root = ctx.workspace_root();
-        let crate_info = workspace.get_crate(&info.primary_crate).ok_or_else(|| {
-            miette::miette!("Crate '{}' not found in workspace", info.primary_crate)
-        })?;
+        let crate_info = workspace
+            .get_crate(primary_crate)
+            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
 
         let cargo_toml_path = workspace_root.join(&crate_info.path).join("Cargo.toml");
         let content = ctx.fs.read(&cargo_toml_path)?;
 
-        // Parse version from Cargo.toml
         let re = Regex::new(r#"version\s*=\s*"([^"]+)""#)
             .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
 
@@ -255,7 +233,6 @@ impl TagCmd {
             .map(|m| m.as_str())
             .ok_or_else(|| miette::miette!("Could not find version in Cargo.toml"))?;
 
-        // Extract RC number from version like "0.2.0-rc.1"
         let rc_re =
             Regex::new(r"-rc\.(\d+)$").map_err(|e| miette::miette!("Invalid regex: {}", e))?;
 
@@ -270,27 +247,12 @@ impl TagCmd {
                 )
             })
     }
-
-    /// Create release plan by extracting bumped crates from git history
-    ///
-    /// After the release PR is merged, all path dependencies have versions added,
-    /// making them appear "pinned". We compare Cargo.toml versions against main
-    /// to determine which crates were actually bumped.
-    fn create_plan_from_git(
-        &self,
-        ctx: &Context,
-        workspace: &Workspace,
-        info: &ReleaseBranchInfo,
-    ) -> Result<crate::release_plan::ReleasePlan> {
-        // Compare current versions against origin/main to find bumped crates
-        // Use origin/main because in CI, only the release branch is checked out locally
-        create_release_plan_from_git(workspace, &info.primary_crate, &*ctx.git, "origin/main")
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
@@ -304,6 +266,32 @@ mod tests {
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
         )
+    }
+
+    fn full_test_context(git: FakeGitOps, fs: FakeFileOps, metadata: FakeMetadataOps) -> Context {
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    /// Git state for a release branch with `my-crate` bumped from 0.9.0 → 1.0.0.
+    fn git_with_bumped_crate(branch: &str) -> FakeGitOps {
+        let old_toml = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
+        FakeGitOps::new()
+            .with_current_branch(branch)
+            .with_branches([branch])
+            .with_changed_files(["crates/my-crate/Cargo.toml"])
+            .with_file_content("origin/main", "crates/my-crate/Cargo.toml", old_toml)
+    }
+
+    fn metadata_at(version: &str) -> FakeMetadataOps {
+        FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version(version))
     }
 
     #[test]
@@ -332,13 +320,12 @@ mod tests {
         let git = FakeGitOps::new().with_current_branch("invalid-rc");
         let ctx = test_context(git);
 
-        let cmd = TagCmd {
+        let result = TagCmd {
             branch: None,
             push: false,
             dry_run: false,
-        };
-
-        let result = cmd.run(&ctx);
+        }
+        .run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("Invalid"));
     }
@@ -348,14 +335,139 @@ mod tests {
         let git = FakeGitOps::new().with_current_branch("invalid-final");
         let ctx = test_context(git);
 
-        let cmd = TagCmd {
+        let result = TagCmd {
             branch: None,
             push: false,
             dry_run: false,
-        };
-
-        let result = cmd.run(&ctx);
+        }
+        .run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("Invalid"));
+    }
+
+    fn manifest_for(version: &str) -> String {
+        format!(
+            r#"{{"branch":"release/my-crate@{v}","primary_crate":"my-crate","version":"{v}","releases":[{{"name":"my-crate","version":"{v}"}}]}}"#,
+            v = version
+        )
+    }
+
+    #[test]
+    fn test_tag_creates_local_tags_for_final_release() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
+
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_skips_already_existing_tag() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0").with_tags(["my-crate@1.0.0"]);
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
+
+        assert!(
+            TagCmd {
+                branch: Some("release/my-crate@1.0.0".to_string()),
+                push: false,
+                dry_run: false
+            }
+            .run(&ctx)
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn test_tag_push_pushes_tags_to_remote() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
+
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_rc_creates_rc_tags() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0-rc");
+        let cargo_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.1\"\n";
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/crates/my-crate/Cargo.toml", cargo_toml),
+            ("/test/workspace/.release.json", manifest.as_str()),
+        ]);
+
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0-rc.1"));
+
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0-rc".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_tag_fails_when_no_manifest_found() {
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"]);
+        let ctx = full_test_context(git, FakeFileOps::new(), metadata_at("1.0.0"));
+
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: false,
+            dry_run: false,
+        }
+        .run(&ctx);
+        assert!(result.is_err());
+        assert!(
+            result.unwrap_err().to_string().contains("No .release.json"),
+            "expected manifest error"
+        );
+    }
+
+    #[test]
+    fn test_tag_uses_manifest_when_present() {
+        // Manifest present → tags derived from manifest, no git diff needed.
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"]);
+        // No changed_files set — git diff would return empty / error without the manifest.
+        let manifest_json = r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest_json)]);
+        let git_ref = git.clone();
+        let ctx = full_test_context(git, fs, metadata_at("1.0.0"));
+
+        let result = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+        assert!(
+            git_ref
+                .pushed_tags()
+                .contains(&"my-crate@1.0.0".to_string()),
+            "expected my-crate@1.0.0 pushed, got: {:?}",
+            git_ref.pushed_tags()
+        );
     }
 }

@@ -55,7 +55,7 @@ pub enum AuthError {
 Use errors with automatic format conversion:
 
 ```rust
-use apollo_errors::ErrorExt;
+use apollo_errors::{ErrorExt, FormatConfig};
 
 fn main() {
     let error = AuthError::InvalidCredentials {
@@ -66,8 +66,10 @@ fn main() {
     println!("{}", error);
     // Output: "Invalid credentials for user alice"
 
+    let config = FormatConfig::default();
+
     // GraphQL format
-    let graphql = error.to_graphql();
+    let graphql = error.to_graphql(&config).unwrap();
     println!("{}", serde_json::to_string_pretty(&graphql).unwrap());
     // {
     //   "message": "Invalid credentials for user alice",
@@ -78,13 +80,13 @@ fn main() {
     // }
 
     // JSON format
-    let json = error.to_json();
+    let json = error.to_json(&config).unwrap();
 
     // HTML format
-    let html = error.to_html();
+    let html = error.to_html(&config);
 
     // Plain text
-    let text = error.to_text();
+    let text = error.to_text(&config);
 
     // HTTP status code
     let status = error.http_status(); // 500 (default)
@@ -107,7 +109,7 @@ sequenceDiagram
     Note over Reg: Compile-time registration
 
     App->>App: Create error instance
-    App->>Reg: error.to_json()
+    App->>Reg: error.to_json(&config)
     Reg->>Reg: Lookup TypeId<br/>Try T, Box, Arc...
     Reg->>App: Return formatted output
 ```
@@ -162,12 +164,13 @@ for entry in error_catalog() {
 Handle any error type dynamically:
 
 ```rust
-use apollo_errors::ErrorExt;
+use apollo_errors::{HeapErrorExt, FormatConfig};
 
 fn process_error(error: Box<dyn std::error::Error>) {
+    let config = FormatConfig::default();
     // Works with any std::error::Error
-    let json = error.to_json();
-    let graphql = error.to_graphql();
+    let json = error.to_json(&config);
+    let graphql = error.to_graphql(&config);
 
     // Unknown errors get sensible defaults
     // Known errors use registered renderers
@@ -179,6 +182,10 @@ fn process_error(error: Box<dyn std::error::Error>) {
 The registry automatically handles common wrapper types:
 
 ```rust
+use apollo_errors::FormatConfig;
+
+let config = FormatConfig::default();
+
 // All of these work automatically:
 let error1 = MyError::Variant;           // Direct
 let error2 = Box::new(MyError::Variant); // Boxed
@@ -186,10 +193,10 @@ let error3 = Arc::new(MyError::Variant); // Arc'd
 let error4 = Box::new(Arc::new(MyError::Variant)); // Box<Arc<T>>
 
 // All render correctly:
-error1.to_json();
-error2.to_json();
-error3.to_json();
-error4.to_json();
+error1.to_json(&config);
+error2.to_json(&config);
+error3.to_json(&config);
+error4.to_json(&config);
 ```
 
 ## Diagnostic Integration

@@ -192,13 +192,6 @@ pub(crate) struct ReleasePlan {
 }
 
 impl ReleasePlan {
-    /// Get the branch name for this release
-    ///
-    /// Format: `release/{primary_crate}@{version}`
-    pub(crate) fn branch_name(&self) -> String {
-        format!("release/{}@{}", self.primary_crate, self.primary_version)
-    }
-
     /// Check if the release has unpublished dependencies
     ///
     /// Returns true if any crate being released depends on an internal crate
@@ -440,9 +433,6 @@ impl ReleasePlan {
             "Total: {} crate(s) to release",
             self.releases.len().to_string().bold()
         );
-
-        // Print branch name
-        println!("Branch: {}", self.branch_name().cyan());
     }
 }
 
@@ -498,24 +488,6 @@ mod tests {
         };
         // Actual version component changed is minor (0.1 -> 0.2)
         assert_eq!(release.actual_bump(), BumpLevel::Minor);
-    }
-
-    #[test]
-    fn test_release_plan_branch_name() {
-        let plan = ReleasePlan {
-            primary_crate: "apollo-errors".to_string(),
-            primary_version: Version::new(0, 2, 0),
-            releases: vec![],
-            repin_only: vec![],
-            dependency_pins: vec![],
-            stale_deps: vec![],
-            unpublished_deps: vec![],
-            external_deps: vec![],
-            primary_has_changes: true,
-            primary_last_tag: None,
-        };
-
-        assert_eq!(plan.branch_name(), "release/apollo-errors@0.2.0");
     }
 
     #[test]

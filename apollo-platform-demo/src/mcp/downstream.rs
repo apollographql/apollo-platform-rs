@@ -9,7 +9,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,
-    model::{CallToolRequestParam, CallToolResult, ListToolsResult, Tool},
+    model::{CallToolRequestParams, CallToolResult, ListToolsResult, Tool},
     service::{NotificationContext, RunningService, ServiceExt},
     transport::streamable_http_client::{
         StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -78,14 +78,11 @@ impl DownstreamConnection {
 
         let client = TowerHttpClient::new(http_service);
 
-        let transport = StreamableHttpClientTransport::with_client(
-            client,
-            StreamableHttpClientTransportConfig {
-                uri: url.into(),
-                auth_header,
-                ..Default::default()
-            },
-        );
+        let mut transport_config = StreamableHttpClientTransportConfig::with_uri(url);
+        if let Some(a) = auth_header {
+            transport_config = transport_config.auth_header(a);
+        }
+        let transport = StreamableHttpClientTransport::with_client(client, transport_config);
 
         let forwarder = NotificationForwarder {
             server_name: server_name.to_string(),
@@ -142,20 +139,20 @@ impl DownstreamConnection {
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
         task: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult, ConnectionError> {
-        self.client
-            .call_tool(CallToolRequestParam {
-                name: tool_name.to_string().into(),
-                arguments,
-                task,
-            })
-            .await
-            .map_err(|e| {
-                log::warn!(
-                    "tool call failed: server={}, tool={tool_name}, error={e}",
-                    self.server_name
-                );
-                ConnectionError::Request(e.to_string())
-            })
+        let mut req = CallToolRequestParams::new(tool_name.to_string());
+        if let Some(a) = arguments {
+            req = req.with_arguments(a);
+        }
+        if let Some(t) = task {
+            req = req.with_task(t);
+        }
+        self.client.call_tool(req).await.map_err(|e| {
+            log::warn!(
+                "tool call failed: server={}, tool={tool_name}, error={e}",
+                self.server_name
+            );
+            ConnectionError::Request(e.to_string())
+        })
     }
 }
 

@@ -66,6 +66,21 @@ fn test_assert_log_by_attributes() {
 }
 
 #[test]
+fn test_assert_log_attribute_absent() {
+    let ctx = TelemetryContext::new();
+    info!(user_id = 123; "user action");
+    assert_log!(ctx, "user action", "user_id" = 123i64, !"session_id");
+}
+
+#[test]
+#[should_panic(expected = "session_id: expected absent, got Int(42)")]
+fn test_assert_log_attribute_absent_fails_when_present() {
+    let ctx = TelemetryContext::new();
+    info!(session_id = 42; "user action");
+    assert_log!(ctx, "user action", !"session_id");
+}
+
+#[test]
 fn test_assert_log_by_level_and_attributes() {
     let ctx = TelemetryContext::new();
     info!(method = "GET", path = "/api"; "http request");

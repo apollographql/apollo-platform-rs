@@ -60,10 +60,10 @@ pub(crate) fn create_release_plan_with_additions(
     // so users can get the updated dependency version
     let pre1_triggers = expand_for_pre1_minor_bumps(workspace, &mut release_set, primary_crate);
 
-    // Validate: binaries cannot have unpinned dependencies
+    // Validate: publishable binaries cannot have unpinned dependencies
     for name in &release_set {
         let crate_info = workspace.get_crate(name).unwrap();
-        if crate_info.is_binary {
+        if crate_info.is_binary && crate_info.is_publishable {
             let unpinned: Vec<_> = crate_info
                 .internal_deps
                 .iter()
@@ -244,9 +244,12 @@ fn expand_for_pre1_minor_bumps(
                 continue;
             }
 
-            // Find all crates that depend on this one and aren't already in the release set
+            // Find all publishable crates that depend on this one and aren't already in the release set
             for (other_name, other_info) in &workspace.crates {
                 if release_set.contains(other_name) {
+                    continue;
+                }
+                if !other_info.is_publishable {
                     continue;
                 }
                 if other_info.internal_deps.contains_key(crate_name) {
@@ -312,10 +315,14 @@ pub(crate) fn expand_plan_for_version_override(
     let mut crates_to_check: Vec<String> = vec![crate_name.to_string()];
 
     while let Some(trigger_crate) = crates_to_check.pop() {
-        // Find all workspace crates that depend on this crate
+        // Find all publishable workspace crates that depend on this crate
         for (other_name, other_info) in &workspace.crates {
             // Skip if already in the release set or already added
             if release_set.contains(other_name) || added_crates.contains(other_name) {
+                continue;
+            }
+
+            if !other_info.is_publishable {
                 continue;
             }
 
@@ -499,6 +506,11 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
             continue;
         }
 
+        // Non-publishable crates use workspace path deps and don't need repinning
+        if !crate_info.is_publishable {
+            continue;
+        }
+
         // Check for ANY deps to released crates (pinned or unpinned)
         for dep_name in crate_info.internal_deps.keys() {
             if let Some(release) = releases.iter().find(|r| &r.name == dep_name) {
@@ -676,168 +688,12 @@ fn collect_external_git_deps(
     deps
 }
 
-/// Extract crate names that had version bumps by comparing Cargo.toml files
-///
-/// Gets the list of changed Cargo.toml files from git, then parses each one
-/// to compare the package version against the base ref version.
-pub(crate) fn extract_bumped_crates(
-    workspace: &Workspace,
-    git: &dyn crate::services::GitOps,
-    base_ref: &str,
-) -> Vec<String> {
-    let mut bumped_crates = Vec::new();
-
-    // Get list of changed Cargo.toml files
-    let changed_files = match git.changed_files(base_ref) {
-        Ok(files) => files,
-        Err(_) => return bumped_crates,
-    };
-
-    for file_path in changed_files {
-        if !file_path.ends_with("Cargo.toml") {
-            continue;
-        }
-
-        // Get crate directory from path (strip /Cargo.toml)
-        let crate_dir = match std::path::Path::new(&file_path).parent() {
-            Some(p) => p.to_string_lossy().to_string(),
-            None => continue,
-        };
-
-        // Find which workspace crate this path belongs to
-        let crate_name = workspace
-            .crates
-            .iter()
-            .find(|(_, info)| info.path.to_string_lossy() == crate_dir)
-            .map(|(name, _)| name.clone());
-
-        let Some(crate_name) = crate_name else {
-            continue;
-        };
-
-        // Get current version from workspace
-        let Some(crate_info) = workspace.get_crate(&crate_name) else {
-            continue;
-        };
-        let current_version = &crate_info.version;
-
-        // Get old version from base ref
-        let old_content = match git.show_file(base_ref, &file_path) {
-            Ok(content) => content,
-            Err(_) => continue, // File didn't exist in base ref (new crate)
-        };
-
-        let old_version = match parse_package_version(&old_content) {
-            Some(v) => v,
-            None => continue,
-        };
-
-        // Compare versions
-        if current_version.to_string() != old_version {
-            bumped_crates.push(crate_name);
-        }
-    }
-
-    bumped_crates
-}
-
-/// Parse the package version from Cargo.toml content
-fn parse_package_version(content: &str) -> Option<String> {
-    let doc: toml::Table = content.parse().ok()?;
-    let package = doc.get("package")?.as_table()?;
-    let version = package.get("version")?.as_str()?;
-    Some(version.to_string())
-}
-
-/// Create a release plan by extracting bumped crates from git history
-///
-/// This is used by cargo-publish when the release branch has already been
-/// prepared and merged. Instead of re-computing from dependency state (which
-/// is incorrect after merge), we extract the actual bumped crates by comparing
-/// Cargo.toml versions against the base ref.
-pub(crate) fn create_release_plan_from_git(
-    workspace: &Workspace,
-    primary_crate: &str,
-    git: &dyn crate::services::GitOps,
-    base_ref: &str,
-) -> Result<ReleasePlan> {
-    // Extract bumped crates by comparing versions
-    let bumped_crates = extract_bumped_crates(workspace, git, base_ref);
-
-    if bumped_crates.is_empty() {
-        bail!("No version bumps found in release commit diff");
-    }
-
-    // Verify primary crate was bumped
-    if !bumped_crates.contains(&primary_crate.to_string()) {
-        bail!(
-            "Primary crate '{}' was not found in release commit. Found: {}",
-            primary_crate,
-            bumped_crates.join(", ")
-        );
-    }
-
-    // Get primary crate info for version
-    let primary_info = workspace
-        .get_crate(primary_crate)
-        .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", primary_crate))?;
-
-    // Build release set for external deps collection
-    let release_set: HashSet<String> = bumped_crates.iter().cloned().collect();
-
-    // Sort in topological order (this works on current state which is fine)
-    let crate_refs: Vec<&str> = bumped_crates.iter().map(|s| s.as_str()).collect();
-    let sorted = workspace.topological_sort(&crate_refs)?;
-
-    // Create release entries using current versions from Cargo.toml
-    let mut releases = Vec::new();
-    for name in sorted {
-        let crate_info = workspace
-            .get_crate(&name)
-            .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", name))?;
-
-        let reason = if name == primary_crate {
-            ReleaseReason::FirstRelease { commits: vec![] } // Simplified - actual reason not needed for publish
-        } else {
-            ReleaseReason::UnpinnedDependency {
-                dependency: primary_crate.to_string(),
-            }
-        };
-
-        releases.push(CrateRelease {
-            name: name.clone(),
-            current_version: crate_info.version.clone(),
-            new_version: crate_info.version.clone(),
-            bump_type: BumpLevel::None,
-            reason,
-        });
-    }
-
-    // Find dependencies that will be pinned to already-published versions
-    let dependency_pins = find_dependency_pins(workspace, &releases);
-
-    // Collect external git dependencies from all crates in the release set
-    let external_deps = collect_external_git_deps(workspace, &release_set);
-
-    Ok(ReleasePlan {
-        primary_crate: primary_crate.to_string(),
-        primary_version: primary_info.version.clone(),
-        releases,
-        repin_only: vec![],
-        dependency_pins,
-        stale_deps: vec![], // Not relevant for git-based plans (already on release branch)
-        unpublished_deps: vec![], // Not relevant for git-based plans (already validated)
-        external_deps,
-        // When creating from git diff, we already know changes exist (version was bumped)
-        primary_has_changes: true,
-        primary_last_tag: primary_info.last_tag.clone(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace::Workspace;
     use crate::workspace::fixtures;
+    use crate::workspace::fixtures::{CrateBuilder, feat};
     use semver::Version;
 
     #[test]
@@ -849,7 +705,8 @@ mod tests {
         assert_eq!(plan.releases[0].name, "my-crate");
         assert_eq!(plan.releases[0].new_version, Version::new(0, 2, 0)); // feat = minor
         assert!(plan.repin_only.is_empty());
-        assert_eq!(plan.branch_name(), "release/my-crate@0.2.0");
+        assert_eq!(plan.primary_crate, "my-crate");
+        assert_eq!(plan.primary_version, Version::new(0, 2, 0));
     }
 
     #[test]
@@ -906,6 +763,32 @@ mod tests {
         assert!(names.contains(&"crate-b"));
 
         // No repin actions needed - both are released
+        assert!(plan.repin_only.is_empty());
+    }
+
+    #[test]
+    fn test_non_publishable_crate_excluded_from_pre1_cascade() {
+        // A binary with publish=false depends on a library via an unpinned path dep.
+        // Releasing the library should not pull the binary into the release set,
+        // even when the library gets a pre-1.0 minor bump.
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+                CrateBuilder::new("app")
+                    .binary()
+                    .not_publishable()
+                    .unpinned_dep("crate-a")
+                    .build(),
+            ],
+        );
+        let plan = create_release_plan(&workspace, "crate-a").unwrap();
+
+        // Only the library releases; the non-publishable binary is excluded
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+
+        // No repin actions for non-publishable crates
         assert!(plan.repin_only.is_empty());
     }
 
@@ -1011,126 +894,6 @@ mod tests {
         let err = result.unwrap_err().to_string();
         assert!(err.contains("unpinned dependencies"));
         assert!(err.contains("my-bin"));
-    }
-
-    #[test]
-    fn test_extract_bumped_crates() {
-        use crate::services::fake::FakeGitOps;
-        use crate::workspace::{CrateInfo, Workspace};
-
-        // Create a workspace with two crates (current versions are 0.1.0)
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("main-crate", Version::new(0, 1, 0), "crates/main"),
-                CrateInfo::new("proc-macro", Version::new(0, 1, 0), "crates/proc-macro"),
-            ],
-        );
-
-        // Set up fake git: both Cargo.toml files changed, old versions were 0.0.0
-        let git = FakeGitOps::new()
-            .with_changed_files(vec![
-                "crates/main/Cargo.toml",
-                "crates/proc-macro/Cargo.toml",
-            ])
-            .with_file_content(
-                "origin/main",
-                "crates/main/Cargo.toml",
-                "[package]\nname = \"main-crate\"\nversion = \"0.0.0\"\n",
-            )
-            .with_file_content(
-                "origin/main",
-                "crates/proc-macro/Cargo.toml",
-                "[package]\nname = \"proc-macro\"\nversion = \"0.0.0\"\n",
-            );
-
-        let bumped = extract_bumped_crates(&workspace, &git, "origin/main");
-
-        assert_eq!(bumped.len(), 2);
-        assert!(bumped.contains(&"main-crate".to_string()));
-        assert!(bumped.contains(&"proc-macro".to_string()));
-    }
-
-    #[test]
-    fn test_extract_bumped_crates_ignores_unchanged_versions() {
-        use crate::services::fake::FakeGitOps;
-        use crate::workspace::{CrateInfo, Workspace};
-
-        // Current version is 0.1.0
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(0, 1, 0),
-                "crates/my-crate",
-            )],
-        );
-
-        // File changed but version is the same (only deps changed)
-        let git = FakeGitOps::new()
-            .with_changed_files(vec!["crates/my-crate/Cargo.toml"])
-            .with_file_content(
-                "origin/main",
-                "crates/my-crate/Cargo.toml",
-                "[package]\nname = \"my-crate\"\nversion = \"0.1.0\"\n",
-            );
-
-        let bumped = extract_bumped_crates(&workspace, &git, "origin/main");
-
-        // Should not find any bumped crates (version unchanged)
-        assert!(bumped.is_empty());
-    }
-
-    #[test]
-    fn test_create_release_plan_from_git() {
-        use crate::services::fake::FakeGitOps;
-        use crate::workspace::{CrateInfo, DependencyState, Workspace};
-
-        // Create a workspace with two crates - proc-macro depends on nothing,
-        // main depends on proc-macro. Current versions are 0.1.0.
-        let mut main_crate = CrateInfo::new("main-crate", Version::new(0, 1, 0), "crates/main");
-        main_crate.internal_deps.insert(
-            "proc-macro".to_string(),
-            DependencyState::Pinned {
-                tag: "proc-macro@0.1.0".to_string(),
-            },
-        );
-
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("proc-macro", Version::new(0, 1, 0), "crates/proc-macro"),
-                main_crate,
-            ],
-        );
-
-        // Set up fake git: both files changed, old versions were 0.0.0
-        let git = FakeGitOps::new()
-            .with_changed_files(vec![
-                "crates/main/Cargo.toml",
-                "crates/proc-macro/Cargo.toml",
-            ])
-            .with_file_content(
-                "origin/main",
-                "crates/main/Cargo.toml",
-                "[package]\nname = \"main-crate\"\nversion = \"0.0.0\"\n",
-            )
-            .with_file_content(
-                "origin/main",
-                "crates/proc-macro/Cargo.toml",
-                "[package]\nname = \"proc-macro\"\nversion = \"0.0.0\"\n",
-            );
-
-        let plan =
-            create_release_plan_from_git(&workspace, "main-crate", &git, "origin/main").unwrap();
-
-        // Should have both crates in the release plan
-        assert_eq!(plan.releases.len(), 2);
-
-        // Both crates should be in the plan
-        let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
-        assert!(names.contains(&"main-crate"));
-        assert!(names.contains(&"proc-macro"));
     }
 
     #[test]

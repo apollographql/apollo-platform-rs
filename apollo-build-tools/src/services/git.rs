@@ -50,9 +50,6 @@ pub(crate) trait GitOps {
     /// Get diff for a specific path
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String>;
 
-    /// Get commit log between base and HEAD
-    fn log(&self, base_ref: &str, path: Option<&Path>) -> Result<String>;
-
     /// Check if a commit with message matching the pattern exists
     fn has_commit_matching(&self, pattern: &str) -> Result<bool>;
 
@@ -83,9 +80,6 @@ pub(crate) trait GitOps {
     /// Get changed files between base ref and HEAD
     fn changed_files(&self, base_ref: &str) -> Result<Vec<String>>;
 
-    /// Get file content from a specific ref (e.g., "origin/main:path/to/file")
-    fn show_file(&self, base_ref: &str, path: &str) -> Result<String>;
-
     /// Get git config value
     fn config_get(&self, key: &str) -> Result<Option<String>>;
 
@@ -99,9 +93,6 @@ pub(crate) trait GitOps {
 
     /// Delete local branch
     fn delete_branch(&self, name: &str) -> Result<()>;
-
-    /// Stage a file
-    fn add(&self, path: &Path) -> Result<()>;
 
     /// Stage all changes
     fn add_all(&self) -> Result<()>;
@@ -140,4 +131,10 @@ pub(crate) trait GitOps {
 
     /// Delete remote branch
     fn delete_remote_branch(&self, name: &str, dry_run: bool) -> Result<()>;
+
+    /// Create a linked worktree at `path` checked out at `ref_name` (branch or tag)
+    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
+
+    /// Remove a linked worktree at `path`
+    fn worktree_remove(&self, path: &Path) -> Result<()>;
 }

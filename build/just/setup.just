@@ -12,9 +12,11 @@ new-crate name:
 
     echo "Creating crate '{{name}}'..."
 
-    # Create directory structure
+    # Init crate
+    cargo new --lib "{{name}}"
+    cp LICENSE "{{name}}/LICENSE"
+
     mkdir -p "{{name}}/book/src"
-    mkdir -p "{{name}}/src"
 
     # Create justfile
     cat > "{{name}}/justfile" << 'JUSTFILE'
@@ -64,11 +66,6 @@ new-crate name:
 
     TODO: Add documentation here.
     INDEX
-
-    # Create lib.rs
-    cat > "{{name}}/src/lib.rs" << 'LIBRS'
-    //! {{name}}
-    LIBRS
 
     echo "Created crate '{{name}}' with standard structure"
     echo ""

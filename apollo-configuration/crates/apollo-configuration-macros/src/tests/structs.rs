@@ -195,3 +195,21 @@ fn struct_with_cfg_attributes() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn struct_container_rename_all_follows_the_derive() {
+    let output = derive_configuration_struct(
+        Default::default(),
+        syn::parse_quote! {
+            #[serde(rename_all = "camelCase")]
+            struct RenamedConfig {
+                retry_count: usize,
+                #[serde(rename = "TTL")]
+                time_to_live: usize,
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}

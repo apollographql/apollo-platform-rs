@@ -1,38 +1,16 @@
-## Change
-
 <!--
-Describe what this PR changes and why.
-- What problem does it solve?
-- What is the approach taken?
-- Link to any related issues.
--->
+The title and diff usually speak for themselves. Add a body only when a
+reviewer would otherwise miss something — the *why*, breaking-change details,
+security-relevant surface, or a non-obvious reading order for the commits.
 
-## Impact
+If nothing in that list applies, leave the body empty. "Additive", "Net-new",
+"No impact" and similar add noise without information.
 
-<!--
-Who is affected by this change? Consider:
-- Breaking changes to public APIs
-- Performance implications
-- Security considerations
-- Dependencies added/removed
--->
+See DEVELOPMENT.md > Pull Requests > Body for full guidance and examples.
 
-## Review Strategy
-
-<!--
-Help reviewers understand how to approach this PR:
-- What areas need the most attention?
-- Are there specific test scenarios to verify?
-- Any parts that are particularly complex?
--->
-
-## Changeset
-
-<!--
-PRs that change library crates require a changeset file in `<crate>/changesets/<description>.md`.
-If this PR doesn't need a changeset (e.g., CI-only changes, documentation, internal tooling),
-check the box below.
+Delete this comment before submitting.
 -->
 
 - [ ] No changeset required (CI, docs, or internal tooling only)
 - [ ] Not a breaking change (cargo-semver-checks false positive)
+- [ ] Behavioral breaking change (no API-breaking change detected)

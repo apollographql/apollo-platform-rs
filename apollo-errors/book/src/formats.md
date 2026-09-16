@@ -7,23 +7,27 @@ Detailed specifications for GraphQL JSON, JSON, JSON-RPC, plain text, and HTML e
 The `ErrorExt` and `HeapErrorExt` traits provide format conversion methods:
 
 ```rust
-use apollo_errors::ErrorExt;
+use apollo_errors::{ErrorExt, FormatConfig};
+
+let config = FormatConfig::default();
 
 // Works on concrete error types
-let graphql = error.to_graphql();
-let json = error.to_json();
-let jsonrpc = error.to_jsonrpc();
-let text = error.to_text();
-let html = error.to_html();
+let graphql = error.to_graphql(&config)?;
+let json = error.to_json(&config)?;
+let jsonrpc = error.to_jsonrpc(&config)?;
+let text = error.to_text(&config);
+let html = error.to_html(&config);
 ```
 
 ```rust
-use apollo_errors::HeapErrorExt;
+use apollo_errors::{HeapErrorExt, FormatConfig};
+
+let config = FormatConfig::default();
 
 // Works on heap-allocated errors (Box, Arc)
 let boxed_error: Box<dyn std::error::Error + Send + Sync> = Box::new(my_error);
-let graphql = boxed_error.to_graphql();
-let jsonrpc = boxed_error.to_jsonrpc();
+let graphql = boxed_error.to_graphql(&config)?;
+let jsonrpc = boxed_error.to_jsonrpc(&config)?;
 ```
 
 These traits use the error registry to downcast to concrete types and call their `apollo_errors::Error` implementation.
@@ -31,7 +35,7 @@ These traits use the error registry to downcast to concrete types and call their
 ## GraphQL Format
 
 ```rust
-let graphql_response = error.to_graphql();
+let graphql_response = error.to_graphql(&FormatConfig::default());
 ```
 
 ### Generated Format
@@ -62,7 +66,7 @@ let graphql_response = error.to_graphql();
 ## JSON Format
 
 ```rust
-let json_response = error.to_json();
+let json_response = error.to_json(&FormatConfig::default());
 ```
 
 ### Generated Format
@@ -93,7 +97,7 @@ let json_response = error.to_json();
 ## Plain Text Format
 
 ```rust
-let text_response = error.to_text();
+let text_response = error.to_text(&FormatConfig::default());
 ```
 
 ### Generated Format
@@ -113,7 +117,7 @@ Simple format: `[error::code] message`
 ## HTML Format
 
 ```rust
-let html_response = error.to_html();
+let html_response = error.to_html(&FormatConfig::default());
 ```
 
 ### Generated Format
@@ -145,7 +149,7 @@ Simple HTML fragment (not a complete document):
 ## JSON-RPC Format
 
 ```rust
-let jsonrpc_response = error.to_jsonrpc();
+let jsonrpc_response = error.to_jsonrpc(&FormatConfig::default());
 ```
 
 ### Generated Format

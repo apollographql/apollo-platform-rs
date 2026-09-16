@@ -70,6 +70,34 @@ impl CargoOps for RealCargoOps {
         Ok(())
     }
 
+    fn publish_crates_io(&self, crate_name: &str, dry_run: bool) -> Result<()> {
+        let mut args = vec!["publish", "-p", crate_name];
+
+        if dry_run {
+            args.push("--dry-run");
+        }
+
+        let output = Command::new("cargo")
+            .args(&args)
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("already exists on crates.io index") {
+                return Ok(());
+            }
+            bail!(
+                "Failed to publish crate '{}' to crates.io: {}",
+                crate_name,
+                stderr
+            );
+        }
+
+        Ok(())
+    }
+
     fn publish_at_path(&self, manifest_path: &Path, registry: &str, dry_run: bool) -> Result<()> {
         let mut cmd = Command::new("cargo");
         cmd.args(["publish", "--registry", registry, "--manifest-path"])
@@ -96,6 +124,33 @@ impl CargoOps for RealCargoOps {
         Ok(())
     }
 
+    fn publish_crates_io_at_path(&self, manifest_path: &Path, dry_run: bool) -> Result<()> {
+        let mut cmd = Command::new("cargo");
+        cmd.args(["publish", "--manifest-path"])
+            .arg(manifest_path)
+            .arg("--allow-dirty");
+
+        if dry_run {
+            cmd.arg("--dry-run");
+        }
+
+        let output = cmd.output().into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("already exists on crates.io index") {
+                return Ok(());
+            }
+            bail!(
+                "Failed to publish to crates.io from '{}': {}",
+                manifest_path.display(),
+                stderr
+            );
+        }
+
+        Ok(())
+    }
+
     fn search(&self, crate_name: &str, registry: &str) -> Result<Vec<String>> {
         let output = Command::new("cargo")
             .args([
@@ -110,25 +165,64 @@ impl CargoOps for RealCargoOps {
             .into_diagnostic()?;
 
         if !output.status.success() {
-            // Search failing usually means crate doesn't exist yet
             return Ok(Vec::new());
         }
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-
-        // Parse lines like: saphyr = "0.0.7-apollo.1.abc123" # description
-        let versions: Vec<String> = stdout
-            .lines()
-            .filter_map(|line| {
-                if !line.starts_with(crate_name) {
-                    return None;
-                }
-                let version_part = line.split('=').nth(1)?.trim();
-                let version_str = version_part.split('#').next()?.trim();
-                Some(version_str.trim_matches('"').to_string())
-            })
-            .collect();
-
-        Ok(versions)
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
     }
+
+    fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>> {
+        let output = Command::new("cargo")
+            .args(["search", crate_name, "--limit", "100"])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            return Ok(Vec::new());
+        }
+
+        Ok(parse_cargo_search_output(
+            &String::from_utf8_lossy(&output.stdout),
+            crate_name,
+        ))
+    }
+
+    fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
+        let output = Command::new("cargo")
+            .args(["owner", "--add", owner, crate_name])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("is already an owner") {
+                return Ok(());
+            }
+            bail!(
+                "Failed to add owner '{}' to '{}': {}",
+                owner,
+                crate_name,
+                stderr
+            );
+        }
+
+        Ok(())
+    }
+}
+
+fn parse_cargo_search_output(stdout: &str, crate_name: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            if !line.starts_with(crate_name) {
+                return None;
+            }
+            let version_part = line.split('=').nth(1)?.trim();
+            let version_str = version_part.split('#').next()?.trim();
+            Some(version_str.trim_matches('"').to_string())
+        })
+        .collect()
 }

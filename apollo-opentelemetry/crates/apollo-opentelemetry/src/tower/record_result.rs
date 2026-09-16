@@ -184,7 +184,7 @@ mod tests {
         - name: test-span
           span_kind: Internal
           is_sampled: true
-          status: "Error { description: \"something went wrong\" }"
+          status: "Error: something went wrong"
         "#);
     }
 }

@@ -55,6 +55,8 @@ pub(crate) struct CrateInfo {
     pub is_binary: bool,
     /// Whether this crate is a proc macro
     pub is_proc_macro: bool,
+    /// Whether this crate can be published to a registry (`publish` is not an empty list)
+    pub is_publishable: bool,
 }
 
 impl CrateInfo {
@@ -95,6 +97,7 @@ impl CrateInfo {
             last_tag: None,
             is_binary: false,
             is_proc_macro: false,
+            is_publishable: true,
         }
     }
 }

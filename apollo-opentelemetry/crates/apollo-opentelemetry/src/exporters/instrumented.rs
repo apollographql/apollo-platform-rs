@@ -213,7 +213,7 @@ impl<E: SpanExporter> SpanExporter for InstrumentedSpanExporter<E> {
         result
     }
 
-    fn shutdown_with_timeout(&mut self, timeout: std::time::Duration) -> OTelSdkResult {
+    fn shutdown_with_timeout(&self, timeout: std::time::Duration) -> OTelSdkResult {
         self.inner.shutdown_with_timeout(timeout)
     }
 
@@ -336,7 +336,7 @@ mod tests {
             }
         }
 
-        fn shutdown_with_timeout(&mut self, _timeout: std::time::Duration) -> OTelSdkResult {
+        fn shutdown_with_timeout(&self, _timeout: std::time::Duration) -> OTelSdkResult {
             Ok(())
         }
 
@@ -617,7 +617,7 @@ mod tests {
     #[test]
     fn instrumented_span_exporter_shutdown_delegates_to_inner() {
         let mock = MockSpanExporter::default();
-        let mut exporter =
+        let exporter =
             InstrumentedSpanExporter::new(mock, ExporterKind::OtlpHttp, Some(&test_endpoint()));
 
         let result = exporter.shutdown_with_timeout(std::time::Duration::from_secs(5));

@@ -1110,7 +1110,7 @@ mod tests {
                 Ok(())
             }
 
-            fn shutdown_with_timeout(&mut self, _timeout: Duration) -> OTelSdkResult {
+            fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
                 // Simulate slow network flush - blocks thread for 1 second
                 std::thread::sleep(Duration::from_millis(1000));
                 Ok(())

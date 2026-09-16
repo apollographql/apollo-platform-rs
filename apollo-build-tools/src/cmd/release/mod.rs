@@ -1,9 +1,17 @@
 //! Release management commands
 
+#[cfg(test)]
+mod workflow_tests;
+
 mod abort;
+mod branch_releases;
 mod cargo_publish;
 mod finish;
+mod github_output;
 mod github_release;
+pub(crate) mod manifest;
+mod migrate_to_crates_io;
+pub(crate) mod names;
 mod plan_cmd;
 mod publish_external_deps;
 mod rc;
@@ -16,8 +24,10 @@ mod tag;
 mod update;
 
 use abort::AbortCmd;
+use branch_releases::BranchReleasesCmd;
 use cargo_publish::CargoPublishCmd;
 use finish::FinishCmd;
+use migrate_to_crates_io::MigrateToCratesIoCmd;
 use plan_cmd::PlanCmd;
 use rc::RcCmd;
 use start::StartCmd;
@@ -61,9 +71,14 @@ pub(crate) enum ReleaseCommands {
     /// Publish external git dependencies to registry (CI only)
     #[command(hide = true)]
     PublishExternalDeps(PublishExternalDepsCmd),
+    /// Read releases from the final PR for a release branch (CI only)
+    #[command(hide = true)]
+    BranchReleases(BranchReleasesCmd),
     /// Create and push release tags (CI only)
     #[command(hide = true)]
     Tag(TagCmd),
+    /// Publish all workspace crates to crates.io (one-time migration)
+    MigrateToCratesIo(MigrateToCratesIoCmd),
     /// Publish crates to cargo registry (CI only)
     #[command(hide = true)]
     CargoPublish(CargoPublishCmd),
@@ -90,7 +105,9 @@ impl ReleaseCommands {
             Self::Abort(cmd) => cmd.run(ctx),
             Self::Update(cmd) => cmd.run(ctx),
             Self::PublishExternalDeps(cmd) => cmd.run(ctx),
+            Self::BranchReleases(cmd) => cmd.run(ctx),
             Self::Tag(cmd) => cmd.run(ctx),
+            Self::MigrateToCratesIo(cmd) => cmd.run(ctx),
             Self::CargoPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::SlackMessage(cmd) => cmd.run(ctx),

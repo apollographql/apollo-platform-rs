@@ -1,14 +1,16 @@
 [package]
 name = "apollo-errors-derive"
-edition.workspace = true
-license.workspace = true
+edition = { workspace = true }
+license = "MIT"
+repository = { workspace = true }
 description = "Proc macro for deriving apollo-errors::Error trait"
-version = "0.3.0"
+version = "0.6.0"
 
 [lib]
 proc-macro = true
 
 [dependencies]
+heck = "0.5"
 http = { workspace = true }
 syn = { workspace = true }
 quote = { workspace = true }

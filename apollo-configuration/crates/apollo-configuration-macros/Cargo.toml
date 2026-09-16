@@ -1,15 +1,15 @@
 [package]
 name = "apollo-configuration-macros"
 description = "Supporting macros for apollo-configuration (internal, do not use directly)"
-version = "0.1.0"
-edition.workspace = true
-license.workspace = true
+version = "0.2.1"
+edition = { workspace = true }
+license = "MIT"
+repository = { workspace = true }
 
 [lib]
 proc-macro = true
 
 [dependencies]
-heck = "0.5.0"
 proc-macro2 = "1.0.103"
 quote = "1.0.42"
 regex-syntax = "0.8.8"

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use opentelemetry::InstrumentationScope;
-use opentelemetry::logs::{Logger, LoggerProvider};
+use opentelemetry::logs::{Logger, LoggerProvider, Severity};
 use opentelemetry_sdk::logs::{SdkLogRecord, SdkLoggerProvider};
 
 use super::get_test_providers;
@@ -84,5 +84,9 @@ impl Logger for TestScopedLogger {
                 .logger_with_scope(self.scope.clone());
             logger.emit(record);
         }
+    }
+
+    fn event_enabled(&self, _level: Severity, _target: &str, _name: Option<&str>) -> bool {
+        true
     }
 }

@@ -46,11 +46,8 @@ impl RcCmd {
             },
         };
 
-        // Normalize branch name - strip -rc suffix if present
-        let base_branch = branch.strip_suffix("-rc").unwrap_or(&branch).to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(&branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         intro(format!("Create RC: {}", info.branch_name)).into_diagnostic()?;
 
@@ -73,15 +70,9 @@ impl RcCmd {
             return Ok(());
         }
 
-        let rc_number = info.next_rc_number(&*ctx.git)?;
-        sp.stop(format!("Found branch, this will be RC.{}", rc_number));
+        sp.stop("Found branch");
 
         if self.dry_run {
-            log::info(format!(
-                "[dry-run] Would trigger release-rc workflow for {}",
-                info.branch_name
-            ))
-            .into_diagnostic()?;
             outro("Dry run complete").into_diagnostic()?;
             return Ok(());
         }
@@ -102,12 +93,12 @@ impl RcCmd {
         let next_steps = format!(
             "The workflow will:\n\
              │\n\
-             │  1. Create RC branch with -rc.{} versions\n\
+             │  1. Create RC branch with bumped versions\n\
              │  2. Run CI on the RC branch\n\
              │  3. If CI passes, create and push RC tags\n\
              │\n\
              │  Monitor: {}",
-            rc_number, actions_url
+            actions_url
         );
 
         outro(next_steps).into_diagnostic()?;
@@ -121,10 +112,8 @@ impl RcCmd {
             .as_ref()
             .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
 
-        let base_branch = branch.strip_suffix("-rc").unwrap_or(branch).to_string();
-
-        let info = ReleaseBranchInfo::parse(&base_branch)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
+        let info = ReleaseBranchInfo::from_any_branch(branch)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
         ctx.git.fetch()?;
         if !ctx.git.remote_branch_exists(&info.branch_name)? {
@@ -135,14 +124,9 @@ impl RcCmd {
             );
         }
 
-        let rc_number = info.next_rc_number(&*ctx.git)?;
-        println!("Creating RC.{} for: {}", rc_number, info.branch_name);
+        println!("Triggering RC for: {}", info.branch_name);
 
         if self.dry_run {
-            println!(
-                "[dry-run] Would trigger release-rc workflow for {}",
-                info.branch_name
-            );
             return Ok(());
         }
 
@@ -177,29 +161,19 @@ impl RcCmd {
             bail!("No release branches found. Create one with: release start <CRATE>");
         }
 
-        // Get RC count for each release
-        let mut release_info: Vec<(String, u32)> = Vec::new();
-        for branch in &branches {
-            if let Some(info) = ReleaseBranchInfo::parse(branch) {
-                let next_rc = info.next_rc_number(&*ctx.git).unwrap_or(1);
-                let existing_rc_count = next_rc.saturating_sub(1);
-                release_info.push((branch.clone(), existing_rc_count));
-            }
-        }
+        let mut release_branches: Vec<String> = branches
+            .into_iter()
+            .filter(|b| ReleaseBranchInfo::parse(b).is_some())
+            .collect();
+        release_branches.sort();
 
-        release_info.sort_by(|a, b| a.0.cmp(&b.0));
-        sp.stop(format!("Found {} release branches", release_info.len()));
+        sp.stop(format!("Found {} release branches", release_branches.len()));
 
         // Build select options
         let mut selector = cliclack::select("Select a release to create RC");
 
-        for (branch, rc_count) in &release_info {
-            let hint = if *rc_count > 0 {
-                format!("RC.{} exists", rc_count)
-            } else {
-                "no RC yet".to_string()
-            };
-            selector = selector.item(branch.clone(), branch, hint);
+        for branch in &release_branches {
+            selector = selector.item(branch.clone(), branch, "");
         }
 
         let selected: String = selector.interact().into_diagnostic()?;
@@ -282,8 +256,7 @@ mod tests {
         };
 
         let info = ReleaseBranchInfo::parse(cmd.branch.as_ref().unwrap()).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
-        assert_eq!(info.version, semver::Version::new(0, 2, 0));
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]
@@ -293,7 +266,7 @@ mod tests {
         assert_eq!(base_branch, "release/apollo-errors@0.2.0");
 
         let info = ReleaseBranchInfo::parse(base_branch).unwrap();
-        assert_eq!(info.primary_crate, "apollo-errors");
+        assert_eq!(info.branch_name, "release/apollo-errors@0.2.0");
     }
 
     #[test]
@@ -304,23 +277,17 @@ mod tests {
     }
 
     #[test]
-    fn test_next_rc_number_first_rc() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        let git = FakeGitOps::new();
+    fn test_rc_dry_run_with_existing_tags() {
+        let git = FakeGitOps::new()
+            .with_remote_branches(vec!["release/apollo-errors@0.2.0"])
+            .with_tags(vec!["apollo-errors@0.2.0-rc.1"]);
+        let ctx = test_context(git, FakeGithubOps::new());
 
-        let rc_num = info.next_rc_number(&git).unwrap();
-        assert_eq!(rc_num, 1);
-    }
+        let cmd = RcCmd {
+            branch: Some("release/apollo-errors@0.2.0".to_string()),
+            dry_run: true,
+        };
 
-    #[test]
-    fn test_next_rc_number_increments() {
-        let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        let git = FakeGitOps::new().with_tags(vec![
-            "apollo-errors-v0.2.0-rc.1",
-            "apollo-errors-v0.2.0-rc.2",
-        ]);
-
-        let rc_num = info.next_rc_number(&git).unwrap();
-        assert_eq!(rc_num, 3);
+        assert!(cmd.run_non_interactive(&ctx).is_ok());
     }
 }

@@ -143,9 +143,35 @@ fn validate_breaking(
     let should_be_breaking = semver_result.has_breaking_changes;
 
     if parsed.breaking && !should_be_breaking {
+        // Check for the behavioral-breaking checkbox: cargo-semver-checks only diffs the API
+        // surface, so a change that breaks callers without changing a signature never trips it.
+        if changeset::has_behavioral_breaking_checkbox(&pr_info.body) {
+            println!("  Breaking change check bypassed (behavioral breaking checkbox checked)");
+            ci::write_success_summary(
+                &ctx.ci,
+                &*ctx.fs,
+                "Breaking Change Justified as Behavioral",
+                "The \"Behavioral breaking change\" checkbox was checked in the PR description.\n\n\
+                 This is for a change that breaks callers without changing any function signature or type.",
+            );
+            return Ok(());
+        }
+
+        let has_checkbox = changeset::has_behavioral_breaking_checkbox_present(&pr_info.body);
+
         let error_msg =
             "Title has `!` (breaking) but cargo-semver-checks found NO breaking API changes.";
-        let help = "Either:\n- Remove the `!` from the title, or\n- Explain why this is a breaking change (behavioral, not API)";
+
+        let mut help = "Either:\n- Remove the `!` from the title, or\n".to_string();
+        if has_checkbox {
+            help.push_str(
+                "- Check the \"Behavioral breaking change\" checkbox in the PR description, if this breaks callers without changing the API",
+            );
+        } else {
+            help.push_str(
+                "- Add and check this checkbox in your PR description, if this breaks callers without changing the API:\n```\n- [x] Behavioral breaking change (no API-breaking change detected)\n```",
+            );
+        }
 
         ci::error(&ctx.ci, error_msg);
         ci::write_failure_summary(
@@ -156,7 +182,7 @@ fn validate_breaking(
                 "The PR title `{}` is marked as breaking (`!`), but `cargo-semver-checks` found **no breaking API changes**.",
                 pr_info.title
             ),
-            Some(help),
+            Some(&help),
         );
 
         bail!("{}\n{}", error_msg, help);
@@ -534,7 +560,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat!: remove deprecated API");
@@ -549,7 +575,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat!: add feature");
@@ -570,7 +596,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat: add feature");
@@ -609,8 +635,8 @@ mod tests {
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
         let semver = FakeSemverOps::new()
-            .with_released("foo", "foo@1.0.0")
-            .with_released("bar", "bar@1.0.0");
+            .with_released("foo")
+            .with_released("bar");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat(foo): add feature");
@@ -627,8 +653,8 @@ mod tests {
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
         let semver = FakeSemverOps::new()
-            .with_released("foo", "foo@1.0.0")
-            .with_breaking("bar", "bar@1.0.0");
+            .with_released("foo")
+            .with_breaking("bar");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat(bar): add feature");
@@ -660,7 +686,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("fix: resolve bug");
@@ -675,7 +701,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = make_pr_info("feat: add new feature");
@@ -690,7 +716,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_released("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_released("my-crate");
         let recorder = semver.recorder();
 
         let ctx = test_context(git, metadata, semver);
@@ -720,7 +746,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = PrInfo {
@@ -741,7 +767,7 @@ mod tests {
         let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
-        let semver = FakeSemverOps::new().with_breaking("my-crate", "my-crate@1.0.0");
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
 
         let ctx = test_context(git, metadata, semver);
         let pr_info = PrInfo {
@@ -757,6 +783,56 @@ mod tests {
         assert!(result.is_err(), "Unchecked bypass checkbox should not skip");
         let err = result.unwrap_err().to_string();
         assert!(err.contains("missing `!`"));
+    }
+
+    #[test]
+    fn test_behavioral_breaking_checkbox_skips_breaking_check() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = PrInfo {
+            number: 123,
+            title: "feat!: add feature".to_string(),
+            base_ref_name: "main".to_string(),
+            body: "## Change\n\n- [x] Behavioral breaking change\n\nSome change".to_string(),
+        };
+
+        // Title has `!` but semver finds no API-breaking changes; the behavioral checkbox
+        // justifies it, so it should pass
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(
+            result.is_ok(),
+            "Behavioral breaking checkbox should skip check"
+        );
+    }
+
+    #[test]
+    fn test_behavioral_breaking_checkbox_unchecked_still_fails() {
+        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let semver = FakeSemverOps::new().with_released("my-crate");
+
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = PrInfo {
+            number: 123,
+            title: "feat!: add feature".to_string(),
+            base_ref_name: "main".to_string(),
+            body: "## Change\n\n- [ ] Behavioral breaking change\n\nSome change".to_string(),
+        };
+
+        // Title has `!`, semver finds no API-breaking changes, and the checkbox is present
+        // but unchecked - should still fail
+        let result = validate(&None, &ctx, &pr_info);
+        assert!(
+            result.is_err(),
+            "Unchecked behavioral breaking checkbox should not skip"
+        );
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("NO breaking API changes"));
     }
 
     #[test]

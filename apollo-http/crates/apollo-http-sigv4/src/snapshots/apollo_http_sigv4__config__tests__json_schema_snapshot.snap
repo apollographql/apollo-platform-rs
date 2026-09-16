@@ -1,0 +1,195 @@
+---
+source: apollo-http/crates/apollo-http-sigv4/src/config.rs
+expression: "apollo_configuration::export_json_schema::<SigV4Config>()"
+---
+{
+  "$defs": {
+    "AssumeRoleCredentials": {
+      "additionalProperties": false,
+      "description": "STS `AssumeRole` configuration.",
+      "properties": {
+        "external_id": {
+          "default": null,
+          "description": "External ID required by some role trust policies.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role_arn": {
+          "description": "ARN of the IAM role to assume.",
+          "type": "string"
+        },
+        "session_name": {
+          "description": "Session name reported to STS.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role_arn",
+        "session_name"
+      ],
+      "type": "object"
+    },
+    "BodySigning": {
+      "description": "Request body signing mode.",
+      "oneOf": [
+        {
+          "const": "buffered",
+          "description": "Buffer the entire body, hash it, and sign the hash. Works with all\nproviders. This is the default.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stream the body as per-chunk-signed segments using the\n`STREAMING-AWS4-HMAC-SHA256-PAYLOAD` format. Only Amazon S3 and MinIO\nsupport this wire format at time of writing; other S3-compatible\nproviders such as Cloudflare R2, DigitalOcean Spaces, and Backblaze B2\ndo not accept the `aws-chunked` re-framing.\n\nRequires `service_name: s3`.",
+          "properties": {
+            "chunked": {
+              "$ref": "#/$defs/ChunkedSigningConfig"
+            }
+          },
+          "required": [
+            "chunked"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ByteSize": {
+      "description": "A byte count as a plain integer (e.g. 65536) or a human-readable string with a suffix (e.g. \"64 KiB\", \"1 MiB\"). Accepted suffixes: B, KiB, MiB, GiB, TiB, KB, MB, GB, TB.",
+      "oneOf": [
+        {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ChunkedSigningConfig": {
+      "additionalProperties": false,
+      "description": "Chunked body signing settings.\n\n# Example\n\n```yaml\nbody_signing:\n  chunked:\n    threshold: \"4 MiB\"\n    chunk_size: \"256 KiB\"\n```",
+      "properties": {
+        "chunk_size": {
+          "$ref": "#/$defs/ByteSize",
+          "default": 65536,
+          "description": "Size of each chunk sent to S3. Must be at least `\"8 KiB\"` per the SigV4\nstreaming specification and no larger than `threshold`.\n\nAccepts a raw byte count (e.g. `65536`) or a human-readable string with\na suffix (e.g. `\"64 KiB\"`). Defaults to `\"64 KiB\"`."
+        },
+        "threshold": {
+          "$ref": "#/$defs/ByteSize",
+          "default": 1048576,
+          "description": "Body size threshold. Bodies at or below this size buffer in memory and\nsign as a single hash; larger bodies stream as per-chunk-signed segments.\n\nAccepts a raw byte count (e.g. `1048576`) or a human-readable string\nwith a suffix (e.g. `\"1 MiB\"`). Defaults to `\"1 MiB\"`."
+        }
+      },
+      "type": "object"
+    },
+    "Credentials": {
+      "description": "AWS credential source.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Static credentials supplied directly in configuration. Never refreshed.",
+          "properties": {
+            "hardcoded": {
+              "$ref": "#/$defs/HardcodedCredentials"
+            }
+          },
+          "required": [
+            "hardcoded"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "AWS default credential chain. Resolves credentials in the order\ndefined by the [AWS documentation](https://docs.aws.amazon.com/sdkref/latest/guide/settings-reference.html#precedenceOfSettings).",
+          "properties": {
+            "default_chain": {
+              "$ref": "#/$defs/DefaultChainCredentials"
+            }
+          },
+          "required": [
+            "default_chain"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Assume an IAM role via STS. The STS call is authenticated by the\ndefault credential chain.",
+          "properties": {
+            "assume_role": {
+              "$ref": "#/$defs/AssumeRoleCredentials"
+            }
+          },
+          "required": [
+            "assume_role"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DefaultChainCredentials": {
+      "additionalProperties": false,
+      "description": "AWS default credential chain.",
+      "properties": {
+        "profile_name": {
+          "default": null,
+          "description": "Named AWS profile to resolve from the shared credentials file. When\nomitted, the default profile is used.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HardcodedCredentials": {
+      "additionalProperties": false,
+      "description": "Static AWS credentials.",
+      "properties": {
+        "access_key_id": {
+          "description": "AWS access key ID.",
+          "type": "string"
+        },
+        "secret_access_key": {
+          "description": "AWS secret access key. Redacted from `Debug`, `Display`, and serde output.",
+          "type": "string",
+          "x-apollo-secret": true
+        }
+      },
+      "required": [
+        "access_key_id",
+        "secret_access_key"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Configuration for the SigV4 signing layer.\n\n```yaml\nregion: us-east-1\nservice_name: appsync\ncredentials:\n  hardcoded:\n    access_key_id: \"AKIAIOSFODNN7EXAMPLE\"\n    secret_access_key: \"wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY\"\n```",
+  "properties": {
+    "body_signing": {
+      "$ref": "#/$defs/BodySigning",
+      "description": "How the request body is signed. Defaults to `buffered`."
+    },
+    "credentials": {
+      "$ref": "#/$defs/Credentials",
+      "description": "How credentials are resolved."
+    },
+    "region": {
+      "description": "AWS region the signed request targets (for example `us-east-1`).",
+      "type": "string"
+    },
+    "service_name": {
+      "description": "AWS service name the signed request targets. Selects service-specific\nsigning behaviour:\n\n- `vpc-lattice-svcs` — body is treated as an unsigned payload.\n- `appsync` — an `x-amz-content-sha256` header is added with the\n  SHA-256 of the body.\n- `s3` — an `x-amz-content-sha256` header is added. When\n  `body_signing: chunked` is set, the value is\n  `STREAMING-AWS4-HMAC-SHA256-PAYLOAD` rather than the literal hash.\n- any other value — no payload checksum header is added.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "region",
+    "service_name",
+    "credentials"
+  ],
+  "title": "SigV4Config",
+  "type": "object"
+}

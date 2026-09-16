@@ -1,10 +1,11 @@
 //! Fake git operations for testing
 
 use crate::services::GitOps;
-use miette::{Result, miette};
+use miette::{IntoDiagnostic, Result, miette};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// Commit metadata for testing
 #[derive(Clone, Default)]
@@ -15,132 +16,136 @@ pub struct FakeCommit {
     pub author_name: String,
 }
 
+#[derive(Default)]
+struct FakeGitState {
+    changed_files: Vec<String>,
+    current_branch: String,
+    tags: HashSet<String>,
+    branches: HashSet<String>,
+    remote_branches: HashSet<String>,
+    config: HashMap<String, String>,
+    diffs: HashMap<String, String>,
+    commits: Vec<String>,
+    log_commits_data: Vec<(String, String)>,
+    file_commits: HashMap<PathBuf, String>,
+    commit_metadata: HashMap<String, FakeCommit>,
+    file_dates: HashMap<PathBuf, String>,
+    status_output: String,
+    file_contents: HashMap<String, String>,
+    merge_fails: bool,
+    pushed_tags: Vec<String>,
+}
+
 /// In-memory git operations for testing
 ///
 /// Stores preset responses for git queries, enabling deterministic tests
 /// without actual git operations.
-#[derive(Default)]
+///
+/// Clone the fake before passing it to `Context` to retain a handle for
+/// state inspection after commands run:
+/// ```ignore
+/// let git = FakeGitOps::new().with_branches(["main"]);
+/// let git_ref = git.clone();
+/// let ctx = Context::test_with_all_fakes(git, ...);
+/// cmd.run(&ctx).unwrap();
+/// assert!(git_ref.pushed_tags().contains(&"my-crate@1.0.0".into()));
+/// ```
+#[derive(Clone, Default)]
 pub struct FakeGitOps {
-    /// Changed files to return from changed_files()
-    changed_files: RefCell<Vec<String>>,
-    /// Current branch name
-    current_branch: RefCell<String>,
-    /// Tags that exist
-    tags: RefCell<HashSet<String>>,
-    /// Branches that exist locally
-    branches: RefCell<HashSet<String>>,
-    /// Branches that exist on remote
-    remote_branches: RefCell<HashSet<String>>,
-    /// Git config values
-    config: RefCell<HashMap<String, String>>,
-    /// Diff output by base ref
-    diffs: RefCell<HashMap<String, String>>,
-    /// Commits created during test
-    commits: RefCell<Vec<String>>,
-    /// Log commits (hash, message) pairs for log_commits
-    log_commits_data: RefCell<Vec<(String, String)>>,
-    /// File to commit hash mapping (for log_file_commit)
-    file_commits: RefCell<HashMap<PathBuf, String>>,
-    /// Commit metadata by hash
-    commit_metadata: RefCell<HashMap<String, FakeCommit>>,
-    /// File to date mapping (for log_file_date)
-    file_dates: RefCell<HashMap<PathBuf, String>>,
-    /// Status porcelain output (non-empty means uncommitted changes)
-    status_output: RefCell<String>,
-    /// File contents by "ref:path" key for show_file
-    file_contents: RefCell<HashMap<String, String>>,
+    state: Rc<RefCell<FakeGitState>>,
 }
 
 impl FakeGitOps {
     pub fn new() -> Self {
         Self {
-            current_branch: RefCell::new("main".to_string()),
-            ..Default::default()
+            state: Rc::new(RefCell::new(FakeGitState {
+                current_branch: "main".to_string(),
+                ..Default::default()
+            })),
         }
     }
 
-    /// Set the files that will be returned by changed_files()
     pub fn with_changed_files(self, files: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        *self.changed_files.borrow_mut() = files.into_iter().map(Into::into).collect();
+        self.state.borrow_mut().changed_files = files.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Set the current branch name
     pub fn with_current_branch(self, branch: impl Into<String>) -> Self {
-        *self.current_branch.borrow_mut() = branch.into();
+        self.state.borrow_mut().current_branch = branch.into();
         self
     }
 
-    /// Add existing tags
     pub fn with_tags(self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        *self.tags.borrow_mut() = tags.into_iter().map(Into::into).collect();
+        self.state.borrow_mut().tags = tags.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Add existing local branches
     pub fn with_branches(self, branches: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        *self.branches.borrow_mut() = branches.into_iter().map(Into::into).collect();
+        self.state.borrow_mut().branches = branches.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Add existing remote branches
     pub fn with_remote_branches(
         self,
         branches: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        *self.remote_branches.borrow_mut() = branches.into_iter().map(Into::into).collect();
+        self.state.borrow_mut().remote_branches = branches.into_iter().map(Into::into).collect();
         self
     }
 
-    /// Set diff output for a specific base ref
     pub fn with_diff(self, base_ref: impl Into<String>, diff: impl Into<String>) -> Self {
-        self.diffs.borrow_mut().insert(base_ref.into(), diff.into());
-        self
-    }
-
-    /// Set status porcelain output (non-empty means uncommitted changes)
-    pub fn with_status(self, status: impl Into<String>) -> Self {
-        *self.status_output.borrow_mut() = status.into();
-        self
-    }
-
-    /// Set the commit that added a file
-    pub fn with_file_commit(self, path: impl Into<PathBuf>, commit: impl Into<String>) -> Self {
-        self.file_commits
+        self.state
             .borrow_mut()
+            .diffs
+            .insert(base_ref.into(), diff.into());
+        self
+    }
+
+    pub fn with_status(self, status: impl Into<String>) -> Self {
+        self.state.borrow_mut().status_output = status.into();
+        self
+    }
+
+    pub fn with_file_commit(self, path: impl Into<PathBuf>, commit: impl Into<String>) -> Self {
+        self.state
+            .borrow_mut()
+            .file_commits
             .insert(path.into(), commit.into());
         self
     }
 
-    /// Set commit metadata
     pub fn with_commit(self, hash: impl Into<String>, commit: FakeCommit) -> Self {
-        self.commit_metadata
+        self.state
             .borrow_mut()
+            .commit_metadata
             .insert(hash.into(), commit);
         self
     }
 
-    /// Set the date a file was added
     pub fn with_file_date(self, path: impl Into<PathBuf>, date: impl Into<String>) -> Self {
-        self.file_dates
+        self.state
             .borrow_mut()
+            .file_dates
             .insert(path.into(), date.into());
         self
     }
 
-    /// Set log commits data for log_commits()
     pub fn with_log_commits(
         self,
         commits: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
     ) -> Self {
-        *self.log_commits_data.borrow_mut() = commits
+        self.state.borrow_mut().log_commits_data = commits
             .into_iter()
             .map(|(h, m)| (h.into(), m.into()))
             .collect();
         self
     }
 
-    /// Set file content for show_file (key is "ref:path")
+    pub fn with_merge_failure(self) -> Self {
+        self.state.borrow_mut().merge_fails = true;
+        self
+    }
+
     pub fn with_file_content(
         self,
         base_ref: impl Into<String>,
@@ -148,29 +153,49 @@ impl FakeGitOps {
         content: impl Into<String>,
     ) -> Self {
         let key = format!("{}:{}", base_ref.into(), path.into());
-        self.file_contents.borrow_mut().insert(key, content.into());
+        self.state
+            .borrow_mut()
+            .file_contents
+            .insert(key, content.into());
         self
+    }
+
+    /// Tags pushed via `push_tag()`.
+    pub fn pushed_tags(&self) -> Vec<String> {
+        self.state.borrow().pushed_tags.clone()
+    }
+
+    /// Commits recorded via `commit()` and `merge()`.
+    pub fn commits(&self) -> Vec<String> {
+        self.state.borrow().commits.clone()
+    }
+
+    /// Branches that currently exist locally.
+    pub fn branches_snapshot(&self) -> Vec<String> {
+        self.state.borrow().branches.iter().cloned().collect()
     }
 }
 
 impl GitOps for FakeGitOps {
     fn diff(&self, base_ref: &str) -> Result<String> {
         Ok(self
-            .diffs
+            .state
             .borrow()
+            .diffs
             .get(base_ref)
             .cloned()
             .unwrap_or_default())
     }
 
     fn log_file_commit(&self, path: &Path) -> Result<Option<String>> {
-        Ok(self.file_commits.borrow().get(path).cloned())
+        Ok(self.state.borrow().file_commits.get(path).cloned())
     }
 
     fn log_commit_message(&self, commit: &str) -> Result<String> {
         Ok(self
-            .commit_metadata
+            .state
             .borrow()
+            .commit_metadata
             .get(commit)
             .map(|c| c.message.clone())
             .unwrap_or_default())
@@ -178,8 +203,9 @@ impl GitOps for FakeGitOps {
 
     fn log_commit_subject(&self, commit: &str) -> Result<String> {
         Ok(self
-            .commit_metadata
+            .state
             .borrow()
+            .commit_metadata
             .get(commit)
             .map(|c| c.subject.clone())
             .unwrap_or_default())
@@ -187,8 +213,9 @@ impl GitOps for FakeGitOps {
 
     fn log_commit_author_email(&self, commit: &str) -> Result<String> {
         Ok(self
-            .commit_metadata
+            .state
             .borrow()
+            .commit_metadata
             .get(commit)
             .map(|c| c.author_email.clone())
             .unwrap_or_default())
@@ -196,19 +223,20 @@ impl GitOps for FakeGitOps {
 
     fn log_commit_author_name(&self, commit: &str) -> Result<String> {
         Ok(self
-            .commit_metadata
+            .state
             .borrow()
+            .commit_metadata
             .get(commit)
             .map(|c| c.author_name.clone())
             .unwrap_or_default())
     }
 
     fn log_file_date(&self, path: &Path) -> Result<Option<String>> {
-        Ok(self.file_dates.borrow().get(path).cloned())
+        Ok(self.state.borrow().file_dates.get(path).cloned())
     }
 
     fn log_commits(&self, _base_ref: &str) -> Result<Vec<(String, String)>> {
-        Ok(self.log_commits_data.borrow().clone())
+        Ok(self.state.borrow().log_commits_data.clone())
     }
 
     fn log_commits_with_files(
@@ -219,111 +247,104 @@ impl GitOps for FakeGitOps {
         Ok(Vec::new())
     }
 
-    fn tags_sorted(&self, _pattern: &str) -> Result<Vec<String>> {
-        Ok(Vec::new())
+    fn tags_sorted(&self, pattern: &str) -> Result<Vec<String>> {
+        let mut matching = self.tags(pattern)?;
+        matching.sort();
+        matching.reverse();
+        Ok(matching)
     }
 
     fn diff_path(&self, base_ref: &str, _path: &Path) -> Result<String> {
         self.diff(base_ref)
     }
 
-    fn log(&self, _base_ref: &str, _path: Option<&Path>) -> Result<String> {
-        Ok(String::new())
-    }
-
     fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
-        // Check if any commit message contains the pattern
-        let commits = self.log_commits_data.borrow();
-        Ok(commits.iter().any(|(_, msg)| msg.contains(pattern)))
+        Ok(self
+            .state
+            .borrow()
+            .log_commits_data
+            .iter()
+            .any(|(_, msg)| msg.contains(pattern)))
     }
 
     fn status_porcelain(&self) -> Result<String> {
-        Ok(self.status_output.borrow().clone())
+        Ok(self.state.borrow().status_output.clone())
     }
 
     fn tags(&self, pattern: &str) -> Result<Vec<String>> {
-        let tags = self.tags.borrow();
-        let pattern = pattern.replace('*', "");
-        Ok(tags
+        let state = self.state.borrow();
+        let prefix = pattern.replace('*', "");
+        Ok(state
+            .tags
             .iter()
-            .filter(|t| t.contains(&pattern))
+            .filter(|t| t.contains(&prefix))
             .cloned()
             .collect())
     }
 
     fn branches(&self, pattern: &str) -> Result<Vec<String>> {
-        let branches = self.branches.borrow();
-        let pattern = pattern.replace('*', "");
-        Ok(branches
+        let state = self.state.borrow();
+        let prefix = pattern.replace('*', "");
+        Ok(state
+            .branches
             .iter()
-            .filter(|b| b.contains(&pattern))
+            .filter(|b| b.contains(&prefix))
             .cloned()
             .collect())
     }
 
     fn remote_branches(&self, pattern: &str) -> Result<Vec<String>> {
-        let branches = self.remote_branches.borrow();
-        let pattern = pattern.replace('*', "");
-        Ok(branches
+        let state = self.state.borrow();
+        let prefix = pattern.replace('*', "");
+        Ok(state
+            .remote_branches
             .iter()
-            .filter(|b| b.contains(&pattern))
+            .filter(|b| b.contains(&prefix))
             .cloned()
             .collect())
     }
 
     fn current_branch(&self) -> Result<String> {
-        Ok(self.current_branch.borrow().clone())
+        Ok(self.state.borrow().current_branch.clone())
     }
 
     fn branch_exists(&self, name: &str) -> Result<bool> {
-        Ok(self.branches.borrow().contains(name))
+        Ok(self.state.borrow().branches.contains(name))
     }
 
     fn remote_branch_exists(&self, name: &str) -> Result<bool> {
-        Ok(self.remote_branches.borrow().contains(name))
+        Ok(self.state.borrow().remote_branches.contains(name))
     }
 
     fn tag_exists(&self, tag: &str) -> Result<bool> {
-        Ok(self.tags.borrow().contains(tag))
+        Ok(self.state.borrow().tags.contains(tag))
     }
 
     fn changed_files(&self, _base_ref: &str) -> Result<Vec<String>> {
-        Ok(self.changed_files.borrow().clone())
-    }
-
-    fn show_file(&self, base_ref: &str, path: &str) -> Result<String> {
-        let key = format!("{}:{}", base_ref, path);
-        self.file_contents
-            .borrow()
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| miette!("File not found: {}", key))
+        Ok(self.state.borrow().changed_files.clone())
     }
 
     fn config_get(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.config.borrow().get(key).cloned())
+        Ok(self.state.borrow().config.get(key).cloned())
     }
 
     fn checkout(&self, branch: &str) -> Result<()> {
-        if !self.branches.borrow().contains(branch) {
+        if !self.state.borrow().branches.contains(branch) {
             return Err(miette!("Branch {} does not exist", branch));
         }
-        *self.current_branch.borrow_mut() = branch.to_string();
+        self.state.borrow_mut().current_branch = branch.to_string();
         Ok(())
     }
 
     fn create_branch(&self, name: &str) -> Result<()> {
-        self.branches.borrow_mut().insert(name.to_string());
-        *self.current_branch.borrow_mut() = name.to_string();
+        let mut state = self.state.borrow_mut();
+        state.branches.insert(name.to_string());
+        state.current_branch = name.to_string();
         Ok(())
     }
 
     fn delete_branch(&self, name: &str) -> Result<()> {
-        self.branches.borrow_mut().remove(name);
-        Ok(())
-    }
-
-    fn add(&self, _path: &Path) -> Result<()> {
+        self.state.borrow_mut().branches.remove(name);
         Ok(())
     }
 
@@ -332,7 +353,7 @@ impl GitOps for FakeGitOps {
     }
 
     fn commit(&self, message: &str) -> Result<()> {
-        self.commits.borrow_mut().push(message.to_string());
+        self.state.borrow_mut().commits.push(message.to_string());
         Ok(())
     }
 
@@ -341,18 +362,22 @@ impl GitOps for FakeGitOps {
     }
 
     fn create_tag(&self, tag: &str) -> Result<()> {
-        self.tags.borrow_mut().insert(tag.to_string());
+        self.state.borrow_mut().tags.insert(tag.to_string());
         Ok(())
     }
 
-    fn merge(&self, _source: &str, message: &str) -> Result<()> {
-        self.commits.borrow_mut().push(message.to_string());
+    fn merge(&self, source: &str, message: &str) -> Result<()> {
+        if self.state.borrow().merge_fails {
+            miette::bail!("Simulated merge conflict when merging {}", source);
+        }
+        self.state.borrow_mut().commits.push(message.to_string());
         Ok(())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
-        self.config
+        self.state
             .borrow_mut()
+            .config
             .insert(key.to_string(), value.to_string());
         Ok(())
     }
@@ -373,12 +398,31 @@ impl GitOps for FakeGitOps {
         Ok(())
     }
 
-    fn push_tag(&self, _tag: &str, _dry_run: bool) -> Result<()> {
+    fn push_tag(&self, tag: &str, _dry_run: bool) -> Result<()> {
+        self.state.borrow_mut().pushed_tags.push(tag.to_string());
         Ok(())
     }
 
     fn delete_remote_branch(&self, name: &str, _dry_run: bool) -> Result<()> {
-        self.remote_branches.borrow_mut().remove(name);
+        self.state.borrow_mut().remote_branches.remove(name);
+        Ok(())
+    }
+
+    fn worktree_add(&self, path: &Path, _ref_name: &str) -> Result<()> {
+        // Create a real directory with a minimal workspace Cargo.toml so that
+        // strip_registry_from_workspace_deps can run against it in tests.
+        if path.exists() {
+            std::fs::remove_dir_all(path).into_diagnostic()?;
+        }
+        std::fs::create_dir_all(path).into_diagnostic()?;
+        std::fs::write(path.join("Cargo.toml"), "[workspace]\n").into_diagnostic()?;
+        Ok(())
+    }
+
+    fn worktree_remove(&self, path: &Path) -> Result<()> {
+        if path.exists() {
+            std::fs::remove_dir_all(path).into_diagnostic()?;
+        }
         Ok(())
     }
 }
