@@ -125,18 +125,99 @@ fn identical_anchor_names_in_nested_resources_are_not_a_cycle() {
                 "allOf": [{
                     "$id": "inner/",
                     "$ref": "#entry",
-                    "$defs": {"Inner": {"$anchor": "entry", "type": "integer", "x-apollo-secret": true}}
+                    "$defs": {"Inner": {
+                        "$anchor": "entry",
+                        "type": "object",
+                        "properties": {
+                            "password": {"type": "string", "x-apollo-secret": true},
+                            "port": {"type": "integer"}
+                        }
+                    }}
                 }]
             }}
         }}
     });
     let error = ParseYamlOptions::default()
         .schema(schema)
-        .parse::<Config>("value: private-literal")
+        .parse::<Config>(indoc! {"
+            value:
+              password: private-literal
+              port: invalid-port
+        "})
         .unwrap_err();
     let report = print_miette(&error);
     assert!(!report.contains("private-literal"), "{report}");
     assert!(report.contains("[REDACTED]"), "{report}");
+    // `port` stays visible only if the inner `#entry` resolved to the inner resource's anchor.
+    // Resolving it to the outer one instead leaves the chain unresolved, which redacts everything.
+    assert!(report.contains("invalid-port"), "{report}");
+}
+
+#[test]
+fn a_pointer_resolves_within_its_own_resource() {
+    // Both resources define `$defs/Secret`; only the inner one is annotated. A `#/$defs/Secret`
+    // inside the child must select the child's.
+    let schema = json!({
+        "$id": "https://example.test/config/",
+        "$defs": {"Secret": {"type": "string"}},
+        "type": "object",
+        "properties": {"value": {
+            "$id": "child/",
+            "$defs": {"Secret": {"type": "string", "x-apollo-secret": true}},
+            "type": "object",
+            "properties": {
+                "password": {"$ref": "#/$defs/Secret"},
+                "port": {"type": "integer"}
+            }
+        }}
+    });
+    let error = ParseYamlOptions::default()
+        .schema(schema)
+        .parse::<Config>(indoc! {"
+            value:
+              password: private-literal
+              port: invalid-port
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("invalid-port"), "{report}");
+}
+
+#[test]
+fn a_nested_resource_resolves_anchors_under_its_own_declared_draft() {
+    // The child declares 2020-12, where `$anchor` names a location. Reading the child under the
+    // root's draft 7 rules instead, where `$anchor` is not a keyword, leaves `#Secret` unresolved.
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {"value": {
+            "$id": "https://example.test/modern/",
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {"Secret": {
+                "$anchor": "Secret",
+                "type": "object",
+                "properties": {
+                    "password": {"type": "string", "x-apollo-secret": true},
+                    "port": {"type": "integer"}
+                }
+            }},
+            "$ref": "#Secret"
+        }}
+    });
+    let error = ParseYamlOptions::default()
+        .schema(schema)
+        .parse::<Config>(indoc! {"
+            value:
+              password: private-literal
+              port: invalid-port
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("invalid-port"), "{report}");
 }
 
 #[test]
