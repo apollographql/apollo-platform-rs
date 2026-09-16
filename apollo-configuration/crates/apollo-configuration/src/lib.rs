@@ -831,6 +831,15 @@ fn invalid_schema(err: impl ToString) -> ConfigError {
     })
 }
 
+/// Restates a failure to register the schema in terms of the `$ref` the user wrote.
+fn unresolved_reference(err: referencing::Error) -> ConfigError {
+    match err {
+        referencing::Error::Unretrievable { uri, .. } => invalid_schema(format_args!(
+            "the reference '{uri}' does not resolve: references must point inside the supplied schema"
+        )),
+        other => invalid_schema(other),
+    }
+}
 
 /// Whether the message can serialize descendants of the error's instance path.
 fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
@@ -921,7 +930,7 @@ pub fn parse_yaml<T: Configuration>(
         .draft
         .map(Draft::to_jsonschema)
         .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
-    let registry = schema_ref::build_registry(schema, draft).map_err(invalid_schema)?;
+    let registry = schema_ref::build_registry(schema, draft).map_err(unresolved_reference)?;
     let mut validation_options = jsonschema::options()
         .with_registry(&registry)
         .with_base_uri(schema_ref::BASE_URI);

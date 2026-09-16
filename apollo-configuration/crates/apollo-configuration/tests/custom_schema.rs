@@ -189,10 +189,8 @@ fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
     insta::assert_snapshot!(print_miette(&err), @"
     apollo::configuration::invalid_schema
 
-      × Resource 'urn:apollo:does-not-exist' is not present in a registry and
-      │ retrieving it failed: Default retriever does not fetch resources
-      ╰─▶ Resource 'urn:apollo:does-not-exist' is not present in a registry and
-          retrieving it failed: Default retriever does not fetch resources
+      × the reference 'urn:apollo:does-not-exist' does not resolve: references must point inside the supplied schema
+      ╰─▶ the reference 'urn:apollo:does-not-exist' does not resolve: references must point inside the supplied schema
     ");
 }
 
