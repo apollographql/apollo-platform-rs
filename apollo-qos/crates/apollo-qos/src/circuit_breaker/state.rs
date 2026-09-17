@@ -13,24 +13,20 @@
 mod window;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::time::Instant;
 use window::SlidingWindow;
 
 use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::metrics::{GaugeExt as _, PollGuard};
-use opentelemetry::metrics::{Counter, Gauge};
+use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
+use opentelemetry::metrics::Counter;
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
 
 const STATE_TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.state.transitions";
-/// How often the state gauge samples the circuit's state. Short enough that a state change is
-/// visible well inside a typical metrics export interval.
-pub(crate) const STATE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const ATTR_STATE_FROM: &str = "apollo.qos.circuit_breaker.state.from";
 const ATTR_STATE_TO: &str = "apollo.qos.circuit_breaker.state.to";
 const STATE_CHANGED_EVENT: &str = "apollo.qos.circuit_breaker.state.changed";
@@ -103,14 +99,6 @@ impl CircuitState {
             CircuitState::HalfOpen => "half_open",
         }
     }
-
-    fn gauge_value(self) -> u64 {
-        match self {
-            CircuitState::Closed => 0,
-            CircuitState::HalfOpen => 1,
-            CircuitState::Open => 2,
-        }
-    }
 }
 
 /// Circuit breaker state machine.
@@ -149,10 +137,9 @@ pub(crate) struct Circuit {
     open_duration: Duration,
     // Telemetry, updated on every state transition.
     name: Arc<str>,
-    // Sampled by [`Circuit::poll_state_gauge`], so the gauge reports the current state on
-    // every tick rather than only in the export interval a transition landed in.
-    gauge_value: Arc<AtomicU64>,
-    state_gauge: Gauge<u64>,
+    // Holds the state the circuit is in at 1 and the other two at 0, and drops all three to 0
+    // when the circuit is torn down.
+    state_tracker: TrackGuard<i64>,
     transition_counter: Counter<u64>,
 }
 
@@ -166,11 +153,27 @@ impl Circuit {
             .with_unit("{transition}")
             .build();
         let name: Arc<str> = Arc::from(name);
-        let gauge_value = Arc::new(AtomicU64::new(CircuitState::Closed.gauge_value()));
-        let state_gauge = meter
-            .u64_gauge(STATE)
-            .with_description("Current state of a circuit breaker: 0 closed, 1 half-open, 2 open")
+        let state_counter = meter
+            .i64_up_down_counter(STATE)
+            .with_description("Whether a circuit breaker is in the labelled state")
+            .with_unit("1")
             .build();
+        // Report the states the circuit is not in as zero from the start, so a consumer summing
+        // by state sees all three from the first export rather than only once the circuit has
+        // been in them.
+        for state in [CircuitState::Open, CircuitState::HalfOpen] {
+            state_counter.add(
+                0,
+                &[
+                    KeyValue::new(ATTR_NAME, name.clone()),
+                    KeyValue::new(STATE, state.as_str()),
+                ],
+            );
+        }
+        let state_tracker = state_counter.track([
+            KeyValue::new(ATTR_NAME, name.clone()),
+            KeyValue::new(STATE, CircuitState::Closed.as_str()),
+        ]);
         Self {
             state: CircuitState::Closed,
             window: SlidingWindow::new(config.window_size),
@@ -183,30 +186,13 @@ impl Circuit {
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
             name,
-            gauge_value,
-            state_gauge,
+            state_tracker,
             transition_counter,
         }
     }
 
     pub(crate) fn state(&self) -> CircuitState {
         self.state
-    }
-
-    /// Report the circuit's state on the state gauge until the returned guard is dropped.
-    ///
-    /// Sampling stops when the guard drops, so a circuit torn down on a config reload stops
-    /// reporting instead of leaving a frozen series behind for the life of the process.
-    ///
-    /// # Panics
-    ///
-    /// Panics if called outside a tokio runtime.
-    pub(crate) fn poll_state_gauge(&self) -> PollGuard {
-        let gauge_value = Arc::clone(&self.gauge_value);
-        let attributes = [KeyValue::new(ATTR_NAME, self.name.clone())];
-        self.state_gauge.poll(STATE_POLL_INTERVAL, move |observer| {
-            observer.observe(gauge_value.load(Ordering::Relaxed), &attributes)
-        })
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].
@@ -390,8 +376,7 @@ impl Circuit {
         let from_str = from.as_str();
         let to_str = self.state.as_str();
 
-        self.gauge_value
-            .store(self.state.gauge_value(), Ordering::Relaxed);
+        self.state_tracker.set(KeyValue::new(STATE, to_str));
         self.transition_counter.add(
             1,
             &[

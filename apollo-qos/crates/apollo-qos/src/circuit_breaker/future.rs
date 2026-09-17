@@ -130,7 +130,7 @@ impl<C> Drop for OutcomeRecorder<C> {
         circuit.record_failure(Instant::now(), self.generation);
         // The request's span is not active while its future is being dropped, so attaching
         // the event here would land it on an unrelated span. Leave the transition to the
-        // state gauge and the transition counter.
+        // state metric and the transition counter.
         drop(circuit.take_state_change());
     }
 }

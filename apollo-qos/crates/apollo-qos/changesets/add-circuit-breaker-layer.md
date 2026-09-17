@@ -73,11 +73,13 @@ after `apollo_errors::tower_http::ErrorLayer` and the rejection is rendered as
 
 Requests are counted on `apollo.qos.circuit_breaker.requests`, tagged with
 `apollo.qos.circuit_breaker.name` and an `apollo.qos.circuit_breaker.status`
-of `accepted`, `rejected`, or `probe`. The current state is sampled onto the
-`apollo.qos.circuit_breaker.state` gauge from a background task, and each
-transition counted on `apollo.qos.circuit_breaker.state.transitions`.
+of `accepted`, `rejected`, or `probe`. Each transition is counted on
+`apollo.qos.circuit_breaker.state.transitions`.
 
-Because of that background task, `CircuitBreakerLayer::new` must be called
-from within a tokio runtime. Sampling stops once every layer and service built
-from it has been dropped, so a circuit removed on a config reload stops
-reporting rather than leaving a frozen series behind.
+The current state is reported on the `apollo.qos.circuit_breaker.state`
+up-down counter, which carries a `apollo.qos.circuit_breaker.state` attribute
+of `closed`, `half_open`, or `open` and reads `1` for the state the circuit is
+in and `0` for the other two. Sum by that attribute to count how many circuits
+are in each state. All three read `0` once every layer and service built from
+it has been dropped, so a circuit removed on a config reload no longer counts
+towards any state.

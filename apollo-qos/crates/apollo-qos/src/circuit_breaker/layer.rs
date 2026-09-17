@@ -3,7 +3,6 @@
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
-use apollo_opentelemetry::metrics::PollGuard;
 use apollo_opentelemetry::tower::TracedFuture;
 use opentelemetry::KeyValue;
 use tokio::time::Instant;
@@ -48,8 +47,10 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// `apollo.qos.circuit_breaker.requests` counter with `apollo.qos.circuit_breaker.name = <name>`
 /// and `apollo.qos.circuit_breaker.status` (`"accepted"`, `"rejected"`, or `"probe"`).
 ///
-/// State transitions update the `apollo.qos.circuit_breaker.state` gauge (0=closed, 1=half_open,
-/// 2=open), increment the `apollo.qos.circuit_breaker.state.transitions` counter, and add an
+/// The `apollo.qos.circuit_breaker.state` up-down counter reports `1` for the state the circuit
+/// is in and `0` for the other two, under the same `apollo.qos.circuit_breaker.state` attribute
+/// the span carries. Each transition also increments the
+/// `apollo.qos.circuit_breaker.state.transitions` counter and adds an
 /// `apollo.qos.circuit_breaker.state.changed` event to the active span.
 ///
 /// # Layer placement
@@ -73,8 +74,6 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
     circuit: Arc<Mutex<Circuit>>,
-    // Samples the state gauge for as long as any layer or service built from it is alive.
-    state_gauge: Arc<PollGuard>,
     counter: CircuitBreakerCounter,
     classifier: C,
 }
@@ -91,18 +90,11 @@ impl<C> CircuitBreakerLayer<C> {
     /// 5xx responses, [`classifiers::errors_only`](super::classifiers::errors_only) to trip
     /// only on errors, or any `Fn(&Response) -> bool`.
     ///
-    /// All services built from this layer share the same circuit state.
-    ///
-    /// # Panics
-    ///
-    /// Panics if called outside a tokio runtime: the state gauge is sampled from a background
-    /// task, which stops once every layer and service built from it has been dropped.
+    /// All services built from this layer share the same circuit state. Every state reads `0`
+    /// once every layer and service built from it has been dropped.
     pub fn new(name: &str, config: super::CircuitBreakerConfig, classifier: C) -> Self {
-        let circuit = Circuit::new(name, &config);
-        let state_gauge = Arc::new(circuit.poll_state_gauge());
         Self {
-            circuit: Arc::new(Mutex::new(circuit)),
-            state_gauge,
+            circuit: Arc::new(Mutex::new(Circuit::new(name, &config))),
             counter: CircuitBreakerCounter::new(name),
             classifier,
         }
@@ -116,7 +108,6 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
         CircuitBreakerService {
             inner,
             circuit: Arc::clone(&self.circuit),
-            state_gauge: Arc::clone(&self.state_gauge),
             counter: self.counter.clone(),
             classifier: self.classifier.clone(),
             inner_ready: false,
@@ -131,7 +122,6 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
 pub struct CircuitBreakerService<C, S> {
     inner: S,
     circuit: Arc<Mutex<Circuit>>,
-    state_gauge: Arc<PollGuard>,
     counter: CircuitBreakerCounter,
     classifier: C,
     /// Whether the last `poll_ready` obtained readiness from the inner service.
@@ -143,7 +133,6 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
         Self {
             inner: self.inner.clone(),
             circuit: Arc::clone(&self.circuit),
-            state_gauge: Arc::clone(&self.state_gauge),
             counter: self.counter.clone(),
             classifier: self.classifier.clone(),
             inner_ready: false,
@@ -298,16 +287,6 @@ mod tests {
                 )
             },
         ))
-    }
-
-    /// Drives the state gauge's background sampler through a tick, so the gauge has been
-    /// recorded by the time the snapshot is taken. The caller must still hold a live service:
-    /// sampling stops as soon as the last one is dropped.
-    async fn sample_state_gauge() {
-        // The first yield lets the sampler task start and arm its timer; advancing past the
-        // interval then fires it.
-        tokio::task::yield_now().await;
-        tokio::time::advance(crate::circuit_breaker::state::STATE_POLL_INTERVAL).await;
     }
 
     // ── Inner service bounds ──────────────────────────────────────────────────
@@ -808,7 +787,7 @@ mod tests {
 
     // ── Observability ─────────────────────────────────────────────────────────
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn accepted_request_emits_span_and_metric() {
         let ctx = TelemetryContext::new();
 
@@ -819,8 +798,6 @@ mod tests {
             .await
             .expect("request should succeed");
         assert_eq!(res.status(), StatusCode::OK);
-
-        sample_state_gauge().await;
 
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
         - name: apollo.qos.circuit_breaker
@@ -844,17 +821,29 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         - name: apollo.qos.circuit_breaker.state
-          description: "Current state of a circuit breaker: 0 closed, 1 half-open, 2 open"
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: closed
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
                 value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 0
+            is_monotonic: false
+            temporality: Cumulative
         "#);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn rejected_request_emits_span_and_metric() {
         let ctx = TelemetryContext::new();
 
@@ -879,8 +868,6 @@ mod tests {
             .oneshot(Request::new(()))
             .await
             .expect_err("circuit should be open");
-
-        sample_state_gauge().await;
 
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
         - name: apollo.qos.circuit_breaker
@@ -926,13 +913,25 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         - name: apollo.qos.circuit_breaker.state
-          description: "Current state of a circuit breaker: 0 closed, 1 half-open, 2 open"
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                value: 2
+                  apollo.qos.circuit_breaker.state: closed
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 1
+            is_monotonic: false
+            temporality: Cumulative
         - name: apollo.qos.circuit_breaker.state.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
@@ -949,7 +948,7 @@ mod tests {
         "#);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn rate_based_rejection_emits_span_and_metric() {
         let ctx = TelemetryContext::new();
 
@@ -976,8 +975,6 @@ mod tests {
             .await
             .expect_err("circuit should be open");
 
-        sample_state_gauge().await;
-
         apollo_opentelemetry_test::assert_spans_snapshot!(ctx, @r#"
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
@@ -1022,13 +1019,25 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         - name: apollo.qos.circuit_breaker.state
-          description: "Current state of a circuit breaker: 0 closed, 1 half-open, 2 open"
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
           data:
-            type: Gauge
+            type: Sum
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                value: 2
+                  apollo.qos.circuit_breaker.state: closed
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 1
+            is_monotonic: false
+            temporality: Cumulative
         - name: apollo.qos.circuit_breaker.state.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
@@ -1043,6 +1052,40 @@ mod tests {
             is_monotonic: true
             temporality: Cumulative
         "#);
+    }
+
+    #[tokio::test]
+    async fn dropping_every_service_zeroes_the_state_metric() {
+        let ctx = TelemetryContext::new();
+
+        // consecutive_failures: 2 so the circuit is open by the time it is dropped.
+        let service = make_failing_service(indoc! {"
+                failure_rate_threshold: 1.0
+                min_requests: 100
+                open_duration: 60s
+                consecutive_failures: 2
+            "});
+
+        for _ in 0..2 {
+            service
+                .clone()
+                .oneshot(Request::new(()))
+                .await
+                .expect_err("inner service always fails");
+        }
+        drop(service);
+
+        // A circuit removed on a config reload must stop counting towards the state it was
+        // last in, rather than leaving it pinned at 1 for the life of the process.
+        for state in ["closed", "half_open", "open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -16,9 +16,6 @@
 //! use http::Request;
 //! use tower::ServiceBuilder;
 //!
-//! # // The layer samples its state gauge from a background task, so it is built on a runtime.
-//! # let rt = tokio::runtime::Runtime::new().expect("runtime");
-//! # let _guard = rt.enter();
 //! let config: CircuitBreakerConfig = apollo_configuration::parse_yaml(r#"
 //!     failure_rate_threshold: 0.5 # open once half of the window fails
 //!     window_size: 100
@@ -80,7 +77,6 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 /// };
 /// use tower::{BoxError, Service, ServiceBuilder, ServiceExt};
 ///
-/// # // The layer samples its state gauge from a background task, so it needs a runtime.
 /// # let rt = tokio::runtime::Runtime::new().expect("runtime");
 /// # rt.block_on(async {
 /// let config: CircuitBreakerConfig =
@@ -122,7 +118,8 @@ pub fn is_circuit_open(error: &(dyn std::error::Error + 'static)) -> bool {
 /// Attribute naming the circuit, carried by every signal it emits.
 pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
 
-/// Circuit state: the name of the state gauge, and of the state attribute on the request span.
+/// Circuit state: the name of the state metric, and of the state attribute carried by that
+/// metric and by the request span.
 pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 
 /// Configuration for circuit breaking.

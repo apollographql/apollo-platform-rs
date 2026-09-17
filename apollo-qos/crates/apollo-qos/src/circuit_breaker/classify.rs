@@ -11,8 +11,6 @@ use http::Response;
 ///
 /// ```rust
 /// # use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer};
-/// # let rt = tokio::runtime::Runtime::new().expect("runtime");
-/// # let _guard = rt.enter();
 /// # let config = CircuitBreakerConfig::default();
 /// let layer = CircuitBreakerLayer::new("upstream", config, |res: &http::Response<()>| {
 ///     res.status().is_server_error()
@@ -41,8 +39,6 @@ where
 /// ```rust
 /// use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, classifiers};
 ///
-/// # let rt = tokio::runtime::Runtime::new().expect("runtime");
-/// # let _guard = rt.enter();
 /// let config = CircuitBreakerConfig::default();
 ///
 /// // Trip on 5xx responses as well as tower errors.
