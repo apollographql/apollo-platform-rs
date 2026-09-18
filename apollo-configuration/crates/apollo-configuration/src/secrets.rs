@@ -26,8 +26,8 @@ use serde_json::Value;
 
 use crate::YamlLocationData;
 use crate::schema_ref;
-use crate::schema_ref::follow_ref_once;
 use crate::schema_ref::resolve_ref;
+use crate::schema_ref::resolve_ref_with;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -296,21 +296,13 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
 }
 
 /// Checks annotations at each reference hop, including siblings of `$ref`.
-/// Treats failed or overlong reference chains as secret.
+/// Treats a chain that cannot be resolved as secret.
 fn marks_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
-    let mut current = schema;
-    let mut resolver = resolver.clone();
-    for _ in 0..=schema_ref::MAX_REF_HOPS {
-        if current.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
-            return true;
-        }
-        match follow_ref_once(&mut resolver, current) {
-            Ok(Some(target)) => current = target,
-            Ok(None) => return false,
-            Err(_) => return true,
-        }
-    }
-    true
+    let mut annotated = false;
+    let resolved = resolve_ref_with(resolver, schema, |node| {
+        annotated |= node.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true);
+    });
+    annotated || resolved.is_err()
 }
 
 /// The subschema that governs an object's `key`, checked in the order `properties`,
@@ -1343,7 +1335,55 @@ mod tests {
 
         let resolved = resolve_ref(&resolver, loop_ref);
 
-        assert!(matches!(resolved, Err(schema_ref::ResolveError::HopLimit)));
+        assert!(matches!(resolved, Err(schema_ref::ResolveError::Cycle)));
+    }
+
+    /// Only the node a long chain of `$ref` hops ends at says whether the value is secret, so the
+    /// walk has to reach it: stopping short would either print a secret or redact a plain value.
+    #[test]
+    fn a_long_ref_chain_is_followed_to_the_node_that_declares_the_secret() {
+        const HOPS: usize = 64;
+
+        fn chain(
+            prefix: &str,
+            terminal: serde_json::Value,
+        ) -> serde_json::Map<String, serde_json::Value> {
+            let mut defs = serde_json::Map::new();
+            for hop in 0..HOPS {
+                defs.insert(
+                    format!("{prefix}{hop}"),
+                    serde_json::json!({ "$ref": format!("#/$defs/{prefix}{}", hop + 1) }),
+                );
+            }
+            defs.insert(format!("{prefix}{HOPS}"), terminal);
+            defs
+        }
+
+        let mut defs = chain(
+            "Secret",
+            serde_json::json!({ "type": "string", "x-apollo-secret": true }),
+        );
+        defs.extend(chain("Plain", serde_json::json!({ "type": "string" })));
+
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "secret": { "$ref": "#/$defs/Secret0" },
+                "plain": { "$ref": "#/$defs/Plain0" },
+            },
+            "$defs": defs,
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            secret: hunter2
+            plain: visible
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema, None);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("visible"));
     }
 
     #[test]
