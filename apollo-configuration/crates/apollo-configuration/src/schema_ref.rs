@@ -4,7 +4,6 @@ use referencing::{Draft, Registry};
 use serde_json::Value;
 
 pub(crate) const BASE_URI: &str = "json-schema:///";
-pub(crate) const MAX_REF_HOPS: usize = 32;
 
 #[derive(Debug)]
 pub(crate) enum BuildError {
@@ -76,7 +75,7 @@ pub(crate) struct Resolver<'a> {
 #[derive(Debug)]
 pub(crate) enum ResolveError {
     Unresolved,
-    HopLimit,
+    Cycle,
 }
 
 impl<'a> Resolver<'a> {
@@ -129,22 +128,108 @@ pub(crate) fn follow_ref_once<'a>(
 
 pub(crate) fn resolve_ref<'a>(
     resolver: &Resolver<'a>,
-    mut schema: &'a Value,
+    schema: &'a Value,
 ) -> Result<(Resolver<'a>, &'a Value), ResolveError> {
-    let mut resolver = resolver.at(schema)?;
-    for _ in 0..MAX_REF_HOPS {
-        match follow_ref_once(&mut resolver, schema)? {
-            Some(target) => schema = target,
-            None => return Ok((resolver, schema)),
+    ref_chain(resolver, schema)
+        .last()
+        .expect("chain includes its starting node")
+}
+
+/// Visits every node, including the terminal schema and siblings of each `$ref`.
+/// A repeated resolution state or failed lookup ends the chain with an error.
+pub(crate) fn ref_chain<'a>(
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+) -> impl Iterator<Item = Result<(Resolver<'a>, &'a Value), ResolveError>> {
+    let mut next = Some(resolver.at(schema));
+    let mut seen = HashSet::new();
+    std::iter::from_fn(move || {
+        let resolver = match next.take()? {
+            Ok(resolver) => resolver,
+            Err(error) => return Some(Err(error)),
+        };
+        let node = resolver.node;
+        if node.get("$ref").is_none() {
+            return Some(Ok((resolver, node)));
         }
-    }
-    Err(ResolveError::HopLimit)
+        // Node identity distinguishes equal schemas in different locations; the base and
+        // draft distinguish interpretations of the same node. Upstream also consults dynamic
+        // scope when a plain $ref targets a dynamic anchor. Its oldest matching scope wins,
+        // so keep only the oldest occurrence of each URI to bound cyclic scope histories.
+        let mut scopes: Vec<_> = resolver.inner.dynamic_scope().iter().cloned().collect();
+        scopes.reverse();
+        let mut unique_scopes = HashSet::new();
+        scopes.retain(|uri| unique_scopes.insert(uri.clone()));
+        let state = (
+            std::ptr::from_ref(resolver.node),
+            resolver.inner.base_uri(),
+            resolver.draft,
+            scopes,
+        );
+        if !seen.insert(state) {
+            return Some(Err(ResolveError::Cycle));
+        }
+        let mut following = resolver.clone();
+        next = match follow_ref_once(&mut following, node) {
+            Ok(Some(_)) => Some(Ok(following)),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
+        };
+        Some(Ok((resolver, node)))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reference_cycles_terminate_including_across_resources_and_uri_aliases() {
+        for schema in [
+            json!({"$ref": "#"}),
+            json!({"$defs": {
+                "A": {"$ref": "#/$defs/B"},
+                "B": {"$ref": "#/$defs/A"}
+            }, "$ref": "#/$defs/A"}),
+            json!({"$id": "https://example.test/root", "$defs": {
+                "A": {"$id": "a", "$ref": "b"},
+                "B": {"$id": "b", "$ref": "https://example.test/root#/$defs/A"}
+            }, "$ref": "a"}),
+        ] {
+            let registry = build_registry(&schema, Draft::Draft202012).unwrap();
+            let resolver = root_resolver(&registry, Draft::Draft202012);
+            // Bound the test itself so losing cycle detection fails instead of hanging.
+            assert!(matches!(
+                ref_chain(&resolver, root(&resolver)).take(20).last(),
+                Some(Err(ResolveError::Cycle))
+            ));
+        }
+    }
+
+    #[test]
+    fn equal_reference_text_in_distinct_resource_scopes_is_not_a_cycle() {
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "A": {"$id": "a/", "$ref": "next", "$defs": {
+                    "Next": {"$id": "next", "$ref": "../b/"}
+                }},
+                "B": {"$id": "b/", "$ref": "next", "$defs": {
+                    "Next": {"$id": "next", "type": "integer"}
+                }}
+            },
+            "$ref": "a/"
+        });
+        let registry = build_registry(&schema, Draft::Draft202012).unwrap();
+        let resolver = root_resolver(&registry, Draft::Draft202012);
+        let (resolved, terminal) = resolve_ref(&resolver, root(&resolver)).unwrap();
+        assert_eq!(terminal["type"], "integer");
+        assert_eq!(
+            resolved.inner.base_uri().as_str(),
+            "https://example.test/b/next"
+        );
+    }
 
     #[test]
     fn distinguishes_missing_references_from_unconstrained_nodes() {
