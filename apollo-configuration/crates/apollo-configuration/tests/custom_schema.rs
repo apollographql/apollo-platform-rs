@@ -189,8 +189,8 @@ fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
     insta::assert_snapshot!(print_miette(&err), @"
     apollo::configuration::invalid_schema
 
-      × the reference 'urn:apollo:does-not-exist' does not resolve: references must point inside the supplied schema
-      ╰─▶ the reference 'urn:apollo:does-not-exist' does not resolve: references must point inside the supplied schema
+      × the reference 'urn:apollo:does-not-exist' does not resolve in the supplied schema under the selected draft
+      ╰─▶ the reference 'urn:apollo:does-not-exist' does not resolve in the supplied schema under the selected draft
     ");
 }
 

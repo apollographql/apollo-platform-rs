@@ -836,7 +836,7 @@ fn unresolved_reference(err: schema_ref::BuildError) -> ConfigError {
     match err {
         schema_ref::BuildError::Registry(referencing::Error::Unretrievable { uri, .. }) => {
             invalid_schema(format_args!(
-                "the reference '{uri}' does not resolve: references must point inside the supplied schema"
+                "the reference '{uri}' does not resolve in the supplied schema under the selected draft"
             ))
         }
         other => invalid_schema(other),
@@ -1194,11 +1194,8 @@ mod tests {
     fn a_custom_schema_message_that_quotes_the_instance_is_withheld() {
         let secret = serde_json::json!("super-secret-value");
         let err = jsonschema::ValidationError::custom(format!("got {secret}"));
-        let redaction = crate::secrets::Redaction::compute(
-            &YamlLocationData::empty(),
-            &serde_json::json!({}),
-            None,
-        );
+        let redaction =
+            crate::secrets::Redaction::compute(&YamlLocationData::empty(), &serde_json::json!({}));
         let message = super::withheld_injected_schema_message(&err, &redaction, Some(&secret));
         assert!(
             !message.contains("super-secret-value"),

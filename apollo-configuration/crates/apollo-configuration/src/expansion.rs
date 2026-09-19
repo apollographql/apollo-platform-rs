@@ -314,16 +314,15 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
 
-    /// Expands against a registry built from `schema`, detecting the draft when none is given.
+    /// Expands against a registry built from `schema`, detecting its declared draft.
     pub(super) fn expand(
         value: &mut serde_json::Value,
         providers: &[Box<dyn VariableProvider>],
         location_data: Option<&YamlLocationData>,
         schema: &serde_json::Value,
-        draft: Option<jsonschema::Draft>,
         injected: &ProvenanceMap,
     ) -> Result<(), ExpandError> {
-        let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+        let draft = jsonschema::Draft::default().detect(schema);
         let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
         super::expand(value, providers, location_data, &registry, draft, injected)
     }
@@ -344,7 +343,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )])))];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("value"));
     }
 
@@ -355,7 +354,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )])))];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json.as_str(), Some("this will be value"));
     }
 
@@ -370,7 +369,7 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )])))];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json["object"]["array"][0].as_str(), Some("value"));
     }
 
@@ -387,7 +386,6 @@ mod tests {
             &providers(vars),
             None,
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -407,7 +405,6 @@ mod tests {
             &providers(vars),
             None,
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect("should succeed");
@@ -427,7 +424,6 @@ mod tests {
             &providers(vars),
             None,
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -447,7 +443,6 @@ mod tests {
             &providers(vars),
             None,
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -465,8 +460,8 @@ mod tests {
             "REPLACE".to_string(),
             "value".to_string(),
         )])))];
-        let err = expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections())
-            .expect_err("should fail");
+        let err =
+            expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect_err("should fail");
         println!("{:?}", miette::Report::new(err));
     }
 
@@ -492,7 +487,6 @@ mod tests {
             &vars,
             Some(&marked_yaml),
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -550,7 +544,6 @@ mod tests {
             &providers(vars),
             None,
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -656,7 +649,6 @@ mod tests {
             &vars,
             Some(&marked_yaml),
             &schema,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -708,7 +700,7 @@ mod tests {
             .expect("can write temp file");
         let mut json = json!({ "secret": format!("${{file.{}}}", file.path().display()) });
         let vars: Vec<Box<dyn VariableProvider>> = vec![Box::new(FileVariables)];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json["secret"], json!("the-secret-value"));
     }
 
@@ -722,7 +714,7 @@ mod tests {
             .expect("can write temp file");
         let mut json = json!({ "secret": format!("${{file.{}}}", file.path().display()) });
         let vars: Vec<Box<dyn VariableProvider>> = vec![Box::new(FileVariables)];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json["secret"], json!("the-secret-value"));
     }
 
@@ -739,7 +731,6 @@ mod tests {
             &vars,
             Some(&marked_yaml),
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -780,7 +771,6 @@ mod tests {
             &vars,
             Some(&marked_yaml),
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -820,7 +810,6 @@ mod tests {
             &vars,
             Some(&marked_yaml),
             &NO_SCHEMA,
-            None,
             &no_injections(),
         )
         .expect_err("should fail");
@@ -875,7 +864,7 @@ mod tests {
             )]))),
             Box::new(FileVariables),
         ];
-        expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections()).expect("should succeed");
+        expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect("should succeed");
         assert_eq!(json["from_env"], json!("from-map"));
         assert_eq!(json["from_file"], json!("from-file"));
     }
@@ -890,8 +879,8 @@ mod tests {
         let mut json = json!({ "value": "${env.APOLLO_CONFIGURATION_TEST_DOES_NOT_EXIST}" });
         let vars: Vec<Box<dyn VariableProvider>> =
             vec![Box::new(MapVariables(HashMap::new())), Box::new(fallback)];
-        let err = expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections())
-            .expect_err("should fail");
+        let err =
+            expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect_err("should fail");
         assert!(matches!(
             err.errors.as_slice(),
             [super::ExpandErrorKind::NotPresent { .. }]
@@ -906,8 +895,8 @@ mod tests {
         let mut json = json!({ "value": "${other.REPLACE}" });
         let vars: Vec<Box<dyn VariableProvider>> =
             vec![Box::new(EnvVariables), Box::new(FileVariables)];
-        let err = expand(&mut json, &vars, None, &NO_SCHEMA, None, &no_injections())
-            .expect_err("should fail");
+        let err =
+            expand(&mut json, &vars, None, &NO_SCHEMA, &no_injections()).expect_err("should fail");
         let report = print_miette(&err);
         assert!(
             report.contains("no configured provider recognizes this expansion kind"),

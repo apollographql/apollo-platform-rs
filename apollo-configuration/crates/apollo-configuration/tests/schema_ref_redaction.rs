@@ -361,6 +361,97 @@ fn missing_reference_returns_an_invalid_schema_diagnostic() {
     assert!(!report.contains("example"), "{report}");
 }
 
+// `hops` includes the reference on `value` and those in definitions.
+fn reference_chain(hops: usize, terminal: Value) -> Value {
+    let mut definitions = serde_json::Map::new();
+    for index in 0..hops {
+        let node = if index + 1 == hops {
+            terminal.clone()
+        } else {
+            json!({"$ref": format!("#/$defs/Link{}", index + 1)})
+        };
+        definitions.insert(format!("Link{index}"), node);
+    }
+    json!({
+        "$defs": definitions,
+        "type": "object",
+        "properties": {"value": {"$ref": "#/$defs/Link0"}}
+    })
+}
+
+#[test]
+fn long_reference_chains_coerce_and_redact_terminal_schemas() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    for hops in [31, 32, 33, 128] {
+        for (kind, text, expected) in [
+            ("integer", "8080", json!(8080)),
+            ("number", "1.25", json!(1.25)),
+            ("boolean", "true", json!(true)),
+        ] {
+            let options = ParseYamlOptions::default()
+                .schema(reference_chain(
+                    hops,
+                    json!({"type": kind, "x-apollo-secret": true}),
+                ))
+                .add_variables(MapVariables(HashMap::from([("VALUE".into(), text.into())])));
+            let config = options
+                .parse::<Config>("value: ${env.VALUE}")
+                .unwrap_or_else(|error| panic!("{hops} hops, {kind}: {error}"));
+            assert_eq!(config.value, expected, "{hops} hops, {kind}");
+
+            let error = options
+                .parse::<Config>("value: private-literal")
+                .unwrap_err();
+            let report = print_miette(&error);
+            assert!(!report.contains("private-literal"), "{hops} hops: {report}");
+            assert!(report.contains("[REDACTED]"), "{hops} hops: {report}");
+        }
+    }
+}
+
+#[test]
+fn long_public_reference_chains_are_not_redacted() {
+    for hops in [31, 32, 33, 128] {
+        let options =
+            ParseYamlOptions::default().schema(reference_chain(hops, json!({"type": "integer"})));
+        let error = options
+            .parse::<Config>("value: public-invalid-value")
+            .unwrap_err();
+        let report = print_miette(&error);
+        assert!(
+            report.contains("public-invalid-value"),
+            "{hops} hops: {report}"
+        );
+        assert!(!report.contains("[REDACTED]"), "{hops} hops: {report}");
+    }
+}
+
+#[test]
+fn unindexed_resource_diagnostic_does_not_assume_an_external_reference() {
+    for definitions in [
+        json!({}),
+        json!({"Child": {
+            "$id": "https://example.test/child", "type": "integer"
+        }}),
+    ] {
+        let error = ParseYamlOptions::default()
+            .draft(Draft::Draft7)
+            .schema(json!({
+                "$defs": definitions,
+                "properties": {"value": {"$ref": "https://example.test/child"}}
+            }))
+            .parse::<Config>("value: private-literal")
+            .unwrap_err();
+        let report = print_miette(&error);
+        assert!(report.contains("https://example.test/child"), "{report}");
+        assert!(report.contains("does not resolve"), "{report}");
+        assert!(!report.contains("references must point inside"), "{report}");
+        assert!(!report.contains("private-literal"), "{report}");
+    }
+}
+
 #[test]
 fn an_explicitly_selected_draft_resolves_that_draft_s_own_anchors() {
     // Draft 7 makes a subschema addressable with a fragment-only `$id`, which 2020-12 does not
@@ -467,4 +558,73 @@ fn one_id_string_in_two_scopes_is_not_a_duplicate() {
     assert!(!report.contains("private-literal"), "{report}");
     assert!(report.contains("[REDACTED]"), "{report}");
     assert!(report.contains("invalid-port"), "{report}");
+}
+
+#[test]
+fn bundled_resources_resolve_relative_ids_and_fragments_in_their_own_scopes() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    let schema: Value =
+        serde_json::from_str(include_str!("fixtures/bundled-resources.json")).unwrap();
+    let options = ParseYamlOptions::default()
+        .schema(schema)
+        .add_variables(MapVariables(HashMap::from([
+            ("COUNT".into(), "8080".into()),
+            ("ENABLED".into(), "true".into()),
+        ])));
+    let config = options
+        .parse::<Config>(indoc! {"
+        value:
+          left:
+            count: ${env.COUNT}
+            mirror: ${env.COUNT}
+          right:
+            enabled: ${env.ENABLED}
+            mirror: ${env.ENABLED}
+    "})
+        .unwrap();
+    assert_eq!(
+        config.value,
+        json!({
+            "left": {"count": 8080, "mirror": 8080},
+            "right": {"enabled": true, "mirror": true}
+        })
+    );
+    let error = options
+        .parse::<Config>(indoc! {"
+        value:
+          left:
+            count: private-count
+            mirror: private-mirror
+          right:
+            enabled: public-enabled
+            mirror: public-mirror
+    "})
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("private-count"), "{report}");
+    assert!(!report.contains("private-mirror"), "{report}");
+    assert!(report.contains("public-enabled"), "{report}");
+    assert!(report.contains("public-mirror"), "{report}");
+}
+
+#[test]
+fn different_id_spellings_can_claim_the_same_resource_uri() {
+    let error = ParseYamlOptions::default()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {
+                "Relative": {"$id": "child", "type": "integer"},
+                "Absolute": {"$id": "https://example.test/config/child", "type": "boolean"}
+            }
+        }))
+        .parse::<Config>("value: private-literal")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(
+        report.contains("two schemas resolve to the id 'https://example.test/config/child'"),
+        "{report}"
+    );
+    assert!(!report.contains("private-literal"), "{report}");
 }

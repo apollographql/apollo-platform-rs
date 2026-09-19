@@ -103,12 +103,8 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
 
 impl Redaction {
     #[cfg(test)]
-    pub(crate) fn compute(
-        location_data: &YamlLocationData,
-        schema: &Value,
-        draft: Option<jsonschema::Draft>,
-    ) -> Self {
-        let draft = draft.unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+    pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
+        let draft = jsonschema::Draft::default().detect(schema);
         let registry = schema_ref::build_registry(schema, draft).expect("valid test schema");
         Self::from_registry(location_data, registry, draft)
     }
@@ -893,7 +889,24 @@ mod tests {
     }
 
     fn redaction_for(schema: &Value) -> Redaction {
-        Redaction::compute(&YamlLocationData::empty(), schema, None)
+        Redaction::compute(&YamlLocationData::empty(), schema)
+    }
+
+    #[test]
+    fn cyclic_references_remain_secret_and_intermediate_annotations_are_preserved() {
+        for schema in [
+            serde_json::json!({"$ref": "#"}),
+            serde_json::json!({"$defs": {
+                "A": {"$ref": "#/$defs/B"},
+                "B": {"$ref": "#/$defs/A"}
+            }, "$ref": "#/$defs/A"}),
+            serde_json::json!({"$defs": {
+                "A": {"x-apollo-secret": true, "$ref": "#/$defs/B"},
+                "B": {"type": "integer"}
+            }, "$ref": "#/$defs/A"}),
+        ] {
+            assert!(redaction_for(&schema).is_secret_schema_path(&Location::new()));
+        }
     }
 
     fn quotes(message: &str, value: &Value) -> bool {
@@ -1084,7 +1097,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1108,7 +1121,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1131,7 +1144,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1152,7 +1165,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1179,7 +1192,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1206,7 +1219,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1234,7 +1247,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(!redaction.source_code().contains("hunter2"));
         assert!(!redaction.source_code().contains("hunter3"));
@@ -1260,7 +1273,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1286,7 +1299,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1313,7 +1326,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1379,7 +1392,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(redaction.source_code().contains("[REDACTED]"));
         assert!(!redaction.source_code().contains("hunter2"));
@@ -1402,7 +1415,7 @@ mod tests {
         "})
         .expect("valid yaml");
 
-        let redaction = Redaction::compute(&location_data, &schema, None);
+        let redaction = Redaction::compute(&location_data, &schema);
 
         assert!(!redaction.source_code().contains("hunter2"));
         assert!(redaction.source_code().contains("[REDACTED]"));

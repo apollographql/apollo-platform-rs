@@ -170,6 +170,53 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn reference_cycles_terminate_including_across_resources_and_uri_aliases() {
+        for schema in [
+            json!({"$ref": "#"}),
+            json!({"$defs": {
+                "A": {"$ref": "#/$defs/B"},
+                "B": {"$ref": "#/$defs/A"}
+            }, "$ref": "#/$defs/A"}),
+            json!({"$id": "https://example.test/root", "$defs": {
+                "A": {"$id": "a", "$ref": "b"},
+                "B": {"$id": "b", "$ref": "https://example.test/root#/$defs/A"}
+            }, "$ref": "a"}),
+        ] {
+            let registry = build_registry(&schema, Draft::Draft202012).unwrap();
+            let resolver = root_resolver(&registry, Draft::Draft202012);
+            // All forms of reference cycles must terminate with the same error.
+            assert!(matches!(
+                resolve_ref(&resolver, root(&resolver)),
+                Err(ResolveError::Cycle)
+            ));
+        }
+    }
+
+    #[test]
+    fn equal_reference_text_in_distinct_resource_scopes_is_not_a_cycle() {
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "A": {"$id": "a/", "$ref": "next", "$defs": {
+                    "Next": {"$id": "next", "$ref": "../b/"}
+                }},
+                "B": {"$id": "b/", "$ref": "next", "$defs": {
+                    "Next": {"$id": "next", "type": "integer"}
+                }}
+            },
+            "$ref": "a/"
+        });
+        let registry = build_registry(&schema, Draft::Draft202012).unwrap();
+        let resolver = root_resolver(&registry, Draft::Draft202012);
+        let (resolved, terminal) = resolve_ref(&resolver, root(&resolver)).unwrap();
+        assert_eq!(terminal["type"], "integer");
+        assert_eq!(
+            resolved.inner.base_uri().as_str(),
+            "https://example.test/b/next"
+        );
+    }
+
+    #[test]
     fn distinguishes_missing_references_from_unconstrained_nodes() {
         let schema = json!({
             "$defs": { "Named": { "type": "string" } },
