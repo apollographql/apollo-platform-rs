@@ -720,6 +720,40 @@ fn a_self_referential_schema_terminates() {
     assert_eq!(json["direct"], json!("4"));
 }
 
+/// A chain of `$ref` hops terminates in an integer; it is long, but nothing about it is
+/// ambiguous, so the declared type must still reach the value.
+#[test]
+fn a_long_acyclic_ref_chain_still_coerces() {
+    const HOPS: usize = 64;
+
+    let mut defs = serde_json::Map::new();
+    for hop in 0..HOPS {
+        defs.insert(
+            format!("Hop{hop}"),
+            json!({ "$ref": format!("#/$defs/Hop{}", hop + 1) }),
+        );
+    }
+    defs.insert(format!("Hop{HOPS}"), json!({ "type": "integer" }));
+
+    let mut json = json!({ "port": "${env.PORT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": { "port": { "$ref": "#/$defs/Hop0" } },
+        "$defs": defs,
+    });
+    let vars = MapVariables(HashMap::from([("PORT".to_string(), "8080".to_string())]));
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &schema,
+        None,
+        &no_injections(),
+    )
+    .expect("should succeed");
+    assert_eq!(json["port"], json!(8080));
+}
+
 #[test]
 fn a_default_containing_a_dollar_is_still_a_whole_expansion() {
     let mut json = json!({ "limit": "${env.LIMIT:-$$1}" });

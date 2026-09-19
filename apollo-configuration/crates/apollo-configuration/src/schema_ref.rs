@@ -4,7 +4,6 @@ use referencing::{Draft, Registry};
 use serde_json::Value;
 
 pub(crate) const BASE_URI: &str = "json-schema:///";
-pub(crate) const MAX_REF_HOPS: usize = 32;
 
 #[derive(Debug)]
 pub(crate) enum BuildError {
@@ -76,7 +75,7 @@ pub(crate) struct Resolver<'a> {
 #[derive(Debug)]
 pub(crate) enum ResolveError {
     Unresolved,
-    HopLimit,
+    Cycle,
 }
 
 impl<'a> Resolver<'a> {
@@ -109,7 +108,7 @@ pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
 }
 
 /// Returns `Ok(None)` when the node has no reference, and `Err` when resolution fails.
-pub(crate) fn follow_ref_once<'a>(
+fn follow_ref_once<'a>(
     resolver: &mut Resolver<'a>,
     schema: &'a Value,
 ) -> Result<Option<&'a Value>, ResolveError> {
@@ -129,16 +128,40 @@ pub(crate) fn follow_ref_once<'a>(
 
 pub(crate) fn resolve_ref<'a>(
     resolver: &Resolver<'a>,
+    schema: &'a Value,
+) -> Result<(Resolver<'a>, &'a Value), ResolveError> {
+    resolve_ref_with(resolver, schema, |_| ())
+}
+
+/// [`resolve_ref`], calling `inspect` on every node of the `$ref` chain, `schema` and the node the
+/// chain ends at included. Sharing this walk keeps a caller that reads a keyword at each hop
+/// looking at exactly the nodes the resolved type comes from.
+///
+/// # Errors
+///
+/// Fails when a reference cannot be resolved, or when the chain revisits a node and so describes
+/// no type at all.
+pub(crate) fn resolve_ref_with<'a>(
+    resolver: &Resolver<'a>,
     mut schema: &'a Value,
+    mut inspect: impl FnMut(&'a Value),
 ) -> Result<(Resolver<'a>, &'a Value), ResolveError> {
     let mut resolver = resolver.at(schema)?;
-    for _ in 0..MAX_REF_HOPS {
-        match follow_ref_once(&mut resolver, schema)? {
-            Some(target) => schema = target,
-            None => return Ok((resolver, schema)),
+    // A schema holds finitely many nodes, so a chain continues forever only by revisiting one.
+    // Nothing else bounds the walk: an acyclic chain is followed to its end however long it is.
+    let mut seen: Vec<usize> = Vec::new();
+    loop {
+        let node = std::ptr::from_ref(schema) as usize;
+        if seen.contains(&node) {
+            return Err(ResolveError::Cycle);
         }
+        inspect(schema);
+        let Some(target) = follow_ref_once(&mut resolver, schema)? else {
+            return Ok((resolver, schema));
+        };
+        seen.push(node);
+        schema = target;
     }
-    Err(ResolveError::HopLimit)
 }
 
 #[cfg(test)]
