@@ -169,7 +169,8 @@
 //! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
 //!
 //! Type lookup supports object properties, map values, array and tuple elements, nullable types,
-//! and references to JSON Pointers, `$id` resources, and named anchors within the schema.
+//! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
+//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`.
 //! `anyOf` and `oneOf` alternatives must agree on the
 //! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
 //! through nested references and ignores members that declare no type. Conflicting or unsupported
