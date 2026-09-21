@@ -891,11 +891,7 @@ fn a_bare_env_reference_where_an_object_is_expected_keeps_the_variable_name_visi
 
 #[test]
 fn a_secret_nested_through_a_recursive_root_type_does_not_leak() {
-    // Parsed as the *root* type, `Node`'s `child` field schematizes as `{"$ref": "#"}` -- a
-    // pointer to the document root rather than the `#/$defs/Node` it gets when `Node` is reached
-    // through some other type. `resolve_ref` only understands the `#/$defs/` form, so the bare
-    // root reference resolves to nothing and the walk stops at `child`, leaving every secret
-    // below it unmarked.
+    // A recursive root type refers back to itself with `$ref: "#"`.
     let err = ParseYamlOptions::default()
         .add_variables(EnvVariables)
         .parse::<Node>(

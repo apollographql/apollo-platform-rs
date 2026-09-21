@@ -189,7 +189,7 @@ fn expand_inner<'a>(
     value: &'a mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: &YamlLocationData,
-    schema: &serde_json::Value,
+    resolver: &crate::schema_ref::Resolver<'_>,
     injected: &crate::provenance::ProvenanceMap,
     path: &mut Vec<LocationSegment<'a>>,
     errors: &mut Vec<ExpandErrorKind>,
@@ -202,7 +202,7 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    schema,
+                    resolver,
                     injected,
                     path,
                     errors,
@@ -217,7 +217,7 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    schema,
+                    resolver,
                     injected,
                     path,
                     errors,
@@ -250,7 +250,7 @@ fn expand_inner<'a>(
                 (Some(error), _) => Err(error),
                 (None, Ok(Cow::Borrowed(_))) => return,
                 (None, Ok(Cow::Owned(expanded))) => {
-                    coercion::coerce(original, expanded, schema, path, span)
+                    coercion::coerce(original, expanded, resolver, path, span)
                 }
                 (None, Err(error)) => Err(error.cause),
             };
@@ -273,16 +273,18 @@ pub(crate) fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: Option<&YamlLocationData>,
-    schema: &serde_json::Value,
+    registry: &referencing::Registry,
+    draft: jsonschema::Draft,
     injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
+    let resolver = crate::schema_ref::root_resolver(registry, draft);
     expand_inner(
         value,
         providers,
         location_data.unwrap_or(&no_yaml),
-        schema,
+        &resolver,
         injected,
         &mut Vec::new(),
         &mut errors,
@@ -302,14 +304,28 @@ pub(crate) fn expand(
 
 #[cfg(test)]
 mod tests {
+    use super::ExpandError;
     use super::LookupError;
     use super::MapVariables;
     use super::VariableProvider;
-    use super::expand;
+    use super::YamlLocationData;
     use crate::provenance::ProvenanceMap;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;
+
+    /// Expands against a registry built from `schema`, detecting its declared draft.
+    pub(super) fn expand(
+        value: &mut serde_json::Value,
+        providers: &[Box<dyn VariableProvider>],
+        location_data: Option<&YamlLocationData>,
+        schema: &serde_json::Value,
+        injected: &ProvenanceMap,
+    ) -> Result<(), ExpandError> {
+        let draft = jsonschema::Draft::default().detect(schema);
+        let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
+        super::expand(value, providers, location_data, &registry, draft, injected)
+    }
 
     fn no_injections() -> ProvenanceMap {
         ProvenanceMap::default()

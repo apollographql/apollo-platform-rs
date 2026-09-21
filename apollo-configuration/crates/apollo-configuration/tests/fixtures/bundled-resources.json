@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.test/config/",
+  "$defs": {
+    "Left": {
+      "$id": "left/",
+      "$defs": {
+        "Child": { "$id": "child", "$anchor": "Value", "type": "integer", "x-apollo-secret": true }
+      },
+      "type": "object",
+      "properties": {
+        "count": { "$ref": "child#Value" },
+        "mirror": { "$ref": "#/$defs/Child" }
+      }
+    },
+    "Right": {
+      "$id": "right/",
+      "$defs": {
+        "Child": { "$id": "child", "$anchor": "Value", "type": "boolean" }
+      },
+      "type": "object",
+      "properties": {
+        "enabled": { "$ref": "child#Value" },
+        "mirror": { "$ref": "#/$defs/Child" }
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": "object",
+      "properties": {
+        "left": { "$ref": "left/" },
+        "right": { "$ref": "right/" }
+      }
+    }
+  }
+}

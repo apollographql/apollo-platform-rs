@@ -290,7 +290,8 @@ pub struct InjectionRefusedError {
     pub(crate) message: String,
 }
 
-/// The schema is invalid under the selected draft or cannot be used to build a validator.
+/// Why the schema is unusable: it is invalid under the selected draft, or it carries a reference
+/// that does not resolve.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::invalid_schema))]

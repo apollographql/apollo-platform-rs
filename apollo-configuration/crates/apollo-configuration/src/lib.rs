@@ -168,8 +168,10 @@
 //! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
 //! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
 //!
-//! Type lookup supports object properties, map values, array and tuple elements, local JSON
-//! Pointer references, and nullable types. `anyOf` and `oneOf` alternatives must agree on the
+//! Type lookup supports object properties, map values, array and tuple elements, nullable types,
+//! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
+//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`.
+//! `anyOf` and `oneOf` alternatives must agree on the
 //! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
 //! through nested references and ignores members that declare no type. Conflicting or unsupported
 //! declared types preserve the expanded string. Other schema shapes
@@ -412,7 +414,6 @@ mod validate;
 mod yaml_aliases;
 
 use secrets::Redaction;
-use secrets::is_secret_schema_path;
 
 pub use apollo_configuration_macros::configuration;
 pub use errors::*;
@@ -767,7 +768,6 @@ fn split_additional_properties<'p>(
     err: &jsonschema::ValidationError<'_>,
     unexpected: &[String],
     injected: &'p provenance::ProvenanceMap,
-    schema: &serde_json::Value,
     location_data: &YamlLocationData,
     redaction: &Redaction,
 ) -> Option<Vec<Box<dyn Diagnostic + Send + Sync + 'static>>> {
@@ -799,7 +799,6 @@ fn split_additional_properties<'p>(
                     None => Box::new(document_validation_error(
                         err,
                         &err.instance_path().join(name.as_str()),
-                        schema,
                         redaction,
                         location_data.resolve_key_span(err.instance_path(), name),
                         message,
@@ -833,6 +832,18 @@ fn invalid_schema(err: impl ToString) -> ConfigError {
     })
 }
 
+/// Restates a failure to register the schema in terms of the `$ref` the user wrote.
+fn unresolved_reference(err: schema_ref::BuildError) -> ConfigError {
+    match err {
+        schema_ref::BuildError::Registry(referencing::Error::Unretrievable { uri, .. }) => {
+            invalid_schema(format_args!(
+                "the reference '{uri}' does not resolve in the supplied schema under the selected draft"
+            ))
+        }
+        other => invalid_schema(other),
+    }
+}
+
 /// Whether the message can serialize descendants of the error's instance path.
 fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
     matches!(
@@ -863,7 +874,6 @@ fn schema_error_embeds_subtree(kind: &ValidationErrorKind) -> bool {
 fn document_validation_error(
     err: &jsonschema::ValidationError<'_>,
     path: &Location,
-    schema: &serde_json::Value,
     redaction: &Redaction,
     resolved: Option<SourceSpan>,
     message: String,
@@ -874,7 +884,7 @@ fn document_validation_error(
         redaction.is_secret_or_encloses_one(label)
     } else {
         redaction.is_secret(label)
-    } || (resolved.is_none() && is_secret_schema_path(schema, path));
+    } || (resolved.is_none() && redaction.is_secret_schema_path(path));
     errors::ValidationError {
         label: redaction.map_span(label),
         message: if is_secret {
@@ -895,11 +905,11 @@ fn instance_value<'a>(
 // Some masked errors, including custom keyword errors, still contain instance text.
 fn withheld_injected_schema_message(
     err: &jsonschema::ValidationError<'_>,
-    schema: &serde_json::Value,
+    redaction: &Redaction,
     raw_value: Option<&serde_json::Value>,
 ) -> String {
     let message = err.masked().to_string();
-    if secrets::injected_message_quotes_value(schema, err.instance_path(), &message, raw_value) {
+    if secrets::injected_message_quotes_value(redaction, err.instance_path(), &message, raw_value) {
         format!("value failed schema validation ({})", err.kind().keyword())
     } else {
         message
@@ -919,18 +929,21 @@ pub fn parse_yaml<T: Configuration>(
             &generated
         }
     };
-    let validator = match options.draft {
-        Some(draft) => jsonschema::options()
-            .with_draft(draft.to_jsonschema())
-            .build(schema),
-        None => jsonschema::validator_for(schema),
-    }
-    .map_err(invalid_schema)?;
-
-    // Which spans hold secrets depends only on the schema and the parsed document, and both are
-    // fixed by this point, so one `Redaction` serves every error path below -- including the ones
-    // that report before a JSON instance exists.
-    let redaction = Redaction::compute(&location_data, schema);
+    let draft = options
+        .draft
+        .map_or_else(
+            || schema_ref::detect_draft(schema),
+            |draft| Ok(draft.to_jsonschema()),
+        )
+        .map_err(unresolved_reference)?;
+    let registry = schema_ref::build_registry(schema, draft).map_err(unresolved_reference)?;
+    let validator = jsonschema::options()
+        .with_registry(&registry)
+        .with_base_uri(schema_ref::BASE_URI)
+        .with_draft(draft)
+        .build(schema)
+        .map_err(invalid_schema)?;
+    let redaction = Redaction::from_registry(&location_data, registry, draft);
 
     let instance = serde_yaml::from_str(text)?;
     let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
@@ -967,7 +980,8 @@ pub fn parse_yaml<T: Configuration>(
             &mut raw_instance,
             &options.variables,
             Some(&location_data),
-            schema,
+            redaction.registry(),
+            draft,
             &injected,
         )
     {
@@ -1002,7 +1016,6 @@ pub fn parse_yaml<T: Configuration>(
                     &err,
                     unexpected,
                     &injected,
-                    schema,
                     &location_data,
                     &redaction,
                 )
@@ -1028,14 +1041,13 @@ pub fn parse_yaml<T: Configuration>(
                     } else {
                         withheld_injected_schema_message(
                             &err,
-                            schema,
+                            &redaction,
                             instance_value(&raw_instance, err.instance_path()),
                         )
                     };
                     let diagnostic = document_validation_error(
                         &err,
                         err.instance_path(),
-                        schema,
                         &redaction,
                         resolve_schema_error_span(&location_data, &err),
                         message,
@@ -1052,7 +1064,7 @@ pub fn parse_yaml<T: Configuration>(
                 Some(source) => errors.push(Box::new(errors::InjectedValueError {
                     message: withheld_injected_schema_message(
                         &err,
-                        schema,
+                        &redaction,
                         instance_value(&raw_instance, err.instance_path()),
                     ),
                     provenance: source.to_string(),
@@ -1080,7 +1092,9 @@ pub fn parse_yaml<T: Configuration>(
                     let raw_value = pointer.as_deref().and_then(|p| raw_instance.pointer(p));
                     let inner = err.inner().to_string();
                     let quotes_value = location.as_ref().is_some_and(|location| {
-                        secrets::injected_message_quotes_value(schema, location, &inner, raw_value)
+                        secrets::injected_message_quotes_value(
+                            &redaction, location, &inner, raw_value,
+                        )
                     });
                     ConfigError::InjectedValue(errors::InjectedValueError {
                         message: if quotes_value {
@@ -1109,7 +1123,6 @@ pub fn parse_yaml<T: Configuration>(
         location_data: &location_data,
         injected: &injected,
         json_instance: &raw_instance,
-        schema,
         redaction: &redaction,
     };
     instance.validate(ErrorCollector::new(&context, &mut errors));
@@ -1184,8 +1197,9 @@ mod tests {
     fn a_custom_schema_message_that_quotes_the_instance_is_withheld() {
         let secret = serde_json::json!("super-secret-value");
         let err = jsonschema::ValidationError::custom(format!("got {secret}"));
-        let message =
-            super::withheld_injected_schema_message(&err, &serde_json::json!({}), Some(&secret));
+        let redaction =
+            crate::secrets::Redaction::compute(&YamlLocationData::empty(), &serde_json::json!({}));
+        let message = super::withheld_injected_schema_message(&err, &redaction, Some(&secret));
         assert!(
             !message.contains("super-secret-value"),
             "the instance must not reach the diagnostic: {message}"

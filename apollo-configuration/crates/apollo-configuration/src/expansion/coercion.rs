@@ -1,7 +1,9 @@
+use crate::schema_ref::Resolver;
 use jsonschema::paths::LocationSegment;
 use serde_json::Value;
 
-use crate::schema_ref::follow_ref_once;
+use crate::schema_ref;
+use crate::schema_ref::resolve_ref;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeclaredKind {
@@ -21,18 +23,9 @@ fn kind_of(type_name: &str) -> DeclaredKind {
     }
 }
 
-// Bound recursive schema references and alternatives.
+// Bound nesting through schema operators such as allOf and oneOf. Plain $ref chains use cycle
+// detection and have no hop limit.
 const MAX_SCHEMA_DEPTH: usize = 16;
-
-fn resolve_ref<'a>(root: &'a Value, mut node: &'a Value) -> &'a Value {
-    for _ in 0..MAX_SCHEMA_DEPTH {
-        let Some(target) = follow_ref_once(root, node) else {
-            return node;
-        };
-        node = target;
-    }
-    node
-}
 
 fn consensus(mut kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
     let Some(first) = kinds.next() else {
@@ -59,13 +52,16 @@ fn agreement(kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
 }
 
 // None excludes an alternative; Unspecified contributes no type constraint; Other prevents coercion.
-fn kind_at(
-    root: &Value,
-    node: &Value,
+fn kind_at<'a>(
+    resolver: &Resolver<'a>,
+    node: &'a Value,
     path: &[LocationSegment<'_>],
     depth: usize,
 ) -> Option<DeclaredKind> {
-    let node = resolve_ref(root, node);
+    let Ok((resolver, node)) = resolve_ref(resolver, node) else {
+        return Some(DeclaredKind::Other);
+    };
+    let resolver = &resolver;
     if node == &Value::Bool(false) || node.get("type").and_then(Value::as_str) == Some("null") {
         return None;
     }
@@ -101,7 +97,7 @@ fn kind_at(
                 }),
         };
         if let Some(child) = child {
-            return kind_at(root, child, remaining, MAX_SCHEMA_DEPTH);
+            return kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH);
         }
     } else if let Some(types) = node.get("type") {
         return Some(match types {
@@ -128,17 +124,15 @@ fn kind_at(
         let mut kinds = Vec::with_capacity(members.len());
         for member in members {
             // An excluded member makes the whole intersection ineligible.
-            kinds.push(kind_at(root, member, path, depth - 1)?);
+            kinds.push(kind_at(resolver, member, path, depth - 1)?);
         }
         candidates.push(agreement(kinds.into_iter()));
     }
     for combinator in ["anyOf", "oneOf"] {
         if let Some(Value::Array(alternatives)) = node.get(combinator) {
-            candidates.push(consensus(
-                alternatives
-                    .iter()
-                    .filter_map(|alternative| kind_at(root, alternative, path, depth - 1)),
-            ));
+            candidates.push(consensus(alternatives.iter().filter_map(|alternative| {
+                kind_at(resolver, alternative, path, depth - 1)
+            })));
         }
     }
     Some(agreement(candidates.into_iter()))
@@ -169,7 +163,7 @@ fn parse_number(value: &str) -> Option<serde_json::Number> {
 pub(super) fn coerce(
     original: &str,
     expanded: String,
-    schema: &serde_json::Value,
+    resolver: &Resolver<'_>,
     path: &[LocationSegment<'_>],
     span: miette::SourceSpan,
 ) -> Result<serde_json::Value, crate::errors::ExpandErrorKind> {
@@ -179,7 +173,8 @@ pub(super) fn coerce(
     if !is_whole_expansion(original) {
         return Ok(Value::String(expanded));
     }
-    match kind_at(schema, schema, path, MAX_SCHEMA_DEPTH).unwrap_or(DeclaredKind::Other) {
+    let root = schema_ref::root(resolver);
+    match kind_at(resolver, root, path, MAX_SCHEMA_DEPTH).unwrap_or(DeclaredKind::Other) {
         DeclaredKind::Integer => {
             parse_integer(&expanded)
                 .map(Value::Number)

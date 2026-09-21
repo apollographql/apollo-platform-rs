@@ -1,5 +1,6 @@
 use crate::errors::ExpandErrorKind;
-use crate::expansion::{MapVariables, VariableProvider, expand};
+use crate::expansion::tests::expand;
+use crate::expansion::{MapVariables, VariableProvider};
 use crate::provenance::ProvenanceMap;
 use serde_json::json;
 use std::collections::HashMap;
@@ -522,6 +523,32 @@ fn a_self_referential_schema_terminates() {
     assert_eq!(json["direct"], json!("4"));
 }
 
+/// A chain of `$ref` hops terminates in an integer; it is long, but nothing about it is
+/// ambiguous, so the declared type must still reach the value.
+#[test]
+fn a_long_acyclic_ref_chain_still_coerces() {
+    const HOPS: usize = 64;
+
+    let mut defs = serde_json::Map::new();
+    for hop in 0..HOPS {
+        defs.insert(
+            format!("Hop{hop}"),
+            json!({ "$ref": format!("#/$defs/Hop{}", hop + 1) }),
+        );
+    }
+    defs.insert(format!("Hop{HOPS}"), json!({ "type": "integer" }));
+
+    let mut json = json!({ "port": "${env.PORT}" });
+    let schema = json!({
+        "type": "object",
+        "properties": { "port": { "$ref": "#/$defs/Hop0" } },
+        "$defs": defs,
+    });
+    let vars = MapVariables(HashMap::from([("PORT".to_string(), "8080".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["port"], json!(8080));
+}
+
 #[test]
 fn a_default_containing_a_dollar_is_still_a_whole_expansion() {
     let mut json = json!({ "limit": "${env.LIMIT:-$$1}" });
@@ -551,6 +578,46 @@ fn a_trailing_brace_after_the_reference_is_not_a_whole_expansion() {
     assert_eq!(json["limit"], json!("9}"));
 }
 
+#[test]
+fn coerces_a_field_whose_type_is_reached_through_a_named_anchor() {
+    let mut json = json!({ "concurrency": "${env.MAX_CONCURRENCY}" });
+    let schema = json!({
+        "$defs": { "Concurrency": { "$anchor": "Concurrency", "type": "integer" } },
+        "type": "object",
+        "properties": { "concurrency": { "$ref": "#Concurrency" } },
+    });
+    let vars = MapVariables(HashMap::from([(
+        "MAX_CONCURRENCY".to_string(),
+        "512".to_string(),
+    )]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["concurrency"], json!(512));
+}
+
 fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableProvider>> {
     vec![Box::new(provider)]
+}
+
+#[test]
+fn direct_and_mutual_reference_cycles_leave_expansions_as_strings() {
+    for definitions in [
+        json!({"A": {"$ref": "#/$defs/A"}}),
+        json!({"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}),
+    ] {
+        let schema = json!({
+            "$defs": definitions,
+            "properties": {"count": {"$ref": "#/$defs/A"}}
+        });
+        let mut value = json!({"count": "${env.COUNT}"});
+        let vars = MapVariables(HashMap::from([("COUNT".into(), "4".into())]));
+        expand(
+            &mut value,
+            &providers(vars),
+            None,
+            &schema,
+            &no_injections(),
+        )
+        .unwrap();
+        assert_eq!(value["count"], "4");
+    }
 }

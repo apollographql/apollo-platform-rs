@@ -12,16 +12,17 @@ repository = { workspace = true }
 apollo-configuration-macros = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-redaction = { workspace = true, features = ["schemars"] }
-jsonschema = { version = "0.56", default-features = false }
+jsonschema = { workspace = true }
 miette = { workspace = true }
-saphyr = { version = "0.0.12" }
-saphyr-parser = { version = "0.0.12" }
+referencing = { workspace = true }
+saphyr = { workspace = true }
+saphyr-parser = { workspace = true }
 schemars = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
-shellexpand = "3.1.1"
+shellexpand = { workspace = true }
 derive_more = { workspace = true, features = ["deref", "from", "from_str", "display"] }
-serde_path_to_error = "0.1.20"
+serde_path_to_error = { workspace = true }
 
 [dependencies.serde]
 workspace = true
@@ -32,15 +33,15 @@ features = [
 ]
 
 [dependencies.humantime-serde]
-version = "1"
+workspace = true
 optional = true
 
 [dependencies.http]
-version = "1"
+workspace = true
 optional = true
 
 [dependencies.regex]
-version = "1"
+workspace = true
 optional = true
 
 [dependencies.tonic]
@@ -48,7 +49,7 @@ workspace = true
 optional = true
 
 [dependencies.url]
-version = "2"
+workspace = true
 optional = true
 features = ["serde"]
 
@@ -62,8 +63,8 @@ regex = ["dep:regex"]
 url = ["schemars/url2", "dep:url"]
 
 [dev-dependencies]
-indoc = "2"
+indoc = { workspace = true }
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
 tempfile.workspace = true
-tinystr = { version = "0.8.2", features = ["serde"] } # Just for a docs example!
+tinystr = { workspace = true, features = ["serde"] } # Just for a docs example!

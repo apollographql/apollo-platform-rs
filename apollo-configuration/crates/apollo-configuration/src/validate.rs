@@ -33,8 +33,6 @@ pub(crate) struct ValidationContext<'e> {
     pub(crate) injected: &'e ProvenanceMap,
     /// Configuration values after injection and expansion.
     pub(crate) json_instance: &'e Value,
-    // Injected values need schema-based secret checks because they have no YAML spans.
-    pub(crate) schema: &'e Value,
     pub(crate) redaction: &'e Redaction,
 }
 
@@ -187,7 +185,7 @@ impl<'e> ErrorCollector<'e> {
         let provenance = self.report_provenance(locations);
         if current_injected {
             let quotes_value = crate::secrets::injected_message_quotes_value(
-                self.context.schema,
+                self.context.redaction,
                 &self.path,
                 &message,
                 self.json_value(),
@@ -328,7 +326,9 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
     // There is no document or schema to identify secrets in standalone validation.
     let empty = Value::Object(Default::default());
-    let redaction = Redaction::compute(&location_data, &empty);
+    let draft = jsonschema::Draft::default();
+    let registry = crate::schema_ref::build_registry(&empty, draft).expect("empty schema is valid");
+    let redaction = Redaction::from_registry(&location_data, registry, draft);
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];
@@ -336,7 +336,6 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
         location_data: &location_data,
         injected: &injected,
         json_instance: &empty,
-        schema: &empty,
         redaction: &redaction,
     };
     value.validate(ErrorCollector::new(&context, &mut errors));
