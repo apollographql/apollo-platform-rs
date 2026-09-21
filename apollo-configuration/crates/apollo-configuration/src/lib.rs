@@ -934,12 +934,16 @@ pub fn parse_yaml<T: Configuration>(
         .map(Draft::to_jsonschema)
         .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
     let registry = schema_ref::build_registry(schema, draft).map_err(unresolved_reference)?;
-    let validator = jsonschema::options()
+    let mut builder = jsonschema::options()
         .with_registry(&registry)
-        .with_base_uri(schema_ref::BASE_URI)
-        .with_draft(draft)
-        .build(schema)
-        .map_err(invalid_schema)?;
+        .with_base_uri(schema_ref::BASE_URI);
+    // A schema that names its own meta-schema detects as `Draft::Unknown`, which the builder
+    // refuses: it resolves such a meta-schema from the registry itself. A selected draft is
+    // always one of the known ones, so it still overrides whatever the schema declares.
+    if draft != jsonschema::Draft::Unknown {
+        builder = builder.with_draft(draft);
+    }
+    let validator = builder.build(schema).map_err(invalid_schema)?;
     let redaction = Redaction::from_registry(&location_data, registry, draft);
 
     let instance = serde_yaml::from_str(text)?;
