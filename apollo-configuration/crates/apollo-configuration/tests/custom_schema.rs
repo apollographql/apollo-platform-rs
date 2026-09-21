@@ -361,3 +361,37 @@ fn a_draft_can_be_pinned_without_supplying_a_schema() {
         .parse::<DraftProbeConfig>("known: 1")
         .expect_err("the generated schema still rejects a wrong type under the pinned draft");
 }
+
+#[test]
+fn a_schema_declaring_a_custom_meta_schema_is_usable() {
+    // `$schema` names no known draft, so only the meta-schema carried alongside it says what the
+    // document means. Pinning a draft over it must still take effect.
+    let schema = json!({
+        "$schema": "https://apollo-configuration.test/meta",
+        "$defs": {
+            "Meta": {
+                "$id": "https://apollo-configuration.test/meta",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$dynamicAnchor": "meta",
+                "$ref": "https://json-schema.org/draft/2020-12/schema"
+            }
+        },
+        "type": "object",
+        "properties": { "known": { "type": "boolean" } }
+    });
+    let options = ParseYamlOptions::default().schema(schema.clone());
+
+    options
+        .parse::<DraftProbeConfig>("known: true")
+        .expect("a document validates against its custom meta-schema");
+
+    options
+        .parse::<DraftProbeConfig>("known: 1")
+        .expect_err("the schema still rejects a wrong type");
+
+    ParseYamlOptions::default()
+        .schema(schema)
+        .draft(Draft::Draft7)
+        .parse::<DraftProbeConfig>("known: true")
+        .expect("a pinned draft overrides the declared meta-schema");
+}
