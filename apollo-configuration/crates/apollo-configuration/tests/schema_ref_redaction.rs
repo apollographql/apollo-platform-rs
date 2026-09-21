@@ -628,3 +628,37 @@ fn different_id_spellings_can_claim_the_same_resource_uri() {
     );
     assert!(!report.contains("private-literal"), "{report}");
 }
+
+#[test]
+fn two_schemas_claiming_one_anchor_name_are_refused() {
+    let error = ParseYamlOptions::default()
+        .schema(json!({
+            "type": "object",
+            "$defs": {
+                "Secret": {"$anchor": "Shared", "type": "integer", "x-apollo-secret": true},
+                "Plain": {"$anchor": "Shared", "type": "integer", "maximum": 1}
+            },
+            "properties": {"value": {"$ref": "#Shared"}}
+        }))
+        .parse::<Config>("value: 987654321")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(report.contains("claim the anchor 'Shared'"), "{report}");
+    // Whichever definition the reference had selected, the value must not reach the diagnostic.
+    assert!(!report.contains("987654321"), "{report}");
+}
+
+#[test]
+fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
+    let config = ParseYamlOptions::default()
+        .schema(json!({
+            "type": "object",
+            "$defs": {
+                "Count": {"$anchor": "Count", "$dynamicAnchor": "Count", "type": "integer"}
+            },
+            "properties": {"value": {"$ref": "#Count"}}
+        }))
+        .parse::<Config>("value: 7")
+        .expect("distinct anchor kinds on one node name a single location");
+    assert_eq!(config.value, json!(7));
+}
