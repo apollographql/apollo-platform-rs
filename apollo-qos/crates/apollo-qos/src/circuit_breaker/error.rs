@@ -5,21 +5,10 @@ use std::time::Duration;
 use apollo_errors::Error;
 use apollo_errors::miette;
 
-/// The rejection an open circuit raises: the request was turned away, and the dependency it was
-/// bound for was never asked.
+/// Error raised by an open circuit: the request was turned away, and the inner service was not called.
 ///
-/// It reaches the caller as a `BoxError`, indistinguishable by shape from a failure the dependency
-/// itself produced — which is why it is a type of its own rather than a variant of an error every
-/// layer in this crate shares. Recognise it with
-/// [`is_circuit_open`](crate::circuit_breaker::is_circuit_open), which finds it however deep in a
-/// source chain it sits, or downcast to it where the error came straight from
-/// [`CircuitBreakerLayer`](crate::circuit_breaker::CircuitBreakerLayer).
-///
-/// Through apollo-errors it renders as `503 Service Unavailable` with a `Retry-After` header, so a
-/// caller that only forwards the rejection needs nothing from this type: an [`ErrorLayer`] above
-/// the circuit turns it into that response on its own.
-///
-/// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
+/// Use [`is_circuit_open`](crate::circuit_breaker::is_circuit_open) to identify if a [`BoxError`] contains
+/// an open-circuit error.
 #[derive(Debug, Error, miette::Diagnostic)]
 #[error("Service unavailable")]
 #[diagnostic(code(qos::circuit_open))]

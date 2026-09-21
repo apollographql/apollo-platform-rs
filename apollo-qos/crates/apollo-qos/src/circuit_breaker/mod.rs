@@ -56,19 +56,9 @@ pub use error::CircuitOpen;
 pub use future::ResponseFuture;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 
-/// Whether `error` is the [`CircuitOpen`] rejection an open circuit raises.
+/// Returns whether a [`BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
 ///
-/// [`CircuitBreakerService`] turns a request it will not send into a rejection of its own, which
-/// reaches the caller as the same `BoxError` a failing dependency would produce. A caller that
-/// wants to answer a rejected request differently — with a cached response, or with an error
-/// naming the circuit rather than blaming a dependency for a call it never received — asks with
-/// this.
-///
-/// The whole source chain is searched, not `error` alone, so an adapter between the layer and the
-/// caller that wraps the rejection in an error of its own does not hide it. That search is the
-/// only reason to reach for this over `error.downcast_ref::<CircuitOpen>()`; where the error came
-/// straight from the layer the two are the same, and the downcast also hands you the
-/// [`retry_after`](CircuitOpen::retry_after).
+/// This handles both a plain [`CircuitOpen`] error and any error that wraps a [`CircuitOpen`] error.
 ///
 /// # Example
 /// ```rust

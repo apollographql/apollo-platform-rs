@@ -82,7 +82,7 @@ impl<C> CircuitBreakerLayer<C> {
     /// Create a circuit breaker layer.
     ///
     /// `name` tags metrics and spans — use a name that identifies the downstream service
-    /// being protected, such as `"subgraph"` or `"upstream"`.
+    /// being protected, such as `"products"`, `"reviews"` or `"upstream"`.
     ///
     /// `classifier` decides which successful responses still count as failures. A tower `Err`
     /// from the inner service always counts. Pass

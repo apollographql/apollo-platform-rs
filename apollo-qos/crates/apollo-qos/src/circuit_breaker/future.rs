@@ -24,7 +24,7 @@ pin_project_lite::pin_project! {
 }
 
 impl<C, F> ResponseFuture<C, F> {
-    /// Call the inner service and record how it turns out.
+    /// Complete the inner future and record how it turns out.
     pub(super) fn recorded(
         fut: F,
         circuit: Arc<Mutex<Circuit>>,
@@ -79,9 +79,9 @@ where
 struct OutcomeRecorder<C> {
     circuit: Arc<Mutex<Circuit>>,
     classifier: C,
-    /// Epoch the permit was issued in. The circuit discards outcomes from an epoch it has
-    /// already left, so a slow request admitted while closed cannot resolve someone else's
-    /// half-open probe.
+    /// Generation the permit was issued in. If the circuit has opened since this request started,
+    /// and a half-open probe is also underway, then completion of _this_ request should not
+    /// close the circuit.
     generation: Generation,
     completed: bool,
 }
