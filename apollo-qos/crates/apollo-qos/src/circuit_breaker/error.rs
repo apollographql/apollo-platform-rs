@@ -7,7 +7,7 @@ use apollo_errors::miette;
 
 /// Error raised by an open circuit: the request was turned away, and the inner service was not called.
 ///
-/// Use [`is_circuit_open`](crate::circuit_breaker::is_circuit_open) to identify if a [`BoxError`] contains
+/// Use [`is_circuit_open`](crate::circuit_breaker::is_circuit_open) to identify if a [`tower::BoxError`] contains
 /// an open-circuit error.
 #[derive(Debug, Error, miette::Diagnostic)]
 #[error("Service unavailable")]

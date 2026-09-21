@@ -56,7 +56,7 @@ pub use error::CircuitOpen;
 pub use future::ResponseFuture;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 
-/// Returns whether a [`BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
+/// Returns whether a [`tower::BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
 ///
 /// This handles both a plain [`CircuitOpen`] error and any error that wraps a [`CircuitOpen`] error.
 ///
