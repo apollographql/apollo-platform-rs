@@ -931,8 +931,11 @@ pub fn parse_yaml<T: Configuration>(
     };
     let draft = options
         .draft
-        .map(Draft::to_jsonschema)
-        .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
+        .map_or_else(
+            || schema_ref::detect_draft(schema),
+            |draft| Ok(draft.to_jsonschema()),
+        )
+        .map_err(unresolved_reference)?;
     let registry = schema_ref::build_registry(schema, draft).map_err(unresolved_reference)?;
     let validator = jsonschema::options()
         .with_registry(&registry)

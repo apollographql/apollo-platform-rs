@@ -33,13 +33,52 @@ pub(crate) fn build_registry(
     schema: &Value,
     draft: Draft,
 ) -> Result<Registry<'static>, BuildError> {
-    let registry = Registry::new()
+    let registry = prepare_registry(schema, draft)?;
+    reject_ambiguous_references(&registry, draft)?;
+    Ok(registry)
+}
+
+pub(crate) fn detect_draft(schema: &Value) -> Result<Draft, BuildError> {
+    let draft = Draft::default().detect(schema);
+    if draft != Draft::Unknown {
+        return Ok(draft);
+    }
+
+    // Unknown identifies a custom meta-schema, not a usable validation draft. Resolve its
+    // $schema chain before indexing and checking ambiguity under the effective draft.
+    // Validator::draft() reports the configured default rather than this detected dialect.
+    let registry = prepare_registry(schema, draft)?;
+    let mut current = schema;
+    let mut visited = HashSet::new();
+    loop {
+        let specification = current["$schema"]
+            .as_str()
+            .expect("Unknown draft has a custom $schema string");
+        let uri = referencing::uri::from_str(specification.trim_end_matches('#'))
+            .map_err(BuildError::Registry)?;
+        if !visited.insert(uri.to_string()) {
+            return Err(BuildError::Registry(
+                referencing::Error::circular_metaschema(specification),
+            ));
+        }
+        current = registry
+            .resolver(uri)
+            .lookup("")
+            .map_err(BuildError::Registry)?
+            .contents();
+        let draft = Draft::default().detect(current);
+        if draft != Draft::Unknown {
+            return Ok(draft);
+        }
+    }
+}
+
+fn prepare_registry(schema: &Value, draft: Draft) -> Result<Registry<'static>, BuildError> {
+    Registry::new()
         .draft(draft)
         .add(BASE_URI, draft.create_resource(schema.clone()))
         .and_then(|registry| registry.prepare())
-        .map_err(BuildError::Registry)?;
-    reject_ambiguous_references(&registry, draft)?;
-    Ok(registry)
+        .map_err(BuildError::Registry)
 }
 
 /// The anchor names `node` declares, in the spelling the draft recognizes. Drafts before 2019-09
@@ -64,8 +103,8 @@ struct Claimed {
 
 // Two resources can resolve to the same URI, and two anchors in one resource can share a name.
 // Either way the reference selects one of them arbitrarily, and keywords on the loser -- including
-// the annotation that marks a field secret -- are read from neither. Refuse the schema rather than
-// apply half of it.
+// the annotation that marks a field secret -- are ignored. Refuse the schema rather than apply
+// only the winner's keywords.
 fn reject_ambiguous_references(registry: &Registry<'_>, draft: Draft) -> Result<(), BuildError> {
     fn walk<'a>(
         resolver: &Resolver<'a>,
