@@ -23,7 +23,8 @@ fn kind_of(type_name: &str) -> DeclaredKind {
     }
 }
 
-// Bound recursive schema references and alternatives.
+// Bound nesting through schema operators such as allOf and oneOf. Plain $ref chains use cycle
+// detection and have no hop limit.
 const MAX_SCHEMA_DEPTH: usize = 16;
 
 fn consensus(mut kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {

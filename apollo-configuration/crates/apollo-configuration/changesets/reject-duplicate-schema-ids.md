@@ -5,9 +5,10 @@ description: reject schemas whose `$id` or `$anchor` values name the same locati
 
 A schema that declared the same resolved `$id` in two places, or the same
 `$anchor` name twice within one resource, was accepted, and a `$ref` to it
-picked one of them arbitrarily. Keywords on the copy that lost — including the
-annotation that marks a field secret — were read from neither, so a secret
-could be printed in the clear in a validation diagnostic.
+picked one of them arbitrarily. The winning copy's keywords applied, while
+keywords on the losing copy — including the annotation that marks a field
+secret — were ignored, so a secret could be printed in the clear in a
+validation diagnostic.
 
 Such a schema is now refused with an `invalid_schema` error naming the URI or
 anchor that two schemas claim. Give each resource an `$id` that resolves to a
