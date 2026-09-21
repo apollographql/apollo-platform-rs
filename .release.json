@@ -1,0 +1,15 @@
+{
+  "branch": "release/peach-ferry",
+  "primary_crate": "apollo-configuration-macros",
+  "version": "0.2.2",
+  "releases": [
+    {
+      "name": "apollo-configuration-macros",
+      "version": "0.2.2"
+    },
+    {
+      "name": "apollo-configuration",
+      "version": "0.6.3"
+    }
+  ]
+}
