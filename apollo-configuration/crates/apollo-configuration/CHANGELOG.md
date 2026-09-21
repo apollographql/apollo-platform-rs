@@ -5,6 +5,69 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3]
+
+### 🐛 Bug Fixes
+
+#### reject schemas whose `$id` or `$anchor` values name the same location twice ([#568](https://github.com/apollographql/apollo-platform-rs/pull/568)) by @BrynCooke
+
+A schema that declared the same resolved `$id` in two places, or the same
+`$anchor` name twice within one resource, was accepted, and a `$ref` to it
+picked one of them arbitrarily. The winning copy's keywords applied, while
+keywords on the losing copy — including the annotation that marks a field
+secret — were ignored, so a secret could be printed in the clear in a
+validation diagnostic.
+
+Such a schema is now refused with an `invalid_schema` error naming the URI or
+anchor that two schemas claim. Give each resource an `$id` that resolves to a
+distinct URI and each anchor a distinct name, or nest them so their scopes
+differ.
+
+The same `$id` or anchor name in two scopes is still fine, since the enclosing
+`$id` values make the resolved URIs differ. So is one node spelling a single
+name as both `$anchor` and `$dynamicAnchor`.
+
+#### follow reference chains of any length, stopping only at a cycle ([#568](https://github.com/apollographql/apollo-platform-rs/pull/568)) by @BrynCooke
+
+In expansion and redaction, long `$ref` chains were cut off before reaching their terminal schema.
+Expansion could not learn the declared type, leaving a `${...}` value at an integer field as a
+string that then failed validation. Redaction conservatively treated public values reached through
+such chains as secret in diagnostics.
+
+Chains are now followed to their end whatever their length. A chain that revisits a node cycles, and
+is refused as before.
+
+#### resolve $id- and $anchor-based schema references ([#568](https://github.com/apollographql/apollo-platform-rs/pull/568)) by @BrynCooke
+
+Secret redaction and `${...}` expansion now follow references to `$id` resources and named
+anchors within a custom schema, including relative references beneath a nested `$id`.
+This prevents referenced secrets from appearing in diagnostics and lets expanded values use
+the referenced field's declared type. Reference resolution uses the selected or declared draft.
+
+A schema whose reference cannot be resolved now reports the reference itself rather than the
+underlying registry failure.
+
+#### resolve bundled custom meta-schemas before selecting the validation draft ([#568](https://github.com/apollographql/apollo-platform-rs/pull/568)) by @BrynCooke
+
+Caller-supplied schemas can declare a custom `$schema` whose meta-schema is bundled
+in the same document. Parsing now resolves that meta-schema's underlying draft
+before preparing reference resolution, coercion, and redaction, instead of panicking.
+An explicit `.draft(...)` still takes precedence. Unavailable or invalid schemas
+return an `invalid_schema` error.
+
+#### redact secret fields reached through local JSON Pointer references ([#566](https://github.com/apollographql/apollo-platform-rs/pull/566)) by @BrynCooke
+
+Diagnostics now redact secret fields reached through local JSON Pointer references, including
+draft-07 `#/definitions/Name` references and paths outside `$defs`. Previously, error snippets
+could expose these fields in clear text.
+
+
+### 🔧 Other Changes
+
+#### update jsonschema crate to v0.56 ([#511](https://github.com/apollographql/apollo-platform-rs/pull/511)) by @goto-bus-stop
+
+
+
 ## [0.6.2]
 
 ### 🐛 Bug Fixes
