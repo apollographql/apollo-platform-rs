@@ -184,6 +184,9 @@
 //!
 //! Partial substitutions such as `count-${env.N}` stay strings.
 //!
+//! The declared type is found through references too: `$ref`, and `$dynamicRef` in draft
+//! 2020-12 or `$recursiveRef` in draft 2019-09 schemas.
+//!
 //! ```rust
 //! use apollo_configuration::configuration;
 //! use apollo_configuration::ConfigParser;

@@ -1286,3 +1286,70 @@ fn equal_dynamic_anchor_names_in_distinct_resources_are_conservatively_redacted_
     assert!(!report.contains("public-literal"), "{report}");
     assert!(report.contains("[REDACTED]"), "{report}");
 }
+
+#[test]
+fn explicit_draft_selection_gates_dynamic_reference_coercion() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    let schema = json!({
+        "$defs": {
+            "Count": {
+                "$dynamicAnchor": "count",
+                "type": "string"
+            }
+        },
+        "properties": {"value": {"$dynamicRef": "#count"}}
+    });
+    let variables = || MapVariables(HashMap::from([("COUNT".to_owned(), "42".to_owned())]));
+
+    let modern_parser = ConfigParser::<Config>::builder()
+        .draft(Draft::Draft202012)
+        .schema(schema.clone())
+        .add_variables(variables())
+        .build()
+        .unwrap();
+    let modern = modern_parser.parse_yaml("value: ${env.COUNT}").unwrap();
+    assert_eq!(modern.value, json!("42"));
+
+    // `$dynamicRef` is not a draft 7 keyword, so under draft 7 the position declares nothing and
+    // the text takes its plain YAML reading instead of the string type behind the reference.
+    let draft7_parser = ConfigParser::<Config>::builder()
+        .draft(Draft::Draft7)
+        .schema(schema)
+        .add_variables(variables())
+        .build()
+        .unwrap();
+    let draft7 = draft7_parser.parse_yaml("value: ${env.COUNT}").unwrap();
+    assert_eq!(draft7.value, json!(42));
+}
+
+#[test]
+fn failed_dynamic_reference_coercion_does_not_expose_a_secret() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$defs": {
+                "Secret": {
+                    "$dynamicAnchor": "secret",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {"value": {"$dynamicRef": "#secret"}}
+        }))
+        .add_variables(MapVariables(HashMap::from([(
+            "SECRET".to_owned(),
+            "not-a-number-secret".to_owned(),
+        )])))
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.SECRET}")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("not-a-number-secret"), "{report}");
+    assert!(report.contains("${env.SECRET}"), "{report}");
+}

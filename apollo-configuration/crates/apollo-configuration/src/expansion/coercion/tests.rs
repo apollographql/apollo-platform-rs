@@ -609,6 +609,280 @@ fn coerces_a_field_whose_type_is_reached_through_a_named_anchor() {
     assert_eq!(json["concurrency"], json!(512));
 }
 
+#[test]
+fn dynamic_references_reach_the_declared_type_in_nested_resources() {
+    // Each value reads differently as plain YAML: `0042` would stay text and `true` would become
+    // a boolean, so only the type behind each reference produces these results.
+    let mut value = json!({
+        "integer": "${env.INTEGER}",
+        "number": "${env.NUMBER}",
+        "string": "${env.STRING}",
+    });
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://example.test/config/",
+        "$defs": {
+            "Integer": {
+                "$id": "int",
+                "$dynamicAnchor": "value",
+                "type": "integer"
+            },
+            "Number": {
+                "$id": "num",
+                "$dynamicAnchor": "value",
+                "type": "number"
+            },
+            "String": {
+                "$id": "str",
+                "$dynamicAnchor": "value",
+                "type": "string"
+            }
+        },
+        "type": "object",
+        "properties": {
+            "integer": {"$dynamicRef": "int#value"},
+            "number": {"$dynamicRef": "num#value"},
+            "string": {"$dynamicRef": "str#value"}
+        }
+    });
+    let vars = MapVariables(HashMap::from([
+        ("INTEGER".into(), "0042".into()),
+        ("NUMBER".into(), "0042".into()),
+        ("STRING".into(), "true".into()),
+    ]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        value,
+        json!({"integer": 42, "number": 42, "string": "true"})
+    );
+}
+
+#[test]
+fn recursive_reference_coerces_a_scalar_in_its_resource_root() {
+    let mut value = json!({"count": "${env.COUNT}"});
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "$id": "https://example.test/config/",
+        "$defs": {
+            "Count": {
+                "$id": "count",
+                "$recursiveAnchor": true,
+                "type": "integer",
+                "$defs": {"Alias": {"$recursiveRef": "#"}}
+            }
+        },
+        "properties": {"count": {"$ref": "count#/$defs/Alias"}}
+    });
+    // As plain YAML, `0042` would stay text.
+    let vars = MapVariables(HashMap::from([("COUNT".into(), "0042".into())]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(value["count"], json!(42));
+}
+
+#[test]
+fn dynamic_reference_declares_no_type_when_the_effective_draft_does_not_support_it() {
+    // `$dynamicRef` is not a draft 7 keyword, so a draft 7 schema that uses it declares nothing
+    // at that position: the text takes its plain YAML reading rather than the string type the
+    // reference would reach under draft 2020-12.
+    let mut value = json!({"count": "${env.COUNT}"});
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$defs": {
+            "Count": {"$dynamicAnchor": "count", "type": "string"}
+        },
+        "properties": {"count": {"$dynamicRef": "#count"}}
+    });
+    let vars = MapVariables(HashMap::from([("COUNT".into(), "42".into())]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(value["count"], json!(42));
+}
+
+#[test]
+fn conflicting_reference_constraints_leave_the_expansion_as_a_string() {
+    let mut value = json!({"value": "${env.VALUE}"});
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+            "Integer": {"$anchor": "integer", "type": "integer"},
+            "Boolean": {"$dynamicAnchor": "boolean", "type": "boolean"}
+        },
+        "properties": {"value": {
+            "$ref": "#integer",
+            "$dynamicRef": "#boolean"
+        }}
+    });
+    let vars = MapVariables(HashMap::from([("VALUE".into(), "1".into())]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(value["value"], json!("1"));
+}
+
+#[test]
+fn an_unresolvable_dynamic_reference_is_an_invalid_schema() {
+    // A `$dynamicRef` with no matching dynamic anchor anywhere in scope cannot resolve, so the
+    // schema itself is invalid -- the same way an unresolvable `$ref` is -- rather than silently
+    // leaving the position unconstrained.
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {"value": {"$dynamicRef": "#missing"}}
+    });
+
+    jsonschema::validator_for(&schema).expect_err("an unresolvable $dynamicRef is invalid");
+}
+
+#[test]
+fn a_cyclic_dynamic_reference_that_declares_no_type_coerces_like_yaml() {
+    // The reference only ever re-enters its own cycle, so no node anywhere on it declares a
+    // type: the position is unconstrained, the same as any other position nothing declares.
+    let mut value = json!({"value": "${env.VALUE}"});
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {"Loop": {
+            "$dynamicAnchor": "loop",
+            "$dynamicRef": "#loop"
+        }},
+        "properties": {"value": {"$dynamicRef": "#loop"}}
+    });
+    let vars = MapVariables(HashMap::from([("VALUE".into(), "42".into())]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(value["value"], json!(42));
+}
+
+#[test]
+fn recursive_document_paths_are_not_reference_cycles() {
+    let schemas = [
+        (
+            "$ref",
+            json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "count": {"type": "integer"},
+                    "child": {"$ref": "#"}
+                }
+            }),
+        ),
+        (
+            "$dynamicRef",
+            json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$dynamicAnchor": "node",
+                "type": "object",
+                "properties": {
+                    "count": {"type": "integer"},
+                    "child": {"$dynamicRef": "#node"}
+                }
+            }),
+        ),
+        (
+            "$recursiveRef",
+            json!({
+                "$schema": "https://json-schema.org/draft/2019-09/schema",
+                "$recursiveAnchor": true,
+                "type": "object",
+                "properties": {
+                    "count": {"type": "integer"},
+                    "child": {"$recursiveRef": "#"}
+                }
+            }),
+        ),
+    ];
+
+    for (keyword, schema) in schemas {
+        let mut value = json!({
+            "child": {"child": {"child": {"child": {
+                "count": "${env.COUNT}"
+            }}}}
+        });
+        // As plain YAML, `0042` would stay text, so 42 shows the reference reached `count`.
+        let vars = MapVariables(HashMap::from([("COUNT".into(), "0042".into())]));
+
+        expand(
+            &mut value,
+            &providers(vars),
+            None,
+            &schema,
+            &no_injections(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            value["child"]["child"]["child"]["child"]["count"],
+            json!(42),
+            "{keyword}"
+        );
+    }
+}
+
+#[test]
+fn draft7_ignores_a_null_type_beside_ref() {
+    let mut value = json!({"count": "${env.COUNT}"});
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {"Count": {"type": "integer"}},
+        "properties": {"count": {
+            "$ref": "#/definitions/Count",
+            "type": "null"
+        }}
+    });
+    let vars = MapVariables(HashMap::from([("COUNT".into(), "42".into())]));
+
+    expand(
+        &mut value,
+        &providers(vars),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .unwrap();
+
+    assert_eq!(value["count"], json!(42));
+}
+
 fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableProvider>> {
     vec![Box::new(provider)]
 }
