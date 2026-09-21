@@ -9,6 +9,7 @@ pub(crate) const BASE_URI: &str = "json-schema:///";
 pub(crate) enum BuildError {
     Registry(referencing::Error),
     DuplicateResourceId(String),
+    DuplicateAnchor { uri: String, name: String },
 }
 
 impl std::fmt::Display for BuildError {
@@ -18,6 +19,11 @@ impl std::fmt::Display for BuildError {
             Self::DuplicateResourceId(uri) => write!(
                 f,
                 "two schemas resolve to the id '{uri}': each '$id' must name a distinct URI"
+            ),
+            Self::DuplicateAnchor { uri, name } => write!(
+                f,
+                "two schemas in '{uri}' claim the anchor '{name}': each anchor must name a \
+                 distinct location"
             ),
         }
     }
@@ -32,36 +38,70 @@ pub(crate) fn build_registry(
         .add(BASE_URI, draft.create_resource(schema.clone()))
         .and_then(|registry| registry.prepare())
         .map_err(BuildError::Registry)?;
-    reject_duplicate_ids(&registry, draft)?;
+    reject_ambiguous_references(&registry, draft)?;
     Ok(registry)
 }
 
-// Two resources can resolve to the same URI, and which one a reference then selects is arbitrary.
-// Keywords on the loser are read from neither, so refuse the schema rather than apply half of it.
-fn reject_duplicate_ids(registry: &Registry<'_>, draft: Draft) -> Result<(), BuildError> {
+/// The anchor names `node` declares, in the spelling the draft recognizes. Drafts before 2019-09
+/// write an anchor as a fragment-only `$id`, which makes the node a resource too and so is already
+/// covered by the id check.
+fn anchor_names(draft: Draft, node: &Value) -> impl Iterator<Item = &str> {
+    let keywords: &[&str] = match draft {
+        Draft::Draft4 | Draft::Draft6 | Draft::Draft7 => &[],
+        Draft::Draft201909 => &["$anchor"],
+        _ => &["$anchor", "$dynamicAnchor"],
+    };
+    keywords
+        .iter()
+        .filter_map(|keyword| node.get(*keyword).and_then(Value::as_str))
+}
+
+#[derive(Default)]
+struct Claimed {
+    ids: HashSet<String>,
+    anchors: HashSet<(String, String)>,
+}
+
+// Two resources can resolve to the same URI, and two anchors in one resource can share a name.
+// Either way the reference selects one of them arbitrarily, and keywords on the loser -- including
+// the annotation that marks a field secret -- are read from neither. Refuse the schema rather than
+// apply half of it.
+fn reject_ambiguous_references(registry: &Registry<'_>, draft: Draft) -> Result<(), BuildError> {
     fn walk<'a>(
         resolver: &Resolver<'a>,
         node: &'a Value,
-        seen: &mut HashSet<String>,
+        claimed: &mut Claimed,
     ) -> Result<(), BuildError> {
         // A subresource that cannot be entered is reported by the path that reads it.
         let Ok(resolver) = resolver.at(node) else {
             return Ok(());
         };
-        if resolver.draft.create_resource_ref(node).id().is_some() {
-            let uri = resolver.inner.base_uri().as_str().to_owned();
-            if !seen.insert(uri.clone()) {
-                return Err(BuildError::DuplicateResourceId(uri));
+        let base_uri = || resolver.inner.base_uri().as_str().to_owned();
+        if resolver.draft.create_resource_ref(node).id().is_some()
+            && !claimed.ids.insert(base_uri())
+        {
+            return Err(BuildError::DuplicateResourceId(base_uri()));
+        }
+        // One node may spell the same name as both `$anchor` and `$dynamicAnchor`; that resolves
+        // to a single location and loses nothing.
+        let mut names: Vec<&str> = anchor_names(resolver.draft, node).collect();
+        names.dedup();
+        for name in names {
+            if !claimed.anchors.insert((base_uri(), name.to_owned())) {
+                return Err(BuildError::DuplicateAnchor {
+                    uri: base_uri(),
+                    name: name.to_owned(),
+                });
             }
         }
         for subresource in resolver.draft.subresources_of(node) {
-            walk(&resolver, subresource, seen)?;
+            walk(&resolver, subresource, claimed)?;
         }
         Ok(())
     }
 
     let resolver = root_resolver(registry, draft);
-    walk(&resolver, root(&resolver), &mut HashSet::new())
+    walk(&resolver, root(&resolver), &mut Claimed::default())
 }
 
 // Keep the resolved node's scope: a fragment refers to its resource, which may have its own $id.
