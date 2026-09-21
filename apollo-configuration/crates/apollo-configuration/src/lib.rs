@@ -934,13 +934,12 @@ pub fn parse_yaml<T: Configuration>(
         .map(Draft::to_jsonschema)
         .unwrap_or_else(|| jsonschema::Draft::default().detect(schema));
     let registry = schema_ref::build_registry(schema, draft).map_err(unresolved_reference)?;
-    let mut validation_options = jsonschema::options()
+    let validator = jsonschema::options()
         .with_registry(&registry)
-        .with_base_uri(schema_ref::BASE_URI);
-    if draft != jsonschema::Draft::Unknown {
-        validation_options = validation_options.with_draft(draft);
-    }
-    let validator = validation_options.build(schema).map_err(invalid_schema)?;
+        .with_base_uri(schema_ref::BASE_URI)
+        .with_draft(draft)
+        .build(schema)
+        .map_err(invalid_schema)?;
     let redaction = Redaction::from_registry(&location_data, registry, draft);
 
     let instance = serde_yaml::from_str(text)?;
