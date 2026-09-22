@@ -81,7 +81,6 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
 /// [`TimeoutLayer`]: crate::timeout::TimeoutLayer
-/// [`ConcurrencyLimitLayer`]: crate::concurrency_limit::ConcurrencyLimitLayer
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
     circuit: Arc<Mutex<Circuit>>,
