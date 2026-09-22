@@ -226,71 +226,86 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
     use http::{Request, Response, StatusCode, header};
     use indoc::indoc;
-    use std::sync::Arc;
     use std::task::{Context, Waker};
     use std::time::Duration;
     use tower::{ServiceBuilder, ServiceExt as _};
     use tower_test::mock;
 
-    fn make_service(
-        yaml: &str,
-    ) -> impl tower::Service<
-        Request<()>,
-        Response = Response<String>,
-        Error = BoxError,
-        Future = impl std::future::Future<Output = Result<Response<String>, BoxError>>,
-    > + Clone {
-        let config = parse(yaml).expect("valid config");
-        CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(
-            tower::service_fn(async |_req: Request<()>| {
-                Ok::<_, BoxError>(Response::new("ok".to_string()))
-            }),
-        )
-    }
+    type MockInner = mock::Mock<Request<()>, Response<String>>;
+    type MockHandle = mock::Handle<Request<()>, Response<String>>;
 
-    /// Service whose inner call always fails with `RateLimitKeyMissing` (HTTP 500), so tests can
-    /// tell an inner failure apart from a circuit-open rejection (HTTP 503).
-    fn make_failing_service(
+    /// Circuit breaker over a mock inner service, so each test decides per request what the
+    /// dependency does.
+    fn make_service<C: Clone>(
         yaml: &str,
-    ) -> impl tower::Service<
-        Request<()>,
-        Response = Response<String>,
-        Error = BoxError,
-        Future = impl std::future::Future<Output = Result<Response<String>, BoxError>>,
-    > + Clone {
-        let config = parse(yaml).expect("valid config");
-        CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(
-            tower::service_fn(async |_req: Request<()>| {
-                Err::<Response<String>, BoxError>(QosError::RateLimitKeyMissing.into())
-            }),
-        )
-    }
-
-    /// Service whose inner call always succeeds with `status`, wrapped with `classifier`.
-    fn make_status_service<C>(
-        yaml: &str,
-        status: StatusCode,
         classifier: C,
-    ) -> impl tower::Service<
-        Request<()>,
-        Response = Response<String>,
-        Error = BoxError,
-        Future = impl std::future::Future<Output = Result<Response<String>, BoxError>>,
-    > + Clone
-    where
-        C: ClassifyFailure<Response<String>> + Clone + Send + 'static,
-    {
+    ) -> (CircuitBreakerService<C, MockInner>, MockHandle) {
         let config = parse(yaml).expect("valid config");
-        CircuitBreakerLayer::new("server", config, classifier).layer(tower::service_fn(
-            move |_req: Request<()>| async move {
-                Ok::<_, BoxError>(
-                    Response::builder()
-                        .status(status)
-                        .body("body".to_string())
-                        .expect("valid response"),
-                )
-            },
-        ))
+        let (inner, handle) = mock::pair();
+        (
+            CircuitBreakerLayer::new("server", config, classifier).layer(inner),
+            handle,
+        )
+    }
+
+    fn ok_response() -> Response<String> {
+        Response::new("ok".to_string())
+    }
+
+    fn response_with(status: StatusCode) -> Response<String> {
+        Response::builder()
+            .status(status)
+            .body("body".to_string())
+            .expect("valid response")
+    }
+
+    /// Drives one properly-paired request through `svc`, answers it at the inner mock with
+    /// `outcome`, and returns what the caller sees.
+    async fn call_with<S>(
+        svc: &mut S,
+        handle: &mut MockHandle,
+        outcome: Result<Response<String>, QosError>,
+    ) -> Result<S::Response, S::Error>
+    where
+        S: Service<Request<()>>,
+        S::Error: std::fmt::Debug,
+    {
+        svc.ready().await.expect("poll_ready ok");
+        let call = svc.call(Request::new(()));
+        let (_req, send_response) = handle.next_request().await.expect("inner service called");
+        match outcome {
+            Ok(response) => send_response.send_response(response),
+            Err(err) => send_response.send_error(err),
+        }
+        call.await
+    }
+
+    /// Drives one request that reaches the inner service and fails there.
+    async fn failing_call<S>(svc: &mut S, handle: &mut MockHandle) -> BoxError
+    where
+        S: Service<Request<()>, Response = Response<String>, Error = BoxError>,
+    {
+        call_with(svc, handle, Err(QosError::RateLimitKeyMissing))
+            .await
+            .expect_err("inner service fails")
+    }
+
+    /// Drives one request and asserts the circuit turned it away before the inner service saw it.
+    async fn short_circuited_call<S>(
+        svc: &mut S,
+        handle: &mut MockHandle,
+    ) -> Result<S::Response, S::Error>
+    where
+        S: Service<Request<()>>,
+        S::Error: std::fmt::Debug,
+    {
+        svc.ready().await.expect("poll_ready ok");
+        let call = svc.call(Request::new(()));
+        assert!(
+            handle.poll_request().is_pending(),
+            "a rejected request must not reach the inner service"
+        );
+        call.await
     }
 
     // ── Inner service bounds ──────────────────────────────────────────────────
@@ -299,6 +314,7 @@ mod tests {
     async fn wraps_a_service_that_is_neither_clone_nor_send() {
         // The sibling QoS layers require only `Service<Req>` and `Error: Into<BoxError>`.
         // A boxed response future would force `Clone + Send + 'static` on the inner service.
+        // `mock::Mock` is both, so this one stands in for an inner service that is neither.
         struct Awkward(std::marker::PhantomData<*const ()>);
 
         impl Service<Request<()>> for Awkward {
@@ -341,19 +357,17 @@ mod tests {
 
     #[tokio::test]
     async fn classifier_counts_server_error_responses_as_failures() {
-        let service = make_status_service(
-            TRIP_ON_TWO,
-            StatusCode::BAD_GATEWAY,
-            classifiers::http_server_errors(),
-        );
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, classifiers::http_server_errors());
 
         // The inner service returns Ok, so only the classifier can trip the circuit.
         for _ in 0..2 {
-            let res = service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect("inner service succeeds");
+            let res = call_with(
+                &mut svc,
+                &mut handle,
+                Ok(response_with(StatusCode::BAD_GATEWAY)),
+            )
+            .await
+            .expect("inner service succeeds");
             assert_eq!(
                 res.status(),
                 StatusCode::BAD_GATEWAY,
@@ -361,8 +375,7 @@ mod tests {
             );
         }
 
-        let err = service
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("two classified failures should have opened the circuit");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -370,39 +383,34 @@ mod tests {
 
     #[tokio::test]
     async fn errors_only_ignores_server_error_responses() {
-        let service = make_status_service(
-            TRIP_ON_TWO,
-            StatusCode::BAD_GATEWAY,
-            classifiers::errors_only(),
-        );
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, classifiers::errors_only());
 
         for _ in 0..5 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect("inner service succeeds");
+            call_with(
+                &mut svc,
+                &mut handle,
+                Ok(response_with(StatusCode::BAD_GATEWAY)),
+            )
+            .await
+            .expect("inner service succeeds");
         }
 
-        let res = service
-            .oneshot(Request::new(()))
-            .await
-            .expect("circuit stays closed when only errors count");
+        let res = call_with(
+            &mut svc,
+            &mut handle,
+            Ok(response_with(StatusCode::BAD_GATEWAY)),
+        )
+        .await
+        .expect("circuit stays closed when only errors count");
         assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
     }
 
     #[tokio::test]
     async fn http_server_errors_leaves_success_responses_alone() {
-        let service = make_status_service(
-            TRIP_ON_TWO,
-            StatusCode::OK,
-            classifiers::http_server_errors(),
-        );
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, classifiers::http_server_errors());
 
         for _ in 0..5 {
-            let res = service
-                .clone()
-                .oneshot(Request::new(()))
+            let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
                 .await
                 .expect("inner service succeeds");
             assert_eq!(res.status(), StatusCode::OK);
@@ -411,22 +419,21 @@ mod tests {
 
     #[tokio::test]
     async fn custom_closure_classifier_trips_the_circuit() {
-        let service = make_status_service(
-            TRIP_ON_TWO,
-            StatusCode::IM_A_TEAPOT,
-            |res: &Response<String>| res.status() == StatusCode::IM_A_TEAPOT,
-        );
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, |res: &Response<String>| {
+            res.status() == StatusCode::IM_A_TEAPOT
+        });
 
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect("inner service succeeds");
+            call_with(
+                &mut svc,
+                &mut handle,
+                Ok(response_with(StatusCode::IM_A_TEAPOT)),
+            )
+            .await
+            .expect("inner service succeeds");
         }
 
-        let err = service
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("the closure classified both responses as failures");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -436,14 +443,16 @@ mod tests {
 
     #[tokio::test]
     async fn accepted_request_passes_through() {
-        let service = make_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 0.5
                 min_requests: 10
                 consecutive_failures: 10
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
-        let res = service
-            .oneshot(Request::new(()))
+        let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
             .await
             .expect("request should succeed");
         assert_eq!(res.status(), StatusCode::OK);
@@ -453,20 +462,19 @@ mod tests {
     async fn circuit_trips_on_consecutive_failures() {
         // failure_rate_threshold: 1.0 and min_requests: 100 ensure the rate-based trip won't
         // fire within the first few calls. consecutive_failures: 2 trips after 2 failures.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 60s
                 consecutive_failures: 2
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         // First two calls hit the inner service and fail — consecutive count reaches threshold.
         for _ in 0..2 {
-            let err = service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            let err = failing_call(&mut svc, &mut handle).await;
             // Inner service errors propagate as-is (HTTP 500), not as circuit-open (503).
             assert_eq!(
                 err.http_status(),
@@ -476,8 +484,7 @@ mod tests {
         }
 
         // Third call is rejected by the circuit breaker.
-        let err = service
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -489,20 +496,16 @@ mod tests {
     /// the variant rather than on the type it happens to be.
     #[tokio::test]
     async fn is_circuit_open_tells_a_rejection_from_a_dependency_failure() {
-        let service = make_failing_service("consecutive_failures: 1");
+        let (mut svc, mut handle) =
+            make_service("consecutive_failures: 1", classifiers::errors_only());
 
-        let from_dependency = service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("inner service always fails");
+        let from_dependency = failing_call(&mut svc, &mut handle).await;
         assert!(
             !is_circuit_open(&*from_dependency),
             "the dependency failed; the circuit rejected nothing"
         );
 
-        let rejected = service
-            .oneshot(Request::new(()))
+        let rejected = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("one failure should have tripped the circuit");
         assert!(is_circuit_open(&*rejected));
@@ -527,14 +530,11 @@ mod tests {
             }
         }
 
-        let service = make_failing_service("consecutive_failures: 1");
-        service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("inner service always fails");
-        let rejected = service
-            .oneshot(Request::new(()))
+        let (mut svc, mut handle) =
+            make_service("consecutive_failures: 1", classifiers::errors_only());
+
+        failing_call(&mut svc, &mut handle).await;
+        let rejected = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("one failure should have tripped the circuit");
 
@@ -545,18 +545,16 @@ mod tests {
     /// tell its own client when to come back rather than repeating the guess.
     #[tokio::test]
     async fn a_rejection_carries_how_long_the_circuit_stays_open() {
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 open_duration: 45s
                 consecutive_failures: 1
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
-        service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("inner service always fails");
-        let rejected = service
-            .oneshot(Request::new(()))
+        failing_call(&mut svc, &mut handle).await;
+        let rejected = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("one failure should have tripped the circuit");
 
@@ -570,24 +568,22 @@ mod tests {
     async fn circuit_trips_on_failure_rate() {
         // consecutive_failures: 10 ensures consecutive trip won't fire before the rate trip.
         // With min_requests: 2 and failure_rate_threshold: 0.5, two failures (100% rate) trips.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 0.5
                 min_requests: 2
                 open_duration: 60s
                 consecutive_failures: 10
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         // Two calls fill the window at 100% failure rate, tripping the circuit.
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
 
-        let err = service
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -595,24 +591,21 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn circuit_recovers_after_open_duration() {
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 30s
                 consecutive_failures: 2
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         // Trip the circuit via consecutive failures.
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
-        let err = service
-            .clone()
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open immediately");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -621,10 +614,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(31)).await;
 
         // Probe reaches the inner service (500), not the circuit breaker (503).
-        let err = service
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("probe reaches inner service and fails");
+        let err = failing_call(&mut svc, &mut handle).await;
         assert_eq!(
             err.http_status(),
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -636,24 +626,21 @@ mod tests {
     async fn rate_based_circuit_recovers_after_open_duration() {
         // consecutive_failures: 10 prevents the consecutive path from firing.
         // min_requests: 2 and failure_rate_threshold: 0.5 trip after 2 failures.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 0.5
                 min_requests: 2
                 open_duration: 30s
                 consecutive_failures: 10
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         // Trip the rate-based circuit.
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
-        let err = service
-            .clone()
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open immediately");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -661,10 +648,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(31)).await;
 
         // Probe reaches inner service (500), not circuit (503).
-        let err = service
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("probe reaches inner service and fails");
+        let err = failing_call(&mut svc, &mut handle).await;
         assert_eq!(
             err.http_status(),
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -682,28 +666,24 @@ mod tests {
             "})
         .expect("valid config");
 
-        let service = ServiceBuilder::new()
+        let (inner, mut handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = ServiceBuilder::new()
             .layer(ErrorLayer::new())
             .layer(CircuitBreakerLayer::new(
                 "server",
                 config,
                 classifiers::errors_only(),
             ))
-            .service(tower::service_fn(async |_req: Request<()>| {
-                Err::<Response<String>, BoxError>(QosError::Overloaded.into())
-            }));
+            .service(inner);
 
         // Trip the consecutive-failures circuit.
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
+            call_with(&mut svc, &mut handle, Err(QosError::Overloaded))
                 .await
                 .expect("ErrorLayer converts inner errors to responses");
         }
 
-        let res = service
-            .oneshot(Request::new(()))
+        let res = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect("ErrorLayer should convert circuit-open error into a response");
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -719,28 +699,24 @@ mod tests {
             "})
         .expect("valid config");
 
-        let service = ServiceBuilder::new()
+        let (inner, mut handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = ServiceBuilder::new()
             .layer(ErrorLayer::new())
             .layer(CircuitBreakerLayer::new(
                 "server",
                 config,
                 classifiers::errors_only(),
             ))
-            .service(tower::service_fn(async |_req: Request<()>| {
-                Err::<Response<String>, BoxError>(QosError::RateLimitKeyMissing.into())
-            }));
+            .service(inner);
 
         // One failure opens the circuit.
-        service
-            .clone()
-            .oneshot(Request::new(()))
+        call_with(&mut svc, &mut handle, Err(QosError::RateLimitKeyMissing))
             .await
             .expect("ErrorLayer converts the inner error to a response");
 
         tokio::time::advance(Duration::from_millis(45_500)).await;
 
-        let res = service
-            .oneshot(Request::new(()))
+        let res = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect("ErrorLayer converts the circuit-open error to a response");
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -765,25 +741,16 @@ mod tests {
         let layer = CircuitBreakerLayer::new("server", config, classifiers::errors_only());
 
         // Two unrelated inner services, each wrapped by its own clone of the layer.
-        let failing = layer
-            .clone()
-            .layer(tower::service_fn(async |_req: Request<()>| {
-                Err::<Response<String>, BoxError>(QosError::RateLimitKeyMissing.into())
-            }));
-        let healthy = layer.layer(tower::service_fn(async |_req: Request<()>| {
-            Ok::<_, BoxError>(Response::new("ok".to_string()))
-        }));
+        let (failing_inner, mut failing_handle) = mock::pair::<Request<()>, Response<String>>();
+        let (healthy_inner, mut healthy_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut failing = layer.clone().layer(failing_inner);
+        let mut healthy = layer.layer(healthy_inner);
 
         for _ in 0..2 {
-            failing
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut failing, &mut failing_handle).await;
         }
 
-        let err = healthy
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut healthy, &mut healthy_handle)
             .await
             .expect_err("the circuit tripped by the other service rejects this one too");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -795,10 +762,8 @@ mod tests {
     async fn accepted_request_emits_span_and_metric() {
         let ctx = TelemetryContext::new();
 
-        let service = make_service("{}");
-        let res = service
-            .clone()
-            .oneshot(Request::new(()))
+        let (mut svc, mut handle) = make_service("{}", classifiers::errors_only());
+        let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
             .await
             .expect("request should succeed");
         assert_eq!(res.status(), StatusCode::OK);
@@ -852,24 +817,21 @@ mod tests {
         let ctx = TelemetryContext::new();
 
         // consecutive_failures: 2 so the circuit trips after 2 failures.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 60s
                 consecutive_failures: 2
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
 
-        service
-            .clone()
-            .oneshot(Request::new(()))
+        short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open");
 
@@ -958,24 +920,21 @@ mod tests {
 
         // consecutive_failures: 10 prevents the consecutive path from firing.
         // min_requests: 2 and failure_rate_threshold: 0.5 trip after 2 failures.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 0.5
                 min_requests: 2
                 open_duration: 60s
                 consecutive_failures: 10
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
 
-        service
-            .clone()
-            .oneshot(Request::new(()))
+        short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open");
 
@@ -1063,21 +1022,20 @@ mod tests {
         let ctx = TelemetryContext::new();
 
         // consecutive_failures: 2 so the circuit is open by the time it is dropped.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 60s
                 consecutive_failures: 2
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
-        drop(service);
+        drop(svc);
 
         // A circuit removed on a config reload must stop counting towards the state it was
         // last in, rather than leaving it pinned at 1 for the life of the process.
@@ -1097,34 +1055,28 @@ mod tests {
         let ctx = TelemetryContext::new();
 
         // Trip circuit via consecutive failures, then advance past open_duration.
-        let service = make_failing_service(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 30s
                 consecutive_failures: 2
-            "});
+            "},
+            classifiers::errors_only(),
+        );
 
         for _ in 0..2 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service always fails");
+            failing_call(&mut svc, &mut handle).await;
         }
         // Circuit is now open.
-        service
-            .clone()
-            .oneshot(Request::new(()))
+        short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("circuit should be open");
 
         tokio::time::advance(Duration::from_secs(31)).await;
 
         // Probe: reaches inner service, which still fails (500 not 503).
-        let err = service
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("probe reaches inner service and fails");
+        let err = failing_call(&mut svc, &mut handle).await;
         assert_eq!(err.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
 
         // The probe span carries state=half_open and the requests counter shows status=probe.
@@ -1146,140 +1098,84 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn cancelled_requests_do_not_open_the_circuit() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-
-        let calls = Arc::new(AtomicU32::new(0));
-        let config = parse(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 60s
                 consecutive_failures: 2
-            "})
-        .expect("valid config");
-
-        // The first two calls hang until the caller gives up. Later calls fail for real.
-        let service = CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(
-            tower::service_fn({
-                let calls = Arc::clone(&calls);
-                move |_req: Request<()>| {
-                    let n = calls.fetch_add(1, Ordering::Relaxed);
-                    async move {
-                        if n < 2 {
-                            std::future::pending::<Result<Response<String>, BoxError>>().await
-                        } else {
-                            Err::<Response<String>, BoxError>(QosError::RateLimitKeyMissing.into())
-                        }
-                    }
-                }
-            }),
+            "},
+            classifiers::errors_only(),
         );
 
+        // Two requests the caller gives up on while the downstream is still working.
         for _ in 0..2 {
-            tokio::time::timeout(
-                Duration::from_millis(10),
-                service.clone().oneshot(Request::new(())),
-            )
-            .await
-            .expect_err("the caller gives up while the downstream is still pending");
+            svc.ready().await.expect("poll_ready ok");
+            let call = svc.call(Request::new(()));
+            let (_req, _send_response) = handle.next_request().await.expect("inner service called");
+            tokio::time::timeout(Duration::from_millis(10), call)
+                .await
+                .expect_err("the caller gives up while the downstream is still pending");
         }
 
         // The cancellations did not count, so this first real failure is still admitted.
-        let err = service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("inner service fails");
+        let err = failing_call(&mut svc, &mut handle).await;
         assert_eq!(err.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
 
-        let err = service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("second failure is still the inner service");
-        assert_eq!(err.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let err = failing_call(&mut svc, &mut handle).await;
+        assert_eq!(
+            err.http_status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "second failure is still the inner service"
+        );
 
-        let err = service
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("two real failures have opened the circuit");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            calls.load(Ordering::Relaxed),
-            4,
-            "the rejection never called inner"
-        );
     }
 
     // ── Probe cancellation ────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
     async fn cancelled_probe_reopens_the_circuit_instead_of_handing_on_the_slot() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-
-        let call_count = Arc::new(AtomicU32::new(0));
-        let config = parse(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 30s
                 consecutive_failures: 5
-            "})
-        .expect("valid config");
-
-        let service = CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(
-            tower::service_fn({
-                let count = Arc::clone(&call_count);
-                move |_: Request<()>| {
-                    let n = count.fetch_add(1, Ordering::Relaxed);
-                    async move {
-                        // Calls 0-4 trip the circuit. Call 5 is the probe: it hangs until
-                        // the caller disconnects. The downstream has recovered by call 6.
-                        match n {
-                            0..=4 => Err::<Response<String>, BoxError>(
-                                QosError::RateLimitKeyMissing.into(),
-                            ),
-                            5 => std::future::pending().await,
-                            _ => Ok(Response::new("ok".to_string())),
-                        }
-                    }
-                }
-            }),
+            "},
+            classifiers::errors_only(),
         );
 
         for _ in 0..5 {
-            service
-                .clone()
-                .oneshot(Request::new(()))
-                .await
-                .expect_err("inner service fails");
+            failing_call(&mut svc, &mut handle).await;
         }
 
         tokio::time::advance(Duration::from_secs(31)).await;
 
-        tokio::time::timeout(
-            Duration::from_millis(10),
-            service.clone().oneshot(Request::new(())),
-        )
-        .await
-        .expect_err("the probe is dropped before it reports");
+        // The probe hangs until the caller disconnects.
+        svc.ready().await.expect("poll_ready ok");
+        let probe = svc.call(Request::new(()));
+        let (_req, _send_response) = handle
+            .next_request()
+            .await
+            .expect("the probe reaches the inner service");
+        tokio::time::timeout(Duration::from_millis(10), probe)
+            .await
+            .expect_err("the probe is dropped before it reports");
 
         // The dropped probe ended the trial rather than passing the slot on, so a client
         // that reconnects immediately is turned away instead of reaching the downstream.
-        let err = service
-            .clone()
-            .oneshot(Request::new(()))
+        let err = short_circuited_call(&mut svc, &mut handle)
             .await
             .expect_err("the circuit is open again");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            call_count.load(Ordering::Relaxed),
-            6,
-            "the rejection never called inner"
-        );
 
         // The next probe follows open_duration later, and its success closes the circuit.
         tokio::time::advance(Duration::from_secs(31)).await;
-        let res = service
-            .oneshot(Request::new(()))
+        let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
             .await
             .expect("the replacement probe succeeds");
         assert_eq!(res.status(), StatusCode::OK);
@@ -1287,29 +1183,10 @@ mod tests {
 
     // ── poll_ready Tower contract ─────────────────────────────────────────────
 
-    /// Drives one properly-paired request through `svc`, failing it at the inner mock, and
-    /// returns the error the caller sees.
-    async fn failing_call<S>(
-        svc: &mut S,
-        handle: &mut mock::Handle<Request<()>, Response<String>>,
-    ) -> BoxError
-    where
-        S: Service<Request<()>, Response = Response<String>, Error = BoxError>,
-    {
-        svc.ready().await.expect("poll_ready ok");
-        let call = svc.call(Request::new(()));
-        let (_req, send_response) = handle.next_request().await.expect("inner service called");
-        send_response.send_error(QosError::RateLimitKeyMissing);
-        call.await.expect_err("inner service fails")
-    }
-
     #[tokio::test]
     async fn poll_ready_is_not_called_on_inner_when_circuit_would_reject() {
-        let (inner, mut handle) = mock::pair::<Request<()>, Response<String>>();
-        let config = parse("consecutive_failures: 1").expect("valid config");
-
-        let mut svc =
-            CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(inner);
+        let (mut svc, mut handle) =
+            make_service("consecutive_failures: 1", classifiers::errors_only());
 
         failing_call(&mut svc, &mut handle).await;
 
@@ -1329,15 +1206,13 @@ mod tests {
     async fn recovery_between_poll_ready_and_call_does_not_reach_an_unready_inner() {
         // `mock` panics on a `call` that was not preceded by a `poll_ready`, the way tower's
         // ConcurrencyLimit and Buffer do.
-        let (inner, mut handle) = mock::pair::<Request<()>, Response<String>>();
-        let config = parse(indoc! {"
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
                 consecutive_failures: 1
                 open_duration: 30s
-            "})
-        .expect("valid config");
-
-        let mut svc =
-            CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(inner);
+            "},
+            classifiers::errors_only(),
+        );
 
         failing_call(&mut svc, &mut handle).await;
 
