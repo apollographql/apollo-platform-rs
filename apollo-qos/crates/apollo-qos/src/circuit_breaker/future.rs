@@ -17,8 +17,8 @@ pin_project_lite::pin_project! {
         // Transition taken while admitting this request. The span covering the request is
         // only opened on first poll, so the event has to wait until then.
         state_change: Option<StateChange>,
-        // Deliberately not pinned: dropping the future must drop this too, so an abandoned
-        // probe ends the trial it was holding.
+        // Owned by the future so that dropping the future drops this too, which is how an
+        // abandoned probe ends the trial it was holding.
         recorder: Option<OutcomeRecorder<C>>,
     }
 }
