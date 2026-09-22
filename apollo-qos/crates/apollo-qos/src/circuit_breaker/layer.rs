@@ -40,17 +40,29 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// # Observability
 ///
-/// Every request opens an `apollo.qos.circuit_breaker` span carrying
-/// `apollo.qos.circuit_breaker.name = <name>` and `apollo.qos.circuit_breaker.state`
-/// (`"closed"`, `"open"`, or `"half_open"`). All requests increment the
-/// `apollo.qos.circuit_breaker.requests` counter with `apollo.qos.circuit_breaker.name = <name>`
-/// and `apollo.qos.circuit_breaker.status` (`"accepted"`, `"rejected"`, or `"probe"`).
+/// Every request opens one span and increments one counter. Filter by the constructor `name`
+/// to attribute trace and metric data to a specific circuit.
 ///
-/// The `apollo.qos.circuit_breaker.state` up-down counter reports `1` for the state the circuit
-/// is in and `0` for the other two, under the same `apollo.qos.circuit_breaker.state` attribute
-/// the span carries. Each transition also increments the
-/// `apollo.qos.circuit_breaker.state.transitions` counter and adds an
-/// `apollo.qos.circuit_breaker.state.changed` event to the active span.
+/// ## Span
+///
+/// | Name | Attributes | Events |
+/// |---|---|---|
+/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.state.changed` |
+///
+/// The `state.changed` event fires on the span of the request that moved the circuit, carrying
+/// `apollo.qos.circuit_breaker.state.from` and `apollo.qos.circuit_breaker.state.to`.
+///
+/// ## Metrics
+///
+/// | Name | Type | Unit | Labels |
+/// |---|---|---|---|
+/// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`) |
+/// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `state` |
+/// | `apollo.qos.circuit_breaker.state.transitions` | counter | `{transition}` | `name`, `state.from`, `state.to` |
+///
+/// Labels are suffixes of `apollo.qos.circuit_breaker.`, matching the span attributes.
+/// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
+/// the other two, so it stays at `1` under `state=open` for as long as the circuit sheds load.
 ///
 /// # Layer placement
 ///
