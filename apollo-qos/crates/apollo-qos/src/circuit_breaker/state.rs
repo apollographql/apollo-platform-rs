@@ -113,9 +113,11 @@ impl CircuitState {
 /// - `min_requests` have been seen and the failure rate ≥ `failure_rate_threshold`.
 ///
 /// After `open_duration`, one probe is allowed through. A successful probe
-/// closes the circuit; a failed probe restarts the timer. A probe that has not
-/// reported an outcome within `open_duration` counts as failed, so a probe that
-/// hangs without ever being cancelled cannot strand the circuit in HalfOpen.
+/// closes the circuit; a failed probe restarts the timer. A probe that is
+/// dropped before it reports restarts the timer too, without counting as a
+/// failure. A probe that stays in flight and has not reported within
+/// `open_duration` counts as failed, so a hang cannot strand the circuit in
+/// HalfOpen.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -272,9 +274,9 @@ impl Circuit {
 
     /// Reopen the circuit when the outstanding probe has passed its deadline.
     ///
-    /// The probe has neither answered nor been cancelled, so no outcome is ever going to
-    /// arrive for it. Count it as failed — the same as a probe an outer timeout would have
-    /// dropped — rather than leaving the circuit in HalfOpen with no route out.
+    /// The probe has neither reported nor been dropped, so no outcome is ever going to
+    /// arrive for it. Count it as failed rather than leaving the circuit in HalfOpen with no
+    /// route out.
     fn expire_stranded_probe(&mut self, now: Instant) {
         if self.state != CircuitState::HalfOpen {
             return;
@@ -325,6 +327,19 @@ impl Circuit {
             // transition bumps the generation, so a current generation rules Open out.
             CircuitState::Open => {}
         }
+    }
+
+    /// Reopen the circuit after the outstanding probe was dropped before it reported.
+    ///
+    /// The drop is not a failure, so no counter moves and the Closed state ignores it
+    /// entirely. It does end the trial: reopening restarts the timer, so the next probe
+    /// follows `open_duration` later rather than being handed to whichever request arrives
+    /// next.
+    pub(crate) fn abandon_probe(&mut self, now: Instant, generation: Generation) {
+        if self.state != CircuitState::HalfOpen || generation != self.generation {
+            return;
+        }
+        self.enter_open(now);
     }
 
     /// Take the transition recorded by the most recent call, for the caller to attach to the
@@ -576,8 +591,7 @@ mod tests {
         ));
     }
 
-    /// Drives a circuit to HalfOpen with a probe that never reports: nothing cancels it, so
-    /// its outcome is never recorded and the drop guard in the response future never runs.
+    /// Drives a circuit to HalfOpen with a probe that never reports and is never abandoned.
     /// Without a deadline the circuit would sit in HalfOpen rejecting every request for the
     /// rest of the process's life. Returns the circuit and the instant the probe was
     /// dispatched; its deadline is `open_duration` (30s) later.
@@ -630,6 +644,69 @@ mod tests {
         assert!(c.would_reject(in_flight));
         assert!(matches!(c.reject(in_flight), Permit::Rejected { .. }));
         assert_eq!(c.state(), CircuitState::HalfOpen);
+    }
+
+    #[test]
+    fn abandoned_probe_reopens_the_circuit_without_counting_a_failure() {
+        let mut c = circuit(100, 1, 100);
+        let t = Instant::now();
+        c.record_failure_now(t);
+
+        let dispatched = t + Duration::from_secs(31);
+        let Permit::Probe(probe) = c.try_permit(dispatched) else {
+            panic!("open duration has elapsed");
+        };
+        c.abandon_probe(dispatched, probe);
+        assert_eq!(c.state(), CircuitState::Open);
+
+        // The abandoned epoch is spent: nothing it reports later moves the circuit.
+        c.record_success(probe);
+        c.record_failure(dispatched, probe);
+        c.abandon_probe(dispatched, probe);
+        assert_eq!(c.state(), CircuitState::Open);
+    }
+
+    /// A client that connects and drops in a loop must not be able to pump requests through
+    /// a half-open circuit: every dropped probe costs a full `open_duration` before the
+    /// next one is handed out.
+    #[test]
+    fn abandoned_probe_restarts_the_open_timer() {
+        let mut c = circuit(100, 1, 100);
+        let t = Instant::now();
+        c.record_failure_now(t);
+
+        let mut now = t + Duration::from_secs(31);
+        for _ in 0..3 {
+            let Permit::Probe(probe) = c.try_permit(now) else {
+                panic!("open duration has elapsed");
+            };
+            c.abandon_probe(now, probe);
+
+            assert!(matches!(
+                c.try_permit(now),
+                Permit::Rejected {
+                    retry_after_secs: 30
+                }
+            ));
+            assert!(matches!(
+                c.try_permit(now + Duration::from_secs(29)),
+                Permit::Rejected { .. }
+            ));
+            now += Duration::from_secs(30);
+        }
+    }
+
+    #[test]
+    fn dropping_a_closed_request_does_not_record_a_failure() {
+        let mut c = consecutive_circuit(); // threshold=3
+        let t = Instant::now();
+        let Permit::Allowed(generation) = c.try_permit(t) else {
+            panic!("a closed circuit admits");
+        };
+        c.abandon_probe(t, generation);
+        c.record_failure_now(t);
+        c.record_failure_now(t);
+        assert_eq!(c.state(), CircuitState::Closed);
     }
 
     // ── Consecutive-failure fast path ─────────────────────────────────────────

@@ -31,13 +31,12 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// # Cancellation
 ///
-/// A request dropped before the inner service responds counts as a failure. A downstream that
-/// has stopped responding never returns an error of its own — an outer timeout or a client
-/// disconnect drops the request instead, and that is the only evidence the circuit gets. The
-/// trade-off is that cancellations which say nothing about the downstream count against it
-/// too, so a stack that times out or sheds requests aggressively can trip the circuit on a
-/// dependency that is answering correctly. Size `consecutive_failures` and
-/// `failure_rate_threshold` with that in mind.
+/// Dropping a request before the inner service responds records no outcome: a client
+/// disconnect says nothing about the dependency. Dropping a half-open probe ends that trial,
+/// so the circuit reopens and the next probe follows `open_duration` later.
+///
+/// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
+/// error, and an error is a failure. A timeout outside this layer drops the request instead.
 ///
 /// # Observability
 ///
@@ -55,9 +54,12 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// # Layer placement
 ///
-/// Place this layer close to the front of your service stack, **after** the apollo-errors
-/// [`ErrorLayer`], so that the `503 Service Unavailable` raised by an open circuit is rendered
-/// into an HTTP response.
+/// In a [`ServiceBuilder`](tower::ServiceBuilder), layers listed first sit further out.
+/// List [`ErrorLayer`] first so it stays outside this layer and renders an open circuit's
+/// `503 Service Unavailable` as an HTTP response.
+///
+/// List this layer ahead of anything whose error means the dependency failed.
+/// [`TimeoutLayer`] belongs inside the breaker, around the client.
 ///
 /// Outbound client stacks — calls to a subgraph, database, or external API — are the
 /// recommended use. There the circuit breaker sheds load from a dependency that is already
@@ -70,6 +72,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// See the [module documentation](crate::circuit_breaker) for a worked example.
 ///
 /// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
+/// [`TimeoutLayer`]: crate::timeout::TimeoutLayer
 /// [`ConcurrencyLimitLayer`]: crate::concurrency_limit::ConcurrencyLimitLayer
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
@@ -223,6 +226,7 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
     use http::{Request, Response, StatusCode, header};
     use indoc::indoc;
+    use std::sync::Arc;
     use std::task::{Context, Waker};
     use std::time::Duration;
     use tower::{ServiceBuilder, ServiceExt as _};
@@ -1141,7 +1145,10 @@ mod tests {
     // ── Cancellation ──────────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
-    async fn cancelled_requests_count_as_failures() {
+    async fn cancelled_requests_do_not_open_the_circuit() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        let calls = Arc::new(AtomicU32::new(0));
         let config = parse(indoc! {"
                 failure_rate_threshold: 1.0
                 min_requests: 100
@@ -1150,34 +1157,63 @@ mod tests {
             "})
         .expect("valid config");
 
-        // A downstream that has stopped responding: it never errors, it just hangs.
+        // The first two calls hang until the caller gives up. Later calls fail for real.
         let service = CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(
-            tower::service_fn(async |_req: Request<()>| {
-                std::future::pending::<Result<Response<String>, BoxError>>().await
+            tower::service_fn({
+                let calls = Arc::clone(&calls);
+                move |_req: Request<()>| {
+                    let n = calls.fetch_add(1, Ordering::Relaxed);
+                    async move {
+                        if n < 2 {
+                            std::future::pending::<Result<Response<String>, BoxError>>().await
+                        } else {
+                            Err::<Response<String>, BoxError>(QosError::RateLimitKeyMissing.into())
+                        }
+                    }
+                }
             }),
         );
 
-        // An outer timeout abandons each request without the inner service ever returning.
         for _ in 0..2 {
             tokio::time::timeout(
                 Duration::from_millis(10),
                 service.clone().oneshot(Request::new(())),
             )
             .await
-            .expect_err("the hung downstream never responds");
+            .expect_err("the caller gives up while the downstream is still pending");
         }
+
+        // The cancellations did not count, so this first real failure is still admitted.
+        let err = service
+            .clone()
+            .oneshot(Request::new(()))
+            .await
+            .expect_err("inner service fails");
+        assert_eq!(err.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        let err = service
+            .clone()
+            .oneshot(Request::new(()))
+            .await
+            .expect_err("second failure is still the inner service");
+        assert_eq!(err.http_status(), StatusCode::INTERNAL_SERVER_ERROR);
 
         let err = service
             .oneshot(Request::new(()))
             .await
-            .expect_err("two cancelled requests should have opened the circuit");
+            .expect_err("two real failures have opened the circuit");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            4,
+            "the rejection never called inner"
+        );
     }
 
     // ── Probe cancellation ────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
-    async fn cancelled_probe_does_not_permanently_wedge_circuit() {
+    async fn cancelled_probe_reopens_the_circuit_instead_of_handing_on_the_slot() {
         use std::sync::atomic::{AtomicU32, Ordering};
 
         let call_count = Arc::new(AtomicU32::new(0));
@@ -1185,7 +1221,7 @@ mod tests {
                 failure_rate_threshold: 1.0
                 min_requests: 100
                 open_duration: 30s
-                consecutive_failures: 1
+                consecutive_failures: 5
             "})
         .expect("valid config");
 
@@ -1195,14 +1231,13 @@ mod tests {
                 move |_: Request<()>| {
                     let n = count.fetch_add(1, Ordering::Relaxed);
                     async move {
+                        // Calls 0-4 trip the circuit. Call 5 is the probe: it hangs until
+                        // the caller disconnects. The downstream has recovered by call 6.
                         match n {
-                            // First call: fail to trip the circuit.
-                            0 => Err::<Response<String>, BoxError>(
+                            0..=4 => Err::<Response<String>, BoxError>(
                                 QosError::RateLimitKeyMissing.into(),
                             ),
-                            // Second call (probe #1): hang to simulate a client that disconnects.
-                            1 => std::future::pending().await,
-                            // Third call (probe #2): succeed so the circuit closes.
+                            5 => std::future::pending().await,
                             _ => Ok(Response::new("ok".to_string())),
                         }
                     }
@@ -1210,35 +1245,43 @@ mod tests {
             }),
         );
 
-        // Trip via one consecutive failure.
-        service
-            .clone()
-            .oneshot(Request::new(()))
-            .await
-            .expect_err("inner service fails");
+        for _ in 0..5 {
+            service
+                .clone()
+                .oneshot(Request::new(()))
+                .await
+                .expect_err("inner service fails");
+        }
 
-        // Advance past open_duration to allow a probe.
         tokio::time::advance(Duration::from_secs(31)).await;
 
-        // Issue probe #1 but cancel it before it completes. HalfOpen is only left by
-        // recording the probe's outcome, so a probe that goes unreported strands the
-        // circuit there with no route back.
-        let _ = tokio::time::timeout(
+        tokio::time::timeout(
             Duration::from_millis(10),
             service.clone().oneshot(Request::new(())),
         )
-        .await;
+        .await
+        .expect_err("the probe is dropped before it reports");
 
-        // Dropping the abandoned probe records a failure, returning the circuit to Open.
-        // Advance past open_duration again so a second probe is allowed.
+        // The dropped probe ended the trial rather than passing the slot on, so a client
+        // that reconnects immediately is turned away instead of reaching the downstream.
+        let err = service
+            .clone()
+            .oneshot(Request::new(()))
+            .await
+            .expect_err("the circuit is open again");
+        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            call_count.load(Ordering::Relaxed),
+            6,
+            "the rejection never called inner"
+        );
+
+        // The next probe follows open_duration later, and its success closes the circuit.
         tokio::time::advance(Duration::from_secs(31)).await;
-
-        // Probe #2: the inner service succeeds, which closes the circuit.
-        // If the circuit were permanently wedged in HalfOpen this would return a 503.
         let res = service
             .oneshot(Request::new(()))
             .await
-            .expect("circuit recovered: probe succeeds and circuit closes");
+            .expect("the replacement probe succeeds");
         assert_eq!(res.status(), StatusCode::OK);
     }
 

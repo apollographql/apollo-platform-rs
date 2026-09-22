@@ -18,7 +18,7 @@ pin_project_lite::pin_project! {
         // only opened on first poll, so the event has to wait until then.
         state_change: Option<StateChange>,
         // Deliberately not pinned: dropping the future must drop this too, so an abandoned
-        // request still reports its outcome.
+        // probe ends the trial it was holding.
         recorder: Option<OutcomeRecorder<C>>,
     }
 }
@@ -121,13 +121,11 @@ impl<C> Drop for OutcomeRecorder<C> {
         if self.completed {
             return;
         }
-        // A downstream that has stopped responding never returns an error of its own: an
-        // outer timeout or a client disconnect drops the request instead, and that
-        // cancellation is the only evidence the circuit gets. Counting it keeps a hung
-        // dependency able to trip the circuit, and stops an abandoned probe leaving the
-        // circuit in HalfOpen with no route back to Closed.
+        // A drop is not an outcome: a client disconnect says nothing about the dependency,
+        // and a timeout that should count belongs inside this layer, where it completes as
+        // an error. The one effect is ending a half-open trial this request was holding.
         let mut circuit = lock(&self.circuit);
-        circuit.record_failure(Instant::now(), self.generation);
+        circuit.abandon_probe(Instant::now(), self.generation);
         // The request's span is not active while its future is being dropped, so attaching
         // the event here would land it on an unrelated span. Leave the transition to the
         // state metric and the transition counter.

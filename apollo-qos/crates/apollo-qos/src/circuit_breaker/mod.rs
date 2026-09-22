@@ -13,7 +13,9 @@
 //! ```rust
 //! use apollo_errors::tower_http::ErrorLayer;
 //! use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, classifiers};
+//! use apollo_qos::timeout::TimeoutLayer;
 //! use http::Request;
+//! use std::time::Duration;
 //! use tower::ServiceBuilder;
 //!
 //! let config: CircuitBreakerConfig = apollo_configuration::parse_yaml(r#"
@@ -29,6 +31,8 @@
 //!     Ok::<_, tower::BoxError>(http::Response::new("example".to_string()))
 //! });
 //!
+//! // ErrorLayer stays outside so CircuitOpen renders as 503. The timeout stays inside
+//! // so an expired deadline reaches the breaker as an error.
 //! let service = ServiceBuilder::new()
 //!     .layer(ErrorLayer::new())
 //!     .layer(CircuitBreakerLayer::new(
@@ -36,6 +40,7 @@
 //!         config,
 //!         classifiers::http_server_errors(),
 //!     ))
+//!     .layer(TimeoutLayer::new(Duration::from_secs(5)))
 //!     .service(http_client);
 //! ```
 
@@ -155,8 +160,9 @@ pub struct CircuitBreakerConfig {
 
     /// How long the circuit stays open before allowing a single probe request through.
     ///
-    /// Also bounds the probe itself: one that has not reported an outcome within this long
-    /// counts as failed, and the circuit reopens. Must be greater than zero. Defaults to
+    /// Also bounds the probe: one that has not reported an outcome within this long counts
+    /// as failed, and the circuit reopens. A probe dropped before it reports reopens the
+    /// circuit too, without counting as a failure. Must be greater than zero. Defaults to
     /// `30s`.
     #[config(
         default = Duration::from(std::time::Duration::from_secs(30)),

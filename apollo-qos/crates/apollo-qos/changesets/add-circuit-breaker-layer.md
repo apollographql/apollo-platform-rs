@@ -16,9 +16,11 @@ The circuit opens when either condition is met:
 
 Once open, the circuit stays open for `open_duration`, then allows a single
 probe. A successful probe closes the circuit; a failed probe resets the timer.
-`open_duration` also bounds the probe: one that has not reported an outcome
-within that long counts as failed, so a probe that hangs and is never cancelled
-cannot strand the circuit.
+`open_duration` also bounds the probe: one that has not reported within that
+long counts as failed. A probe dropped before it reports resets the timer as
+well, without counting as a failure, so the circuit tries again one
+`open_duration` later rather than handing the slot to whichever request
+arrives next.
 
 A tower `Err` always counts as a failure. A classifier decides which
 *successful* responses count as well, which matters for HTTP services that
@@ -26,15 +28,15 @@ return error statuses as `Ok`. Use `classifiers::http_server_errors()` to
 count 5xx, `classifiers::errors_only()` to count none, or pass any
 `Fn(&Response) -> bool`. Classified responses reach the caller unchanged.
 
-A request dropped before the inner service responds also counts as a failure:
-a downstream that has stopped responding never errors, so cancellation by an
-outer timeout or a departing client is the only signal available. Cancellations
-unrelated to the downstream therefore count against it too, which is worth
-weighing when sizing `consecutive_failures` and `failure_rate_threshold`.
+A request dropped before the inner service responds does not count. A client
+disconnect says nothing about the dependency. Put timeouts inside the breaker
+so an expired deadline arrives as an error.
 
 ```rust
 use apollo_errors::tower_http::ErrorLayer;
 use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, classifiers};
+use apollo_qos::timeout::TimeoutLayer;
+use std::time::Duration;
 use tower::ServiceBuilder;
 
 let config: CircuitBreakerConfig =
@@ -47,6 +49,7 @@ let _service = ServiceBuilder::new()
         config,
         classifiers::http_server_errors(),
     ))
+    .layer(TimeoutLayer::new(Duration::from_secs(5)))
     .service(inner);
 ```
 
