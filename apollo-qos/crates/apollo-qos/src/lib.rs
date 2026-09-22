@@ -10,10 +10,8 @@
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
 //!   RAM usage
-//!
-//! [CircuitBreakerLayer] sits outside this set: it protects the calls a service *makes*, so it
-//! goes on the client stack for each dependency and is configured per dependency rather than
-//! through [QosConfig].
+//! - [CircuitBreakerLayer] stops sending requests to a dependency that is failing, until it
+//!   recovers
 //!
 //! # Layer placement
 //! Security-critical layers must usually be applied early in your service stack. See the
