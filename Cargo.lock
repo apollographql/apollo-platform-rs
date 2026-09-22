@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
