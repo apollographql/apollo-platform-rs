@@ -396,8 +396,10 @@ impl GitOps for RealGitOps {
     }
 
     fn fetch(&self) -> Result<()> {
+        // Release planning needs all release tags, including tags on release
+        // commits that are not reachable from the fetched branches.
         self.run_check(
-            &["fetch", "--prune", "origin"],
+            &["fetch", "--prune", "--tags", "origin"],
             "Failed to fetch from origin",
         )
     }
@@ -500,5 +502,70 @@ impl GitOps for RealGitOps {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestDirectory(PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn git(directory: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn fetch_includes_release_tags_not_reachable_from_branches() {
+        let directory = TestDirectory(std::env::temp_dir().join(format!(
+            "apollo-fetch-tags-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        )));
+        std::fs::create_dir(&directory.0).unwrap();
+        let origin = directory.0.join("origin");
+        git(&directory.0, &["init", "--initial-branch=main", "origin"]);
+        git(
+            &origin,
+            &["commit", "--allow-empty", "-m", "Initial commit"],
+        );
+        git(&directory.0, &["clone", "--no-local", "origin", "checkout"]);
+
+        // Model a release commit retained only by its tag after branch deletion.
+        git(&origin, &["checkout", "--detach"]);
+        git(
+            &origin,
+            &["commit", "--allow-empty", "-m", "Release commit"],
+        );
+        let tag = "apollo-test@1.0.0";
+        git(&origin, &["tag", tag]);
+        git(&origin, &["checkout", "main"]);
+
+        let checkout = directory.0.join("checkout");
+        let service = RealGitOps::new(checkout.clone());
+        git(&checkout, &["fetch", "--prune", "origin"]);
+        assert!(service.tags("apollo-test@*").unwrap().is_empty());
+
+        service.fetch().unwrap();
+
+        assert_eq!(service.tags("apollo-test@*").unwrap(), vec![tag]);
     }
 }
