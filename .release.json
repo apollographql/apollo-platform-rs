@@ -1,0 +1,11 @@
+{
+  "branch": "release/ocean-cello",
+  "primary_crate": "apollo-qos",
+  "version": "0.7.0",
+  "releases": [
+    {
+      "name": "apollo-qos",
+      "version": "0.7.0"
+    }
+  ]
+}
