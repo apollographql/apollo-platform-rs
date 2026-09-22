@@ -113,11 +113,11 @@ impl CircuitState {
 /// - `min_requests` have been seen and the failure rate ≥ `failure_rate_threshold`.
 ///
 /// After `open_duration`, one probe is allowed through. A successful probe
-/// closes the circuit; a failed probe restarts the timer. A probe that is
-/// dropped before it reports restarts the timer too, without counting as a
-/// failure. A probe that stays in flight and has not reported within
-/// `open_duration` counts as failed, so a hang cannot strand the circuit in
-/// HalfOpen.
+/// closes the circuit. Every other end to the trial reopens the circuit and
+/// restarts the timer: a failed probe, one dropped before it reports, and one
+/// still in flight `open_duration` after dispatch. The probe decides alone, so
+/// no counter feeds any of them, and the deadline is what stops a hang
+/// stranding the circuit in HalfOpen.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -275,8 +275,7 @@ impl Circuit {
     /// Reopen the circuit when the outstanding probe has passed its deadline.
     ///
     /// The probe has neither reported nor been dropped, so no outcome is ever going to
-    /// arrive for it. Count it as failed rather than leaving the circuit in HalfOpen with no
-    /// route out.
+    /// arrive for it. Reopen rather than leaving the circuit in HalfOpen with no route out.
     fn expire_stranded_probe(&mut self, now: Instant) {
         if self.state != CircuitState::HalfOpen {
             return;
@@ -331,10 +330,9 @@ impl Circuit {
 
     /// Reopen the circuit after the outstanding probe was dropped before it reported.
     ///
-    /// The drop is not a failure, so no counter moves and the Closed state ignores it
-    /// entirely. It does end the trial: reopening restarts the timer, so the next probe
-    /// follows `open_duration` later rather than being handed to whichever request arrives
-    /// next.
+    /// A drop is not an outcome, so the Closed state ignores it entirely. It does end the
+    /// trial: reopening restarts the timer, so the next probe follows `open_duration` later
+    /// rather than being handed to whichever request arrives next.
     pub(crate) fn abandon_probe(&mut self, now: Instant, generation: Generation) {
         if self.state != CircuitState::HalfOpen || generation != self.generation {
             return;

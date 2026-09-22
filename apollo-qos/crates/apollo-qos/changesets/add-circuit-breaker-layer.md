@@ -15,12 +15,11 @@ The circuit opens when either condition is met:
   success — useful for catching hard failures before a full window fills.
 
 Once open, the circuit stays open for `open_duration`, then allows a single
-probe. A successful probe closes the circuit; a failed probe resets the timer.
-`open_duration` also bounds the probe: one that has not reported within that
-long counts as failed. A probe dropped before it reports resets the timer as
-well, without counting as a failure, so the circuit tries again one
-`open_duration` later rather than handing the slot to whichever request
-arrives next.
+probe. A successful probe closes the circuit. Every other end to the trial
+reopens the circuit and restarts the timer: a failed probe, one dropped before
+it reports, and one still in flight `open_duration` after dispatch. The next
+probe therefore follows one `open_duration` later, rather than the slot passing
+to whichever request arrives next.
 
 A tower `Err` always counts as a failure. A classifier decides which
 *successful* responses count as well, which matters for HTTP services that

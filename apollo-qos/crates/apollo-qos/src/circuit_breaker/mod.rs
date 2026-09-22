@@ -160,10 +160,9 @@ pub struct CircuitBreakerConfig {
 
     /// How long the circuit stays open before allowing a single probe request through.
     ///
-    /// Also bounds the probe: one that has not reported an outcome within this long counts
-    /// as failed, and the circuit reopens. A probe dropped before it reports reopens the
-    /// circuit too, without counting as a failure. Must be greater than zero. Defaults to
-    /// `30s`.
+    /// Also bounds the probe: one dropped before it reports, or still in flight this long
+    /// after dispatch, reopens the circuit, so the next probe follows one `open_duration`
+    /// later. Must be greater than zero. Defaults to `30s`.
     #[config(
         default = Duration::from(std::time::Duration::from_secs(30)),
         validate = validate_open_duration
