@@ -77,10 +77,6 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// recommended use. There the circuit breaker sheds load from a dependency that is already
 /// failing, and returns quickly instead of waiting on calls that are unlikely to succeed.
 ///
-/// Inbound server stacks are supported, but [`ConcurrencyLimitLayer`] covers most of the same
-/// ground for incoming traffic. Reach for the circuit breaker inbound only when you specifically
-/// need rate-of-failure semantics rather than a cap on in-flight requests.
-///
 /// See the [module documentation](crate::circuit_breaker) for a worked example.
 ///
 /// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
