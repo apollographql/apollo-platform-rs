@@ -33,8 +33,11 @@ apollo-opentelemetry-test = { workspace = true }
 client-ip = "0.2.0"
 futures = { workspace = true }
 http-body-util = { workspace = true }
+indoc = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `test-util` lets tests pause and advance the clock the layers read.
+tokio = { workspace = true, features = ["test-util"] }
 tower-test = { workspace = true }
 
 [features]
