@@ -114,7 +114,7 @@ pub(crate) trait GitOps {
 
     // Remote operations
 
-    /// Fetch from origin
+    /// Fetch from origin, including all tags, and prune stale remote branches.
     fn fetch(&self) -> Result<()>;
 
     /// Fetch specific branch from origin

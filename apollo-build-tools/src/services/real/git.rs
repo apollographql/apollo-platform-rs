@@ -396,8 +396,10 @@ impl GitOps for RealGitOps {
     }
 
     fn fetch(&self) -> Result<()> {
+        // Release planning needs all release tags, including tags on release
+        // commits that are not reachable from the fetched branches.
         self.run_check(
-            &["fetch", "--prune", "origin"],
+            &["fetch", "--prune", "--tags", "origin"],
             "Failed to fetch from origin",
         )
     }
