@@ -194,23 +194,42 @@ mod tests {
     use std::collections::HashSet;
     use std::time::Duration;
 
-    /// Check one observed limit, configured by `yaml`, for one request.
-    async fn observe(state: &RateLimitState, yaml: &str) -> Outcome {
+    /// Check one limit, configured by `yaml`, in `mode` for one request, with no store.
+    async fn check(state: &RateLimitState, mode: Mode, yaml: &str) -> Outcome {
         let limit: LimitConfig = apollo_configuration::parse_yaml(yaml, &Default::default())
             .expect("valid limit configuration");
         let resolved = ResolvedLimit::new(
-            ScopedLimitName::new("observed").unwrap(),
+            ScopedLimitName::new("limit").unwrap(),
             ClientKey::new("c").unwrap(),
             limit,
             RejectionKind::CallerAllowance,
         );
-        let entries = prepare(vec![resolved], Mode::Observe, 1, &mut HashSet::new(), state)
-            .expect("a valid observed list");
+        let entries =
+            prepare(vec![resolved], mode, 1, &mut HashSet::new(), state).expect("a valid list");
         let mut outcomes = evaluate(entries, state, NoStore).await;
         let outcome = outcomes.pop().expect("one outcome per entry");
-        assert_eq!(outcome.mode, Mode::Observe);
+        assert_eq!(outcome.mode, mode);
         outcome
     }
+
+    /// Check one observed limit, configured by `yaml`, for one request.
+    async fn observe(state: &RateLimitState, yaml: &str) -> Outcome {
+        check(state, Mode::Observe, yaml).await
+    }
+
+    /// Whether the local fallback of an unanswered global limit admitted.
+    fn fallback_admitted(outcome: &Outcome) -> bool {
+        match &outcome.result {
+            CheckResult::Unavailable {
+                fallback: Fallback::Local { decision, .. },
+                ..
+            } => decision.is_admitted(),
+            _ => panic!("expected an unanswered limit with a local fallback"),
+        }
+    }
+
+    /// A global limit whose fallback admits one request a minute.
+    const ONE_FALLBACK: &str = "global: { max: 10, per: 60s, on_unavailable: { local: { max: 1, per: 60s, max_keys: 10 } } }";
 
     /// Whether a local outcome would admit.
     fn would_allow(outcome: Outcome) -> bool {
@@ -262,5 +281,43 @@ mod tests {
                 ..
             }
         ));
+
+        // Even an admitting fallback leaves the global budget unanswered, never a would-allow.
+        let fallback = observe(&state, ONE_FALLBACK).await;
+        assert!(fallback_admitted(&fallback));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_admitted_unanswered_limit_keeps_the_store_error_that_caused_it() {
+        let state = state();
+        let outcome = check(
+            &state,
+            Mode::Enforce,
+            "global: { max: 1, per: 1s, on_unavailable: allow }",
+        )
+        .await;
+
+        let CheckResult::Unavailable {
+            cause: StoreError::Request(cause),
+            fallback: Fallback::Allowed,
+        } = &outcome.result
+        else {
+            panic!("expected an admitted, unanswered limit");
+        };
+        assert!(cause.is::<crate::rate_limit::store::NoStoreError>());
+        assert!(outcome.into_rejection().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn enforced_and_observed_fallbacks_do_not_share_spend() {
+        let state = state();
+        let enforce = || check(&state, Mode::Enforce, ONE_FALLBACK);
+        let observe = || observe(&state, ONE_FALLBACK);
+
+        // Each mode's one-request fallback admits once, whatever the other mode spent.
+        assert!(fallback_admitted(&observe().await));
+        assert!(fallback_admitted(&enforce().await));
+        assert!(!fallback_admitted(&enforce().await));
+        assert!(!fallback_admitted(&observe().await));
     }
 }
