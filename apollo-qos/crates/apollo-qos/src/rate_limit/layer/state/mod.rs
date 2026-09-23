@@ -1,18 +1,25 @@
 //! Rate-limit state shared by every layer built from one [`RateLimitState`].
 
+use crate::rate_limit::config::LimitEntryConfig;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::StateLimits;
+use crate::rate_limit::store::ScopedLimitName;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use tokio::time::Instant;
 
+mod configuration;
 mod generation;
 mod registry;
 
+pub use configuration::ConfigurationLease;
+pub use configuration::Reservation;
+pub use configuration::ReservationError;
 pub(crate) use generation::Generation;
 pub(crate) use generation::GenerationRequest;
 pub(crate) use registry::CapacityExceeded;
+use registry::PerMode;
 use registry::Registry;
 
 /// The most generations one mode may retain.
@@ -27,16 +34,20 @@ pub(crate) const MAX_TOTAL_KEYS: u32 = 10_000_000;
 /// rebuilt after a configuration reload. Layers sharing a state share their spent allowance:
 /// a limit keeps its budget as long as its name and rate stay the same.
 ///
+/// Before a configuration serves requests, [`reserve`](Self::reserve) the state its limits need
+/// and activate the reservation when the configuration takes over. A configuration that does
+/// not fit then fails to load, instead of failing its requests, and activating it applies a
+/// changed `max_keys` or [`StateLimits`] without losing spent allowance.
+///
 /// Each distinct limit and rate in a [`Mode`] is a generation, which counts towards that mode's
 /// `max_generations`. A local limit or fallback also reserves its `max_keys` from the mode's
-/// `max_total_keys`. A generation's `max_keys` is fixed when it is first created. A later limit
-/// with the same name and rate but a different `max_keys` continues the existing budget with its
-/// original bound.
+/// `max_total_keys`. A request whose limits need a new generation beyond those bounds fails with
+/// [`RateLimitError::StateCapacityExceeded`]; existing generations stay usable. A limit a request
+/// returns with a different `max_keys` than its generation keeps the generation's bound.
 ///
-/// A request whose limits need a new generation beyond those bounds fails with
-/// [`RateLimitError::StateCapacityExceeded`]; existing generations stay usable. To make room, the
-/// state forgets generations that no request is using and whose spent allowance has refilled
-/// completely, so a limit that stops being used frees its capacity without losing live spend.
+/// To make room, the state forgets generations that no request or active configuration uses and
+/// whose spent allowance has refilled completely, so a limit that stops being used frees its
+/// capacity without losing live spend.
 ///
 /// [`RateLimitLayer`]: crate::rate_limit::layer::RateLimitLayer
 /// [`RateLimitError::StateCapacityExceeded`]: crate::rate_limit::layer::RateLimitError::StateCapacityExceeded
@@ -70,18 +81,81 @@ impl RateLimitState {
     /// Returns [`StateLimitsError`] when a bound is outside its range, which is possible only for
     /// limits built without [`apollo_configuration::parse_yaml`].
     pub fn new(limits: StateLimits) -> Result<Self, StateLimitsError> {
-        if !(1..=MAX_GENERATIONS).contains(&limits.max_generations) {
-            return Err(StateLimitsError::MaxGenerations);
-        }
-        if !(1..=MAX_TOTAL_KEYS).contains(&limits.max_total_keys) {
-            return Err(StateLimitsError::MaxTotalKeys);
-        }
+        check_limits(limits)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 origin: Instant::now(),
                 registry: Mutex::new(Registry::new(limits)),
             }),
         })
+    }
+
+    /// Reserve the state that a configuration with `limits` and the `configured` limits needs,
+    /// before it serves requests.
+    ///
+    /// List every limit the configuration can return, including each alternative rate an
+    /// application may pick for one name. Limits that share a generation reserve it once, with
+    /// the largest `max_keys` any of them has. Unchanged limits keep their budgets.
+    ///
+    /// # Errors
+    /// Returns [`ReservationError`] when `limits` or a configured limit is invalid, or when the
+    /// configured limits and the state still in use would exceed `limits`. The state is then
+    /// unchanged, so the previous configuration keeps serving. State that other configurations
+    /// or requests use, or whose spend has not refilled, is never given up to make room.
+    ///
+    /// # Example
+    /// ```rust
+    /// use apollo_qos::rate_limit::config::LimitEntryConfig;
+    /// use apollo_qos::rate_limit::config::StateLimits;
+    /// use apollo_qos::rate_limit::layer::RateLimitState;
+    /// use apollo_qos::rate_limit::store::ScopedLimitName;
+    ///
+    /// let limits = StateLimits {
+    ///     max_generations: 1024,
+    ///     max_total_keys: 1_000_000,
+    /// };
+    /// let state = RateLimitState::new(limits)?;
+    ///
+    /// // On every configuration load:
+    /// let name = ScopedLimitName::new("per_client")?;
+    /// let per_client: LimitEntryConfig = apollo_configuration::parse_yaml(
+    ///     "local: { max: 100, per: 1s, max_keys: 100000 }",
+    ///     &Default::default(),
+    /// )?;
+    /// let reservation = state.reserve(limits, [(&name, &per_client)])?;
+    ///
+    /// // Build the configuration's layers with `state.clone()`. If that fails, dropping
+    /// // `reservation` leaves the state as it was.
+    ///
+    /// // Once the configuration takes over, keep its lease until it stops serving requests.
+    /// let lease = reservation.activate();
+    /// # drop(lease);
+    /// # Ok::<(), tower::BoxError>(())
+    /// ```
+    pub fn reserve<'a>(
+        &self,
+        limits: StateLimits,
+        configured: impl IntoIterator<Item = (&'a ScopedLimitName, &'a LimitEntryConfig)>,
+    ) -> Result<Reservation, ReservationError> {
+        check_limits(limits)?;
+        let mut requests = PerMode::<Vec<GenerationRequest>>::default();
+        for (name, entry) in configured {
+            let generations =
+                GenerationRequest::for_limit(name, &entry.limit).map_err(|cause| {
+                    ReservationError::InvalidLimit {
+                        name: name.clone(),
+                        cause,
+                    }
+                })?;
+            requests.get_mut(entry.mode).extend(generations);
+        }
+
+        let now_us = self.now_us();
+        let pending = self
+            .registry()
+            .provision(limits, &requests, now_us)
+            .map_err(|mode| ReservationError::StateCapacityExceeded { mode })?;
+        Ok(Reservation::new(self.clone(), pending))
     }
 
     /// Microseconds since the state was created, on a clock that never moves backwards.
@@ -108,6 +182,16 @@ impl RateLimitState {
             .lock()
             .expect("no code panics while holding the registry lock")
     }
+}
+
+fn check_limits(limits: StateLimits) -> Result<(), StateLimitsError> {
+    if !(1..=MAX_GENERATIONS).contains(&limits.max_generations) {
+        return Err(StateLimitsError::MaxGenerations);
+    }
+    if !(1..=MAX_TOTAL_KEYS).contains(&limits.max_total_keys) {
+        return Err(StateLimitsError::MaxTotalKeys);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

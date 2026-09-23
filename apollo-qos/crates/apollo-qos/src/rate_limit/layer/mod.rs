@@ -30,7 +30,10 @@ pub use error::RejectionKind;
 pub use error::RejectionReason;
 pub use error::RejectionSet;
 pub use resolved::ResolvedLimit;
+pub use state::ConfigurationLease;
 pub use state::RateLimitState;
+pub use state::Reservation;
+pub use state::ReservationError;
 pub use state::StateLimitsError;
 
 /// The most limits one request may have, counting both modes.

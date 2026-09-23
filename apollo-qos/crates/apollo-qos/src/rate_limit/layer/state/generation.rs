@@ -2,8 +2,10 @@
 
 use crate::rate_limit::Decision;
 use crate::rate_limit::config::GlobalLimitConfig;
+use crate::rate_limit::config::LimitConfig;
 use crate::rate_limit::config::LocalFallbackConfig;
 use crate::rate_limit::config::LocalLimitConfig;
+use crate::rate_limit::config::OnUnavailableConfig;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::gcra;
 use crate::rate_limit::gcra::GcraState;
@@ -14,6 +16,9 @@ use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::key::check_key_prefix;
 use moka::ops::compute::Op;
 use moka::sync::Cache;
+use std::sync::Mutex;
+use std::sync::RwLock;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
@@ -58,6 +63,23 @@ pub(crate) struct GenerationRequest {
 }
 
 impl GenerationRequest {
+    /// The generations the limit `name` uses: its own, then its local fallback's if it has one.
+    pub(crate) fn for_limit(
+        name: &ScopedLimitName,
+        limit: &LimitConfig,
+    ) -> Result<Vec<Self>, PolicyError> {
+        Ok(match limit {
+            LimitConfig::Local(local) => vec![Self::local(name, local)?],
+            LimitConfig::Global(global) => {
+                let mut requests = vec![Self::global(name, global)?];
+                if let OnUnavailableConfig::Local(fallback) = &global.on_unavailable {
+                    requests.push(Self::fallback(name, fallback)?);
+                }
+                requests
+            }
+        })
+    }
+
     /// The generation of the local limit `name`.
     pub(crate) fn local(
         name: &ScopedLimitName,
@@ -160,6 +182,22 @@ impl Generation {
             .fetch_max(refilled_at, Ordering::Relaxed);
     }
 
+    /// Give the local budgets a new `max_keys`, which [`resize`](Self::resize) applies.
+    pub(super) fn set_max_keys(&self, max_keys: u32) {
+        if let Some(budgets) = &self.budgets {
+            budgets.max_keys.store(max_keys, Ordering::Relaxed);
+        }
+    }
+
+    /// Retain up to the latest `max_keys` client budgets, keeping every retained budget's spend.
+    ///
+    /// Returns once the budgets hold only the resized cache. Checks continue meanwhile.
+    pub(crate) fn resize(&self) {
+        if let Some(budgets) = &self.budgets {
+            budgets.resize(&self.rate);
+        }
+    }
+
     /// Whether everything this generation may have spent has refilled by `now_us`.
     pub(super) fn refilled_by(&self, now_us: u64) -> bool {
         self.refilled_at_us.load(Ordering::Relaxed) <= now_us
@@ -172,22 +210,47 @@ impl Generation {
 /// weakens enforcement for that key. A key idle for longer than `per` has refilled completely,
 /// so dropping it loses nothing.
 struct Budgets {
-    cache: Cache<ClientKey, GcraState>,
+    /// The bound the latest activation gave these budgets.
+    max_keys: AtomicU32,
+    caches: RwLock<Caches>,
+    /// Held while resizing, so at most one cache is being replaced at a time.
+    resizing: Mutex<()>,
+}
+
+struct Caches {
+    current: Cache<ClientKey, GcraState>,
+    max_keys: u32,
+    /// The cache a resize in progress is copying into `current`. A key missing from `current`
+    /// continues from it, so checks during the copy keep their spend.
+    replaced: Option<Cache<ClientKey, GcraState>>,
 }
 
 impl Budgets {
     fn new(rate: &RateConfig, max_keys: u32) -> Self {
-        let cache = Cache::builder()
-            .max_capacity(u64::from(max_keys))
-            .time_to_idle(rate.per())
-            .build();
-        Self { cache }
+        let caches = Caches {
+            current: cache(rate, max_keys),
+            max_keys,
+            replaced: None,
+        };
+        Self {
+            max_keys: AtomicU32::new(max_keys),
+            caches: RwLock::new(caches),
+            resizing: Mutex::new(()),
+        }
     }
 
     fn check(&self, rate: &RateConfig, key: &ClientKey, now_us: u64) -> Decision {
+        let caches = self.caches.read().expect("no code panics while resizing");
         let mut decision = None;
-        self.cache.entry(key.clone()).and_compute_with(|entry| {
-            let (checked, next) = gcra::decide(entry.map(|entry| entry.into_value()), rate, now_us)
+        caches.current.entry(key.clone()).and_compute_with(|entry| {
+            let state = match entry {
+                Some(entry) => Some(entry.into_value()),
+                None => caches
+                    .replaced
+                    .as_ref()
+                    .and_then(|replaced| replaced.get(key)),
+            };
+            let (checked, next) = gcra::decide(state, rate, now_us)
                 // Rates are validated before a generation is created, every stored state was
                 // produced with its rate, and the clock stays exact for over a century of
                 // uptime.
@@ -197,5 +260,118 @@ impl Budgets {
             if admitted { Op::Put(next) } else { Op::Nop }
         });
         decision.expect("the compute closure always runs")
+    }
+
+    /// Swap in a cache bounded by the latest `max_keys` and copy every retained budget into it.
+    ///
+    /// Checks hold the read lock while they compute, so none writes to the replaced cache after
+    /// the swap; the copy then never overwrites a budget a check has already moved.
+    fn resize(&self, rate: &RateConfig) {
+        let _resizing = self.resizing.lock().expect("no code panics while resizing");
+        let max_keys = self.max_keys.load(Ordering::Relaxed);
+        let (resized, replaced) = {
+            let mut caches = self.caches.write().expect("no code panics while resizing");
+            if caches.max_keys == max_keys {
+                return;
+            }
+            let resized = cache(rate, max_keys);
+            let replaced = std::mem::replace(&mut caches.current, resized.clone());
+            caches.max_keys = max_keys;
+            caches.replaced = Some(replaced.clone());
+            (resized, replaced)
+        };
+
+        // A smaller bound evicts budgets beyond it, as when a limit sees more clients than its
+        // `max_keys`.
+        for (key, state) in &replaced {
+            resized.entry(ClientKey::clone(&key)).or_insert(state);
+        }
+        resized.run_pending_tasks();
+        self.caches
+            .write()
+            .expect("no code panics while resizing")
+            .replaced = None;
+    }
+}
+
+fn cache(rate: &RateConfig, max_keys: u32) -> Cache<ClientKey, GcraState> {
+    Cache::builder()
+        .max_capacity(u64::from(max_keys))
+        .time_to_idle(rate.per())
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A generation of one request per hour whose local budgets retain `max_keys` clients.
+    fn generation(max_keys: u32) -> Generation {
+        let config = LocalLimitConfig {
+            rate: RateConfig::new(1, Duration::from_secs(3600)).unwrap(),
+            max_keys,
+        };
+        let name = ScopedLimitName::new("limit").unwrap();
+        Generation::new(&GenerationRequest::local(&name, &config).unwrap())
+    }
+
+    fn client(index: usize) -> ClientKey {
+        ClientKey::new(index.to_string()).unwrap()
+    }
+
+    fn resize(generation: &Generation, max_keys: u32) {
+        generation.set_max_keys(max_keys);
+        generation.resize();
+    }
+
+    /// Every budget the generation retains, across its current and any replaced cache.
+    fn retained(generation: &Generation) -> u64 {
+        let caches = generation.budgets.as_ref().unwrap().caches.read().unwrap();
+        caches.current.run_pending_tasks();
+        let replaced = caches.replaced.as_ref().map_or(0, |replaced| {
+            replaced.run_pending_tasks();
+            replaced.entry_count()
+        });
+        caches.current.entry_count() + replaced
+    }
+
+    #[test]
+    fn resizing_keeps_spend_in_both_directions() {
+        let generation = generation(10);
+        for index in 0..10 {
+            assert!(generation.check(&client(index), 0).is_admitted());
+        }
+
+        for max_keys in [20, 10] {
+            resize(&generation, max_keys);
+            for index in 0..10 {
+                assert!(!generation.check(&client(index), 1).is_admitted());
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_resizes_retain_at_most_the_current_bound() {
+        let generation = generation(10);
+        for (round, max_keys) in [11, 10, 11, 10, 11].into_iter().enumerate() {
+            // A minute apart, so every client's spend is still live at the last resize.
+            let now_us = round as u64 * 60_000_000;
+            for index in round * 10..round * 10 + 10 {
+                assert!(generation.check(&client(index), now_us).is_admitted());
+            }
+            resize(&generation, max_keys);
+            assert!(retained(&generation) <= u64::from(max_keys));
+        }
+    }
+
+    #[test]
+    fn a_shrink_below_the_retained_clients_evicts_down_to_the_new_bound() {
+        let generation = generation(20);
+        for index in 0..20 {
+            assert!(generation.check(&client(index), 0).is_admitted());
+        }
+        resize(&generation, 5);
+        assert!(retained(&generation) <= 5);
     }
 }

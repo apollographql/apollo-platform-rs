@@ -4,7 +4,10 @@ use apollo_errors::tower_http::ErrorLayer;
 use apollo_qos::rate_limit::Decision;
 use apollo_qos::rate_limit::QuotaSnapshot;
 use apollo_qos::rate_limit::config::LimitConfig;
+use apollo_qos::rate_limit::config::LimitEntryConfig;
+use apollo_qos::rate_limit::config::LocalLimitConfig;
 use apollo_qos::rate_limit::config::Mode;
+use apollo_qos::rate_limit::config::RateConfig;
 use apollo_qos::rate_limit::config::StateLimits;
 use apollo_qos::rate_limit::layer::DecidedBy;
 use apollo_qos::rate_limit::layer::PolicyError;
@@ -13,6 +16,8 @@ use apollo_qos::rate_limit::layer::RateLimitLayer;
 use apollo_qos::rate_limit::layer::RateLimitState;
 use apollo_qos::rate_limit::layer::RejectionKind;
 use apollo_qos::rate_limit::layer::RejectionReason;
+use apollo_qos::rate_limit::layer::Reservation;
+use apollo_qos::rate_limit::layer::ReservationError;
 use apollo_qos::rate_limit::layer::ResolvedLimit;
 use apollo_qos::rate_limit::store::ClientKey;
 use apollo_qos::rate_limit::store::LimitCheck;
@@ -286,6 +291,37 @@ fn state() -> RateLimitState {
     .unwrap()
 }
 
+fn limits(max_generations: u32, max_total_keys: u32) -> StateLimits {
+    StateLimits {
+        max_generations,
+        max_total_keys,
+    }
+}
+
+/// Reserve the state for a configuration with `limits` whose limits are those of `policy`.
+fn reserve(
+    state: &RateLimitState,
+    limits: StateLimits,
+    policy: &Policy,
+) -> Result<Reservation, ReservationError> {
+    let configured: Vec<_> = [
+        (Mode::Enforce, &policy.enforce),
+        (Mode::Observe, &policy.observe),
+    ]
+    .into_iter()
+    .flat_map(|(mode, limits)| {
+        limits.iter().map(move |limit| {
+            let entry = LimitEntryConfig {
+                mode,
+                limit: limit.config.clone(),
+            };
+            (ScopedLimitName::new(limit.name).unwrap(), entry)
+        })
+    })
+    .collect();
+    state.reserve(limits, configured.iter().map(|(name, entry)| (name, entry)))
+}
+
 /// The names of the limits that rejected, in the order the limits were returned.
 fn rejected_names(error: &RateLimitError) -> Vec<&str> {
     error
@@ -556,6 +592,236 @@ async fn a_limit_that_stops_being_used_frees_its_state_once_its_spend_refills() 
 
     // A minute after its last check everything it spent has refilled, and the new limit fits.
     tokio::time::advance(Duration::from_secs(60)).await;
+    harness.send("a").await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unchanged_reload_continues_local_and_fallback_budgets_across_old_and_new_layers() {
+    let state = state();
+    let bounds = limits(16, 10_000);
+    let policy = Policy::new(
+        vec![
+            local("local", "10"),
+            limit(
+                "shared",
+                indoc! {"
+                    global:
+                      max: 100
+                      per: 60s
+                      on_unavailable:
+                        local: { max: 10, per: 60s, max_keys: 100 }
+                "},
+            ),
+        ],
+        Vec::new(),
+    );
+    let old_lease = reserve(&state, bounds, &policy).unwrap().activate();
+    let mut old = Harness::new(&state, NoStore, &policy);
+    for _ in 0..8 {
+        old.send("a").await.unwrap();
+    }
+
+    // The reloaded configuration activates while the old layer still serves requests.
+    let new_lease = reserve(&state, bounds, &policy).unwrap().activate();
+    let mut new = Harness::new(&state, NoStore, &policy);
+    new.send("a").await.unwrap();
+    old.send("a").await.unwrap();
+    drop(old_lease);
+
+    // Together the two layers had a single burst of 10 for both the local limit and the
+    // fallback that answered for the unavailable store.
+    let error = new.rejected("a").await;
+    assert_eq!(rejected_names(&error), ["local", "shared"]);
+    old.rejected("a").await;
+    drop(new_lease);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_configuration_that_does_not_fit_is_refused_and_the_active_one_keeps_serving() {
+    let state = RateLimitState::new(limits(2, 100)).unwrap();
+    let active = Policy::new(vec![local_with_keys("active", "1", "60")], Vec::new());
+    let _lease = reserve(&state, limits(2, 100), &active).unwrap().activate();
+
+    let too_many_keys = Policy::new(vec![local_with_keys("large", "1", "41")], Vec::new());
+    assert!(matches!(
+        reserve(&state, limits(2, 100), &too_many_keys).err(),
+        Some(ReservationError::StateCapacityExceeded {
+            mode: Mode::Enforce
+        })
+    ));
+    // Built without validation, as an application's own configuration types might.
+    let invalid = Policy::new(
+        vec![Limit {
+            name: "invalid",
+            config: LimitConfig::Local(LocalLimitConfig {
+                rate: RateConfig::new(1, Duration::from_secs(1)).unwrap(),
+                max_keys: 0,
+            }),
+            kind: RejectionKind::CallerAllowance,
+        }],
+        Vec::new(),
+    );
+    assert!(matches!(
+        reserve(&state, limits(2, 100), &invalid).err(),
+        Some(ReservationError::InvalidLimit {
+            cause: PolicyError::MaxKeys,
+            ..
+        })
+    ));
+
+    // The refused configurations reserved nothing: exactly the remaining room still fits, in
+    // the mode it was refused in, while observed limits use their own pool.
+    let fits = Policy::new(
+        vec![local_with_keys("large", "1", "40")],
+        vec![local_with_keys("observed", "1", "100"), global("shared")],
+    );
+    let _next = reserve(&state, limits(2, 100), &fits).unwrap().activate();
+    Harness::new(&state, NoStore, &active)
+        .send("a")
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reserved_limit_keeps_its_room_before_its_first_request() {
+    let state = RateLimitState::new(limits(1, 100)).unwrap();
+    let configured = Policy::new(vec![global("configured")], Vec::new());
+    let _lease = reserve(&state, limits(1, 100), &configured)
+        .unwrap()
+        .activate();
+
+    // Even an hour later, a limit the configuration does not list cannot take its room.
+    tokio::time::advance(Duration::from_secs(3600)).await;
+    let dynamic = Policy::new(vec![global("dynamic")], Vec::new());
+    let error = Harness::new(&state, FakeStore::default(), &dynamic)
+        .rejected("a")
+        .await;
+    assert!(matches!(error, RateLimitError::StateCapacityExceeded));
+    Harness::new(&state, FakeStore::default(), &configured)
+        .send("a")
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_a_reservation_releases_it() {
+    let state = RateLimitState::new(limits(1, 100)).unwrap();
+    let first = Policy::new(vec![global("first")], Vec::new());
+    let second = Policy::new(vec![global("second")], Vec::new());
+
+    let reservation = reserve(&state, limits(1, 100), &first).unwrap();
+    assert!(reserve(&state, limits(1, 100), &second).is_err());
+    drop(reservation);
+    let _lease = reserve(&state, limits(1, 100), &second).unwrap().activate();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_released_configuration_frees_its_state_once_its_spend_refills() {
+    let state = RateLimitState::new(limits(1, 100)).unwrap();
+    let old = Policy::new(vec![local("old", "1")], Vec::new());
+    let old_lease = reserve(&state, limits(1, 100), &old).unwrap().activate();
+    Harness::new(&state, NoStore, &old).send("a").await.unwrap();
+    drop(old_lease);
+
+    // The old limit's spend is still live, so the new configuration does not fit yet, and a
+    // configuration bringing the old limit back continues its spent budget.
+    let new = Policy::new(vec![local("new", "1")], Vec::new());
+    assert!(reserve(&state, limits(1, 100), &new).is_err());
+    let back = reserve(&state, limits(1, 100), &old).unwrap().activate();
+    Harness::new(&state, NoStore, &old).rejected("a").await;
+    drop(back);
+
+    tokio::time::advance(Duration::from_secs(60)).await;
+    let _lease = reserve(&state, limits(1, 100), &new).unwrap().activate();
+}
+
+#[tokio::test(start_paused = true)]
+async fn activating_a_changed_max_keys_keeps_spend_and_reserves_only_the_new_bound() {
+    let state = RateLimitState::new(limits(16, 10)).unwrap();
+    let small = Policy::new(vec![local_with_keys("single", "1", "4")], Vec::new());
+    let _small = reserve(&state, limits(16, 10), &small).unwrap().activate();
+    Harness::new(&state, NoStore, &small)
+        .send("a")
+        .await
+        .unwrap();
+
+    // Growing to 10 keys reserves the difference, which leaves no room for another key.
+    let large = Policy::new(vec![local_with_keys("single", "1", "10")], Vec::new());
+    let too_large = Policy::new(
+        vec![
+            local_with_keys("single", "1", "10"),
+            local_with_keys("other", "1", "1"),
+        ],
+        Vec::new(),
+    );
+    assert!(reserve(&state, limits(16, 10), &too_large).is_err());
+    let _large = reserve(&state, limits(16, 10), &large).unwrap().activate();
+    Harness::new(&state, NoStore, &large).rejected("a").await;
+
+    // Shrinking to 2 keys keeps the spend too, and frees the other 8 keys once active.
+    let shrunk = Policy::new(
+        vec![
+            local_with_keys("single", "1", "2"),
+            local_with_keys("other", "1", "8"),
+        ],
+        Vec::new(),
+    );
+    assert!(reserve(&state, limits(16, 10), &shrunk).is_err());
+    let shrink = Policy::new(vec![local_with_keys("single", "1", "2")], Vec::new());
+    let _shrink = reserve(&state, limits(16, 10), &shrink).unwrap().activate();
+    let _shrunk = reserve(&state, limits(16, 10), &shrunk).unwrap().activate();
+    Harness::new(&state, NoStore, &shrunk).rejected("a").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn state_limits_change_when_a_configuration_activates() {
+    let state = RateLimitState::new(limits(16, 10)).unwrap();
+    let policy = Policy::new(vec![local_with_keys("single", "1", "8")], Vec::new());
+    let _lease = reserve(&state, limits(16, 10), &policy).unwrap().activate();
+    Harness::new(&state, NoStore, &policy)
+        .send("a")
+        .await
+        .unwrap();
+
+    // A bound below what is reserved is refused.
+    assert!(matches!(
+        reserve(&state, limits(16, 5), &policy).err(),
+        Some(ReservationError::StateCapacityExceeded {
+            mode: Mode::Enforce
+        })
+    ));
+    assert!(matches!(
+        reserve(&state, limits(0, 10), &policy).err(),
+        Some(ReservationError::StateLimits(_))
+    ));
+
+    // A larger bound makes room for more without resetting existing budgets.
+    let more = Policy::new(
+        vec![
+            local_with_keys("single", "1", "8"),
+            local_with_keys("other", "1", "12"),
+        ],
+        Vec::new(),
+    );
+    let _more = reserve(&state, limits(16, 20), &more).unwrap().activate();
+    let error = Harness::new(&state, NoStore, &more).rejected("a").await;
+    assert_eq!(rejected_names(&error), ["single"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pending_smaller_bound_limits_new_state_until_it_is_dropped() {
+    let state = RateLimitState::new(limits(16, 100)).unwrap();
+    let configured = Policy::new(vec![global("configured")], Vec::new());
+    let reservation = reserve(&state, limits(1, 100), &configured).unwrap();
+
+    // Whichever configuration ends up active, the state must fit it, so while the one-generation
+    // configuration is pending no request can add a second generation.
+    let dynamic = Policy::new(vec![global("dynamic")], Vec::new());
+    let mut harness = Harness::new(&state, FakeStore::default(), &dynamic);
+    let error = harness.rejected("a").await;
+    assert!(matches!(error, RateLimitError::StateCapacityExceeded));
+
+    drop(reservation);
     harness.send("a").await.unwrap();
 }
 
