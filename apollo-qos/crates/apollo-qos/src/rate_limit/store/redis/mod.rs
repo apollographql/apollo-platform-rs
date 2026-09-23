@@ -30,10 +30,19 @@ use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
 
+#[cfg(feature = "redis-conformance")]
+pub mod conformance;
 #[cfg(test)]
 mod lua_runner;
+#[cfg(feature = "redis")]
+mod redis_rs;
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "redis")]
+pub use redis_rs::RedisRsScriptRunner;
+#[cfg(feature = "redis")]
+pub use redis_rs::RunnerError;
 
 /// The most checks one call may contain.
 pub const MAX_CHECKS: usize = 64;
@@ -45,6 +54,8 @@ const FORMAT_VERSION: &str = "1";
 #[derive(Debug)]
 pub struct Script {
     source: &'static str,
+    #[cfg(feature = "redis")]
+    redis_rs: std::sync::OnceLock<apollo_redis_client::redis::Script>,
 }
 
 impl Script {
@@ -52,11 +63,20 @@ impl Script {
     pub fn source(&self) -> &'static str {
         self.source
     }
+
+    /// The script prepared for redis-rs, which hashes it once.
+    #[cfg(feature = "redis")]
+    fn redis_rs(&self) -> &apollo_redis_client::redis::Script {
+        self.redis_rs
+            .get_or_init(|| apollo_redis_client::redis::Script::new(self.source))
+    }
 }
 
 /// The GCRA script used by [`RedisGlobalCheck`].
 pub static GCRA_SCRIPT: Script = Script {
     source: include_str!("gcra.lua"),
+    #[cfg(feature = "redis")]
+    redis_rs: std::sync::OnceLock::new(),
 };
 
 /// A script's reply, in client-independent form.
