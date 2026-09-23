@@ -49,6 +49,8 @@ where
 /// ```
 pub mod classifiers {
     use super::{ClassifyFailure, Response};
+    use crate::rate_limit::Decision;
+    use crate::rate_limit::store::StoreError;
 
     /// Counts 5xx responses as failures.
     ///
@@ -78,11 +80,55 @@ pub mod classifiers {
         }
     }
 
+    /// Counts a rate-limit store response as a failure when the store could not answer any of
+    /// its checks.
+    ///
+    /// Returned by [`any_store_error`].
+    #[derive(Clone, Copy, Debug)]
+    pub struct AnyStoreError {
+        _private: (),
+    }
+
+    impl ClassifyFailure<Vec<Result<Decision, StoreError>>> for AnyStoreError {
+        fn is_failure(&self, response: &Vec<Result<Decision, StoreError>>) -> bool {
+            response.iter().any(Result::is_err)
+        }
+    }
+
     /// Returns a classifier that records any 5xx response as a failure.
     ///
     /// A superset of [`errors_only`]: tower errors still count.
     pub fn http_server_errors() -> HttpServerErrors {
         HttpServerErrors { _private: () }
+    }
+
+    /// Returns a classifier for a circuit around a rate-limit store.
+    ///
+    /// A response counts as a failure when any of its checks is a [`StoreError`]. Quota
+    /// rejections are answers from a healthy store and never count. Place the circuit around the
+    /// check service and give the result to
+    /// [`RateLimitLayer`](crate::rate_limit::layer::RateLimitLayer); while the circuit is open,
+    /// every global limit applies its unavailable policy without contacting the store.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, classifiers};
+    /// use apollo_qos::rate_limit::store::NoStore;
+    /// use tower::Layer as _;
+    ///
+    /// // Open on the first failed check.
+    /// let config: CircuitBreakerConfig =
+    ///     apollo_configuration::parse_yaml("consecutive_failures: 1", &Default::default())
+    ///         .expect("it's valid yaml");
+    ///
+    /// // Stands in for a `RedisGlobalCheck`.
+    /// let checks = NoStore;
+    /// let store = CircuitBreakerLayer::new("rate-limit-store", config, classifiers::any_store_error())
+    ///     .layer(checks);
+    /// ```
+    pub fn any_store_error() -> AnyStoreError {
+        AnyStoreError { _private: () }
     }
 
     /// Returns a classifier that records no response as a failure.
@@ -121,6 +167,33 @@ mod tests {
         for status in [200u16, 404, 500, 503] {
             assert!(!c.is_failure(&response(status)));
         }
+    }
+
+    #[test]
+    fn any_store_error_flags_only_unanswered_checks() {
+        use crate::rate_limit::Decision;
+        use crate::rate_limit::QuotaSnapshot;
+        use crate::rate_limit::store::ProtocolError;
+        use std::time::Duration;
+
+        let quota = QuotaSnapshot {
+            remaining: 0,
+            reset_after: Duration::from_secs(1),
+        };
+        let admitted = || Ok(Decision::Admitted { quota });
+        let rejected = || {
+            Ok(Decision::Rejected {
+                quota,
+                retry_after: Duration::from_secs(1),
+            })
+        };
+        let failed = || Err(ProtocolError::ReplyShape.into());
+        let c = classifiers::any_store_error();
+
+        assert!(!c.is_failure(&vec![admitted(), rejected()]));
+        assert!(!c.is_failure(&vec![rejected(), rejected()]));
+        assert!(c.is_failure(&vec![admitted(), failed()]));
+        assert!(c.is_failure(&vec![failed(), rejected()]));
     }
 
     #[test]
