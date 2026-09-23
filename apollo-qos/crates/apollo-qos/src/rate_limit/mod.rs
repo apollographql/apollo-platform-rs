@@ -6,10 +6,15 @@
 //! <https://smudge.ai/blog/ratelimit-algorithms#token-buckets>
 
 use crate::error::QosError;
-use crate::metrics::LimitCounter;
+use crate::error::RATE_LIMITED_CODE;
+use crate::metrics::instrument_span;
 use crate::rate_limit::key::ExtractKey;
 use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
+use crate::rate_limit::layer::DecidedBy;
+use crate::rate_limit::layer::RejectionKind;
+use crate::rate_limit::metrics::RequestCounter;
+use crate::rate_limit::metrics::Verdict;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
@@ -30,6 +35,7 @@ pub mod config;
 pub(crate) mod gcra;
 pub mod key;
 pub mod layer;
+mod metrics;
 pub mod store;
 
 pub use gcra::Decision;
@@ -82,9 +88,12 @@ pub use key::RateLimitKey;
 ///
 /// Every request opens an `apollo.qos.rate_limit` span carrying
 /// `apollo.qos.rate_limit.name = <name>`. On rejection the span additionally records
-/// `apollo.qos.rate_limit.exceeded = true`. Non-exempt requests increment the shared
-/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "rate"`,
-/// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`.
+/// `apollo.qos.rate_limit.exceeded = true`. Non-exempt requests increment the
+/// `apollo.qos.rate_limit.requests` counter as a local check:
+/// `apollo.qos.rate_limit.scope` and `apollo.qos.rate_limit.decided_by` are `"local"`, and
+/// `apollo.qos.rate_limit.status` and `apollo.qos.rate_limit.reason` are `"accepted"` and
+/// `"admitted"` or `"rejected"` and `"quota_exhausted"`. Rejections also carry
+/// `error.type = "quota_exhausted"` and `apollo.qos.rate_limit.error.code = "qos::rate_limited"`.
 ///
 /// # Purpose
 /// Rate limit quota applies per "key", which can be anything derived from the request--client IPs,
@@ -161,7 +170,8 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
-    counter: LimitCounter,
+    name: Arc<str>,
+    counter: RequestCounter,
 }
 
 impl<C, K> RateLimitLayer<C, K>
@@ -176,12 +186,11 @@ where
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, clock));
 
-        let counter = LimitCounter::new("rate", name);
-
         Self {
             governor,
             extractor,
-            counter,
+            name: Arc::from(name),
+            counter: RequestCounter::new(),
         }
     }
 }
@@ -237,6 +246,7 @@ where
         RateLimitService {
             governor: self.governor.clone(),
             extractor: self.extractor.clone(),
+            name: self.name.clone(),
             counter: self.counter.clone(),
             inner,
         }
@@ -254,7 +264,8 @@ where
 {
     governor: Governor<RateLimitKey, C>,
     extractor: K,
-    counter: LimitCounter,
+    name: Arc<str>,
+    counter: RequestCounter,
     inner: S,
 }
 
@@ -284,39 +295,42 @@ where
             // Exempt requests bypass the governor check and don't increment the counter.
             // The layer's span still opens below — every request gets one.
             Ok(RateLimitKey::Exempt) => ResponseFuture::inner(self.inner.call(req)),
-            Ok(key) => {
-                let metric_guard = self.counter.request_guard();
-                match self.governor.check_key(&key) {
-                    Ok(_) => ResponseFuture::inner(self.inner.call(req)),
-                    Err(not_until) => {
-                        metric_guard.reject();
-                        rejected = true;
-
-                        // With the default governor RateLimitingMiddleware, we only get a
-                        // timestamp for when we can receive a request again. This is the most
-                        // important for clients, but we could consider writing our own middleware
-                        // in future to eg. send in a header how many requests are still left in
-                        // your bucket.
-                        let now = self.governor.clock().now();
-                        let instant = not_until.earliest_possible();
-                        let retry_after = Duration::from(instant.duration_since(now));
-
-                        let error = QosError::RateLimited {
-                            retry_after: retry_after.as_secs(),
-                        };
-
-                        ResponseFuture::error(error.into())
-                    }
+            Ok(key) => match self.governor.check_key(&key) {
+                Ok(_) => {
+                    self.counter.record(DecidedBy::Local, Verdict::Admitted);
+                    ResponseFuture::inner(self.inner.call(req))
                 }
-            }
+                Err(not_until) => {
+                    let exhausted = Verdict::Exhausted {
+                        kind: RejectionKind::CallerAllowance,
+                        code: RATE_LIMITED_CODE,
+                    };
+                    self.counter.record(DecidedBy::Local, exhausted);
+                    rejected = true;
+
+                    // With the default governor RateLimitingMiddleware, we only get a
+                    // timestamp for when we can receive a request again. This is the most
+                    // important for clients, but we could consider writing our own middleware
+                    // in future to eg. send in a header how many requests are still left in
+                    // your bucket.
+                    let now = self.governor.clock().now();
+                    let instant = not_until.earliest_possible();
+                    let retry_after = Duration::from(instant.duration_since(now));
+
+                    let error = QosError::RateLimited {
+                        retry_after: retry_after.as_secs(),
+                    };
+
+                    ResponseFuture::error(error.into())
+                }
+            },
             // If key extraction fails, we do not check the rate limit, so we return early without
             // recording the metric for it.
             Err(err) => ResponseFuture::error(err),
         };
 
         let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
-        self.counter
-            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
+        instrument_span(&self.name, response, SPAN_NAME, ATTR_NAME, exceeded)
     }
 }
 
@@ -331,7 +345,6 @@ mod tests {
     use apollo_errors::Error;
     use apollo_errors::tower_http::ErrorLayer;
     use apollo_opentelemetry_test::TelemetryContext;
-    use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
     use governor::clock::FakeRelativeClock;
     use http::HeaderName;
@@ -467,22 +480,26 @@ mod tests {
         handle_task.await.unwrap();
 
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.rate_limit.requests
+          description: Number of enforced rate-limit checks
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: accepted
-                value: 10
-              - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: rejected
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.reason: quota_exhausted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: rejected
+                  error.type: quota_exhausted
                 value: 1
+              - attributes:
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.reason: admitted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: accepted
+                value: 10
             is_monotonic: true
             temporality: Cumulative
         "#);
@@ -813,7 +830,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_multiple_rate_limit_names() {
+    async fn layers_with_different_names_share_the_request_counter() {
         let ctx = TelemetryContext::new();
         let (mock_service, mut handle) = mock::pair();
 
@@ -827,8 +844,8 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        // We'll prepare two separate rate limits, one stricter than the other, to test that
-        // metrics are tagged correctly
+        // We'll prepare two separate rate limits, one stricter than the other. Limit names are
+        // span attributes only, so the counter aggregates both layers' checks.
 
         let server_config = apollo_configuration::parse_yaml(
             r#"
@@ -867,22 +884,10 @@ mod tests {
         // Hits the `client` rate limit
         let req = Request::get("/").body(()).unwrap();
         expect_rate_limit_err(service.clone().oneshot(req).await);
-        assert_metric!(
-            ctx,
-            "apollo.platform.qos.limits.requests",
-            "limit.name" = "client",
-            "limit.status" = "rejected",
-        );
 
         // Hits the `server` rate limit
         let req = Request::get("/").body(()).unwrap();
         expect_rate_limit_err(service.clone().oneshot(req).await);
-        assert_metric!(
-            ctx,
-            "apollo.platform.qos.limits.requests",
-            "limit.name" = "server",
-            "limit.status" = "rejected",
-        );
 
         drop(service);
 
@@ -890,32 +895,26 @@ mod tests {
 
         // Also do a snapshot check to make sure all the counts are correct
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.rate_limit.requests
+          description: Number of enforced rate-limit checks
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: rate
-                  limit.name: client
-                  limit.status: accepted
-                value: 1
-              - attributes:
-                  limit.kind: rate
-                  limit.name: client
-                  limit.status: rejected
-                value: 1
-              - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.reason: quota_exhausted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: rejected
+                  error.type: quota_exhausted
                 value: 2
               - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: rejected
-                value: 1
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.reason: admitted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: accepted
+                value: 3
             is_monotonic: true
             temporality: Cumulative
         "#);
@@ -963,16 +962,17 @@ mod tests {
             apollo.qos.rate_limit.name: server
         "#);
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.rate_limit.requests
+          description: Number of enforced rate-limit checks
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.reason: admitted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: accepted
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -1032,21 +1032,25 @@ mod tests {
             apollo.qos.rate_limit.name: server
         "#);
         assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.rate_limit.requests
+          description: Number of enforced rate-limit checks
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.reason: quota_exhausted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: rejected
+                  error.type: quota_exhausted
                 value: 1
               - attributes:
-                  limit.kind: rate
-                  limit.name: server
-                  limit.status: rejected
+                  apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.reason: admitted
+                  apollo.qos.rate_limit.scope: local
+                  apollo.qos.rate_limit.status: accepted
                 value: 1
             is_monotonic: true
             temporality: Cumulative

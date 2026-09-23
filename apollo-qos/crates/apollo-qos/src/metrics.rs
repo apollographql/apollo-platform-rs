@@ -11,8 +11,8 @@ use crate::body_read_timeout::TimeoutKind;
 use crate::circuit_breaker::ATTR_NAME as CIRCUIT_BREAKER_NAME_ATTR;
 use crate::circuit_breaker::state::Permit;
 
-const STATUS_ACCEPTED: &str = "accepted";
-const STATUS_REJECTED: &str = "rejected";
+pub(crate) const STATUS_ACCEPTED: &str = "accepted";
+pub(crate) const STATUS_REJECTED: &str = "rejected";
 const STATUS_PROBE: &str = "probe";
 
 const CIRCUIT_BREAKER_STATUS_ATTR: &str = "apollo.qos.circuit_breaker.status";
@@ -120,8 +120,9 @@ impl LimitCounter {
     }
 }
 
-/// Shared implementation behind the layers' `instrument` methods.
-fn instrument_span<F, I>(
+/// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`, tagged with
+/// `name` under `name_attr` plus any caller-supplied attributes.
+pub(crate) fn instrument_span<F, I>(
     name: &Arc<str>,
     response: F,
     span_name: &'static str,

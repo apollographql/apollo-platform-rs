@@ -7,10 +7,12 @@ use crate::rate_limit::layer::DecidedBy;
 use crate::rate_limit::layer::Rejection;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::layer::RejectionReason;
+use crate::rate_limit::layer::error::STORE_UNAVAILABLE_CODE;
 use crate::rate_limit::layer::prepare::Check;
 use crate::rate_limit::layer::prepare::Entry;
 use crate::rate_limit::layer::prepare::OnUnavailable;
 use crate::rate_limit::layer::state::RateLimitState;
+use crate::rate_limit::metrics::Verdict;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::ProtocolError;
 use crate::rate_limit::store::ScopedLimitName;
@@ -56,6 +58,31 @@ pub(crate) enum Fallback {
 }
 
 impl Outcome {
+    /// Which budget decided this outcome, and how.
+    pub(crate) fn verdict(&self) -> (DecidedBy, Verdict) {
+        let budget = |decision: &Decision| match decision {
+            Decision::Admitted { .. } => Verdict::Admitted,
+            Decision::Rejected { .. } => Verdict::Exhausted {
+                kind: self.kind,
+                code: self.kind.code(),
+            },
+        };
+        match &self.result {
+            CheckResult::Local { decision, .. } => (DecidedBy::Local, budget(decision)),
+            CheckResult::Global { decision, .. } => (DecidedBy::Global, budget(decision)),
+            CheckResult::Unavailable { fallback, .. } => {
+                let verdict = match fallback {
+                    Fallback::Allowed => Verdict::AllowedUnavailable,
+                    Fallback::Denied => Verdict::DeniedUnavailable {
+                        code: STORE_UNAVAILABLE_CODE,
+                    },
+                    Fallback::Local { decision, .. } => budget(decision),
+                };
+                (DecidedBy::Fallback, verdict)
+            }
+        }
+    }
+
     /// The rejection this outcome represents, if it rejects.
     pub(crate) fn into_rejection(self) -> Option<Rejection> {
         let (decided_by, reason) = match self.result {
