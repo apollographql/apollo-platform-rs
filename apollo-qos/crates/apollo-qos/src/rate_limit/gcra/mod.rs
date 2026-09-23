@@ -11,6 +11,7 @@
 
 use crate::rate_limit::config::MAX_ALLOWANCE_US;
 use crate::rate_limit::config::RateConfig;
+use crate::rate_limit::config::RateError;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -20,12 +21,14 @@ pub(crate) mod vectors;
 ///
 /// The TAT is `whole_us + remainder / max` microseconds, for the `max` of the rate the state was
 /// produced with. A state is only meaningful with that same rate.
+// Used by tests until the local limiter stores GCRA state.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct GcraState {
+pub(crate) struct GcraState {
     /// Whole microseconds of the TAT.
-    pub whole_us: u64,
+    pub(crate) whole_us: u64,
     /// Fraction of a microsecond, in units of `1 / max`. Always less than `max`.
-    pub remainder: u64,
+    pub(crate) remainder: u64,
 }
 
 /// The outcome of checking one budget.
@@ -69,9 +72,12 @@ pub struct QuotaSnapshot {
 }
 
 /// A GCRA input that cannot produce a decision.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum GcraError {
+pub(crate) enum GcraError {
+    /// The rate is outside the bounds the arithmetic relies on.
+    #[error(transparent)]
+    Rate(#[from] RateError),
     /// The clock is outside the range where the arithmetic stays exact.
     #[error("the clock is outside the supported range")]
     Clock,
@@ -89,26 +95,17 @@ pub enum GcraError {
 /// `now_us` must come from a clock that never moves backwards for this budget.
 ///
 /// # Errors
-/// Returns [`GcraError::Clock`] when `now_us` exceeds 2^52-1 minus `per`, and
-/// [`GcraError::State`] when the state holds more debt than the rate allows. The state is not
-/// changed on error.
-///
-/// # Example
-/// ```rust
-/// use apollo_qos::rate_limit::config::RateConfig;
-/// use apollo_qos::rate_limit::gcra::decide;
-/// use std::time::Duration;
-///
-/// let rate = RateConfig::new(3, Duration::from_secs(1)).unwrap();
-/// let (decision, state) = decide(None, &rate, 0).unwrap();
-/// assert!(decision.is_admitted());
-/// assert_eq!(decision.quota().remaining, 2);
-/// ```
-pub fn decide(
+/// Returns [`GcraError::Rate`] for a rate outside its bounds, [`GcraError::Clock`] when `now_us`
+/// exceeds 2^52-1 minus `per`, and [`GcraError::State`] when the state holds more debt than the
+/// rate allows. The state is not changed on error.
+// Used by tests until the local limiter calls it.
+#[allow(dead_code)]
+pub(crate) fn decide(
     state: Option<GcraState>,
     rate: &RateConfig,
     now_us: u64,
 ) -> Result<(Decision, GcraState), GcraError> {
+    rate.check()?;
     let max = u64::from(rate.max());
     let per = rate.per_us();
     let allowance = max * per;
@@ -229,6 +226,29 @@ mod tests {
             remainder: 3,
         };
         assert_eq!(decide(Some(state), &rate, 0), Err(GcraError::State));
+    }
+
+    #[test]
+    fn rates_deserialized_without_validation_are_errors_not_panics() {
+        let cases = [
+            (serde_json::json!({ "max": 0, "per": "1s" }), RateError::Max),
+            (
+                serde_json::json!({ "max": 1, "per": "1ns" }),
+                RateError::Per,
+            ),
+            (
+                serde_json::json!({ "max": 1, "per": "1500ns" }),
+                RateError::Per,
+            ),
+            (
+                serde_json::json!({ "max": 1_000_000, "per": "24h" }),
+                RateError::Allowance,
+            ),
+        ];
+        for (json, expected) in cases {
+            let rate: RateConfig = serde_json::from_value(json).expect("serde skips validation");
+            assert_eq!(decide(None, &rate, 0), Err(GcraError::Rate(expected)));
+        }
     }
 
     #[test]

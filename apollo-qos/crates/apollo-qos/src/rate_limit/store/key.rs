@@ -18,6 +18,7 @@
 use crate::rate_limit::config::MAX_KEY_PREFIX_BYTES;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
+use crate::rate_limit::config::RateError;
 use bytes::Bytes;
 use std::fmt;
 use std::fmt::Write as _;
@@ -35,10 +36,13 @@ pub const MAX_NAMESPACE_BYTES: usize = 256;
 /// Number of Redis Cluster hash slots.
 const CLUSTER_SLOTS: u16 = 16384;
 
-/// A part of a budget identity that is empty or too long.
+/// A part of a budget identity that is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum IdentityError {
+    /// The rate is outside its bounds, for example after deserializing it without validation.
+    #[error(transparent)]
+    Rate(#[from] RateError),
     /// The scoped limit name is empty or longer than [`MAX_NAME_BYTES`].
     #[error("a scoped limit name must be 1 to {MAX_NAME_BYTES} bytes")]
     Name,
@@ -149,6 +153,7 @@ impl StoreKey {
         rate: &RateConfig,
         key: &ClientKey,
     ) -> Result<Self, IdentityError> {
+        rate.check()?;
         if key_prefix.is_some_and(|prefix| prefix.len() > MAX_KEY_PREFIX_BYTES) {
             return Err(IdentityError::KeyPrefix);
         }
@@ -176,7 +181,7 @@ impl StoreKey {
     }
 
     /// The Redis Cluster hash slot of the stored key, for any namespace.
-    pub fn slot(&self) -> u16 {
+    pub(crate) fn slot(&self) -> u16 {
         self.slot
     }
 }

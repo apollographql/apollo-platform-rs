@@ -2,9 +2,9 @@
 
 use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
+use apollo_qos::rate_limit::Decision;
 use apollo_qos::rate_limit::config::Mode;
 use apollo_qos::rate_limit::config::RateConfig;
-use apollo_qos::rate_limit::gcra::Decision;
 use apollo_qos::rate_limit::store::ClientKey;
 use apollo_qos::rate_limit::store::LimitCheck;
 use apollo_qos::rate_limit::store::Namespace;

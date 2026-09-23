@@ -492,3 +492,39 @@ fn json_schema() {
     insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<LimitEntryConfig>());
     insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<StateLimits>());
 }
+
+#[test]
+fn checks_refuse_rates_deserialized_without_validation() {
+    use apollo_qos::rate_limit::store::ClientKey;
+    use apollo_qos::rate_limit::store::IdentityError;
+    use apollo_qos::rate_limit::store::LimitCheck;
+    use apollo_qos::rate_limit::store::ScopedLimitName;
+
+    // Plain serde skips apollo-configuration's validation, as a policy service's JSON might.
+    let cases = [
+        (serde_json::json!({ "max": 0, "per": "1s" }), RateError::Max),
+        (
+            serde_json::json!({ "max": 1, "per": "1ns" }),
+            RateError::Per,
+        ),
+        (
+            serde_json::json!({ "max": 1, "per": "1500ns" }),
+            RateError::Per,
+        ),
+        (
+            serde_json::json!({ "max": 1000000, "per": "24h" }),
+            RateError::Allowance,
+        ),
+    ];
+    for (json, expected) in cases {
+        let rate: RateConfig = serde_json::from_value(json).expect("serde skips validation");
+        let check = LimitCheck::new(
+            Mode::Enforce,
+            ScopedLimitName::new("limit").unwrap(),
+            None,
+            rate,
+            &ClientKey::new("client").unwrap(),
+        );
+        assert_eq!(check.err(), Some(IdentityError::Rate(expected)));
+    }
+}

@@ -39,7 +39,9 @@ impl LimitCheck {
     /// client `key`.
     ///
     /// # Errors
-    /// Returns [`IdentityError::KeyPrefix`] when `key_prefix` is longer than 256 bytes.
+    /// Returns [`IdentityError::Rate`] when `rate` is outside its bounds, which is possible only
+    /// for a rate deserialized without validation, and [`IdentityError::KeyPrefix`] when
+    /// `key_prefix` is longer than 256 bytes.
     pub fn new(
         mode: Mode,
         name: ScopedLimitName,

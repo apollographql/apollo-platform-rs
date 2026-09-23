@@ -9,10 +9,10 @@
 //! concurrently; a failed group fails only its own checks. On a single server every check goes
 //! in one script call.
 
+use crate::rate_limit::Decision;
+use crate::rate_limit::QuotaSnapshot;
 use crate::rate_limit::config::MAX_ALLOWANCE_US;
 use crate::rate_limit::config::RateConfig;
-use crate::rate_limit::gcra::Decision;
-use crate::rate_limit::gcra::QuotaSnapshot;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::ProtocolError;
 use crate::rate_limit::store::StoreError;

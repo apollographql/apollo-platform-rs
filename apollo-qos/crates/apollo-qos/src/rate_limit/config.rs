@@ -77,6 +77,10 @@ pub enum Mode {
 ///
 /// The sustained rate is `max / per`. For example, `max: 200` and `per: 2s` admit a burst of 200
 /// requests and a sustained 100 requests per second.
+///
+/// [`apollo_configuration::parse_yaml`] and [`RateConfig::new`] reject rates outside the bounds.
+/// A rate deserialized another way is checked where it is used: a store check with an
+/// out-of-bounds rate fails with [`RateError`] before contacting the store.
 #[configuration(validate = validate_rate_config)]
 #[derive(PartialEq, Eq, Hash, Serialize)]
 pub struct RateConfig {
@@ -138,9 +142,13 @@ impl RateConfig {
         *self.per
     }
 
-    /// `per` in whole microseconds.
+    /// Whether the rate is within the bounds, which the arithmetic relies on.
+    pub(crate) fn check(&self) -> Result<(), RateError> {
+        check_rate(self.max, *self.per)
+    }
+
+    /// `per` in whole microseconds. Exact only for a rate that passes [`RateConfig::check`].
     pub(crate) fn per_us(&self) -> u64 {
-        // Validation bounds this by 86_400_000_000.
         self.per.as_micros() as u64
     }
 }
@@ -166,7 +174,7 @@ fn check_rate(max: u32, per: Duration) -> Result<(), RateError> {
 }
 
 fn validate_rate_config(rate: &RateConfig, mut errors: ErrorCollector<'_>) {
-    if let Err(error) = check_rate(rate.max, *rate.per) {
+    if let Err(error) = rate.check() {
         errors.nest(error.field()).report_simple(error);
     }
 }

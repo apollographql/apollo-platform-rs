@@ -6,9 +6,9 @@
 //!
 //! Each check uses fresh client keys, so the suite can share a Redis with other tests.
 
+use crate::rate_limit::Decision;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
-use crate::rate_limit::gcra::Decision;
 use crate::rate_limit::store::ClientKey;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::Namespace;
