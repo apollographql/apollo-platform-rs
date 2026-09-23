@@ -162,17 +162,17 @@ sync_wrapper = "1.0"
 # Internal crates - apollo-http
 apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.2.0"}
 apollo-http-server-telemetry = { path = "apollo-http/crates/apollo-http-server-telemetry" , version = "0.3.1"}
-apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.6.0"}
-apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.3.0"}
+apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.6.1"}
+apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.3.1"}
 
-apollo-redis-client = { path = "apollo-redis-client" , version = "0.5.0"}
+apollo-redis-client = { path = "apollo-redis-client" , version = "0.5.1"}
 
 # Internal crates - apollo-errors
 apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.8.0"}
 apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , version = "0.6.0"}
 
 # Internal crates - apollo-configuration
-apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.6.3"}
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.6.4"}
 
 # Internal crates - layers
 apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.0"}
@@ -180,10 +180,10 @@ apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.3.0"}
 apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.7.0"}
 
 # Internal crates - apollo-redaction
-apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.1"}
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.2"}
 
 # Internal crates - apollo-opentelemetry
-apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.10.1"}
+apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.10.2"}
 apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.3.0"}
 apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" , version = "0.6.0"}
 apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.2.2"}

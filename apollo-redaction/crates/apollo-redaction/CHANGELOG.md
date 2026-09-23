@@ -5,6 +5,18 @@ All notable changes to **apollo-redaction** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2]
+
+### ✨ Features
+
+#### implement `PartialEq` and `Eq` on redacted values ([#577](https://github.com/apollographql/apollo-platform-rs/pull/577)) by @goto-bus-stop
+
+`Redacted<T, R>` now implements `PartialEq` and `Eq` if the `T` supports it.
+
+Only the inner value is compared. The redaction strategy is not considered.
+
+
+
 ## [0.3.1]
 
 ### 🐛 Bug Fixes
