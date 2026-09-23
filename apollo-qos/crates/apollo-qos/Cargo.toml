@@ -17,6 +17,8 @@ governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"
+schemars = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tokio = { workspace = true }
@@ -33,8 +35,9 @@ apollo-opentelemetry-test = { workspace = true }
 client-ip = "0.2.0"
 futures = { workspace = true }
 http-body-util = { workspace = true }
-indoc = "2"
-serde = { workspace = true }
+indoc = { workspace = true }
+insta = { workspace = true }
+miette = { workspace = true }
 serde_json = { workspace = true }
 # `test-util` lets tests pause and advance the clock the layers read.
 tokio = { workspace = true, features = ["test-util"] }

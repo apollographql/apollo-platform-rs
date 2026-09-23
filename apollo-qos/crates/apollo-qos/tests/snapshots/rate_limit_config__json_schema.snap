@@ -1,0 +1,168 @@
+---
+source: apollo-qos/crates/apollo-qos/tests/rate_limit_config.rs
+expression: "apollo_configuration::export_json_schema::<LimitEntryConfig>()"
+---
+{
+  "$defs": {
+    "Duration": {
+      "type": "string"
+    },
+    "GlobalLimitConfig": {
+      "additionalProperties": false,
+      "description": "A limit counted once across every instance sharing the store.",
+      "properties": {
+        "key_prefix": {
+          "description": "Separates this limit's counters from earlier ones with the same name and rate. At most\n256 bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "description": "The largest burst a full allowance admits, from 1 through 1000000.",
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "on_unavailable": {
+          "$ref": "#/$defs/OnUnavailableConfig",
+          "description": "What this limit does when the store cannot answer."
+        },
+        "per": {
+          "$ref": "#/$defs/Duration",
+          "description": "The time needed to refill the entire allowance. A whole number of microseconds, at most\n24 hours."
+        }
+      },
+      "required": [
+        "max",
+        "per",
+        "on_unavailable"
+      ],
+      "type": "object"
+    },
+    "LocalFallbackConfig": {
+      "additionalProperties": false,
+      "description": "A per-instance budget used while the store cannot answer.",
+      "properties": {
+        "max": {
+          "description": "The largest burst a full allowance admits, from 1 through 1000000.",
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_keys": {
+          "description": "The most client keys this fallback retains on one instance, from 1 through 10000000.",
+          "format": "uint32",
+          "maximum": 10000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "per": {
+          "$ref": "#/$defs/Duration",
+          "description": "The time needed to refill the entire allowance. A whole number of microseconds, at most\n24 hours."
+        }
+      },
+      "required": [
+        "max",
+        "per",
+        "max_keys"
+      ],
+      "type": "object"
+    },
+    "LocalLimitConfig": {
+      "additionalProperties": false,
+      "description": "A limit counted separately on each instance.",
+      "properties": {
+        "max": {
+          "description": "The largest burst a full allowance admits, from 1 through 1000000.",
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_keys": {
+          "description": "The most client keys this limit retains on one instance, from 1 through 10000000.",
+          "format": "uint32",
+          "maximum": 10000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "per": {
+          "$ref": "#/$defs/Duration",
+          "description": "The time needed to refill the entire allowance. A whole number of microseconds, at most\n24 hours."
+        }
+      },
+      "required": [
+        "max",
+        "per",
+        "max_keys"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "description": "Whether a policy's decisions are enforced or only observed.",
+      "oneOf": [
+        {
+          "const": "enforce",
+          "description": "Reject requests that exceed the policy.",
+          "type": "string"
+        },
+        {
+          "const": "observe",
+          "description": "Measure what the policy would decide without rejecting requests.",
+          "type": "string"
+        }
+      ]
+    },
+    "OnUnavailableConfig": {
+      "description": "What a global limit does when the store cannot answer.\n\nIn YAML this is the scalar `allow`, the scalar `deny`, or an object containing `local`.",
+      "oneOf": [
+        {
+          "const": "allow",
+          "description": "Admit this limit's check without enforcing its global budget.",
+          "type": "string"
+        },
+        {
+          "const": "deny",
+          "description": "Reject with a store-unavailable reason.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Check a separate budget on this instance for the same client key.",
+          "properties": {
+            "local": {
+              "$ref": "#/$defs/LocalFallbackConfig"
+            }
+          },
+          "required": [
+            "local"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A named limit entry: its scope and rate, plus whether it is enforced or observed.\n\nIn YAML, `mode` sits next to the `local` or `global` wrapper. An omitted mode enforces.",
+  "properties": {
+    "global": {
+      "$ref": "#/$defs/GlobalLimitConfig",
+      "description": "Counted once across every instance sharing the store."
+    },
+    "local": {
+      "$ref": "#/$defs/LocalLimitConfig",
+      "description": "Counted separately on each instance."
+    },
+    "mode": {
+      "$ref": "#/$defs/Mode",
+      "default": "enforce",
+      "description": "Whether this policy rejects requests or only observes what it would decide."
+    }
+  },
+  "title": "LimitEntryConfig",
+  "type": "object"
+}
