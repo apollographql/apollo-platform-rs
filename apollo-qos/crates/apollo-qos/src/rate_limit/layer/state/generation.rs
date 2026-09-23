@@ -265,7 +265,7 @@ impl Budgets {
     /// Swap in a cache bounded by the latest `max_keys` and copy every retained budget into it.
     ///
     /// Checks hold the read lock while they compute, so none writes to the replaced cache after
-    /// the swap; the copy then never overwrites a budget a check has already moved.
+    /// the swap, and a key missing from the resized cache continues from the replaced one.
     fn resize(&self, rate: &RateConfig) {
         let _resizing = self.resizing.lock().expect("no code panics while resizing");
         let max_keys = self.max_keys.load(Ordering::Relaxed);
@@ -281,10 +281,16 @@ impl Budgets {
             (resized, replaced)
         };
 
-        // A smaller bound evicts budgets beyond it, as when a limit sees more clients than its
-        // `max_keys`.
+        // Each copy takes the same key lock as a check, so it either runs before a check and
+        // hands it this state, or after one and keeps the check's newer state. A smaller bound
+        // evicts budgets beyond it, as when a limit sees more clients than its `max_keys`.
         for (key, state) in &replaced {
-            resized.entry(ClientKey::clone(&key)).or_insert(state);
+            resized
+                .entry(ClientKey::clone(&key))
+                .and_compute_with(|existing| match existing {
+                    Some(_) => Op::Nop,
+                    None => Op::Put(state),
+                });
         }
         resized.run_pending_tasks();
         self.caches
@@ -308,8 +314,13 @@ mod tests {
 
     /// A generation of one request per hour whose local budgets retain `max_keys` clients.
     fn generation(max_keys: u32) -> Generation {
+        generation_with(1, max_keys)
+    }
+
+    /// A generation of `max` requests per hour whose local budgets retain `max_keys` clients.
+    fn generation_with(max: u32, max_keys: u32) -> Generation {
         let config = LocalLimitConfig {
-            rate: RateConfig::new(1, Duration::from_secs(3600)).unwrap(),
+            rate: RateConfig::new(max, Duration::from_secs(3600)).unwrap(),
             max_keys,
         };
         let name = ScopedLimitName::new("limit").unwrap();
@@ -373,5 +384,62 @@ mod tests {
         }
         resize(&generation, 5);
         assert!(retained(&generation) <= 5);
+    }
+
+    /// Resizes while other threads admit every client until its allowance runs out.
+    ///
+    /// The clock never advances, so each client admits exactly `ALLOWANCE` requests however the
+    /// threads interleave: correct code cannot fail this test. A resize that loses a concurrent
+    /// admission's spend lets that client admit again, so each lost write shows up as an extra
+    /// admission. The window for one write is short, so the test copies every client through
+    /// hundreds of resizes while admissions are running, which makes a lost write very likely
+    /// whenever the copy can overwrite a check.
+    #[test]
+    fn concurrent_admissions_during_resizes_never_exceed_the_allowance() {
+        const CLIENTS: usize = 256;
+        const ALLOWANCE: usize = 400;
+        const THREADS: usize = 4;
+
+        let generation = generation_with(ALLOWANCE as u32, CLIENTS as u32);
+        let admitted: Vec<AtomicU64> = (0..CLIENTS).map(|_| AtomicU64::new(0)).collect();
+        let exhausted = AtomicU32::new(0);
+
+        std::thread::scope(|scope| {
+            for _ in 0..THREADS {
+                scope.spawn(|| {
+                    let mut any = true;
+                    while any {
+                        any = false;
+                        for (index, count) in admitted.iter().enumerate() {
+                            if generation.check(&client(index), 0).is_admitted() {
+                                count.fetch_add(1, Ordering::Relaxed);
+                                any = true;
+                            }
+                        }
+                    }
+                    exhausted.fetch_add(1, Ordering::Relaxed);
+                });
+            }
+            // Capacities above the client count, so no resize evicts anyone.
+            let mut max_keys = CLIENTS as u32;
+            while exhausted.load(Ordering::Relaxed) < THREADS as u32 {
+                max_keys = if max_keys == CLIENTS as u32 {
+                    max_keys + 1
+                } else {
+                    CLIENTS as u32
+                };
+                resize(&generation, max_keys);
+            }
+        });
+
+        let over: Vec<_> = admitted
+            .iter()
+            .map(|count| count.load(Ordering::Relaxed))
+            .filter(|&count| count != ALLOWANCE as u64)
+            .collect();
+        assert!(
+            over.is_empty(),
+            "admissions per client off the allowance: {over:?}"
+        );
     }
 }
