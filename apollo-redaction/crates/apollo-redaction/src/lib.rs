@@ -296,6 +296,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::Redacted;
+    use crate::SECRET_SCHEMA_KEY;
     use crate::strategy::FullRedactor;
     use crate::strategy::SimpleRedactor;
 
