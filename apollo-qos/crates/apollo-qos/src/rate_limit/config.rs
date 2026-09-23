@@ -319,6 +319,12 @@ pub enum OnUnavailableConfig {
     /// Reject with a store-unavailable reason.
     Deny,
     /// Check a separate budget on this instance for the same client key.
+    ///
+    /// Each instance has its own fallback budget, so while the store is unavailable a client
+    /// can be admitted up to the fallback's rate on every instance: size it for the number of
+    /// instances you run, including any overlap during a rollout. The budget is kept across
+    /// outages and changes of the global rate; changing the fallback's own rate starts a new
+    /// one.
     Local(LocalFallbackConfig),
 }
 

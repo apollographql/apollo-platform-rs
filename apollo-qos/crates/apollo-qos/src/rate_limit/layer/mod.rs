@@ -81,9 +81,19 @@ pub const MAX_LIMITS: usize = 64;
 ///
 /// When the store cannot answer a global limit, the limit's `on_unavailable` policy decides:
 /// `allow` admits, `deny` rejects with [`RateLimitError::StoreUnavailable`], and `local` checks a
-/// separate budget on this instance with the fallback's own rate. A quota rejection from the
-/// store is never a failure. Use [`NoStore`](crate::rate_limit::store::NoStore) when every
-/// limit is local.
+/// separate budget on this instance with the fallback's own rate. The store cannot answer when
+/// its call fails, times out or returns a malformed reply, or when its circuit is open. Only the
+/// checks it could not answer apply their policy; the others keep the store's decision. A quota
+/// rejection from the store is never a failure. Use
+/// [`NoStore`](crate::rate_limit::store::NoStore) when every limit is local.
+///
+/// A check the store could not answer may still have spent its global budget, so it is never
+/// retried. Wrap the store in a
+/// [`CircuitBreakerLayer`](crate::circuit_breaker::CircuitBreakerLayer) with
+/// [`classifiers::any_store_error`](crate::circuit_breaker::classifiers::any_store_error) so that
+/// an unavailable store is not called on every request while it is down.
+///
+/// An observed limit the store cannot answer never rejects, whatever its policy.
 ///
 /// # Readiness
 ///
