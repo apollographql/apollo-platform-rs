@@ -137,6 +137,12 @@ impl RateConfig {
     pub fn per(&self) -> Duration {
         *self.per
     }
+
+    /// `per` in whole microseconds.
+    pub(crate) fn per_us(&self) -> u64 {
+        // Validation bounds this by 86_400_000_000.
+        self.per.as_micros() as u64
+    }
 }
 
 impl fmt::Display for RateConfig {

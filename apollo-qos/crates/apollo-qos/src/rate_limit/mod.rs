@@ -27,6 +27,7 @@ use tower::BoxError;
 use tower::Service;
 
 pub mod config;
+pub mod gcra;
 pub mod key;
 
 /// Name of the span opened per request by [`RateLimitService`].
