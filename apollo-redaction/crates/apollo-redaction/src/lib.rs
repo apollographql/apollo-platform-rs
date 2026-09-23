@@ -243,6 +243,25 @@ impl<T, R: RedactionStrategy<T>> Debug for Redacted<T, R> {
     }
 }
 
+impl<T, R1, R2> PartialEq<Redacted<T, R2>> for Redacted<T, R1>
+where
+    T: PartialEq,
+{
+    fn eq(&self, other: &Redacted<T, R2>) -> bool {
+        self.unredact() == other.unredact()
+    }
+}
+impl<T, R> Eq for Redacted<T, R> where T: Eq {}
+
+impl<T, R> PartialEq<T> for Redacted<T, R>
+where
+    T: PartialEq,
+{
+    fn eq(&self, other: &T) -> bool {
+        self.unredact() == other
+    }
+}
+
 /// The key of the schema annotation [`Redacted<T>`]'s `schemars::JsonSchema` impl adds to `T`'s
 /// generated schema, marking a path as one whose value must never reach a diagnostic message.
 pub const SECRET_SCHEMA_KEY: &str = "x-apollo-secret";
@@ -276,7 +295,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Redacted;
+    use crate::strategy::FullRedactor;
+    use crate::strategy::SimpleRedactor;
 
     #[test]
     fn unredact() {
@@ -287,6 +308,26 @@ mod tests {
 
         *redacted.unredact_mut() = 1235;
         assert_eq!(*redacted.unredact(), 1235);
+    }
+
+    #[test]
+    fn eq() {
+        let redacted = Redacted::<_, SimpleRedactor>::new(1234);
+        let redacted_2 = Redacted::<_, SimpleRedactor>::new(1234);
+
+        assert_eq!(redacted, redacted_2, "can compare redacted values");
+        assert_eq!(redacted, 1234, "can use == against an unredacted value");
+    }
+
+    #[test]
+    fn eq_ignores_strategy() {
+        let simple = Redacted::<_, SimpleRedactor>::new("1234");
+        let full = Redacted::<_, FullRedactor>::new("1234");
+
+        assert_eq!(
+            simple, full,
+            "can compare redacted values regardless of strategy"
+        );
     }
 
     #[test]
