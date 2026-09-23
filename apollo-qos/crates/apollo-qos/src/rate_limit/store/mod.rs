@@ -18,6 +18,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub mod key;
+pub mod redis;
 
 pub use key::ClientKey;
 pub use key::IdentityError;
