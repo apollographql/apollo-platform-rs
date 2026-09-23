@@ -47,7 +47,9 @@ pub(crate) const MAX_TOTAL_KEYS: u32 = 10_000_000;
 ///
 /// To make room, the state forgets generations that no request or active configuration uses and
 /// whose spent allowance has refilled completely, so a limit that stops being used frees its
-/// capacity without losing live spend.
+/// capacity without losing live spend. Each request that does not fit examines a bounded number
+/// of generations, so in a large state that room may take several such requests to appear;
+/// [`reserve`](Self::reserve) examines them all.
 ///
 /// [`RateLimitLayer`]: crate::rate_limit::layer::RateLimitLayer
 /// [`RateLimitError::StateCapacityExceeded`]: crate::rate_limit::layer::RateLimitError::StateCapacityExceeded

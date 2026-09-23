@@ -12,11 +12,17 @@ use crate::rate_limit::layer::state::generation::GenerationId;
 use crate::rate_limit::layer::state::generation::GenerationRequest;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// Creating the requested generations would exceed the pool's [`StateLimits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CapacityExceeded;
+
+/// The most generations a request that does not fit examines for retirement, so a full pool
+/// costs each such request a bounded amount of work under the registry lock. Successive
+/// requests continue where the last one stopped, so every generation is examined in turn.
+const RETIRE_PER_REQUEST: usize = 64;
 
 /// Both modes, in the order a request resolves them.
 const MODES: [Mode; 2] = [Mode::Enforce, Mode::Observe];
@@ -190,11 +196,16 @@ impl Registry {
 #[derive(Default)]
 struct Pool {
     records: HashMap<GenerationId, Record>,
+    /// Every record's identity once, in the order retirement examines them.
+    retirement_order: VecDeque<GenerationId>,
     /// The sum of every record's `max_keys`.
     reserved_keys: u64,
     /// Generations and keys held by pending configurations.
     provisional_generations: usize,
     provisional_keys: u64,
+    /// How many records retirement has examined, so tests can bound its work.
+    #[cfg(test)]
+    examined: usize,
 }
 
 struct Record {
@@ -237,7 +248,7 @@ impl Pool {
             pool.fits(bound, new.len(), keys)
         };
         if !fits(self) {
-            self.retire(now_us);
+            self.retire(now_us, RETIRE_PER_REQUEST);
             if !fits(self) {
                 return Err(CapacityExceeded);
             }
@@ -267,7 +278,8 @@ impl Pool {
         if self.fits(bound, provision.new_generations, provision.extra_keys) {
             return Some(provision);
         }
-        self.retire(now_us);
+        // Reservations are rare, so they can afford to examine every generation.
+        self.retire(now_us, self.records.len());
         let provision = self.plan(requests);
         self.fits(bound, provision.new_generations, provision.extra_keys)
             .then_some(provision)
@@ -371,6 +383,7 @@ impl Pool {
             leases,
         };
         self.records.insert(request.id.clone(), record);
+        self.retirement_order.push_back(request.id.clone());
     }
 
     /// Reserve the `max_keys` of `request` for its existing generation, returning the
@@ -397,16 +410,110 @@ impl Pool {
             .expect("a leased generation is never retired")
     }
 
-    /// Forget every generation that nothing uses and whose spend has refilled.
-    fn retire(&mut self, now_us: u64) {
-        let mut released = 0;
-        self.records.retain(|_, record| {
-            let keep = record.in_use(now_us);
-            if !keep {
-                released += u64::from(record.max_keys);
+    /// Examine up to `limit` generations, the least recently examined first, and forget those
+    /// that nothing uses and whose spend has refilled.
+    fn retire(&mut self, now_us: u64, limit: usize) {
+        for _ in 0..limit.min(self.retirement_order.len()) {
+            let id = self
+                .retirement_order
+                .pop_front()
+                .expect("fewer examinations than queued generations");
+            #[cfg(test)]
+            {
+                self.examined += 1;
             }
-            keep
+            let record = self
+                .records
+                .get_mut(&id)
+                .expect("every queued generation has a record");
+            if record.in_use(now_us) {
+                self.retirement_order.push_back(id);
+            } else {
+                self.reserved_keys -= u64::from(record.max_keys);
+                self.records.remove(&id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rate_limit::config::GlobalLimitConfig;
+    use crate::rate_limit::config::OnUnavailableConfig;
+    use crate::rate_limit::config::RateConfig;
+    use crate::rate_limit::store::ScopedLimitName;
+    use std::time::Duration;
+
+    const GENERATIONS: u32 = 200;
+
+    /// A global limit of one request per minute.
+    fn global(index: u32) -> GenerationRequest {
+        let config = GlobalLimitConfig {
+            rate: RateConfig::new(1, Duration::from_secs(60)).unwrap(),
+            key_prefix: None,
+            on_unavailable: OnUnavailableConfig::Allow,
+        };
+        let name = ScopedLimitName::new(format!("limit-{index}")).unwrap();
+        GenerationRequest::global(&name, &config).unwrap()
+    }
+
+    /// A registry full of generations, returned in creation order and all still in use.
+    fn full() -> (Registry, Vec<Arc<Generation>>) {
+        let mut registry = Registry::new(StateLimits {
+            max_generations: GENERATIONS,
+            max_total_keys: 1,
         });
-        self.reserved_keys -= released;
+        let requests: Vec<_> = (0..GENERATIONS).map(global).collect();
+        let held = registry.admit(Mode::Enforce, &requests, 0).unwrap();
+        (registry, held)
+    }
+
+    #[test]
+    fn a_request_that_does_not_fit_examines_a_bounded_number_of_generations() {
+        let (mut registry, _in_use) = full();
+
+        for attempt in 1..=10 {
+            let before = registry.pools.enforce.examined;
+            assert!(
+                registry
+                    .admit(Mode::Enforce, &[global(GENERATIONS + attempt)], 0)
+                    .is_err()
+            );
+            assert!(registry.pools.enforce.examined - before <= RETIRE_PER_REQUEST);
+        }
+        assert_eq!(registry.pools.enforce.records.len(), GENERATIONS as usize);
+    }
+
+    #[test]
+    fn successive_requests_reach_every_generation() {
+        let (mut registry, mut in_use) = full();
+        // Only the last generation created is free to retire.
+        drop(in_use.pop());
+
+        let attempts = (1..=GENERATIONS)
+            .find(|attempt| {
+                registry
+                    .admit(Mode::Enforce, &[global(GENERATIONS + attempt)], 0)
+                    .is_ok()
+            })
+            .expect("a request eventually reaches the free generation");
+        assert_eq!(
+            attempts as usize,
+            (GENERATIONS as usize).div_ceil(RETIRE_PER_REQUEST)
+        );
+    }
+
+    #[test]
+    fn a_reservation_examines_every_generation() {
+        let (mut registry, mut in_use) = full();
+        drop(in_use.pop());
+
+        let requests = PerMode {
+            enforce: vec![global(GENERATIONS)],
+            observe: Vec::new(),
+        };
+        let limits = registry.limits;
+        assert!(registry.provision(limits, &requests, 0).is_ok());
     }
 }
