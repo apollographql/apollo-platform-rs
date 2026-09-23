@@ -536,6 +536,30 @@ async fn a_request_needing_more_local_state_than_allowed_is_refused() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_limit_that_stops_being_used_frees_its_state_once_its_spend_refills() {
+    let state = RateLimitState::new(StateLimits {
+        max_generations: 1,
+        max_total_keys: 10_000,
+    })
+    .unwrap();
+    let old = Policy::new(vec![global("old")], Vec::new());
+    Harness::new(&state, FakeStore::default(), &old)
+        .send("a")
+        .await
+        .unwrap();
+
+    // The old limit may still have live spend in the store, so its generation is kept.
+    let new = Policy::new(vec![global("new")], Vec::new());
+    let mut harness = Harness::new(&state, FakeStore::default(), &new);
+    let error = harness.rejected("a").await;
+    assert!(matches!(error, RateLimitError::StateCapacityExceeded));
+
+    // A minute after its last check everything it spent has refilled, and the new limit fits.
+    tokio::time::advance(Duration::from_secs(60)).await;
+    harness.send("a").await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_unanswered_global_limit_applies_its_unavailable_policy() {
     let policy = Policy::new(
         vec![
