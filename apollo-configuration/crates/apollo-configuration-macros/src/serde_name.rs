@@ -119,6 +119,23 @@ pub(crate) fn field_key(
         .unwrap_or(ident)
 }
 
+/// Returns an expression producing the error collector for a field's value.
+///
+/// A `#[serde(flatten)]` field's properties appear directly in the parent object, so its errors
+/// are reported at the parent's location rather than under the field's name.
+pub(crate) fn field_errors(
+    attrs: &[Attribute],
+    ident: &syn::Ident,
+    rename_all: Option<RenameRule>,
+) -> proc_macro2::TokenStream {
+    if serde_metas(attrs).any(|meta| meta.path().is_ident("flatten")) {
+        quote::quote! { errors.inner() }
+    } else {
+        let key = field_key(attrs, ident, rename_all);
+        quote::quote! { errors.nest(#key) }
+    }
+}
+
 pub(crate) fn variant_key(
     attrs: &[Attribute],
     ident: &syn::Ident,
