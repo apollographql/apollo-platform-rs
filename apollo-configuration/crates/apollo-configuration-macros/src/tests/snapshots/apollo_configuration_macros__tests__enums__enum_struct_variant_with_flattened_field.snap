@@ -1,0 +1,35 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/enums.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Backend {
+    Remote {
+        #[serde(flatten)]
+        #[serde(default)]
+        connection: ConnectionConfig,
+        #[serde(default)]
+        name: String,
+    },
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Backend {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Remote { connection, name } => {
+                let mut errors = errors.nest("remote");
+                connection.validate(errors.inner());
+                name.validate(errors.nest("name"));
+            }
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for Backend {}

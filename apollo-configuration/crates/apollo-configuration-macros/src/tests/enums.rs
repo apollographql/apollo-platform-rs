@@ -367,3 +367,22 @@ fn enum_with_cfg_gated_variants() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn enum_struct_variant_with_flattened_field() {
+    let output = derive_configuration_enum(
+        Default::default(),
+        syn::parse_quote! {
+            enum Backend {
+                Remote {
+                    #[serde(flatten)]
+                    connection: ConnectionConfig,
+                    name: String,
+                },
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}
