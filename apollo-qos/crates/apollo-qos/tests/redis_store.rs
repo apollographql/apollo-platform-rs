@@ -121,15 +121,6 @@ async fn start_cluster() -> (ContainerAsync<GenericImage>, RedisConfig) {
 struct Admin(RedisClient);
 
 impl RedisAdmin for Admin {
-    async fn flush_scripts(&self) {
-        let mut connection = self.0.get().await.unwrap();
-        redis::cmd("SCRIPT")
-            .arg("FLUSH")
-            .exec_async(&mut connection)
-            .await
-            .unwrap();
-    }
-
     async fn get(&self, key: &str) -> Option<Vec<u8>> {
         let mut connection = self.0.get().await.unwrap();
         redis::cmd("GET")
@@ -140,9 +131,9 @@ impl RedisAdmin for Admin {
     }
 }
 
-fn runner(config: &RedisConfig, namespace: &Namespace) -> RedisRsScriptRunner {
+fn runner(config: &RedisConfig) -> RedisRsScriptRunner {
     let client = RedisClient::new_at_most_once(config.clone()).unwrap();
-    RedisRsScriptRunner::new(client, namespace.clone()).unwrap()
+    RedisRsScriptRunner::new(client).unwrap()
 }
 
 fn check(max: u32, per: Duration, key: &str) -> LimitCheck {
@@ -181,7 +172,7 @@ async fn timed_out_scripts_are_not_resent(
     primaries: &[String],
     namespace: &Namespace,
 ) {
-    let service = RedisGlobalCheck::new(runner(config, namespace));
+    let service = RedisGlobalCheck::new(runner(config), namespace.clone());
     let check = check(2, Duration::from_secs(3600), "timed-out");
 
     pause_writes(primaries, Duration::from_secs(3)).await;
@@ -207,7 +198,7 @@ async fn cancelled_scripts_are_not_resent(
     primaries: &[String],
     namespace: &Namespace,
 ) {
-    let service = RedisGlobalCheck::new(runner(config, namespace));
+    let service = RedisGlobalCheck::new(runner(config), namespace.clone());
     let check = check(2, Duration::from_secs(3600), "cancelled");
 
     pause_writes(primaries, Duration::from_secs(2)).await;
@@ -239,7 +230,7 @@ async fn single_server() {
     let (_container, config, url) = start_single().await;
     let namespace = Namespace::new("conformance").unwrap();
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
-    conformance::run_all(|| runner(&config, &namespace), &admin, &namespace, false).await;
+    conformance::run_all(|| runner(&config), &admin, &namespace, false).await;
 
     timed_out_scripts_are_not_resent(&config, std::slice::from_ref(&url), &namespace).await;
     cancelled_scripts_are_not_resent(&config, &[url], &namespace).await;
@@ -251,7 +242,7 @@ async fn cluster() {
     let (_container, config) = start_cluster().await;
     let namespace = Namespace::new("conformance").unwrap();
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
-    conformance::run_all(|| runner(&config, &namespace), &admin, &namespace, true).await;
+    conformance::run_all(|| runner(&config), &admin, &namespace, true).await;
 
     let primaries: Vec<String> = CLUSTER_PRIMARIES
         .map(|port| format!("redis://127.0.0.1:{port}"))
@@ -264,9 +255,8 @@ async fn cluster() {
 async fn cluster_clients_that_resend_commands_are_refused() {
     let config = parse_redis_config("cluster: { urls: [redis://127.0.0.1:30000] }", &[]);
     let client = RedisClient::new(config).unwrap();
-    let namespace = Namespace::new("conformance").unwrap();
     assert_eq!(
-        RedisRsScriptRunner::new(client, namespace).err(),
+        RedisRsScriptRunner::new(client).err(),
         Some(RunnerError::ResendingClient)
     );
 }

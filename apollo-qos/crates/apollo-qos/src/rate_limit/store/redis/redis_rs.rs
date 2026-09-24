@@ -1,9 +1,8 @@
-use crate::rate_limit::store::Namespace;
-use crate::rate_limit::store::StoreKey;
+use crate::rate_limit::store::redis::GCRA_SCRIPT;
 use crate::rate_limit::store::redis::RedisScriptRunner;
-use crate::rate_limit::store::redis::Script;
 use crate::rate_limit::store::redis::ScriptReply;
 use apollo_redis_client::RedisClient;
+use apollo_redis_client::redis::Script;
 use apollo_redis_client::redis::Value;
 use bytes::Bytes;
 use std::future::Future;
@@ -11,10 +10,9 @@ use tower::BoxError;
 
 /// A [`RedisScriptRunner`] over an [`apollo_redis_client::RedisClient`].
 ///
-/// Each call borrows a pooled connection and runs the script with redis-rs's script helper,
-/// which loads the script and retries once after `NOSCRIPT`. The client's response timeout
-/// applies to each command separately, so recovering a missing script can take up to three
-/// timeouts. Waiting for a pooled connection is bounded by the client's connection timeout.
+/// The client's response timeout applies to each command. redis-rs reloads the script after
+/// `NOSCRIPT`, so a call that has to reload it can take up to three response timeouts. Waiting for
+/// a pooled connection is bounded by the client's connection timeout.
 ///
 /// A script that was already sent when its caller gave up still runs once on Redis; it is never
 /// sent again.
@@ -28,14 +26,14 @@ use tower::BoxError;
 ///
 /// # fn example(config: apollo_redis_client::config::RedisConfig) -> Result<(), Box<dyn std::error::Error>> {
 /// let client = RedisClient::new_at_most_once(config)?;
-/// let runner = RedisRsScriptRunner::new(client, Namespace::new("checkout-prod")?)?;
-/// let checks = RedisGlobalCheck::new(runner);
+/// let runner = RedisRsScriptRunner::new(client)?;
+/// let checks = RedisGlobalCheck::new(runner, Namespace::new("checkout-prod")?);
 /// # Ok(()) }
 /// ```
 #[derive(Clone)]
 pub struct RedisRsScriptRunner {
     client: RedisClient,
-    namespace: Namespace,
+    script: Script,
 }
 
 /// A client that cannot safely run rate-limit scripts.
@@ -52,16 +50,19 @@ pub enum RunnerError {
 }
 
 impl RedisRsScriptRunner {
-    /// Create a runner that writes every key under `namespace`.
+    /// Create a runner over `client`.
     ///
     /// # Errors
     /// Returns [`RunnerError::ResendingClient`] for a Redis Cluster client created with
     /// [`RedisClient::new`], which may resend commands.
-    pub fn new(client: RedisClient, namespace: Namespace) -> Result<Self, RunnerError> {
+    pub fn new(client: RedisClient) -> Result<Self, RunnerError> {
         if !client.sends_at_most_once() {
             return Err(RunnerError::ResendingClient);
         }
-        Ok(Self { client, namespace })
+        Ok(Self {
+            client,
+            script: Script::new(GCRA_SCRIPT),
+        })
     }
 }
 
@@ -72,13 +73,12 @@ impl RedisScriptRunner for RedisRsScriptRunner {
 
     fn run(
         &self,
-        script: &'static Script,
-        keys: Vec<StoreKey>,
+        keys: Vec<String>,
         args: Vec<Bytes>,
     ) -> impl Future<Output = Result<ScriptReply, BoxError>> + Send {
-        let mut invocation = script.redis_rs().prepare_invoke();
+        let mut invocation = self.script.prepare_invoke();
         for key in &keys {
-            invocation.key(key.to_redis_key(&self.namespace));
+            invocation.key(key);
         }
         for arg in &args {
             invocation.arg(arg.as_ref());

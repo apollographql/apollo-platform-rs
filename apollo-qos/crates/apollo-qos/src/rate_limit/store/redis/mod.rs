@@ -1,9 +1,9 @@
 //! The Redis check service.
 //!
-//! [`RedisGlobalCheck`] answers global checks with the crate's Lua script, which runs GCRA
-//! atomically next to the stored state using the Redis clock. A [`RedisScriptRunner`] adapts a
-//! Redis client: it runs the script with the client's own `NOSCRIPT` recovery and reports errors.
-//! Admission decisions never happen in the runner.
+//! [`RedisGlobalCheck`] answers global checks with [`GCRA_SCRIPT`], which runs GCRA atomically
+//! next to the stored state using the Redis clock. A [`RedisScriptRunner`] is the only
+//! client-specific part: it sends the script and returns the reply. Admission decisions never
+//! happen in the runner.
 //!
 //! On Redis Cluster the checks of a batch are grouped by hash slot, and the groups run
 //! concurrently; a failed group fails only its own checks. On a single server every check goes
@@ -14,9 +14,9 @@ use crate::rate_limit::QuotaSnapshot;
 use crate::rate_limit::config::MAX_ALLOWANCE_US;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::store::LimitCheck;
+use crate::rate_limit::store::Namespace;
 use crate::rate_limit::store::ProtocolError;
 use crate::rate_limit::store::StoreError;
-use crate::rate_limit::store::StoreKey;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use futures::future::join_all;
@@ -50,34 +50,8 @@ pub const MAX_CHECKS: usize = 64;
 /// Version of the script's argument and stored-state formats.
 const FORMAT_VERSION: &str = "1";
 
-/// A Lua script the crate runs on Redis.
-#[derive(Debug)]
-pub struct Script {
-    source: &'static str,
-    #[cfg(feature = "redis")]
-    redis_rs: std::sync::OnceLock<apollo_redis_client::redis::Script>,
-}
-
-impl Script {
-    /// The script's Lua source, which a client needs to load it after `NOSCRIPT`.
-    pub fn source(&self) -> &'static str {
-        self.source
-    }
-
-    /// The script prepared for redis-rs, which hashes it once.
-    #[cfg(feature = "redis")]
-    fn redis_rs(&self) -> &apollo_redis_client::redis::Script {
-        self.redis_rs
-            .get_or_init(|| apollo_redis_client::redis::Script::new(self.source))
-    }
-}
-
-/// The GCRA script used by [`RedisGlobalCheck`].
-pub static GCRA_SCRIPT: Script = Script {
-    source: include_str!("gcra.lua"),
-    #[cfg(feature = "redis")]
-    redis_rs: std::sync::OnceLock::new(),
-};
+/// The Lua source of the GCRA script that [`RedisGlobalCheck`] runs.
+pub const GCRA_SCRIPT: &str = include_str!("gcra.lua");
 
 /// A script's reply, in client-independent form.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,29 +65,26 @@ pub enum ScriptReply {
     Other,
 }
 
-/// Runs the crate's scripts over a Redis client.
+/// Runs [`GCRA_SCRIPT`] over a Redis client.
 ///
-/// Implementations run a script against the primary that owns its keys, recovering from
-/// `NOSCRIPT` with the client's own script helper: try `EVALSHA`, load the script after
-/// `NOSCRIPT`, and retry once. They must not resend a script after any other error, including a
-/// timeout, a disconnect or cancellation, because it may already have run and spent quota.
-///
-/// Every key a runner receives is written with [`StoreKey::to_redis_key`] and the runner's
-/// namespace, exactly once.
+/// Use the client's own script helper, such as redis-rs's `Script` or fred's
+/// `Script::evalsha_with_reload`; both already reload the script after `NOSCRIPT`. Never resend
+/// the script after any other error, including a timeout, a disconnect or cancellation, because
+/// it may already have run and spent quota.
 pub trait RedisScriptRunner: Send + Sync + 'static {
     /// Whether the client talks to a Redis Cluster, where keys in different slots cannot share
     /// a script call.
     fn is_cluster(&self) -> bool;
 
-    /// Run `script` with `keys` and `args`. All keys are in one hash slot.
+    /// Run [`GCRA_SCRIPT`] with `keys` and `args`, passing the keys unchanged. When
+    /// [`Self::is_cluster`] is true, all keys are in one hash slot.
     ///
     /// # Errors
     /// Returns the client's error, boxed with its cause preserved, when the script did not
     /// produce a reply.
     fn run(
         &self,
-        script: &'static Script,
-        keys: Vec<StoreKey>,
+        keys: Vec<String>,
         args: Vec<Bytes>,
     ) -> impl Future<Output = Result<ScriptReply, BoxError>> + Send;
 }
@@ -140,21 +111,25 @@ pub enum BatchError {
 /// Clones share the runner.
 pub struct RedisGlobalCheck<R> {
     runner: Arc<R>,
+    namespace: Namespace,
 }
 
 impl<R> Clone for RedisGlobalCheck<R> {
     fn clone(&self) -> Self {
         Self {
             runner: self.runner.clone(),
+            namespace: self.namespace.clone(),
         }
     }
 }
 
 impl<R: RedisScriptRunner> RedisGlobalCheck<R> {
-    /// Create a check service running scripts through `runner`.
-    pub fn new(runner: R) -> Self {
+    /// Create a check service that stores every budget under `namespace` and runs its script
+    /// through `runner`.
+    pub fn new(runner: R, namespace: Namespace) -> Self {
         Self {
             runner: Arc::new(runner),
+            namespace,
         }
     }
 }
@@ -169,17 +144,17 @@ impl<R: RedisScriptRunner> Service<Vec<LimitCheck>> for RedisGlobalCheck<R> {
     }
 
     fn call(&mut self, checks: Vec<LimitCheck>) -> Self::Future {
-        let runner = self.runner.clone();
+        let this = self.clone();
         Box::pin(async move {
             validate_batch(&checks)?;
-            let groups = group_by_slot(&checks, runner.is_cluster());
+            let groups = group_by_slot(&checks, this.runner.is_cluster());
             let replies = join_all(groups.iter().map(|group| {
                 let keys = group
                     .iter()
-                    .map(|&index| checks[index].key().clone())
+                    .map(|&index| checks[index].key().to_redis_key(&this.namespace))
                     .collect();
                 let args = script_args(group.iter().map(|&index| &checks[index]));
-                runner.run(&GCRA_SCRIPT, keys, args)
+                this.runner.run(keys, args)
             }))
             .await;
 

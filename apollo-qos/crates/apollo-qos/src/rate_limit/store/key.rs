@@ -135,8 +135,8 @@ impl Namespace {
 
 /// The identity of one shared budget, without the store's namespace.
 ///
-/// Script runners turn it into the stored key with [`StoreKey::to_redis_key`]. Its `Debug`
-/// output shows only the hash slot, because the key contains the client key.
+/// [`StoreKey::to_redis_key`] turns it into the stored key. Its `Debug` output shows only the
+/// hash slot, because the key contains the client key.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct StoreKey {
     mode: Mode,

@@ -12,6 +12,18 @@ fn rate(max: u32, per: Duration) -> RateConfig {
     RateConfig::new(max, per).unwrap()
 }
 
+fn namespace() -> Namespace {
+    Namespace::new("test").unwrap()
+}
+
+fn redis_key(check: &LimitCheck) -> String {
+    check.key().to_redis_key(&namespace())
+}
+
+fn check_service(runner: LuaRunner) -> RedisGlobalCheck<LuaRunner> {
+    RedisGlobalCheck::new(runner, namespace())
+}
+
 fn check(mode: Mode, name: &str, rate: &RateConfig, client: &str) -> LimitCheck {
     LimitCheck::new(
         mode,
@@ -39,7 +51,7 @@ async fn script_matches_the_shared_vectors() {
     for vector in VECTORS {
         let runner = LuaRunner::new(false);
         let store = runner.store_handle();
-        let service = RedisGlobalCheck::new(runner);
+        let service = check_service(runner);
         let check = check(Mode::Enforce, "limit", &vector.rate(), "client");
         for (index, step) in vector.steps.iter().enumerate() {
             store.set_now_us(step.now_us);
@@ -71,12 +83,9 @@ async fn equivalent_durations_use_the_same_key_and_decisions() {
         &rate(3, Duration::from_millis(1000)),
         "client",
     );
-    assert_eq!(
-        runner.redis_key(seconds.key()),
-        runner.redis_key(millis.key())
-    );
+    assert_eq!(redis_key(&seconds), redis_key(&millis));
 
-    let service = RedisGlobalCheck::new(runner);
+    let service = check_service(runner);
     store.set_now_us(0);
     let first = run(&service, vec![seconds]).await;
     let second = run(&service, vec![millis]).await;
@@ -95,8 +104,8 @@ async fn admission_expires_state_at_the_theoretical_arrival_time() {
         &rate(3, Duration::from_secs(1)),
         "client",
     );
-    let key = runner.redis_key(check.key());
-    let service = RedisGlobalCheck::new(runner);
+    let key = redis_key(&check);
+    let service = check_service(runner);
 
     store.set_now_us(0);
     run(&service, vec![check.clone()]).await;
@@ -108,7 +117,7 @@ async fn admission_expires_state_at_the_theoretical_arrival_time() {
 #[tokio::test]
 async fn enforced_and_observed_budgets_are_separate() {
     let one_per_hour = rate(1, Duration::from_secs(3600));
-    let service = RedisGlobalCheck::new(LuaRunner::new(false));
+    let service = check_service(LuaRunner::new(false));
     let enforced = check(Mode::Enforce, "limit", &one_per_hour, "client");
     let observed = check(Mode::Observe, "limit", &one_per_hour, "client");
 
@@ -129,8 +138,8 @@ async fn a_single_server_runs_every_check_in_one_call_in_request_order() {
         "alice",
     );
     let b = check(Mode::Enforce, "b", &rate(9, Duration::from_secs(1)), "bob");
-    let expected_keys = vec![runner.redis_key(a.key()), runner.redis_key(b.key())];
-    let service = RedisGlobalCheck::new(runner);
+    let expected_keys = vec![redis_key(&a), redis_key(&b)];
+    let service = check_service(runner);
 
     let results = run(&service, vec![a, b]).await;
     assert_eq!(decision(&results[0]).quota().remaining, 4);
@@ -148,7 +157,7 @@ async fn cluster_groups_by_slot_and_keeps_request_order() {
     let bob = check(Mode::Enforce, "a", &per_second(9), "bob");
     assert_eq!(alice_a.key().slot(), alice_b.key().slot());
     assert_ne!(alice_a.key().slot(), bob.key().slot());
-    let service = RedisGlobalCheck::new(runner);
+    let service = check_service(runner);
 
     let results = run(&service, vec![alice_a, bob, alice_b]).await;
     let remaining: Vec<u64> = results
@@ -171,7 +180,7 @@ async fn distinct_identities_in_one_slot_share_a_call_but_not_a_budget() {
         .map(|index| check(Mode::Enforce, "limit", &one_per_hour, &format!("k{index}")))
         .find(|candidate| candidate.key().slot() == first.key().slot())
         .expect("another key maps to the same slot");
-    let service = RedisGlobalCheck::new(LuaRunner::new(true));
+    let service = check_service(LuaRunner::new(true));
 
     let results = run(&service, vec![first, colliding]).await;
     assert!(results.iter().all(|result| decision(result).is_admitted()));
@@ -183,7 +192,7 @@ async fn a_failed_slot_group_fails_only_its_own_checks() {
     let per_second = rate(5, Duration::from_secs(1));
     let alice = check(Mode::Enforce, "limit", &per_second, "alice");
     let bob = check(Mode::Enforce, "limit", &per_second, "bob");
-    let service = RedisGlobalCheck::new(LuaRunner::new(true).failing_slot(alice.key().slot()));
+    let service = check_service(LuaRunner::new(true).failing_key(redis_key(&alice)));
 
     let results = run(&service, vec![alice, bob]).await;
     let Err(StoreError::Request(cause)) = &results[0] else {
@@ -201,8 +210,8 @@ async fn malformed_state_fails_its_entry_and_is_left_unchanged() {
     let per_second = rate(5, Duration::from_secs(1));
     let broken = check(Mode::Enforce, "limit", &per_second, "alice");
     let healthy = check(Mode::Enforce, "limit", &per_second, "bob");
-    let broken_key = runner.redis_key(broken.key());
-    let service = RedisGlobalCheck::new(runner);
+    let broken_key = redis_key(&broken);
+    let service = check_service(runner);
 
     for value in ["garbage", "1:01:0", "1:10:5", "2:10:0"] {
         store.set(&broken_key, value);
@@ -230,8 +239,8 @@ async fn state_further_ahead_than_a_full_refill_is_an_error() {
         &rate(3, Duration::from_secs(1)),
         "client",
     );
-    store.set(&runner.redis_key(check.key()), "1:1000001:0");
-    let service = RedisGlobalCheck::new(runner);
+    store.set(&redis_key(&check), "1:1000001:0");
+    let service = check_service(runner);
 
     store.set_now_us(0);
     let results = run(&service, vec![check]).await;
@@ -244,7 +253,7 @@ async fn state_further_ahead_than_a_full_refill_is_an_error() {
 #[tokio::test]
 async fn invalid_batches_fail_before_contacting_redis() {
     let per_second = rate(1, Duration::from_secs(1));
-    let service = RedisGlobalCheck::new(LuaRunner::new(false));
+    let service = check_service(LuaRunner::new(false));
 
     let too_many = (0..=MAX_CHECKS)
         .map(|index| check(Mode::Enforce, "limit", &per_second, &index.to_string()))
@@ -274,7 +283,7 @@ async fn the_script_rejects_invalid_calls_without_writing() {
         &rate(3, Duration::from_secs(1)),
         "client",
     );
-    let key = runner.redis_key(check.key());
+    let key = redis_key(&check);
     let arg = |text: &'static str| Bytes::from_static(text.as_bytes());
 
     let invalid = [
@@ -285,15 +294,12 @@ async fn the_script_rejects_invalid_calls_without_writing() {
         vec![arg("1"), arg("1000000"), arg("86400000000")],
     ];
     for args in invalid {
-        let result = runner
-            .run(&GCRA_SCRIPT, vec![check.key().clone()], args)
-            .await;
+        let result = runner.run(vec![key.clone()], args).await;
         assert!(result.is_err());
     }
     let duplicate = runner
         .run(
-            &GCRA_SCRIPT,
-            vec![check.key().clone(), check.key().clone()],
+            vec![key.clone(), key.clone()],
             script_args([&check, &check].into_iter()),
         )
         .await;

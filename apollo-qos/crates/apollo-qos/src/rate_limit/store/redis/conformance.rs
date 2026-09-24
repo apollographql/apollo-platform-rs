@@ -14,7 +14,6 @@ use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::Namespace;
 use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::StoreError;
-use crate::rate_limit::store::redis::GCRA_SCRIPT;
 use crate::rate_limit::store::redis::RedisGlobalCheck;
 use crate::rate_limit::store::redis::RedisScriptRunner;
 use bytes::Bytes;
@@ -29,15 +28,12 @@ use tower::ServiceExt as _;
 
 /// Direct access to the Redis a runner under test uses.
 pub trait RedisAdmin: Sync {
-    /// Remove every cached script from every primary, as `SCRIPT FLUSH` does.
-    fn flush_scripts(&self) -> impl Future<Output = ()> + Send;
-
     /// Read a key's value, or `None` when the key is absent or expired.
     fn get(&self, key: &str) -> impl Future<Output = Option<Vec<u8>>> + Send;
 }
 
-/// Run every conformance check. `new_runner` must return independent runners, as separate
-/// instances of an application would have, that all use `namespace`.
+/// Run every conformance check, storing budgets under `namespace`. `new_runner` must return
+/// independent runners, as separate instances of an application would have.
 pub async fn run_all<R, A>(
     new_runner: impl Fn() -> R,
     admin: &A,
@@ -48,12 +44,11 @@ pub async fn run_all<R, A>(
     A: RedisAdmin,
 {
     reports_its_topology(new_runner(), cluster);
-    decides_bursts_with_the_redis_clock(new_runner()).await;
-    writes_each_key_under_the_namespace_once(new_runner(), admin, namespace).await;
-    recovers_from_a_missing_script(new_runner(), admin).await;
-    preserves_terminal_script_errors(new_runner()).await;
-    returns_grouped_results_in_request_order(new_runner()).await;
-    never_over_admits_across_instances(&new_runner).await;
+    decides_bursts_with_the_redis_clock(new_runner(), namespace).await;
+    passes_keys_unchanged(new_runner(), admin, namespace).await;
+    preserves_terminal_script_errors(new_runner(), namespace).await;
+    returns_grouped_results_in_request_order(new_runner(), namespace).await;
+    never_over_admits_across_instances(&new_runner, namespace).await;
     expires_state_after_its_arrival_time(new_runner(), admin, namespace).await;
 }
 
@@ -68,8 +63,11 @@ pub fn reports_its_topology<R: RedisScriptRunner>(runner: R, cluster: bool) {
 
 /// A burst of three per hour admits three calls, then rejects with a retry delay of at most a
 /// third of an hour, using the Redis clock.
-pub async fn decides_bursts_with_the_redis_clock<R: RedisScriptRunner>(runner: R) {
-    let service = RedisGlobalCheck::new(runner);
+pub async fn decides_bursts_with_the_redis_clock<R: RedisScriptRunner>(
+    runner: R,
+    namespace: &Namespace,
+) {
+    let service = RedisGlobalCheck::new(runner, namespace.clone());
     let check = check("burst", 3, Duration::from_secs(3600), &unique_key());
     for expected_remaining in [2, 1, 0] {
         let decision = decide(&service, check.clone()).await;
@@ -84,47 +82,34 @@ pub async fn decides_bursts_with_the_redis_clock<R: RedisScriptRunner>(runner: R
     assert!(!retry_after.is_zero() && retry_after <= Duration::from_secs(1200));
 }
 
-/// The stored key is the check's key under the runner's namespace, applied exactly once.
-pub async fn writes_each_key_under_the_namespace_once<R: RedisScriptRunner, A: RedisAdmin>(
+/// The runner stores state under exactly the key it was given.
+pub async fn passes_keys_unchanged<R: RedisScriptRunner, A: RedisAdmin>(
     runner: R,
     admin: &A,
     namespace: &Namespace,
 ) {
-    let service = RedisGlobalCheck::new(runner);
+    let service = RedisGlobalCheck::new(runner, namespace.clone());
     let check = check("namespace", 5, Duration::from_secs(60), &unique_key());
     decide(&service, check.clone()).await;
     let stored = admin
         .get(&check.key().to_redis_key(namespace))
         .await
-        .expect("the budget is stored under the namespaced key");
+        .expect("the budget is stored under the key the runner was given");
     assert!(
         stored.starts_with(b"1:"),
         "stored state uses format version 1"
     );
 }
 
-/// After the script cache is flushed, the runner loads the script and the check succeeds.
-pub async fn recovers_from_a_missing_script<R: RedisScriptRunner, A: RedisAdmin>(
-    runner: R,
-    admin: &A,
-) {
-    let service = RedisGlobalCheck::new(runner);
-    admin.flush_scripts().await;
-    let decision = decide(
-        &service,
-        check("noscript", 5, Duration::from_secs(60), &unique_key()),
-    )
-    .await;
-    assert!(decision.is_admitted(), "recovers from NOSCRIPT");
-}
-
 /// A script error reaches the caller as an error, with the script's message preserved.
-pub async fn preserves_terminal_script_errors<R: RedisScriptRunner>(runner: R) {
+pub async fn preserves_terminal_script_errors<R: RedisScriptRunner>(
+    runner: R,
+    namespace: &Namespace,
+) {
     let check = check("terminal", 5, Duration::from_secs(60), &unique_key());
     let error = runner
         .run(
-            &GCRA_SCRIPT,
-            vec![check.key().clone()],
+            vec![check.key().to_redis_key(namespace)],
             vec![Bytes::from_static(b"2")],
         )
         .await
@@ -143,8 +128,11 @@ pub async fn preserves_terminal_script_errors<R: RedisScriptRunner>(runner: R) {
 
 /// Checks for different clients, and so on a Cluster different slots, come back in request
 /// order.
-pub async fn returns_grouped_results_in_request_order<R: RedisScriptRunner>(runner: R) {
-    let service = RedisGlobalCheck::new(runner);
+pub async fn returns_grouped_results_in_request_order<R: RedisScriptRunner>(
+    runner: R,
+    namespace: &Namespace,
+) {
+    let service = RedisGlobalCheck::new(runner, namespace.clone());
     let checks: Vec<_> = (0..6)
         .map(|index| check("order", 10 + index, Duration::from_secs(60), &unique_key()))
         .collect();
@@ -157,7 +145,10 @@ pub async fn returns_grouped_results_in_request_order<R: RedisScriptRunner>(runn
 }
 
 /// Concurrent checks of one budget from several instances admit exactly its burst.
-pub async fn never_over_admits_across_instances<R: RedisScriptRunner>(new_runner: &impl Fn() -> R) {
+pub async fn never_over_admits_across_instances<R: RedisScriptRunner>(
+    new_runner: &impl Fn() -> R,
+    namespace: &Namespace,
+) {
     const BURST: u32 = 10;
     const INSTANCES: usize = 4;
     const CALLS_PER_INSTANCE: usize = 10;
@@ -168,7 +159,7 @@ pub async fn never_over_admits_across_instances<R: RedisScriptRunner>(new_runner
         &unique_key(),
     );
     let services: Vec<_> = (0..INSTANCES)
-        .map(|_| RedisGlobalCheck::new(new_runner()))
+        .map(|_| RedisGlobalCheck::new(new_runner(), namespace.clone()))
         .collect();
     let calls = services
         .iter()
@@ -190,7 +181,7 @@ pub async fn expires_state_after_its_arrival_time<R: RedisScriptRunner, A: Redis
     admin: &A,
     namespace: &Namespace,
 ) {
-    let service = RedisGlobalCheck::new(runner);
+    let service = RedisGlobalCheck::new(runner, namespace.clone());
     let check = check("expiry", 1, Duration::from_millis(200), &unique_key());
     let key = check.key().to_redis_key(namespace);
     assert!(decide(&service, check.clone()).await.is_admitted());

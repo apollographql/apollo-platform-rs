@@ -4,10 +4,8 @@
 //! It lets the script run the shared GCRA vectors at exact times, which a real Redis clock does
 //! not allow, and records every call for grouping assertions.
 
-use crate::rate_limit::store::Namespace;
-use crate::rate_limit::store::StoreKey;
+use crate::rate_limit::store::redis::GCRA_SCRIPT;
 use crate::rate_limit::store::redis::RedisScriptRunner;
-use crate::rate_limit::store::redis::Script;
 use crate::rate_limit::store::redis::ScriptReply;
 use bytes::Bytes;
 use mlua::Lua;
@@ -35,11 +33,10 @@ impl Store {
 }
 
 pub(crate) struct LuaRunner {
-    namespace: Namespace,
     cluster: bool,
     store: Arc<Mutex<Store>>,
-    /// Slots whose script calls fail as if the connection dropped.
-    failing_slots: HashSet<u16>,
+    /// Keys whose script calls fail as if the connection dropped.
+    failing_keys: HashSet<String>,
     /// The keys of every script call, in call order.
     calls: Mutex<Vec<Vec<String>>>,
 }
@@ -47,16 +44,15 @@ pub(crate) struct LuaRunner {
 impl LuaRunner {
     pub(crate) fn new(cluster: bool) -> Self {
         Self {
-            namespace: Namespace::new("test").unwrap(),
             cluster,
             store: Arc::default(),
-            failing_slots: HashSet::new(),
+            failing_keys: HashSet::new(),
             calls: Mutex::default(),
         }
     }
 
-    pub(crate) fn failing_slot(mut self, slot: u16) -> Self {
-        self.failing_slots.insert(slot);
+    pub(crate) fn failing_key(mut self, key: String) -> Self {
+        self.failing_keys.insert(key);
         self
     }
 
@@ -68,16 +64,7 @@ impl LuaRunner {
         self.calls.lock().unwrap().clone()
     }
 
-    pub(crate) fn redis_key(&self, key: &StoreKey) -> String {
-        key.to_redis_key(&self.namespace)
-    }
-
-    fn execute(
-        &self,
-        script: &Script,
-        keys: &[String],
-        args: &[Bytes],
-    ) -> mlua::Result<ScriptReply> {
+    fn execute(&self, keys: &[String], args: &[Bytes]) -> mlua::Result<ScriptReply> {
         let lua = Lua::new();
         let redis = lua.create_table()?;
         let store = self.store.clone();
@@ -126,7 +113,7 @@ impl LuaRunner {
             .map(|arg| lua.create_string(arg))
             .collect::<mlua::Result<Vec<_>>>()?;
         lua.globals().set("ARGV", args)?;
-        convert(lua.load(script.source()).eval()?)
+        convert(lua.load(GCRA_SCRIPT).eval()?)
     }
 }
 
@@ -181,19 +168,15 @@ impl RedisScriptRunner for LuaRunner {
 
     fn run(
         &self,
-        script: &'static Script,
-        keys: Vec<StoreKey>,
+        keys: Vec<String>,
         args: Vec<Bytes>,
     ) -> impl Future<Output = Result<ScriptReply, BoxError>> + Send {
-        let fails = keys
-            .iter()
-            .any(|key| self.failing_slots.contains(&key.slot()));
-        let keys: Vec<String> = keys.iter().map(|key| self.redis_key(key)).collect();
+        let fails = keys.iter().any(|key| self.failing_keys.contains(key));
         self.calls.lock().unwrap().push(keys.clone());
         let result = if fails {
             Err(BoxError::from("connection dropped"))
         } else {
-            self.execute(script, &keys, &args).map_err(BoxError::from)
+            self.execute(&keys, &args).map_err(BoxError::from)
         };
         async move { result }
     }
