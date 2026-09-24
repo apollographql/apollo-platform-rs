@@ -1,10 +1,15 @@
 use crate::rate_limit::store::redis::GCRA_SCRIPT;
 use crate::rate_limit::store::redis::RedisScriptRunner;
 use crate::rate_limit::store::redis::ScriptReply;
+use apollo_redis_client::PoolError;
 use apollo_redis_client::RedisClient;
+use apollo_redis_client::redis::ErrorKind;
+use apollo_redis_client::redis::RedisError;
 use apollo_redis_client::redis::Script;
+use apollo_redis_client::redis::ServerErrorKind;
 use apollo_redis_client::redis::Value;
 use bytes::Bytes;
+use std::error::Error;
 use std::future::Future;
 use tower::BoxError;
 
@@ -101,5 +106,82 @@ fn convert(value: Value) -> ScriptReply {
         Value::SimpleString(text) => ScriptReply::Bulk(Bytes::from(text)),
         Value::Array(values) => ScriptReply::Array(values.into_iter().map(convert).collect()),
         _ => ScriptReply::Other,
+    }
+}
+
+/// The `error.type` of a store request that failed with a Redis or connection-pool `error`, or
+/// `None` for any other error.
+pub(crate) fn redis_error_type(error: &(dyn Error + 'static)) -> Option<&'static str> {
+    if let Some(error) = error.downcast_ref::<PoolError>() {
+        return Some(match error {
+            PoolError::TimedOut => "timeout",
+            PoolError::User(error) => classify(error),
+        });
+    }
+    error.downcast_ref::<RedisError>().map(classify)
+}
+
+fn classify(error: &RedisError) -> &'static str {
+    let unavailable = error.is_io_error()
+        || error.is_connection_dropped()
+        || error.is_connection_refusal()
+        || matches!(
+            error.kind(),
+            ErrorKind::ClusterConnectionNotFound
+                | ErrorKind::Server(
+                    ServerErrorKind::BusyLoading
+                        | ServerErrorKind::ClusterDown
+                        | ServerErrorKind::MasterDown
+                        | ServerErrorKind::TryAgain
+                )
+        );
+    if error.is_timeout() {
+        "timeout"
+    } else if matches!(
+        error.kind(),
+        ErrorKind::AuthenticationFailed | ErrorKind::Server(ServerErrorKind::NoPerm)
+    ) {
+        "unauthorized"
+    } else if unavailable {
+        "unavailable"
+    } else if matches!(
+        error.kind(),
+        ErrorKind::Parse | ErrorKind::UnexpectedReturnType
+    ) {
+        "protocol"
+    } else {
+        "_OTHER"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    fn error_type(error: impl Error + 'static) -> Option<&'static str> {
+        redis_error_type(&error)
+    }
+
+    #[test]
+    fn redis_and_pool_errors_have_bounded_error_types() {
+        let io = |kind| RedisError::from(io::Error::new(kind, "io"));
+        assert_eq!(error_type(io(io::ErrorKind::TimedOut)), Some("timeout"));
+        assert_eq!(error_type(PoolError::TimedOut), Some("timeout"));
+        assert_eq!(
+            error_type(io(io::ErrorKind::ConnectionRefused)),
+            Some("unavailable")
+        );
+        assert_eq!(
+            error_type(PoolError::User(io(io::ErrorKind::BrokenPipe))),
+            Some("unavailable")
+        );
+        let auth = RedisError::from((ErrorKind::AuthenticationFailed, "denied"));
+        assert_eq!(error_type(auth), Some("unauthorized"));
+        let parse = RedisError::from((ErrorKind::Parse, "garbled"));
+        assert_eq!(error_type(parse), Some("protocol"));
+        let client = RedisError::from((ErrorKind::Client, "misused"));
+        assert_eq!(error_type(client), Some("_OTHER"));
+        assert_eq!(error_type(std::fmt::Error), None);
     }
 }

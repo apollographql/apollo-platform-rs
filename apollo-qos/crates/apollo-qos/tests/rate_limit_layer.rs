@@ -2,7 +2,9 @@
 
 use apollo_errors::tower_http::ErrorLayer;
 use apollo_opentelemetry_test::TelemetryContext;
+use apollo_opentelemetry_test::assert_metric;
 use apollo_opentelemetry_test::assert_metrics_snapshot;
+use apollo_opentelemetry_test::assert_span;
 use apollo_opentelemetry_test::assert_spans_snapshot;
 use apollo_qos::circuit_breaker::CircuitBreakerConfig;
 use apollo_qos::circuit_breaker::CircuitBreakerLayer;
@@ -1730,4 +1732,89 @@ async fn a_failed_list_has_one_span_without_limit_fields() {
         error.type: callback_error
       status: "Error: callback_error"
     "#);
+}
+
+const STORE_DURATION: &str = "apollo.qos.rate_limit.store.duration";
+const STORE_SPAN: &str = "apollo.qos.rate_limit.store";
+
+#[tokio::test(start_paused = true)]
+async fn each_forwarded_batch_is_measured_once_and_a_refused_batch_not_at_all() {
+    let ctx = TelemetryContext::new();
+    let runner = FaultRunner::failing("b");
+    let store = circuit(RedisGlobalCheck::new(
+        runner.clone(),
+        Namespace::new("test").unwrap(),
+    ));
+    // Two limits in different hash slots, so each batch makes two script calls.
+    let policy = Policy::new(
+        vec![global("per_client"), global("shared").keyed("service")],
+        Vec::new(),
+    );
+    let mut harness = Harness::new(&state(), store, &policy);
+
+    harness.send("a").await.unwrap();
+    // One slot group times out; the other still answers.
+    harness.send("b").await.unwrap();
+    // The circuit is open, so this batch is never forwarded.
+    harness.send("a").await.unwrap();
+
+    assert_eq!(runner.calls().len(), 4);
+    assert_metric!(ctx, STORE_DURATION, count: 1, !"error.type");
+    assert_metric!(ctx, STORE_DURATION, count: 1, "error.type" = "timeout");
+    let spans = ctx.spans();
+    assert_eq!(
+        spans.iter().filter(|span| span.name == STORE_SPAN).count(),
+        2
+    );
+    assert_span!(
+        ctx,
+        STORE_SPAN,
+        !"error.type",
+        !"apollo.qos.rate_limit.policy_class"
+    );
+    assert_span!(
+        ctx,
+        STORE_SPAN,
+        status = opentelemetry::trace::Status::Error { .. },
+        "error.type" = "timeout",
+    );
+}
+
+/// A script runner whose calls never complete.
+struct StalledRunner;
+
+impl RedisScriptRunner for StalledRunner {
+    fn is_cluster(&self) -> bool {
+        false
+    }
+
+    fn run(
+        &self,
+        _keys: Vec<String>,
+        _args: Vec<bytes::Bytes>,
+    ) -> impl Future<Output = Result<ScriptReply, BoxError>> + Send {
+        std::future::pending()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_batch_dropped_before_it_completes_is_measured_as_cancelled() {
+    let ctx = TelemetryContext::new();
+    let policy = Policy::new(vec![global("shared")], Vec::new());
+    let mut harness = Harness::new(
+        &state(),
+        RedisGlobalCheck::new(StalledRunner, Namespace::new("test").unwrap()),
+        &policy,
+    );
+
+    let abandoned = tokio::time::timeout(Duration::from_secs(1), harness.send("a")).await;
+
+    assert!(abandoned.is_err());
+    assert_metric!(ctx, STORE_DURATION, count: 1, "error.type" = "cancelled");
+    assert_span!(
+        ctx,
+        STORE_SPAN,
+        status = opentelemetry::trace::Status::Error { .. },
+        "error.type" = "cancelled",
+    );
 }

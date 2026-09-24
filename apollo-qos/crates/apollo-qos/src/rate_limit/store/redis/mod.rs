@@ -17,6 +17,7 @@ use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::Namespace;
 use crate::rate_limit::store::ProtocolError;
 use crate::rate_limit::store::StoreError;
+use crate::rate_limit::telemetry::store::StoreTelemetry;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use futures::future::join_all;
@@ -41,6 +42,8 @@ mod tests;
 pub use redis_rs::RedisRsScriptRunner;
 #[cfg(feature = "redis")]
 pub use redis_rs::RunnerError;
+#[cfg(feature = "redis")]
+pub(crate) use redis_rs::redis_error_type;
 
 /// The most checks one call may contain.
 pub const MAX_CHECKS: usize = 64;
@@ -107,9 +110,22 @@ pub enum BatchError {
 /// whole only for a [`BatchError`], before contacting Redis.
 ///
 /// Clones share the runner.
+///
+/// # Observability
+///
+/// Each call records one `apollo.qos.rate_limit.store.duration` histogram sample, in seconds,
+/// and one `apollo.qos.rate_limit.store` span, from when it is first polled until it completes or
+/// is dropped, including every slot group and `NOSCRIPT` recovery. A call that returns a decision
+/// for every check, including quota rejections, has no `error.type`. Otherwise `error.type` is
+/// that of the call's error, or of the first check in request order without a decision:
+/// `unavailable`, `unauthorized`, `timeout`, `protocol`, `cancelled` when the call was dropped,
+/// or `_OTHER`, and the span has status Error. Neither carries limit names or classes. Place
+/// the service inside its circuit breaker, so that calls the open circuit refuses record
+/// nothing.
 pub struct RedisGlobalCheck<R> {
     runner: Arc<R>,
     namespace: Namespace,
+    telemetry: StoreTelemetry,
 }
 
 impl<R> Clone for RedisGlobalCheck<R> {
@@ -117,6 +133,7 @@ impl<R> Clone for RedisGlobalCheck<R> {
         Self {
             runner: self.runner.clone(),
             namespace: self.namespace.clone(),
+            telemetry: self.telemetry.clone(),
         }
     }
 }
@@ -128,6 +145,7 @@ impl<R: RedisScriptRunner> RedisGlobalCheck<R> {
         Self {
             runner: Arc::new(runner),
             namespace,
+            telemetry: StoreTelemetry::new(),
         }
     }
 }
@@ -143,7 +161,7 @@ impl<R: RedisScriptRunner> Service<Vec<LimitCheck>> for RedisGlobalCheck<R> {
 
     fn call(&mut self, checks: Vec<LimitCheck>) -> Self::Future {
         let this = self.clone();
-        Box::pin(async move {
+        Box::pin(self.telemetry.measure(async move {
             validate_batch(&checks)?;
             let groups = group_by_slot(&checks, this.runner.is_cluster());
             let replies = join_all(groups.iter().map(|group| {
@@ -167,7 +185,7 @@ impl<R: RedisScriptRunner> Service<Vec<LimitCheck>> for RedisGlobalCheck<R> {
                 .into_iter()
                 .map(|result| result.expect("every check belongs to exactly one group"))
                 .collect())
-        })
+        }))
     }
 }
 

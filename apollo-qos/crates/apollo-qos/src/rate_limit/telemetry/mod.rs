@@ -2,6 +2,7 @@
 
 pub(crate) mod decision;
 pub(crate) mod recording;
+pub(crate) mod store;
 
 const POLICY_CLASS_ATTR: &str = "apollo.qos.rate_limit.policy_class";
 const RATE_CLASS_ATTR: &str = "apollo.qos.rate_limit.rate_class";
