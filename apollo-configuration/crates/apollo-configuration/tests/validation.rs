@@ -1091,3 +1091,38 @@ fn variant_rename_all_overrides_enum_rename_all_fields() {
        ╰────
     ");
 }
+
+#[test]
+fn flattened_field_reports_the_parent_key() {
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    struct Config {
+        #[serde(flatten)]
+        #[config(required)]
+        #[allow(unused)]
+        inner: Inner,
+    }
+
+    let err = parse_yaml::<Config>("{ erroring_field: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ { erroring_field: 0 }
+       ·                   ┬
+       ·                   ╰── you're cooked
+       ╰────
+    ");
+}
