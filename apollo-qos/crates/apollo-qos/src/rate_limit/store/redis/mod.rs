@@ -248,7 +248,8 @@ fn decode_entry(entry: ScriptReply, rate: &RateConfig) -> Result<Decision, Store
             };
             let retry_after = canonical_decimal(retry_after)?;
             let per = rate.per_us();
-            let in_range = remaining <= u64::from(rate.max())
+            // Every answer spends or lacks at least one unit, so `max` is never left.
+            let in_range = remaining < u64::from(rate.max())
                 && quota.reset_after <= rate.per()
                 && retry_after <= per;
             if !in_range {

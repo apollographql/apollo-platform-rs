@@ -17,18 +17,56 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tower::BoxError;
 
+/// A stored value: a string, or a value of another Redis type that string commands reject.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Stored {
+    Text(String),
+    Hash,
+}
+
 #[derive(Default)]
 struct Store {
     /// Value and optional expiry in epoch milliseconds, by key.
-    values: HashMap<String, (String, Option<u64>)>,
+    values: HashMap<String, (Stored, Option<u64>)>,
     now_us: u64,
 }
 
 impl Store {
-    fn get(&self, key: &str) -> Option<&str> {
+    fn get(&self, key: &str) -> Option<&Stored> {
         let (value, expiry_ms) = self.values.get(key)?;
         let expired = expiry_ms.is_some_and(|expiry_ms| self.now_us / 1000 >= expiry_ms);
-        (!expired).then_some(value.as_str())
+        (!expired).then_some(value)
+    }
+
+    /// Run one command, returning a Redis error reply as `Err`.
+    fn command(&mut self, lua: &Lua, args: &[String]) -> Result<Value, String> {
+        let lua_error = |error: mlua::Error| error.to_string();
+        match args {
+            [command, key] if command == "GET" => match self.get(key) {
+                Some(Stored::Text(value)) => {
+                    Ok(Value::String(lua.create_string(value).map_err(lua_error)?))
+                }
+                Some(Stored::Hash) => {
+                    Err("WRONGTYPE Operation against a key holding the wrong kind of value".into())
+                }
+                None => Ok(Value::Boolean(false)),
+            },
+            [command, key, value, option, expiry_ms] if command == "SET" && option == "PXAT" => {
+                let expiry_ms = expiry_ms.parse().map_err(|_| "ERR invalid expire time")?;
+                self.values
+                    .insert(key.clone(), (Stored::Text(value.clone()), Some(expiry_ms)));
+                Ok(Value::Boolean(true))
+            }
+            [command] if command == "TIME" => {
+                let time = lua.create_table().map_err(lua_error)?;
+                time.push((self.now_us / 1_000_000).to_string())
+                    .map_err(lua_error)?;
+                time.push((self.now_us % 1_000_000).to_string())
+                    .map_err(lua_error)?;
+                Ok(Value::Table(time))
+            }
+            _ => Err(format!("ERR unsupported call {args:?}")),
+        }
     }
 }
 
@@ -67,34 +105,30 @@ impl LuaRunner {
     fn execute(&self, keys: &[String], args: &[Bytes]) -> mlua::Result<ScriptReply> {
         let lua = Lua::new();
         let redis = lua.create_table()?;
+        // `redis.call` raises an error reply, aborting the script; `redis.pcall` returns it as a
+        // table with an `err` field.
         let store = self.store.clone();
         redis.set(
             "call",
             lua.create_function(move |lua, args: mlua::Variadic<String>| {
-                let mut store = store.lock().unwrap();
-                match args.as_slice() {
-                    [command, key] if command == "GET" => Ok(match store.get(key) {
-                        Some(value) => Value::String(lua.create_string(value)?),
-                        None => Value::Boolean(false),
-                    }),
-                    [command, key, value] if command == "SET" => {
-                        store.values.insert(key.clone(), (value.clone(), None));
-                        Ok(Value::Boolean(true))
+                store
+                    .lock()
+                    .unwrap()
+                    .command(lua, &args)
+                    .map_err(mlua::Error::external)
+            })?,
+        )?;
+        let store = self.store.clone();
+        redis.set(
+            "pcall",
+            lua.create_function(move |lua, args: mlua::Variadic<String>| {
+                match store.lock().unwrap().command(lua, &args) {
+                    Ok(value) => Ok(value),
+                    Err(message) => {
+                        let reply = lua.create_table()?;
+                        reply.set("err", message)?;
+                        Ok(Value::Table(reply))
                     }
-                    [command, key, expiry_ms] if command == "PEXPIREAT" => {
-                        let expiry_ms = expiry_ms.parse().map_err(mlua::Error::external)?;
-                        if let Some(entry) = store.values.get_mut(key) {
-                            entry.1 = Some(expiry_ms);
-                        }
-                        Ok(Value::Integer(1))
-                    }
-                    [command] if command == "TIME" => {
-                        let time = lua.create_table()?;
-                        time.push((store.now_us / 1_000_000).to_string())?;
-                        time.push((store.now_us % 1_000_000).to_string())?;
-                        Ok(Value::Table(time))
-                    }
-                    _ => Err(mlua::Error::external(format!("unsupported call {args:?}"))),
                 }
             })?,
         )?;
@@ -126,16 +160,16 @@ impl LuaStore {
         self.0.lock().unwrap().now_us = now_us;
     }
 
-    pub(crate) fn set(&self, key: &str, value: &str) {
+    pub(crate) fn set(&self, key: &str, value: Stored) {
         self.0
             .lock()
             .unwrap()
             .values
-            .insert(key.to_string(), (value.to_string(), None));
+            .insert(key.to_string(), (value, None));
     }
 
-    pub(crate) fn get(&self, key: &str) -> Option<String> {
-        self.0.lock().unwrap().get(key).map(str::to_string)
+    pub(crate) fn get(&self, key: &str) -> Option<Stored> {
+        self.0.lock().unwrap().get(key).cloned()
     }
 
     pub(crate) fn expiry_ms(&self, key: &str) -> Option<u64> {

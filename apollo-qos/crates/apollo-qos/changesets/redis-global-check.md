@@ -10,5 +10,5 @@ stores every budget under a deployment namespace and accepts any Redis client th
 
 On Redis Cluster, checks are grouped by hash slot and the groups run concurrently. A failed group
 fails only its own checks, and results always come back in request order. Malformed replies and
-malformed stored state are reported as protocol errors for the affected checks, never as
-admissions, and malformed state is left untouched.
+malformed or non-string stored state are reported as protocol errors for the affected checks,
+never as admissions, and such state is left untouched. The script needs Redis 6.2 or later.

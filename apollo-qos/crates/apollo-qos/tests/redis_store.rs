@@ -6,6 +6,7 @@ use apollo_qos::rate_limit::config::RateConfig;
 use apollo_qos::rate_limit::store::ClientKey;
 use apollo_qos::rate_limit::store::LimitCheck;
 use apollo_qos::rate_limit::store::Namespace;
+use apollo_qos::rate_limit::store::ProtocolError;
 use apollo_qos::rate_limit::store::ScopedLimitName;
 use apollo_qos::rate_limit::store::StoreError;
 use apollo_qos::rate_limit::store::redis::RedisGlobalCheck;
@@ -122,15 +123,33 @@ impl RedisAdmin for Admin {
     }
 }
 
+impl Admin {
+    /// Store a hash at `key`, a type that GET rejects with WRONGTYPE.
+    async fn set_hash(&self, key: &str) {
+        let mut connection = self.0.get().await.unwrap();
+        redis::cmd("HSET")
+            .arg(key)
+            .arg("field")
+            .arg("value")
+            .exec_async(&mut connection)
+            .await
+            .unwrap();
+    }
+}
+
 fn runner(config: &RedisConfig) -> RedisRsScriptRunner {
     let client = RedisClient::new_at_most_once(config.clone()).unwrap();
     RedisRsScriptRunner::new(client).unwrap()
 }
 
 fn check(max: u32, per: Duration, key: &str) -> LimitCheck {
+    named_check("replay", max, per, key)
+}
+
+fn named_check(name: &str, max: u32, per: Duration, key: &str) -> LimitCheck {
     LimitCheck::new(
         Mode::Enforce,
-        ScopedLimitName::new("replay").unwrap(),
+        ScopedLimitName::new(name).unwrap(),
         None,
         RateConfig::new(max, per).unwrap(),
         &ClientKey::new(key.to_string()).unwrap(),
@@ -212,6 +231,35 @@ async fn cancelled_scripts_are_not_resent(
     );
 }
 
+/// A key holding another type fails only its own check, even after an earlier check in the same
+/// script call has written its state. Both checks share a client key, so they share a call on
+/// Cluster too.
+async fn a_key_holding_another_type_fails_only_its_own_check(
+    config: &RedisConfig,
+    admin: &Admin,
+    namespace: &Namespace,
+) {
+    let service = RedisGlobalCheck::new(runner(config), namespace.clone());
+    let healthy = named_check("healthy", 5, Duration::from_secs(60), "wrong-type");
+    let hash = named_check("hash", 5, Duration::from_secs(60), "wrong-type");
+    admin.set_hash(&hash.key().to_redis_key(namespace)).await;
+
+    let results = service.oneshot(vec![healthy, hash]).await.unwrap();
+    assert!(
+        matches!(results[0], Ok(Decision::Admitted { .. })),
+        "the healthy check is answered: {:?}",
+        results[0]
+    );
+    assert!(
+        matches!(
+            results[1],
+            Err(StoreError::Protocol(ProtocolError::StoredState))
+        ),
+        "the hash fails its own check: {:?}",
+        results[1]
+    );
+}
+
 #[tokio::test]
 #[cfg_attr(
     all(ci, target_os = "macos"),
@@ -223,6 +271,7 @@ async fn single_server() {
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
     conformance::run_all(|| runner(&config), &admin, &namespace, false).await;
 
+    a_key_holding_another_type_fails_only_its_own_check(&config, &admin, &namespace).await;
     timed_out_scripts_are_not_resent(&config, std::slice::from_ref(&url), &namespace).await;
     cancelled_scripts_are_not_resent(&config, &[url], &namespace).await;
 }
@@ -234,6 +283,8 @@ async fn cluster() {
     let namespace = Namespace::new("conformance").unwrap();
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
     conformance::run_all(|| runner(&config), &admin, &namespace, true).await;
+
+    a_key_holding_another_type_fails_only_its_own_check(&config, &admin, &namespace).await;
 
     let primaries: Vec<String> = CLUSTER_PRIMARIES
         .map(|port| format!("redis://127.0.0.1:{port}"))

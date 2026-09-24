@@ -1,14 +1,19 @@
 use super::*;
-use lua_runner::LuaRunner;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::gcra::vectors::VECTORS;
 use crate::rate_limit::store::ClientKey;
 use crate::rate_limit::store::ScopedLimitName;
+use lua_runner::LuaRunner;
+use lua_runner::Stored;
 use std::error::Error as _;
 use tower::ServiceExt as _;
 
 mod lua_runner;
+
+fn text(value: &str) -> Stored {
+    Stored::Text(value.to_string())
+}
 
 fn rate(max: u32, per: Duration) -> RateConfig {
     RateConfig::new(max, per).unwrap()
@@ -112,7 +117,7 @@ async fn admission_expires_state_at_the_theoretical_arrival_time() {
     store.set_now_us(0);
     run(&service, vec![check.clone()]).await;
     // TAT is 333333⅓µs, so the state expires at 334ms.
-    assert_eq!(store.get(&key).as_deref(), Some("1:333333:1"));
+    assert_eq!(store.get(&key), Some(text("1:333333:1")));
     assert_eq!(store.expiry_ms(&key), Some(334));
 }
 
@@ -216,7 +221,7 @@ async fn malformed_state_fails_its_entry_and_is_left_unchanged() {
     let service = check_service(runner);
 
     for value in ["garbage", "1:01:0", "1:10:5", "2:10:0"] {
-        store.set(&broken_key, value);
+        store.set(&broken_key, text(value));
         let results = run(&service, vec![broken.clone(), healthy.clone()]).await;
         assert!(
             matches!(
@@ -226,8 +231,30 @@ async fn malformed_state_fails_its_entry_and_is_left_unchanged() {
             "{value}"
         );
         assert!(decision(&results[1]).is_admitted());
-        assert_eq!(store.get(&broken_key).as_deref(), Some(value));
+        assert_eq!(store.get(&broken_key), Some(text(value)));
     }
+}
+
+#[tokio::test]
+async fn a_key_holding_another_type_fails_only_its_own_check() {
+    // Redis raises WRONGTYPE when GET reads a hash. The earlier check has already written its
+    // state, so the script must answer both checks rather than abort.
+    let runner = LuaRunner::new(false);
+    let store = runner.store_handle();
+    let per_second = rate(5, Duration::from_secs(1));
+    let healthy = check(Mode::Enforce, "limit", &per_second, "alice");
+    let hash = check(Mode::Enforce, "limit", &per_second, "bob");
+    store.set(&redis_key(&hash), Stored::Hash);
+    let service = check_service(runner);
+
+    let results = run(&service, vec![healthy.clone(), hash.clone()]).await;
+    assert_eq!(decision(&results[0]).quota().remaining, 4);
+    assert!(matches!(
+        results[1],
+        Err(StoreError::Protocol(ProtocolError::StoredState))
+    ));
+    assert!(store.get(&redis_key(&healthy)).is_some());
+    assert_eq!(store.get(&redis_key(&hash)), Some(Stored::Hash));
 }
 
 #[tokio::test]
@@ -241,7 +268,7 @@ async fn state_further_ahead_than_a_full_refill_is_an_error() {
         &rate(3, Duration::from_secs(1)),
         "client",
     );
-    store.set(&redis_key(&check), "1:1000001:0");
+    store.set(&redis_key(&check), text("1:1000001:0"));
     let service = check_service(runner);
 
     store.set_now_us(0);
@@ -365,6 +392,7 @@ mod decoding {
             &["ok", "2", "0", "1000000", "5"],
             &["ok", "1", "-1", "333334", "0"],
             &["ok", "1", "1e3", "333334", "0"],
+            &["ok", "1", "3", "333334", "0"],
             &["ok", "1", "4", "333334", "0"],
             &["ok", "1", "2", "1000001", "0"],
             &["ok", "0", "0", "1000000", "1000001"],

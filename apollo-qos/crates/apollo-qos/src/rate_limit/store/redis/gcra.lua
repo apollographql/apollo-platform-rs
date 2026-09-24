@@ -6,9 +6,11 @@
 -- Stored state is "1:W:R": the theoretical arrival time W + R/max microseconds.
 -- The reply has one entry per key, in KEYS order:
 --   {"ok", admitted, remaining, reset_after_us, retry_after_us}  ("0"/"1" admitted; retry "0" on admission)
---   {"error", "protocol"}  malformed state, or state or clock outside the exact range; state untouched
+--   {"error", "protocol"}  malformed state, a key holding a non-string value, or state or clock
+--                          outside the exact range; state untouched
 --
 -- Every number stays an integer below 2^53, so Lua's doubles represent it exactly.
+-- Needs Redis 6.2 or later, for SET ... PXAT.
 
 local LIMIT = 4503599627370495 -- 2^52 - 1
 local MAX_BURST = 1000000
@@ -64,7 +66,12 @@ local function check(key, max, per, now)
   local allowance = max * per
 
   local debt = 0
-  local stored = redis.call("GET", key)
+  -- pcall, because GET raises WRONGTYPE for a key holding another type, and an error raised here
+  -- would abort the script after earlier keys in the batch had already been written.
+  local stored = redis.pcall("GET", key)
+  if type(stored) == "table" then
+    return PROTOCOL_ERROR
+  end
   if stored then
     local whole_text, remainder_text = string.match(stored, "^1:(%d+):(%d+)$")
     local whole = canonical(whole_text)
@@ -88,13 +95,13 @@ local function check(key, max, per, now)
   if admitted_debt <= allowance then
     local ahead, remainder = divmod(admitted_debt, max)
     local whole = now + ahead
-    redis.call("SET", key, "1:" .. decimal(whole) .. ":" .. decimal(remainder))
     -- Expire at the theoretical arrival time, rounded up to whole milliseconds.
     local expiry_ms, sub_ms = divmod(whole, 1000)
     if sub_ms > 0 or remainder > 0 then
       expiry_ms = expiry_ms + 1
     end
-    redis.call("PEXPIREAT", key, decimal(expiry_ms))
+    redis.call("SET", key, "1:" .. decimal(whole) .. ":" .. decimal(remainder),
+      "PXAT", decimal(expiry_ms))
     return {
       "ok",
       "1",
