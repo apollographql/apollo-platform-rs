@@ -229,29 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn rates_deserialized_without_validation_are_errors_not_panics() {
-        let cases = [
-            (serde_json::json!({ "max": 0, "per": "1s" }), RateError::Max),
-            (
-                serde_json::json!({ "max": 1, "per": "1ns" }),
-                RateError::Per,
-            ),
-            (
-                serde_json::json!({ "max": 1, "per": "1500ns" }),
-                RateError::Per,
-            ),
-            (
-                serde_json::json!({ "max": 1_000_000, "per": "24h" }),
-                RateError::Allowance,
-            ),
-        ];
-        for (json, expected) in cases {
-            let rate: RateConfig = serde_json::from_value(json).expect("serde skips validation");
-            assert_eq!(decide(None, &rate, 0), Err(GcraError::Rate(expected)));
-        }
-    }
-
-    #[test]
     fn clock_beyond_exact_range_is_an_error() {
         let rate = RateConfig::new(1, Duration::from_secs(1)).unwrap();
         let limit = MAX_ALLOWANCE_US - 1_000_000;

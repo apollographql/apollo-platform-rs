@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 mod common;
+use common::parse_config_with_vars;
 use common::print_miette;
 
 /// A product configuration embedding a named map of limits.
@@ -411,10 +412,17 @@ fn reports_invalid_fallback_rates_at_their_path() {
 fn rejects_a_key_prefix_longer_than_256_bytes() {
     // 129 two-byte characters: 258 bytes.
     let prefix = "é".repeat(129);
-    let yaml =
-        format!("{{ global: {{ max: 1, per: 1s, key_prefix: {prefix}, on_unavailable: deny }} }}");
-    let error =
-        parse_yaml::<LimitEntryConfig>(&yaml, &Default::default()).expect_err("prefix is too long");
+    let error = parse_config_with_vars::<LimitEntryConfig>(
+        indoc! {r#"
+            global:
+              max: 1
+              per: 1s
+              key_prefix: ${env.PREFIX}
+              on_unavailable: deny
+        "#},
+        &[("PREFIX", &prefix)],
+    )
+    .expect_err("prefix is too long");
     assert!(print_miette(&error).contains("must be at most 256 bytes"));
 }
 

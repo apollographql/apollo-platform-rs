@@ -1,7 +1,5 @@
 //! The Redis check service and the redis-rs script runner against real Redis servers.
 
-use apollo_configuration::ParseYamlOptions;
-use apollo_configuration::expansion::MapVariables;
 use apollo_qos::rate_limit::Decision;
 use apollo_qos::rate_limit::config::Mode;
 use apollo_qos::rate_limit::config::RateConfig;
@@ -19,7 +17,6 @@ use apollo_redis_client::RedisClient;
 use apollo_redis_client::config::RedisConfig;
 use apollo_redis_client::redis;
 use indoc::indoc;
-use std::collections::HashMap;
 use std::time::Duration;
 use testcontainers_modules::redis::REDIS_PORT;
 use testcontainers_modules::redis::Redis;
@@ -29,6 +26,9 @@ use testcontainers_modules::testcontainers::ImageExt as _;
 use testcontainers_modules::testcontainers::core::IntoContainerPort as _;
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use tower::ServiceExt as _;
+
+mod common;
+use common::parse_config_with_vars;
 
 const SETUP_ERR: &str = r#"Could not start a Redis container.
 This may be because Docker was not reachable.
@@ -43,17 +43,6 @@ panic reason"#;
 const CLUSTER_PORTS: std::ops::Range<u16> = 30000..30006;
 const CLUSTER_PRIMARIES: std::ops::Range<u16> = 30000..30003;
 
-fn parse_redis_config(yaml: &str, variables: &[(&str, String)]) -> RedisConfig {
-    let variables = variables
-        .iter()
-        .map(|(name, value)| ((*name).to_string(), value.clone()))
-        .collect::<HashMap<_, _>>();
-    ParseYamlOptions::default()
-        .add_variables(MapVariables(variables))
-        .parse(yaml)
-        .expect("valid Redis configuration")
-}
-
 /// Start a Redis server, returning its client configuration and URL.
 async fn start_single() -> (ContainerAsync<Redis>, RedisConfig, String) {
     // Pausing only writes needs Redis 6.2 or later.
@@ -64,13 +53,14 @@ async fn start_single() -> (ContainerAsync<Redis>, RedisConfig, String) {
         .expect(SETUP_ERR);
     let host = container.get_host().await.unwrap().to_string();
     let port = container.get_host_port_ipv4(REDIS_PORT).await.unwrap();
-    let config = parse_redis_config(
+    let config: RedisConfig = parse_config_with_vars(
         indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             response_timeout: 200ms
         "#},
-        &[("HOST", host.clone()), ("PORT", port.to_string())],
-    );
+        &[("HOST", &host), ("PORT", &port.to_string())],
+    )
+    .expect("valid Redis configuration");
     (container, config, format!("redis://{host}:{port}"))
 }
 
@@ -102,7 +92,7 @@ async fn start_cluster() -> (ContainerAsync<GenericImage>, RedisConfig) {
     }
     assert!(ready, "the Redis Cluster did not become ready");
 
-    let config = parse_redis_config(
+    let config: RedisConfig = parse_config_with_vars(
         indoc! {r#"
             cluster:
               urls:
@@ -112,8 +102,9 @@ async fn start_cluster() -> (ContainerAsync<GenericImage>, RedisConfig) {
             # The cluster image runs under emulation on some hosts, where connecting is slow.
             connection_timeout: 10s
         "#},
-        &[("PORT", CLUSTER_PORTS.start.to_string())],
-    );
+        &[("PORT", &CLUSTER_PORTS.start.to_string())],
+    )
+    .expect("valid Redis configuration");
     (container, config)
 }
 
@@ -253,7 +244,9 @@ async fn cluster() {
 
 #[tokio::test]
 async fn cluster_clients_that_resend_commands_are_refused() {
-    let config = parse_redis_config("cluster: { urls: [redis://127.0.0.1:30000] }", &[]);
+    let config: RedisConfig =
+        parse_config_with_vars("cluster: { urls: [redis://127.0.0.1:30000] }", &[])
+            .expect("valid Redis configuration");
     let client = RedisClient::new(config).unwrap();
     assert_eq!(
         RedisRsScriptRunner::new(client).err(),
