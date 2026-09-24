@@ -17,6 +17,10 @@ use tower::BoxError;
 /// A script that was already sent when its caller gave up still runs once on Redis; it is never
 /// sent again.
 ///
+/// On Redis Cluster, the client this runner requires doesn't follow redirections either, so
+/// checks fail with a store error while their slot migrates, once after it moves, and during a
+/// failover. See [`RedisClient::new_at_most_once`].
+///
 /// # Example
 /// ```no_run
 /// use apollo_qos::rate_limit::store::Namespace;

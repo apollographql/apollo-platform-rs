@@ -8,7 +8,9 @@ an `apollo-redis-client` connection pool using redis-rs's script helper, which r
 after `NOSCRIPT`. It never resends a script after a timeout, a dropped connection or
 cancellation, because the script may already have spent quota.
 It refuses Redis Cluster clients that could resend commands: create them with
-`RedisClient::new_at_most_once`.
+`RedisClient::new_at_most_once`. Such clients don't follow redirections, so on Cluster, checks
+for a slot fail while it migrates, once after it moves, and during a failover. The store reports
+these as request errors.
 
 The `redis-conformance` feature exposes checks that any Redis script runner can run against a
 real Redis or Redis Cluster: exact burst decisions with the Redis clock, keys passed through

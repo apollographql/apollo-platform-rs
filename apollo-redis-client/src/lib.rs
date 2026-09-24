@@ -340,10 +340,20 @@ impl RedisClient {
     ///
     /// A Redis Cluster client normally resends a command after a dropped connection or a
     /// timeout, which can run a command that is not idempotent twice. This client returns those
-    /// errors instead. Commands that hit a moved slot also fail rather than follow the
-    /// redirection; the client still refreshes its slot map, so later commands route correctly.
-    /// Single-server clients never resend commands, so they behave the same with either
-    /// constructor.
+    /// errors instead. Single-server clients never resend commands, so they behave the same with
+    /// either constructor.
+    ///
+    /// The Cluster client uses one retry budget for every kind of retry, so turning off resends
+    /// also turns off following redirections and waiting out cluster errors. These commands fail
+    /// with the server's error, although Redis sent it before running anything:
+    ///
+    /// - While a slot migrates, commands for keys that have already moved fail with `ASK`, and
+    ///   multi-key commands whose keys are split between the nodes fail with `TRYAGAIN`, until
+    ///   the migration finishes.
+    /// - After a slot moves, the next command for it fails with `MOVED`. The client refreshes its
+    ///   slot map, so later commands route correctly.
+    /// - During a failover, commands fail with `CLUSTERDOWN` or `MASTERDOWN` until a new primary
+    ///   takes over.
     ///
     /// # Errors
     /// As for [`RedisClient::new`].
