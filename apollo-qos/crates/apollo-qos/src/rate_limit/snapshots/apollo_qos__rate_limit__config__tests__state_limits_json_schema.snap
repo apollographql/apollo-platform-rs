@@ -1,5 +1,5 @@
 ---
-source: apollo-qos/crates/apollo-qos/tests/rate_limit_config.rs
+source: apollo-qos/crates/apollo-qos/src/rate_limit/config.rs
 expression: "apollo_configuration::export_json_schema::<StateLimits>()"
 ---
 {

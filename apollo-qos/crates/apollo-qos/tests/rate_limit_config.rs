@@ -6,7 +6,6 @@ use apollo_qos::rate_limit::config::Mode;
 use apollo_qos::rate_limit::config::OnUnavailableConfig;
 use apollo_qos::rate_limit::config::RateConfig;
 use apollo_qos::rate_limit::config::RateError;
-use apollo_qos::rate_limit::config::StateLimits;
 use indoc::indoc;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -427,58 +426,6 @@ fn rejects_a_key_prefix_longer_than_256_bytes() {
 }
 
 #[test]
-fn state_limits_have_no_defaults_and_bounded_values() {
-    insta::assert_snapshot!(parse_error::<StateLimits>("{ max_generations: 1024 }"), @r#"
-    apollo::configuration::schema
-
-      × schema validation error
-      ╰─▶ schema validation error
-
-    Error: apollo::configuration::validation
-
-      × "max_total_keys" is a required property
-       ╭────
-     1 │ { max_generations: 1024 }
-       · ────────────┬───────────
-       ·             ╰── "max_total_keys" is a required property
-       ╰────
-    "#);
-    insta::assert_snapshot!(
-        parse_error::<StateLimits>("{ max_generations: 65537, max_total_keys: 10000001 }"),
-        @"
-    apollo::configuration::schema
-
-      × schema validation error
-      ╰─▶ schema validation error
-
-    Error: apollo::configuration::validation
-
-      × 65537 is greater than the maximum of 65536
-       ╭────
-     1 │ { max_generations: 65537, max_total_keys: 10000001 }
-       ·                    ──┬──
-       ·                      ╰── 65537 is greater than the maximum of 65536
-       ╰────
-
-    Error: apollo::configuration::validation
-
-      × 10000001 is greater than the maximum of 10000000
-       ╭────
-     1 │ { max_generations: 65537, max_total_keys: 10000001 }
-       ·                                           ────┬───
-       ·                                               ╰── 10000001 is greater than the maximum of 10000000
-       ╰────
-    "
-    );
-    let limits: StateLimits = parse_yaml(
-        "{ max_generations: 65536, max_total_keys: 10000000 }",
-        &Default::default(),
-    )
-    .unwrap();
-    assert_eq!(limits.max_generations, 65_536);
-}
-
-#[test]
 fn programmatic_rates_share_the_configuration_bounds() {
     assert_eq!(
         RateConfig::new(0, Duration::from_secs(1)),
@@ -498,7 +445,6 @@ fn programmatic_rates_share_the_configuration_bounds() {
 #[test]
 fn json_schema() {
     insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<LimitEntryConfig>());
-    insta::assert_json_snapshot!(apollo_configuration::export_json_schema::<StateLimits>());
 }
 
 #[test]

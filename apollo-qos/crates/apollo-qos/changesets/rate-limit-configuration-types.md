@@ -22,6 +22,5 @@ limits:
 ```
 
 Each entry sets exactly one of `local` (which requires `max_keys`) or `global` (which requires
-`on_unavailable`). `max` multiplied by `per` in microseconds may not exceed 2^52-1. `StateLimits`
-describes the per-mode bounds on retained rate-limit state and has no defaults. Validation errors
-name the offending field. `RateConfig::new` applies the same bounds to programmatically built rates.
+`on_unavailable`). `max` multiplied by `per` in microseconds may not exceed 2^52-1. Validation
+errors name the offending field. `RateConfig::new` applies the same bounds to programmatically built rates.
