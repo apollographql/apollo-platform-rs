@@ -1384,6 +1384,28 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
     harness.rejected("a").await;
 
     assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.observations
+      description: Number of observed rate-limit checks and failures to resolve observed limits
+      unit: "{request}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_allow
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: local
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_reject
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: local
+            value: 1
+        is_monotonic: true
+        temporality: Cumulative
     - name: apollo.qos.rate_limit.requests
       description: Number of enforced rate-limit checks and failures to resolve enforced limits
       unit: "{request}"
@@ -1479,6 +1501,107 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
               apollo.qos.rate_limit.reason: admitted
               apollo.qos.rate_limit.scope: local
               apollo.qos.rate_limit.status: accepted
+            value: 1
+        is_monotonic: true
+        temporality: Cumulative
+    "#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_observed_check_is_counted_with_what_it_would_decide() {
+    let ctx = TelemetryContext::new();
+    let store = FakeStore::default()
+        .answer("exhausted", Answer::Reject)
+        .answer("allow", Answer::Fail)
+        .answer("deny", Answer::Fail)
+        .answer("fallback", Answer::Fail);
+    let observed = vec![
+        local("local", "1"),
+        global("shared"),
+        global("exhausted"),
+        global("allow"),
+        limit(
+            "deny",
+            "global: { max: 10, per: 60s, on_unavailable: deny }",
+        ),
+        limit(
+            "fallback",
+            "global: { max: 10, per: 60s, on_unavailable: { local: { max: 1, per: 60s, max_keys: 100 } } }",
+        ),
+    ];
+    let mut harness = Harness::new(&state(), store, &Policy::new(Vec::new(), observed));
+
+    // Observed limits never reject: the second request finds the one-request budgets exhausted.
+    harness.send("a").await.unwrap();
+    harness.send("a").await.unwrap();
+
+    // An observed list that cannot be resolved is counted once, and enforcement goes on.
+    let failing = Policy::new(Vec::new(), vec![local("local", "1")]).failing(Mode::Observe);
+    Harness::new(&state(), NoStore, &failing)
+        .send("a")
+        .await
+        .unwrap();
+
+    assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.observations
+      description: Number of observed rate-limit checks and failures to resolve observed limits
+      unit: "{request}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.error.code: "policy::unavailable"
+              apollo.qos.rate_limit.observation.outcome: cannot_evaluate
+              apollo.qos.rate_limit.reason: callback_error
+              error.type: callback_error
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.error.code: "rate_limit::unavailable"
+              apollo.qos.rate_limit.observation.fallback_outcome: would_allow
+              apollo.qos.rate_limit.observation.outcome: cannot_evaluate
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: store_unavailable
+              apollo.qos.rate_limit.scope: global
+              error.type: store_unavailable
+            value: 3
+          - attributes:
+              apollo.qos.rate_limit.error.code: "rate_limit::unavailable"
+              apollo.qos.rate_limit.observation.fallback_outcome: would_reject
+              apollo.qos.rate_limit.observation.outcome: cannot_evaluate
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: store_unavailable
+              apollo.qos.rate_limit.scope: global
+              error.type: store_unavailable
+            value: 3
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_allow
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: global
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_allow
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: local
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_reject
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: global
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.observation.outcome: would_reject
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: local
             value: 1
         is_monotonic: true
         temporality: Cumulative

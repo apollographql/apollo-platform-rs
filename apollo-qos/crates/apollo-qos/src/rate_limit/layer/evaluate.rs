@@ -13,11 +13,12 @@ use crate::rate_limit::layer::prepare::Check;
 use crate::rate_limit::layer::prepare::Entry;
 use crate::rate_limit::layer::prepare::OnUnavailable;
 use crate::rate_limit::layer::state::RateLimitState;
-use crate::rate_limit::metrics::Verdict;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::ProtocolError;
 use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::StoreError;
+use crate::rate_limit::telemetry::decision::Observation;
+use crate::rate_limit::telemetry::decision::Verdict;
 use std::sync::Arc;
 use tower::BoxError;
 use tower::Service;
@@ -82,6 +83,25 @@ impl Outcome {
                 };
                 (DecidedBy::Fallback, verdict)
             }
+        }
+    }
+
+    /// What this outcome of an observed limit would have decided.
+    pub(crate) fn observation(&self) -> Observation {
+        match &self.result {
+            CheckResult::Local { decision, .. } => Observation::Local {
+                would_allow: decision.is_admitted(),
+            },
+            CheckResult::Global { decision, .. } => Observation::Global {
+                would_allow: decision.is_admitted(),
+            },
+            CheckResult::Unavailable { fallback, .. } => Observation::CannotEvaluate {
+                fallback_would_allow: match fallback {
+                    Fallback::Allowed => true,
+                    Fallback::Denied => false,
+                    Fallback::Local { decision, .. } => decision.is_admitted(),
+                },
+            },
         }
     }
 
