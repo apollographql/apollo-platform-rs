@@ -1,12 +1,14 @@
 use super::*;
+use lua_runner::LuaRunner;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::gcra::vectors::VECTORS;
 use crate::rate_limit::store::ClientKey;
 use crate::rate_limit::store::ScopedLimitName;
-use crate::rate_limit::store::redis::lua_runner::LuaRunner;
 use std::error::Error as _;
 use tower::ServiceExt as _;
+
+mod lua_runner;
 
 fn rate(max: u32, per: Duration) -> RateConfig {
     RateConfig::new(max, per).unwrap()

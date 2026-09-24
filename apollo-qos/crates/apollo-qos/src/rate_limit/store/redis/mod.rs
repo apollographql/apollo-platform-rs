@@ -32,8 +32,6 @@ use tower::Service;
 
 #[cfg(feature = "redis-conformance")]
 pub mod conformance;
-#[cfg(test)]
-mod lua_runner;
 #[cfg(feature = "redis")]
 mod redis_rs;
 #[cfg(test)]
