@@ -575,6 +575,7 @@ dependencies = [
  "insta",
  "miette",
  "mlua",
+ "moka",
  "opentelemetry",
  "pin-project-lite",
  "schemars 1.2.2",

@@ -29,6 +29,7 @@ use tower::Service;
 pub mod config;
 pub(crate) mod gcra;
 pub mod key;
+pub mod layer;
 pub mod store;
 
 pub use gcra::Decision;
