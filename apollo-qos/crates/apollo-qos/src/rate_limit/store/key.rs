@@ -5,10 +5,10 @@
 //! distinct identities never collide:
 //!
 //! ```text
-//! rl1:<mode>:<namespace>:<E(scoped name)>:<key prefix>:m<max>p<per_us>:{<E(client key)>}
+//! rl1:<mode>:<E(namespace)>:<E(scoped name)>:<E(key prefix) or ->:m<max>p<per_us>:{<E(client key)>}
 //! ```
 //!
-//! `E(bytes)` is `x` followed by lowercase hexadecimal for every byte; an absent optional part is
+//! `E(bytes)` is `x` followed by lowercase hexadecimal for every byte, and an absent key prefix is
 //! `-`. The mode is `e` (enforce) or `o` (observe). Only the client key forms the Redis Cluster
 //! hash tag, so changing any other part separates the budget without moving it to another slot.
 //!
@@ -19,9 +19,12 @@ use crate::rate_limit::config::MAX_KEY_PREFIX_BYTES;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::config::RateError;
+use apollo_redaction::Redacted;
 use bytes::Bytes;
 use std::fmt;
 use std::fmt::Write as _;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 
 /// The longest scoped limit name, in bytes.
@@ -61,7 +64,11 @@ pub enum IdentityError {
 ///
 /// The same name keeps finding the same budgets across configuration reloads.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ScopedLimitName(Arc<str>);
+pub struct ScopedLimitName {
+    name: Arc<str>,
+    /// `E(name)`, encoded once rather than for every check.
+    encoded: Arc<str>,
+}
 
 impl ScopedLimitName {
     /// Create a name from 1 to [`MAX_NAME_BYTES`] bytes of text.
@@ -73,18 +80,19 @@ impl ScopedLimitName {
         if name.is_empty() || name.len() > MAX_NAME_BYTES {
             return Err(IdentityError::Name);
         }
-        Ok(Self(name))
+        let encoded = encode(name.as_bytes()).into();
+        Ok(Self { name, encoded })
     }
 
     /// The name's text.
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.name
     }
 }
 
 impl fmt::Debug for ScopedLimitName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.0, f)
+        fmt::Debug::fmt(&*self.name, f)
     }
 }
 
@@ -92,8 +100,8 @@ impl fmt::Debug for ScopedLimitName {
 /// downstream service. Any bytes, including none, up to [`MAX_CLIENT_KEY_BYTES`].
 ///
 /// Client keys can identify people, so their `Debug` output is redacted.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ClientKey(Bytes);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientKey(Redacted<Bytes>);
 
 impl ClientKey {
     /// Create a client key.
@@ -105,19 +113,22 @@ impl ClientKey {
         if key.len() > MAX_CLIENT_KEY_BYTES {
             return Err(IdentityError::ClientKey);
         }
-        Ok(Self(key))
+        Ok(Self(Redacted::new(key)))
     }
 }
 
-impl fmt::Debug for ClientKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ClientKey([REDACTED])")
+impl Hash for ClientKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.unredact().hash(state);
     }
 }
 
 /// The deployment namespace a store applies to every key it writes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Namespace(Bytes);
+pub struct Namespace {
+    /// `E(namespace)`, encoded once rather than for every key.
+    encoded: Arc<str>,
+}
 
 impl Namespace {
     /// Create a namespace of 1 to [`MAX_NAMESPACE_BYTES`] bytes.
@@ -129,7 +140,9 @@ impl Namespace {
         if namespace.is_empty() || namespace.len() > MAX_NAMESPACE_BYTES {
             return Err(IdentityError::Namespace);
         }
-        Ok(Self(namespace))
+        Ok(Self {
+            encoded: encode(&namespace).into(),
+        })
     }
 }
 
@@ -157,27 +170,39 @@ impl StoreKey {
         if key_prefix.is_some_and(|prefix| prefix.len() > MAX_KEY_PREFIX_BYTES) {
             return Err(IdentityError::KeyPrefix);
         }
-        let tag = encode(&key.0);
-        let mut suffix = String::from(":");
-        suffix.push_str(&encode(name.as_str().as_bytes()));
+        let client = key.0.unredact();
+        let prefix_len = key_prefix.map_or(1, |prefix| 1 + 2 * prefix.len());
+        // The rate needs at most 7 + 12 digits, plus the separators and braces around the tag.
+        let mut suffix =
+            String::with_capacity(name.encoded.len() + prefix_len + 2 * client.len() + 32);
         suffix.push(':');
-        suffix.push_str(&encode_optional(key_prefix.map(str::as_bytes)));
-        write!(suffix, ":m{}p{}:{{{tag}}}", rate.max(), rate.per_us())
+        suffix.push_str(&name.encoded);
+        suffix.push(':');
+        match key_prefix {
+            Some(prefix) => encode_into(&mut suffix, prefix.as_bytes()),
+            None => suffix.push('-'),
+        }
+        write!(suffix, ":m{}p{}:{{", rate.max(), rate.per_us())
             .expect("writing to a String cannot fail");
-        Ok(Self {
-            mode,
-            slot: cluster_slot(tag.as_bytes()),
-            suffix,
-        })
+        let tag_start = suffix.len();
+        encode_into(&mut suffix, client);
+        let slot = cluster_slot(&suffix.as_bytes()[tag_start..]);
+        suffix.push('}');
+        Ok(Self { mode, suffix, slot })
     }
 
     /// The complete key, including `namespace`, that the store reads and writes.
     pub fn to_redis_key(&self, namespace: &Namespace) -> String {
         let mode = match self.mode {
-            Mode::Enforce => 'e',
-            Mode::Observe => 'o',
+            Mode::Enforce => "rl1:e:",
+            Mode::Observe => "rl1:o:",
         };
-        format!("rl1:{mode}:{}{}", encode(&namespace.0), self.suffix)
+        let mut key =
+            String::with_capacity(mode.len() + namespace.encoded.len() + self.suffix.len());
+        key.push_str(mode);
+        key.push_str(&namespace.encoded);
+        key.push_str(&self.suffix);
+        key
     }
 
     /// The Redis Cluster hash slot of the stored key, for any namespace.
@@ -197,13 +222,18 @@ impl fmt::Debug for StoreKey {
 /// `x` followed by lowercase hexadecimal for every byte.
 fn encode(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(1 + 2 * bytes.len());
-    encoded.push('x');
-    encoded.push_str(&hex::encode(bytes));
+    encode_into(&mut encoded, bytes);
     encoded
 }
 
-fn encode_optional(bytes: Option<&[u8]>) -> String {
-    bytes.map_or_else(|| "-".to_string(), encode)
+/// Append `x` followed by lowercase hexadecimal for every byte.
+fn encode_into(buffer: &mut String, bytes: &[u8]) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    buffer.push('x');
+    for byte in bytes {
+        buffer.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        buffer.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
 }
 
 /// The Redis Cluster slot for a hash tag: CRC-16/XMODEM modulo 16384.
@@ -248,7 +278,8 @@ mod tests {
     fn golden_keys() {
         let three_per_second = rate(3, Duration::from_secs(1));
         let cases = [
-            // The example from the specification.
+            // Namespace `d`, limit `s`, no prefix, 3 per second and client `u`: the smallest key
+            // with every part present, as used in the documentation.
             (
                 Mode::Enforce,
                 "s",
@@ -424,6 +455,6 @@ mod tests {
         )
         .unwrap();
         assert!(!format!("{client:?}{store_key:?}").contains("secret"));
-        assert!(!format!("{store_key:?}").contains(&hex::encode("secret-account")));
+        assert!(!format!("{store_key:?}").contains(&encode(b"secret-account")[1..]));
     }
 }

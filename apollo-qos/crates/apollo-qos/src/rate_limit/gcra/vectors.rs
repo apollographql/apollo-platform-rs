@@ -65,7 +65,7 @@ impl Step {
 
 pub(crate) const VECTORS: &[GcraVector] = &[
     GcraVector {
-        name: "spec example: 3 per second",
+        name: "burst of 3 per second, then continuous refill",
         max: 3,
         per_us: 1000000,
         steps: &[

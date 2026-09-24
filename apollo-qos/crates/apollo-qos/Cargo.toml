@@ -13,10 +13,10 @@ apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-redis-client = { workspace = true, optional = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
+apollo-redaction = { workspace = true }
 bytes = { workspace = true }
 futures = { workspace = true }
 governor = "0.10.0"
-hex = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"
