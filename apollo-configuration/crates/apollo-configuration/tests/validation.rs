@@ -1126,3 +1126,41 @@ fn flattened_field_reports_the_parent_key() {
        ╰────
     ");
 }
+
+#[test]
+fn flattened_variant_field_reports_the_variant_key() {
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    enum Config {
+        #[config(default)]
+        Valid,
+        Invalid {
+            #[serde(flatten)]
+            #[allow(unused)]
+            inner: Inner,
+        },
+    }
+
+    let err = parse_yaml::<Config>("invalid: { erroring_field: 0 }", &Default::default())
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ invalid: { erroring_field: 0 }
+       ·                            ┬
+       ·                            ╰── you're cooked
+       ╰────
+    ");
+}
