@@ -10,6 +10,7 @@ use crate::rate_limit::config::StateLimits;
 use crate::rate_limit::layer::state::generation::Generation;
 use crate::rate_limit::layer::state::generation::GenerationId;
 use crate::rate_limit::layer::state::generation::GenerationRequest;
+use crate::rate_limit::telemetry::state::EvictionCounter;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -35,6 +36,13 @@ pub(super) struct PerMode<T> {
 }
 
 impl<T> PerMode<T> {
+    fn from_fn(value: impl Fn(Mode) -> T) -> Self {
+        Self {
+            enforce: value(Mode::Enforce),
+            observe: value(Mode::Observe),
+        }
+    }
+
     fn get(&self, mode: Mode) -> &T {
         match mode {
             Mode::Enforce => &self.enforce,
@@ -92,13 +100,24 @@ pub(super) struct Registry {
 }
 
 impl Registry {
-    pub(super) fn new(limits: StateLimits) -> Self {
+    /// An empty registry bounded by `limits`, counting evictions from its local budgets on
+    /// `evictions`.
+    pub(super) fn new(limits: StateLimits, evictions: &EvictionCounter) -> Self {
         Self {
             limits,
             pending: HashMap::new(),
             next_pending: 0,
-            pools: PerMode::default(),
+            pools: PerMode::from_fn(|mode| Pool::new(mode, evictions.clone())),
         }
+    }
+
+    /// Every generation of both modes.
+    pub(super) fn generations(&self) -> Vec<Arc<Generation>> {
+        MODES
+            .into_iter()
+            .flat_map(|mode| self.pools.get(mode).records.values())
+            .map(|record| record.generation.clone())
+            .collect()
     }
 
     /// Find or create the generations for `requests` in `mode`'s pool, retiring generations
@@ -193,8 +212,9 @@ impl Registry {
     }
 }
 
-#[derive(Default)]
 struct Pool {
+    mode: Mode,
+    evictions: EvictionCounter,
     records: HashMap<GenerationId, Record>,
     /// Every record's identity once, in the order retirement examines them.
     retirement_order: VecDeque<GenerationId>,
@@ -230,6 +250,20 @@ impl Record {
 }
 
 impl Pool {
+    fn new(mode: Mode, evictions: EvictionCounter) -> Self {
+        Self {
+            mode,
+            evictions,
+            records: HashMap::new(),
+            retirement_order: VecDeque::new(),
+            reserved_keys: 0,
+            provisional_generations: 0,
+            provisional_keys: 0,
+            #[cfg(test)]
+            examined: 0,
+        }
+    }
+
     fn admit(
         &mut self,
         bound: StateLimits,
@@ -378,7 +412,7 @@ impl Pool {
     fn insert(&mut self, request: &GenerationRequest, leases: usize) {
         self.reserved_keys += u64::from(request.max_keys);
         let record = Record {
-            generation: Arc::new(Generation::new(request)),
+            generation: Arc::new(Generation::new(request, self.mode, &self.evictions)),
             max_keys: request.max_keys,
             leases,
         };
@@ -460,10 +494,11 @@ mod tests {
 
     /// A registry full of generations, returned in creation order and all still in use.
     fn full() -> (Registry, Vec<Arc<Generation>>) {
-        let mut registry = Registry::new(StateLimits {
+        let limits = StateLimits {
             max_generations: GENERATIONS,
             max_total_keys: 1,
-        });
+        };
+        let mut registry = Registry::new(limits, &EvictionCounter::new());
         let requests: Vec<_> = (0..GENERATIONS).map(global).collect();
         let held = registry.admit(Mode::Enforce, &requests, 0).unwrap();
         (registry, held)

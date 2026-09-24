@@ -126,9 +126,14 @@ pub(crate) fn prepare(
         if !names.insert(limit.name.clone()) {
             return Err(PolicyError::DuplicateName.into());
         }
+        let labels = classes.labels(&limit.classes);
         let check = match limit.limit {
             LimitConfig::Local(local) => {
-                requests.push(GenerationRequest::local(&limit.name, &local)?);
+                requests.push(GenerationRequest::local(
+                    &limit.name,
+                    &local,
+                    &labels.policy_class,
+                )?);
                 Check::Local(())
             }
             LimitConfig::Global(global) => {
@@ -145,7 +150,11 @@ pub(crate) fn prepare(
                     OnUnavailableConfig::Allow => OnUnavailable::Allow,
                     OnUnavailableConfig::Deny => OnUnavailable::Deny,
                     OnUnavailableConfig::Local(fallback) => {
-                        requests.push(GenerationRequest::fallback(&limit.name, &fallback)?);
+                        requests.push(GenerationRequest::fallback(
+                            &limit.name,
+                            &fallback,
+                            &labels.policy_class,
+                        )?);
                         OnUnavailable::Local(())
                     }
                 };
@@ -160,7 +169,7 @@ pub(crate) fn prepare(
             mode,
             name: limit.name,
             kind: limit.rejection_kind,
-            classes: classes.labels(&limit.classes),
+            classes: labels,
             key: limit.key,
             check,
         });

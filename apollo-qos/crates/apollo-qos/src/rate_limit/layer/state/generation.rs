@@ -5,6 +5,7 @@ use crate::rate_limit::config::GlobalLimitConfig;
 use crate::rate_limit::config::LimitConfig;
 use crate::rate_limit::config::LocalFallbackConfig;
 use crate::rate_limit::config::LocalLimitConfig;
+use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::OnUnavailableConfig;
 use crate::rate_limit::config::RateConfig;
 use crate::rate_limit::gcra;
@@ -14,8 +15,12 @@ use crate::rate_limit::layer::state::MAX_TOTAL_KEYS;
 use crate::rate_limit::store::ClientKey;
 use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::key::check_key_prefix;
+use crate::rate_limit::telemetry::state::EvictionCounter;
+use crate::rate_limit::telemetry::state::MapOccupancy;
+use moka::notification::RemovalCause;
 use moka::ops::compute::Op;
 use moka::sync::Cache;
+use opentelemetry::StringValue;
 use std::sync::Mutex;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicU32;
@@ -60,48 +65,57 @@ pub(crate) struct GenerationRequest {
     pub(crate) id: GenerationId,
     /// The most client keys its local budgets retain; zero for a global limit.
     pub(crate) max_keys: u32,
+    /// The policy class its local budgets are counted under if it is new; `None` for a global
+    /// limit, which has none.
+    pub(crate) policy_class: Option<StringValue>,
 }
 
 impl GenerationRequest {
     /// The generations the limit `name` uses: its own, then its local fallback's if it has one.
+    /// Local budgets are counted under `policy_class`.
     pub(crate) fn for_limit(
         name: &ScopedLimitName,
         limit: &LimitConfig,
+        policy_class: &StringValue,
     ) -> Result<Vec<Self>, PolicyError> {
         Ok(match limit {
-            LimitConfig::Local(local) => vec![Self::local(name, local)?],
+            LimitConfig::Local(local) => vec![Self::local(name, local, policy_class)?],
             LimitConfig::Global(global) => {
                 let mut requests = vec![Self::global(name, global)?];
                 if let OnUnavailableConfig::Local(fallback) = &global.on_unavailable {
-                    requests.push(Self::fallback(name, fallback)?);
+                    requests.push(Self::fallback(name, fallback, policy_class)?);
                 }
                 requests
             }
         })
     }
 
-    /// The generation of the local limit `name`.
+    /// The generation of the local limit `name`, whose budgets are counted under
+    /// `policy_class`.
     pub(crate) fn local(
         name: &ScopedLimitName,
         local: &LocalLimitConfig,
+        policy_class: &StringValue,
     ) -> Result<Self, PolicyError> {
         let id = GenerationId::Local {
             name: name.clone(),
             rate: local.rate.clone(),
         };
-        Self::with_budgets(id, local.max_keys)
+        Self::with_budgets(id, local.max_keys, policy_class)
     }
 
-    /// The generation of the local fallback of the global limit `parent`.
+    /// The generation of the local fallback of the global limit `parent`, whose budgets are
+    /// counted under `policy_class`.
     pub(crate) fn fallback(
         parent: &ScopedLimitName,
         fallback: &LocalFallbackConfig,
+        policy_class: &StringValue,
     ) -> Result<Self, PolicyError> {
         let id = GenerationId::Fallback {
             parent: parent.clone(),
             rate: fallback.rate.clone(),
         };
-        Self::with_budgets(id, fallback.max_keys)
+        Self::with_budgets(id, fallback.max_keys, policy_class)
     }
 
     /// The generation of the global limit `name`, without its fallback.
@@ -116,15 +130,27 @@ impl GenerationRequest {
             key_prefix: global.key_prefix.clone(),
             rate: global.rate.clone(),
         };
-        Ok(Self { id, max_keys: 0 })
+        Ok(Self {
+            id,
+            max_keys: 0,
+            policy_class: None,
+        })
     }
 
-    fn with_budgets(id: GenerationId, max_keys: u32) -> Result<Self, PolicyError> {
+    fn with_budgets(
+        id: GenerationId,
+        max_keys: u32,
+        policy_class: &StringValue,
+    ) -> Result<Self, PolicyError> {
         id.rate().check()?;
         if !(1..=MAX_TOTAL_KEYS).contains(&max_keys) {
             return Err(PolicyError::MaxKeys);
         }
-        Ok(Self { id, max_keys })
+        Ok(Self {
+            id,
+            max_keys,
+            policy_class: Some(policy_class.clone()),
+        })
     }
 }
 
@@ -138,11 +164,25 @@ pub(crate) struct Generation {
 }
 
 impl Generation {
-    pub(super) fn new(request: &GenerationRequest) -> Self {
+    /// Create the generation `request` asks for in `mode`, counting evictions from its local
+    /// budgets on `evictions`.
+    pub(super) fn new(
+        request: &GenerationRequest,
+        mode: Mode,
+        evictions: &EvictionCounter,
+    ) -> Self {
         let rate = request.id.rate().clone();
         let budgets = match request.id {
             GenerationId::Local { .. } | GenerationId::Fallback { .. } => {
-                Some(Budgets::new(&rate, request.max_keys))
+                let evictions = Evictions {
+                    counter: evictions.clone(),
+                    mode,
+                    policy_class: request
+                        .policy_class
+                        .clone()
+                        .expect("a local limit or fallback has a policy class"),
+                };
+                Some(Budgets::new(&rate, request.max_keys, evictions))
             }
             GenerationId::Global { .. } => None,
         };
@@ -202,6 +242,19 @@ impl Generation {
     pub(super) fn refilled_by(&self, now_us: u64) -> bool {
         self.refilled_at_us.load(Ordering::Relaxed) <= now_us
     }
+
+    /// How many client budgets its local budgets hold, or `None` for a global limit.
+    pub(super) fn occupancy(&self) -> Option<MapOccupancy> {
+        self.budgets.as_ref().map(Budgets::occupancy)
+    }
+}
+
+/// Where a local budget map counts the live entries it evicts.
+#[derive(Clone)]
+struct Evictions {
+    counter: EvictionCounter,
+    mode: Mode,
+    policy_class: StringValue,
 }
 
 /// The budgets of one local limit or fallback, one per client key.
@@ -215,6 +268,7 @@ struct Budgets {
     caches: RwLock<Caches>,
     /// Held while resizing, so at most one cache is being replaced at a time.
     resizing: Mutex<()>,
+    evictions: Evictions,
 }
 
 struct Caches {
@@ -226,9 +280,9 @@ struct Caches {
 }
 
 impl Budgets {
-    fn new(rate: &RateConfig, max_keys: u32) -> Self {
+    fn new(rate: &RateConfig, max_keys: u32, evictions: Evictions) -> Self {
         let caches = Caches {
-            current: cache(rate, max_keys),
+            current: cache(rate, max_keys, &evictions),
             max_keys,
             replaced: None,
         };
@@ -236,6 +290,22 @@ impl Budgets {
             max_keys: AtomicU32::new(max_keys),
             caches: RwLock::new(caches),
             resizing: Mutex::new(()),
+            evictions,
+        }
+    }
+
+    /// The client budgets retained, across the current cache and any it is replacing.
+    fn occupancy(&self) -> MapOccupancy {
+        let caches = self.caches.read().expect("no code panics while resizing");
+        let mut entries = 0;
+        for cache in std::iter::once(&caches.current).chain(&caches.replaced) {
+            cache.run_pending_tasks();
+            entries += cache.entry_count();
+        }
+        MapOccupancy {
+            mode: self.evictions.mode,
+            policy_class: self.evictions.policy_class.clone(),
+            entries,
         }
     }
 
@@ -274,7 +344,7 @@ impl Budgets {
             if caches.max_keys == max_keys {
                 return;
             }
-            let resized = cache(rate, max_keys);
+            let resized = cache(rate, max_keys, &self.evictions);
             let replaced = std::mem::replace(&mut caches.current, resized.clone());
             caches.max_keys = max_keys;
             caches.replaced = Some(replaced.clone());
@@ -300,10 +370,20 @@ impl Budgets {
     }
 }
 
-fn cache(rate: &RateConfig, max_keys: u32) -> Cache<ClientKey, GcraState> {
+/// A cache of at most `max_keys` client budgets, which forgets a budget once it is idle for
+/// long enough to refill and counts each budget it evicts earlier to stay within its bound.
+fn cache(rate: &RateConfig, max_keys: u32, evictions: &Evictions) -> Cache<ClientKey, GcraState> {
+    let evictions = evictions.clone();
     Cache::builder()
         .max_capacity(u64::from(max_keys))
         .time_to_idle(rate.per())
+        .eviction_listener(move |_, _, cause| {
+            if cause == RemovalCause::Size {
+                evictions
+                    .counter
+                    .record(evictions.mode, &evictions.policy_class);
+            }
+        })
         .build()
 }
 
@@ -324,7 +404,8 @@ mod tests {
             max_keys,
         };
         let name = ScopedLimitName::new("limit").unwrap();
-        Generation::new(&GenerationRequest::local(&name, &config).unwrap())
+        let request = GenerationRequest::local(&name, &config, &"edge".into()).unwrap();
+        Generation::new(&request, Mode::Enforce, &EvictionCounter::new())
     }
 
     fn client(index: usize) -> ClientKey {

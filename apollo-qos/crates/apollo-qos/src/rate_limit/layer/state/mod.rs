@@ -3,10 +3,20 @@
 use crate::rate_limit::config::LimitEntryConfig;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::StateLimits;
+use crate::rate_limit::layer::AllowedClasses;
+use crate::rate_limit::layer::MetricClasses;
 use crate::rate_limit::store::ScopedLimitName;
+use crate::rate_limit::telemetry::state::ConfiguredBudget;
+use crate::rate_limit::telemetry::state::EvictionCounter;
+use crate::rate_limit::telemetry::state::MapOccupancy;
+use crate::rate_limit::telemetry::state::StateInstruments;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::Weak;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use tokio::time::Instant;
 
 mod configuration;
@@ -51,6 +61,21 @@ pub(crate) const MAX_TOTAL_KEYS: u32 = 10_000_000;
 /// of generations, so in a large state that room may take several such requests to appear;
 /// [`reserve`](Self::reserve) examines them all.
 ///
+/// # Observability
+///
+/// While a configuration is active, the `apollo.qos.rate_limit.max` and
+/// `apollo.qos.rate_limit.period` gauges report the `max` and `per`, in seconds, of every budget
+/// it reserved, including idle ones and local fallbacks. Each value carries
+/// `apollo.qos.rate_limit.mode`, the limit's classes, `apollo.qos.rate_limit.scope` and
+/// `apollo.qos.rate_limit.decided_by`: `local`, `global` or `fallback` for the budget's source.
+/// Budgets of active configurations that share those attributes but differ in rate report
+/// nothing, since no single value describes them.
+///
+/// The `apollo.qos.rate_limit.key.count` up-down counter reports the client budgets held by the
+/// local limits and fallbacks of each mode and policy class, and `apollo.qos.rate_limit.evictions`
+/// counts those forgotten to stay within `max_keys` before their spend refilled. A local limit
+/// keeps the policy class it was created with.
+///
 /// [`RateLimitLayer`]: crate::rate_limit::layer::RateLimitLayer
 /// [`RateLimitError::StateCapacityExceeded`]: crate::rate_limit::layer::RateLimitError::StateCapacityExceeded
 #[derive(Clone)]
@@ -62,6 +87,63 @@ struct Inner {
     /// Local budgets measure time from here, so tests can control it with tokio's clock.
     origin: Instant,
     registry: Mutex<Registry>,
+    /// The budgets of each active configuration, by its lease.
+    configured: Mutex<HashMap<u64, Vec<ConfiguredBudget>>>,
+    next_configuration: AtomicU64,
+    _instruments: StateInstruments,
+}
+
+impl Inner {
+    fn new(limits: StateLimits, this: &Weak<Self>) -> Self {
+        let budgets = {
+            let this = this.clone();
+            move || {
+                this.upgrade()
+                    .map(|inner| inner.configured_budgets())
+                    .unwrap_or_default()
+            }
+        };
+        let occupancy = {
+            let this = this.clone();
+            move || {
+                this.upgrade()
+                    .map(|inner| inner.occupancy())
+                    .unwrap_or_default()
+            }
+        };
+        Self {
+            origin: Instant::now(),
+            registry: Mutex::new(Registry::new(limits, &EvictionCounter::new())),
+            configured: Mutex::default(),
+            next_configuration: AtomicU64::new(0),
+            _instruments: StateInstruments::new(budgets, occupancy),
+        }
+    }
+
+    fn configured_budgets(&self) -> Vec<ConfiguredBudget> {
+        self.configured().values().flatten().cloned().collect()
+    }
+
+    /// The occupancy of every local budget map. The registry is unlocked while counting.
+    fn occupancy(&self) -> Vec<MapOccupancy> {
+        let generations = self.registry().generations();
+        generations
+            .iter()
+            .filter_map(|generation| generation.occupancy())
+            .collect()
+    }
+
+    fn registry(&self) -> MutexGuard<'_, Registry> {
+        self.registry
+            .lock()
+            .expect("no code panics while holding the registry lock")
+    }
+
+    fn configured(&self) -> MutexGuard<'_, HashMap<u64, Vec<ConfiguredBudget>>> {
+        self.configured
+            .lock()
+            .expect("no code panics while holding the configured budgets")
+    }
 }
 
 /// Invalid [`StateLimits`].
@@ -85,10 +167,7 @@ impl RateLimitState {
     pub fn new(limits: StateLimits) -> Result<Self, StateLimitsError> {
         check_limits(limits)?;
         Ok(Self {
-            inner: Arc::new(Inner {
-                origin: Instant::now(),
-                registry: Mutex::new(Registry::new(limits)),
-            }),
+            inner: Arc::new_cyclic(|this| Inner::new(limits, this)),
         })
     }
 
@@ -96,8 +175,13 @@ impl RateLimitState {
     /// before it serves requests.
     ///
     /// List every limit the configuration can return, including each alternative rate an
-    /// application may pick for one name. Limits that share a generation reserve it once, with
-    /// the largest `max_keys` any of them has. Unchanged limits keep their budgets.
+    /// application may pick for one name, with the [`MetricClasses`] it returns them with.
+    /// `classes` are the classes the configuration's layers allow. Limits that share a
+    /// generation reserve it once, with the largest `max_keys` any of them has. Unchanged limits
+    /// keep their budgets.
+    ///
+    /// Once activated, the configured limits are reported by the configured-budget gauges until
+    /// the configuration's lease is dropped.
     ///
     /// # Errors
     /// Returns [`ReservationError`] when `limits` or a configured limit is invalid, or when the
@@ -109,6 +193,8 @@ impl RateLimitState {
     /// ```rust
     /// use apollo_qos::rate_limit::config::LimitEntryConfig;
     /// use apollo_qos::rate_limit::config::StateLimits;
+    /// use apollo_qos::rate_limit::layer::AllowedClasses;
+    /// use apollo_qos::rate_limit::layer::MetricClasses;
     /// use apollo_qos::rate_limit::layer::RateLimitState;
     /// use apollo_qos::rate_limit::store::ScopedLimitName;
     ///
@@ -124,7 +210,9 @@ impl RateLimitState {
     ///     "local: { max: 100, per: 1s, max_keys: 100000 }",
     ///     &Default::default(),
     /// )?;
-    /// let reservation = state.reserve(limits, [(&name, &per_client)])?;
+    /// let classes = AllowedClasses::new(["client"], ["default"])?;
+    /// let labels = MetricClasses::new("client", "default");
+    /// let reservation = state.reserve(limits, &classes, [(&name, &per_client, &labels)])?;
     ///
     /// // Build the configuration's layers with `state.clone()`. If that fails, dropping
     /// // `reservation` leaves the state as it was.
@@ -137,19 +225,25 @@ impl RateLimitState {
     pub fn reserve<'a>(
         &self,
         limits: StateLimits,
-        configured: impl IntoIterator<Item = (&'a ScopedLimitName, &'a LimitEntryConfig)>,
+        classes: &AllowedClasses,
+        configured: impl IntoIterator<
+            Item = (&'a ScopedLimitName, &'a LimitEntryConfig, &'a MetricClasses),
+        >,
     ) -> Result<Reservation, ReservationError> {
         check_limits(limits)?;
         let mut requests = PerMode::<Vec<GenerationRequest>>::default();
-        for (name, entry) in configured {
+        let mut budgets = Vec::new();
+        for (name, entry, limit_classes) in configured {
+            let labels = classes.labels(limit_classes);
             let generations =
-                GenerationRequest::for_limit(name, &entry.limit).map_err(|cause| {
-                    ReservationError::InvalidLimit {
+                GenerationRequest::for_limit(name, &entry.limit, &labels.policy_class).map_err(
+                    |cause| ReservationError::InvalidLimit {
                         name: name.clone(),
                         cause,
-                    }
-                })?;
+                    },
+                )?;
             requests.get_mut(entry.mode).extend(generations);
+            budgets.extend(configuration::budgets(entry, &labels));
         }
 
         let now_us = self.now_us();
@@ -157,7 +251,7 @@ impl RateLimitState {
             .registry()
             .provision(limits, &requests, now_us)
             .map_err(|mode| ReservationError::StateCapacityExceeded { mode })?;
-        Ok(Reservation::new(self.clone(), pending))
+        Ok(Reservation::new(self.clone(), pending, budgets))
     }
 
     /// Microseconds since the state was created, on a clock that never moves backwards.
@@ -179,10 +273,22 @@ impl RateLimitState {
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
-        self.inner
-            .registry
-            .lock()
-            .expect("no code panics while holding the registry lock")
+        self.inner.registry()
+    }
+
+    /// Report `budgets` on the configured-budget gauges until [`forget`](Self::forget) is
+    /// called with the returned identifier.
+    fn configure(&self, budgets: Vec<ConfiguredBudget>) -> u64 {
+        let id = self
+            .inner
+            .next_configuration
+            .fetch_add(1, Ordering::Relaxed);
+        self.inner.configured().insert(id, budgets);
+        id
+    }
+
+    fn forget(&self, configuration: u64) {
+        self.inner.configured().remove(&configuration);
     }
 }
 
@@ -224,7 +330,12 @@ mod tests {
             rate: per_minute(max),
             max_keys,
         };
-        GenerationRequest::local(&ScopedLimitName::new(name).unwrap(), &config).unwrap()
+        GenerationRequest::local(
+            &ScopedLimitName::new(name).unwrap(),
+            &config,
+            &"edge".into(),
+        )
+        .unwrap()
     }
 
     /// A global limit of one request per minute.

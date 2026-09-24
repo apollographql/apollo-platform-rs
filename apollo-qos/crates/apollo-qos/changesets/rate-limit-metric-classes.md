@@ -1,10 +1,10 @@
 ---
-type: feat!
+type: feat
 description: label rate-limit checks with bounded policy and rate classes, and count failed limit lists
 ---
 
 Rate-limit metrics never carry limit names, which can come from an external policy service and
-be unbounded. Each `ResolvedLimit` now names a `MetricClasses` pair instead, and
+be unbounded. Each `ResolvedLimit` names a `MetricClasses` pair instead, and
 `RateLimitLayer::new` takes the `AllowedClasses` its metrics may carry: at most 16 policy classes
 and 8 rate classes. A class outside those lists records as `other`, which cannot be listed.
 

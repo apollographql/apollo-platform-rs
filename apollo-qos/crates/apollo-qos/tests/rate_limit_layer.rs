@@ -81,6 +81,10 @@ struct Limit {
 }
 
 impl Limit {
+    fn classes(&self) -> MetricClasses {
+        MetricClasses::new(self.policy_class, "default")
+    }
+
     /// Count every request against the one budget of `key`, such as a downstream service's name.
     fn keyed(mut self, key: &'static str) -> Self {
         self.key = Some(key);
@@ -189,7 +193,7 @@ impl Policy {
                             .key
                             .map_or_else(|| key.clone(), |key| ClientKey::new(key).unwrap()),
                         limit.config.clone(),
-                        MetricClasses::new(limit.policy_class, "default"),
+                        limit.classes(),
                         limit.kind,
                     )
                 })
@@ -306,7 +310,7 @@ impl Harness {
         let layer = RateLimitLayer::new(
             state.clone(),
             store,
-            AllowedClasses::new(["edge", "account"], ["default"]).unwrap(),
+            classes(),
             move |request: &Request<()>, mode| policy.resolve(request, mode),
         );
         Self {
@@ -379,11 +383,20 @@ fn reserve(
                 mode,
                 limit: limit.config.clone(),
             };
-            (ScopedLimitName::new(limit.name).unwrap(), entry)
+            let name = ScopedLimitName::new(limit.name).unwrap();
+            (name, entry, limit.classes())
         })
     })
     .collect();
-    state.reserve(limits, configured.iter().map(|(name, entry)| (name, entry)))
+    let configured = configured
+        .iter()
+        .map(|(name, entry, classes)| (name, entry, classes));
+    state.reserve(limits, &classes(), configured)
+}
+
+/// The classes every test layer allows.
+fn classes() -> AllowedClasses {
+    AllowedClasses::new(["edge", "account"], ["default"]).unwrap()
 }
 
 /// The names of the limits that rejected, in the order the limits were returned.
@@ -1387,6 +1400,26 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
     harness.rejected("a").await;
 
     assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.key.count
+      description: Entries currently held in local quota maps
+      unit: "{key}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+            value: 1
+        is_monotonic: false
+        temporality: Cumulative
     - name: apollo.qos.rate_limit.observations
       description: Number of observed rate-limit checks and failures to resolve observed limits
       unit: "{request}"
@@ -1546,6 +1579,18 @@ async fn each_observed_check_is_counted_with_what_it_would_decide() {
         .unwrap();
 
     assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.key.count
+      description: Entries currently held in local quota maps
+      unit: "{key}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+            value: 2
+        is_monotonic: false
+        temporality: Cumulative
     - name: apollo.qos.rate_limit.observations
       description: Number of observed rate-limit checks and failures to resolve observed limits
       unit: "{request}"
@@ -1817,4 +1862,257 @@ async fn a_batch_dropped_before_it_completes_is_measured_as_cancelled() {
         status = opentelemetry::trace::Status::Error { .. },
         "error.type" = "cancelled",
     );
+}
+
+/// Snapshot the recorded metrics named in `names`.
+macro_rules! assert_named_metrics_snapshot {
+    ($ctx:expr, $names:expr, @$snapshot:literal) => {{
+        let names: &[&str] = &$names;
+        let mut metrics: Vec<_> = $ctx
+            .metrics()
+            .iter()
+            .flat_map(|metrics| apollo_opentelemetry_test::private::ResourceMetrics::from(metrics).metrics)
+            .filter(|metric| names.contains(&metric.name.as_str()))
+            .collect();
+        metrics.sort_by(|a, b| a.name.cmp(&b.name));
+        insta::assert_yaml_snapshot!(metrics, @$snapshot);
+    }};
+}
+
+const MAX: &str = "apollo.qos.rate_limit.max";
+const PERIOD: &str = "apollo.qos.rate_limit.period";
+const KEY_COUNT: &str = "apollo.qos.rate_limit.key.count";
+const EVICTIONS: &str = "apollo.qos.rate_limit.evictions";
+
+/// A global limit of `max` requests a minute whose fallback admits five.
+fn shared_with_fallback(max: &str) -> Limit {
+    let yaml = indoc! {"
+        global:
+          max: ${env.MAX}
+          per: 60s
+          on_unavailable: { local: { max: 5, per: 60s, max_keys: 10 } }
+    "};
+    limit_with("shared", yaml, &[("MAX", max)])
+}
+
+#[tokio::test(start_paused = true)]
+async fn configured_budgets_and_local_state_are_observed_across_a_reload() {
+    let ctx = TelemetryContext::new();
+    let state = state();
+    let per_client = |max_keys| {
+        let mut limit = local_with_keys("per_client", "1", max_keys);
+        limit.policy_class = "account";
+        limit
+    };
+    let before = Policy::new(
+        vec![per_client("20"), shared_with_fallback("10")],
+        vec![local("candidate", "2")],
+    );
+    let old = reserve(&state, limits(16, 10_000), &before)
+        .unwrap()
+        .activate();
+
+    // Twenty clients fill the enforced and observed local maps; the fallback map stays idle but
+    // its budget is still reported. A client spending again replaces its budget, which is not an
+    // eviction.
+    let mut harness = Harness::new(&state, FakeStore::default(), &before);
+    for client in 0..20 {
+        harness.send(&client.to_string()).await.unwrap();
+    }
+    harness.rejected("0").await;
+    assert_named_metrics_snapshot!(ctx, [MAX, PERIOD, KEY_COUNT, EVICTIONS], @r#"
+    - name: apollo.qos.rate_limit.key.count
+      description: Entries currently held in local quota maps
+      unit: "{key}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+            value: 20
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+            value: 0
+          - attributes:
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+            value: 20
+        is_monotonic: false
+        temporality: Cumulative
+    - name: apollo.qos.rate_limit.max
+      description: Configured maximum allowance for one quota key
+      unit: "{request}"
+      data:
+        type: Gauge
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 5
+          - attributes:
+              apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 10
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 2
+    - name: apollo.qos.rate_limit.period
+      description: "Configured full-refill period of one quota key's allowance"
+      unit: s
+      data:
+        type: Gauge
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 60
+          - attributes:
+              apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 60
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 60
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 60
+    "#);
+
+    // The reload shrinks the local map, which forgets fifteen clients' spend, and raises the
+    // shared rate. While both configurations are active their shared rates conflict, so
+    // neither is reported.
+    let after = Policy::new(
+        vec![per_client("5"), shared_with_fallback("20")],
+        Vec::new(),
+    );
+    let new = reserve(&state, limits(16, 10_000), &after)
+        .unwrap()
+        .activate();
+    assert_named_metrics_snapshot!(ctx, [MAX, KEY_COUNT, EVICTIONS], @r#"
+    - name: apollo.qos.rate_limit.evictions
+      description: Live quota entries evicted before their spend expired
+      unit: "{eviction}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+            value: 15
+        is_monotonic: true
+        temporality: Cumulative
+    - name: apollo.qos.rate_limit.key.count
+      description: Entries currently held in local quota maps
+      unit: "{key}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+            value: 5
+          - attributes:
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+            value: 0
+          - attributes:
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+            value: 20
+        is_monotonic: false
+        temporality: Cumulative
+    - name: apollo.qos.rate_limit.max
+      description: Configured maximum allowance for one quota key
+      unit: "{request}"
+      data:
+        type: Gauge
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 5
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: observe
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 2
+    "#);
+
+    // Once the old configuration stops serving, only the new rates remain.
+    drop(old);
+    assert_named_metrics_snapshot!(ctx, [MAX], @r#"
+    - name: apollo.qos.rate_limit.max
+      description: Configured maximum allowance for one quota key
+      unit: "{request}"
+      data:
+        type: Gauge
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 5
+          - attributes:
+              apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: global
+            value: 20
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.mode: enforce
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.scope: local
+            value: 1
+    "#);
+    drop(new);
 }
