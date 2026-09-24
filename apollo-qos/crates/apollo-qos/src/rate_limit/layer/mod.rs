@@ -7,6 +7,7 @@ use crate::rate_limit::Decision;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::metrics::RequestCounter;
 use crate::rate_limit::store::LimitCheck;
+use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::StoreError;
 use futures::future::BoxFuture;
 use std::collections::HashSet;
@@ -17,12 +18,16 @@ use std::task::Poll;
 use tower::BoxError;
 use tower::Service;
 
+pub(crate) mod classes;
 mod error;
 mod evaluate;
 mod prepare;
 mod resolved;
 mod state;
 
+pub use classes::AllowedClasses;
+pub use classes::ClassesError;
+pub use classes::MetricClasses;
 pub use error::DecidedBy;
 pub use error::PolicyError;
 pub use error::RateLimitError;
@@ -103,6 +108,7 @@ pub const MAX_LIMITS: usize = 64;
 ///
 /// | Attribute | Values |
 /// | --- | --- |
+/// | `apollo.qos.rate_limit.policy_class`, `apollo.qos.rate_limit.rate_class` | The limit's [`MetricClasses`], or `other` for a class not in the layer's [`AllowedClasses`] |
 /// | `apollo.qos.rate_limit.scope` | `local` or `global` |
 /// | `apollo.qos.rate_limit.decided_by` | `local`, `global`, or `fallback` when the store could not answer |
 /// | `apollo.qos.rate_limit.status` | `accepted` or `rejected` |
@@ -111,6 +117,11 @@ pub const MAX_LIMITS: usize = 64;
 /// A rejection also carries `error.type` (`quota_exhausted`, `capacity_exhausted` or
 /// `store_unavailable`) and `apollo.qos.rate_limit.error.code`, the diagnostic code of the
 /// [`RateLimitError`] for that one limit. Limit names and keys are never attributes.
+///
+/// When the enforced list cannot be resolved or checked, the counter is incremented once for the
+/// request, with status `rejected`, reason and `error.type` `callback_error`, and the error's
+/// Apollo diagnostic code, or `_OTHER` for an error without one. Classes and scope are omitted,
+/// since no limit was resolved. Don't count the returned error again.
 ///
 /// # Readiness
 ///
@@ -124,6 +135,8 @@ pub const MAX_LIMITS: usize = 64;
 /// use apollo_qos::rate_limit::config::LimitConfig;
 /// use apollo_qos::rate_limit::config::Mode;
 /// use apollo_qos::rate_limit::config::StateLimits;
+/// use apollo_qos::rate_limit::layer::AllowedClasses;
+/// use apollo_qos::rate_limit::layer::MetricClasses;
 /// use apollo_qos::rate_limit::layer::RateLimitLayer;
 /// use apollo_qos::rate_limit::layer::RateLimitState;
 /// use apollo_qos::rate_limit::layer::RejectionKind;
@@ -157,6 +170,7 @@ pub const MAX_LIMITS: usize = 64;
 ///                 name.clone(),
 ///                 key,
 ///                 per_client.clone(),
+///                 MetricClasses::new("client", "default"),
 ///                 RejectionKind::CallerAllowance,
 ///             )]
 ///         })
@@ -169,9 +183,10 @@ pub const MAX_LIMITS: usize = 64;
 ///     Ok(ClientKey::new(bytes::Bytes::copy_from_slice(client.as_bytes()))?)
 /// }
 ///
+/// let classes = AllowedClasses::new(["client"], ["default"])?;
 /// let service = ServiceBuilder::new()
 ///     .layer(ErrorLayer::new())
-///     .layer(RateLimitLayer::new(state.clone(), NoStore, limits))
+///     .layer(RateLimitLayer::new(state.clone(), NoStore, classes, limits))
 ///     .service(tower::service_fn(async |_request: Request<()>| {
 ///         Ok::<_, BoxError>(Response::new("ok".to_string()))
 ///     }));
@@ -180,22 +195,24 @@ pub const MAX_LIMITS: usize = 64;
 pub struct RateLimitLayer<S, L> {
     state: RateLimitState,
     store: S,
+    classes: AllowedClasses,
     limits: Arc<L>,
     counter: RequestCounter,
 }
 
 impl<S, L> RateLimitLayer<S, L> {
     /// Create a layer that checks the limits returned by `limits` against the budgets in
-    /// `state`, sending global checks to `store`.
+    /// `state`, sending global checks to `store`. Metrics carry only the `classes` allowed.
     ///
     /// `store` answers global checks, for example a
     /// [`RedisGlobalCheck`](crate::rate_limit::store::redis::RedisGlobalCheck), usually wrapped
     /// in a circuit breaker. Pass a clone of the same `state` to every layer that should share
     /// local budgets, including layers rebuilt after a configuration reload.
-    pub fn new(state: RateLimitState, store: S, limits: L) -> Self {
+    pub fn new(state: RateLimitState, store: S, classes: AllowedClasses, limits: L) -> Self {
         Self {
             state,
             store,
+            classes,
             limits: Arc::new(limits),
             counter: RequestCounter::new(),
         }
@@ -207,6 +224,7 @@ impl<S: Clone, L> Clone for RateLimitLayer<S, L> {
         Self {
             state: self.state.clone(),
             store: self.store.clone(),
+            classes: self.classes.clone(),
             limits: self.limits.clone(),
             counter: self.counter.clone(),
         }
@@ -220,6 +238,7 @@ impl<S: Clone, L, I> tower::Layer<I> for RateLimitLayer<S, L> {
         RateLimitService {
             state: self.state.clone(),
             store: self.store.clone(),
+            classes: self.classes.clone(),
             limits: self.limits.clone(),
             counter: self.counter.clone(),
             inner,
@@ -232,6 +251,7 @@ impl<S: Clone, L, I> tower::Layer<I> for RateLimitLayer<S, L> {
 pub struct RateLimitService<S, L, I> {
     state: RateLimitState,
     store: S,
+    classes: AllowedClasses,
     limits: Arc<L>,
     counter: RequestCounter,
     inner: I,
@@ -242,6 +262,7 @@ impl<S: Clone, L, I: Clone> Clone for RateLimitService<S, L, I> {
         Self {
             state: self.state.clone(),
             store: self.store.clone(),
+            classes: self.classes.clone(),
             limits: self.limits.clone(),
             counter: self.counter.clone(),
             inner: self.inner.clone(),
@@ -277,21 +298,28 @@ where
         let mut inner = std::mem::replace(&mut self.inner, clone);
         let state = self.state.clone();
         let store = self.store.clone();
+        let classes = self.classes.clone();
         let limits = self.limits.clone();
         let counter = self.counter.clone();
 
         Box::pin(async move {
-            let mut names = HashSet::new();
-            let enforced = limits(&request, Mode::Enforce).await?;
-            let mut entries =
-                prepare::prepare(enforced, Mode::Enforce, MAX_LIMITS, &mut names, &state)
-                    .map_err(RateLimitError::from)?;
+            let mut lists = Lists {
+                state: &state,
+                classes: &classes,
+                names: HashSet::new(),
+            };
+            let enforced = limits(&request, Mode::Enforce);
+            let mut entries = match lists.resolve(enforced, Mode::Enforce, MAX_LIMITS).await {
+                Ok(entries) => entries,
+                Err(error) => {
+                    counter.record_failure(error.as_ref());
+                    return Err(error);
+                }
+            };
 
             let room = MAX_LIMITS - entries.len();
-            if let Ok(observed) = limits(&request, Mode::Observe).await
-                && let Ok(observed) =
-                    prepare::prepare(observed, Mode::Observe, room, &mut names, &state)
-            {
+            let observed = limits(&request, Mode::Observe);
+            if let Ok(observed) = lists.resolve(observed, Mode::Observe, room).await {
                 entries.extend(observed);
             }
 
@@ -301,7 +329,7 @@ where
                 .filter(|outcome| outcome.mode == Mode::Enforce)
                 .inspect(|outcome| {
                     let (decided_by, verdict) = outcome.verdict();
-                    counter.record(decided_by, verdict);
+                    counter.record(&outcome.classes, decided_by, verdict);
                 })
                 .filter_map(evaluate::Outcome::into_rejection)
                 .collect();
@@ -311,5 +339,38 @@ where
 
             inner.call(request).await.map_err(Into::into)
         })
+    }
+}
+
+/// Prepares one request's lists of limits, one mode at a time.
+struct Lists<'a> {
+    state: &'a RateLimitState,
+    classes: &'a AllowedClasses,
+    /// The names the lists prepared so far use.
+    names: HashSet<ScopedLimitName>,
+}
+
+impl Lists<'_> {
+    /// Await the callback's `limits` in `mode` and prepare them for checking, with `room` for
+    /// this many more limits.
+    ///
+    /// A failure is the callback's error, or the [`RateLimitError`] for a list that cannot be
+    /// checked.
+    async fn resolve(
+        &mut self,
+        limits: impl Future<Output = Result<Vec<ResolvedLimit>, BoxError>>,
+        mode: Mode,
+        room: usize,
+    ) -> Result<Vec<prepare::Entry>, BoxError> {
+        let limits = limits.await?;
+        prepare::prepare(
+            limits,
+            mode,
+            room,
+            &mut self.names,
+            self.state,
+            self.classes,
+        )
+        .map_err(|refusal| RateLimitError::from(refusal).into())
     }
 }

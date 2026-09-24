@@ -7,6 +7,7 @@ use crate::rate_limit::layer::DecidedBy;
 use crate::rate_limit::layer::Rejection;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::layer::RejectionReason;
+use crate::rate_limit::layer::classes::ClassLabels;
 use crate::rate_limit::layer::error::STORE_UNAVAILABLE_CODE;
 use crate::rate_limit::layer::prepare::Check;
 use crate::rate_limit::layer::prepare::Entry;
@@ -27,6 +28,7 @@ pub(crate) struct Outcome {
     pub(crate) mode: Mode,
     pub(crate) name: ScopedLimitName,
     pub(crate) kind: RejectionKind,
+    pub(crate) classes: ClassLabels,
     pub(crate) result: CheckResult,
 }
 
@@ -183,6 +185,7 @@ where
                 mode: entry.mode,
                 name: entry.name,
                 kind: entry.kind,
+                classes: entry.classes,
                 result,
             }
         })
@@ -214,6 +217,8 @@ mod tests {
     use super::*;
     use crate::rate_limit::config::LimitConfig;
     use crate::rate_limit::config::StateLimits;
+    use crate::rate_limit::layer::AllowedClasses;
+    use crate::rate_limit::layer::MetricClasses;
     use crate::rate_limit::layer::ResolvedLimit;
     use crate::rate_limit::layer::prepare::prepare;
     use crate::rate_limit::store::ClientKey;
@@ -229,10 +234,19 @@ mod tests {
             ScopedLimitName::new("limit").unwrap(),
             ClientKey::new("c").unwrap(),
             limit,
+            MetricClasses::new("edge", "default"),
             RejectionKind::CallerAllowance,
         );
-        let entries =
-            prepare(vec![resolved], mode, 1, &mut HashSet::new(), state).expect("a valid list");
+        let classes = AllowedClasses::new(["edge"], ["default"]).unwrap();
+        let entries = prepare(
+            vec![resolved],
+            mode,
+            1,
+            &mut HashSet::new(),
+            state,
+            &classes,
+        )
+        .expect("a valid list");
         let mut outcomes = evaluate(entries, state, NoStore).await;
         let outcome = outcomes.pop().expect("one outcome per entry");
         assert_eq!(outcome.mode, mode);

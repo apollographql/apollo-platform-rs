@@ -13,6 +13,7 @@ use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
 use crate::rate_limit::layer::DecidedBy;
 use crate::rate_limit::layer::RejectionKind;
+use crate::rate_limit::layer::classes::ClassLabels;
 use crate::rate_limit::metrics::RequestCounter;
 use crate::rate_limit::metrics::Verdict;
 use crate::response::ResponseFuture;
@@ -90,6 +91,7 @@ pub use key::RateLimitKey;
 /// `apollo.qos.rate_limit.name = <name>`. On rejection the span additionally records
 /// `apollo.qos.rate_limit.exceeded = true`. Non-exempt requests increment the
 /// `apollo.qos.rate_limit.requests` counter as a local check:
+/// `apollo.qos.rate_limit.policy_class` and `apollo.qos.rate_limit.rate_class` are `"other"`,
 /// `apollo.qos.rate_limit.scope` and `apollo.qos.rate_limit.decided_by` are `"local"`, and
 /// `apollo.qos.rate_limit.status` and `apollo.qos.rate_limit.reason` are `"accepted"` and
 /// `"admitted"` or `"rejected"` and `"quota_exhausted"`. Rejections also carry
@@ -297,7 +299,8 @@ where
             Ok(RateLimitKey::Exempt) => ResponseFuture::inner(self.inner.call(req)),
             Ok(key) => match self.governor.check_key(&key) {
                 Ok(_) => {
-                    self.counter.record(DecidedBy::Local, Verdict::Admitted);
+                    self.counter
+                        .record(&ClassLabels::other(), DecidedBy::Local, Verdict::Admitted);
                     ResponseFuture::inner(self.inner.call(req))
                 }
                 Err(not_until) => {
@@ -305,7 +308,8 @@ where
                         kind: RejectionKind::CallerAllowance,
                         code: RATE_LIMITED_CODE,
                     };
-                    self.counter.record(DecidedBy::Local, exhausted);
+                    self.counter
+                        .record(&ClassLabels::other(), DecidedBy::Local, exhausted);
                     rejected = true;
 
                     // With the default governor RateLimitingMiddleware, we only get a
@@ -481,7 +485,7 @@ mod tests {
 
         assert_metrics_snapshot!(ctx, @r#"
         - name: apollo.qos.rate_limit.requests
-          description: Number of enforced rate-limit checks
+          description: Number of enforced rate-limit checks and failures to resolve enforced limits
           unit: "{request}"
           data:
             type: Sum
@@ -489,6 +493,8 @@ mod tests {
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
                   apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: quota_exhausted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: rejected
@@ -496,6 +502,8 @@ mod tests {
                 value: 1
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: admitted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: accepted
@@ -896,7 +904,7 @@ mod tests {
         // Also do a snapshot check to make sure all the counts are correct
         assert_metrics_snapshot!(ctx, @r#"
         - name: apollo.qos.rate_limit.requests
-          description: Number of enforced rate-limit checks
+          description: Number of enforced rate-limit checks and failures to resolve enforced limits
           unit: "{request}"
           data:
             type: Sum
@@ -904,6 +912,8 @@ mod tests {
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
                   apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: quota_exhausted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: rejected
@@ -911,6 +921,8 @@ mod tests {
                 value: 2
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: admitted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: accepted
@@ -963,13 +975,15 @@ mod tests {
         "#);
         assert_metrics_snapshot!(ctx, @r#"
         - name: apollo.qos.rate_limit.requests
-          description: Number of enforced rate-limit checks
+          description: Number of enforced rate-limit checks and failures to resolve enforced limits
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: admitted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: accepted
@@ -1033,7 +1047,7 @@ mod tests {
         "#);
         assert_metrics_snapshot!(ctx, @r#"
         - name: apollo.qos.rate_limit.requests
-          description: Number of enforced rate-limit checks
+          description: Number of enforced rate-limit checks and failures to resolve enforced limits
           unit: "{request}"
           data:
             type: Sum
@@ -1041,6 +1055,8 @@ mod tests {
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
                   apollo.qos.rate_limit.error.code: "qos::rate_limited"
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: quota_exhausted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: rejected
@@ -1048,6 +1064,8 @@ mod tests {
                 value: 1
               - attributes:
                   apollo.qos.rate_limit.decided_by: local
+                  apollo.qos.rate_limit.policy_class: other
+                  apollo.qos.rate_limit.rate_class: other
                   apollo.qos.rate_limit.reason: admitted
                   apollo.qos.rate_limit.scope: local
                   apollo.qos.rate_limit.status: accepted

@@ -17,7 +17,9 @@ use apollo_qos::rate_limit::config::LocalLimitConfig;
 use apollo_qos::rate_limit::config::Mode;
 use apollo_qos::rate_limit::config::RateConfig;
 use apollo_qos::rate_limit::config::StateLimits;
+use apollo_qos::rate_limit::layer::AllowedClasses;
 use apollo_qos::rate_limit::layer::DecidedBy;
+use apollo_qos::rate_limit::layer::MetricClasses;
 use apollo_qos::rate_limit::layer::PolicyError;
 use apollo_qos::rate_limit::layer::RateLimitError;
 use apollo_qos::rate_limit::layer::RateLimitLayer;
@@ -69,6 +71,7 @@ const CLIENT_HEADER: &str = "x-client-id";
 #[derive(Clone)]
 struct Limit {
     name: &'static str,
+    policy_class: &'static str,
     config: LimitConfig,
     kind: RejectionKind,
     key: Option<&'static str>,
@@ -86,6 +89,7 @@ impl Limit {
 fn limit_with(name: &'static str, yaml: &str, vars: &[(&str, &str)]) -> Limit {
     Limit {
         name,
+        policy_class: "edge",
         config: parse_config_with_vars(yaml, vars).expect("valid limit configuration"),
         kind: RejectionKind::CallerAllowance,
         key: None,
@@ -124,7 +128,17 @@ fn global(name: &'static str) -> Limit {
 struct Policy {
     enforce: Vec<Limit>,
     observe: Vec<Limit>,
+    /// The mode whose lookup fails with [`LookupError`], if any.
+    failing: Option<Mode>,
     calls: Arc<Mutex<Vec<Mode>>>,
+}
+
+/// The error of a policy lookup that failed.
+#[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+enum LookupError {
+    #[error("the policy service is unavailable")]
+    #[diagnostic(code(policy::unavailable))]
+    Unavailable,
 }
 
 impl Policy {
@@ -132,8 +146,15 @@ impl Policy {
         Self {
             enforce,
             observe,
+            failing: None,
             calls: Arc::default(),
         }
+    }
+
+    /// Fail every lookup of `mode`'s limits with [`LookupError`].
+    fn failing(mut self, mode: Mode) -> Self {
+        self.failing = Some(mode);
+        self
     }
 
     /// The mode of every call so far, in order.
@@ -148,6 +169,9 @@ impl Policy {
         mode: Mode,
     ) -> Ready<Result<Vec<ResolvedLimit>, BoxError>> {
         self.calls.lock().unwrap().push(mode);
+        if self.failing == Some(mode) {
+            return std::future::ready(Err(LookupError::Unavailable.into()));
+        }
         let limits = match mode {
             Mode::Enforce => &self.enforce,
             Mode::Observe => &self.observe,
@@ -162,6 +186,7 @@ impl Policy {
                             .key
                             .map_or_else(|| key.clone(), |key| ClientKey::new(key).unwrap()),
                         limit.config.clone(),
+                        MetricClasses::new(limit.policy_class, "default"),
                         limit.kind,
                     )
                 })
@@ -275,10 +300,12 @@ impl Harness {
             std::future::ready(Ok::<_, BoxError>(Response::new("ok".to_string())))
         });
         let policy = policy.clone();
-        let layer =
-            RateLimitLayer::new(state.clone(), store, move |request: &Request<()>, mode| {
-                policy.resolve(request, mode)
-            });
+        let layer = RateLimitLayer::new(
+            state.clone(),
+            store,
+            AllowedClasses::new(["edge", "account"], ["default"]).unwrap(),
+            move |request: &Request<()>, mode| policy.resolve(request, mode),
+        );
         Self {
             service: BoxCloneService::new(layer.layer(inner)),
             inner_calls,
@@ -292,6 +319,13 @@ impl Harness {
             .body(())
             .unwrap();
         self.service.ready().await?.call(request).await
+    }
+
+    /// Send a request from `client` that must fail, returning the error.
+    async fn rejected_error(&mut self, client: &str) -> BoxError {
+        self.send(client)
+            .await
+            .expect_err("request should be refused")
     }
 
     /// Send a request from `client` that must be rate-limited, returning the error.
@@ -385,6 +419,72 @@ async fn a_callback_error_fails_the_request_before_observing_or_checking() {
     assert_eq!(policy.calls(), [Mode::Enforce]);
     assert!(store.batches().is_empty());
     assert_eq!(harness.inner_calls(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_failed_enforced_list_is_counted_once_with_its_diagnostic_code() {
+    let ctx = TelemetryContext::new();
+    let limit = || local("limit", "1");
+
+    // A callback error with an Apollo diagnostic code, and one without.
+    let failing = Policy::new(vec![limit()], vec![limit()]).failing(Mode::Enforce);
+    Harness::new(&state(), NoStore, &failing)
+        .rejected_error("a")
+        .await;
+    let mut harness = Harness::new(&state(), NoStore, &Policy::new(vec![limit()], Vec::new()));
+    let request = Request::builder().body(()).unwrap();
+    harness
+        .service
+        .ready()
+        .await
+        .unwrap()
+        .call(request)
+        .await
+        .unwrap_err();
+
+    // A list that is invalid, and one that needs more state than the bounds allow.
+    let duplicated = Policy::new(vec![limit(), limit()], Vec::new());
+    Harness::new(&state(), NoStore, &duplicated)
+        .rejected("a")
+        .await;
+    let small = RateLimitState::new(limits(1, 100)).unwrap();
+    let two = Policy::new(vec![limit(), local("other", "1")], Vec::new());
+    Harness::new(&small, NoStore, &two).rejected("a").await;
+
+    assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.requests
+      description: Number of enforced rate-limit checks and failures to resolve enforced limits
+      unit: "{request}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.error.code: _OTHER
+              apollo.qos.rate_limit.reason: callback_error
+              apollo.qos.rate_limit.status: rejected
+              error.type: callback_error
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.error.code: "policy::unavailable"
+              apollo.qos.rate_limit.reason: callback_error
+              apollo.qos.rate_limit.status: rejected
+              error.type: callback_error
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.error.code: "rate_limit::invalid_policy"
+              apollo.qos.rate_limit.reason: callback_error
+              apollo.qos.rate_limit.status: rejected
+              error.type: callback_error
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.error.code: "rate_limit::state_capacity_exceeded"
+              apollo.qos.rate_limit.reason: callback_error
+              apollo.qos.rate_limit.status: rejected
+              error.type: callback_error
+            value: 1
+        is_monotonic: true
+        temporality: Cumulative
+    "#);
 }
 
 #[tokio::test(start_paused = true)]
@@ -680,6 +780,7 @@ async fn a_configuration_that_does_not_fit_is_refused_and_the_active_one_keeps_s
     let invalid = Policy::new(
         vec![Limit {
             name: "invalid",
+            policy_class: "edge",
             config: LimitConfig::Local(LocalLimitConfig {
                 rate: RateConfig::new(1, Duration::from_secs(1)).unwrap(),
                 max_keys: 0,
@@ -1249,6 +1350,10 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
     let ctx = TelemetryContext::new();
     let mut capacity = local("capacity", "1");
     capacity.kind = RejectionKind::ServiceCapacity;
+    capacity.policy_class = "account";
+    // A class the layer does not allow records as `other`.
+    let mut shared = global("shared");
+    shared.policy_class = "tenant-7";
     let store = FakeStore::default()
         .answer("exhausted", Answer::Reject)
         .answer("allow", Answer::Fail)
@@ -1258,7 +1363,7 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
         vec![
             local("caller", "1"),
             capacity,
-            global("shared"),
+            shared,
             global("exhausted"),
             global("allow"),
             limit(
@@ -1280,7 +1385,7 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
 
     assert_metrics_snapshot!(ctx, @r#"
     - name: apollo.qos.rate_limit.requests
-      description: Number of enforced rate-limit checks
+      description: Number of enforced rate-limit checks and failures to resolve enforced limits
       unit: "{request}"
       data:
         type: Sum
@@ -1288,6 +1393,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
           - attributes:
               apollo.qos.rate_limit.decided_by: fallback
               apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: quota_exhausted
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: rejected
@@ -1296,6 +1403,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
           - attributes:
               apollo.qos.rate_limit.decided_by: fallback
               apollo.qos.rate_limit.error.code: "rate_limit::unavailable"
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: store_unavailable
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: rejected
@@ -1303,12 +1412,16 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
             value: 2
           - attributes:
               apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: admitted
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: accepted
             value: 1
           - attributes:
               apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: store_unavailable
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: accepted
@@ -1316,6 +1429,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
           - attributes:
               apollo.qos.rate_limit.decided_by: global
               apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: quota_exhausted
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: rejected
@@ -1323,6 +1438,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
             value: 2
           - attributes:
               apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.policy_class: other
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: admitted
               apollo.qos.rate_limit.scope: global
               apollo.qos.rate_limit.status: accepted
@@ -1330,6 +1447,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
           - attributes:
               apollo.qos.rate_limit.decided_by: local
               apollo.qos.rate_limit.error.code: "rate_limit::capacity_exceeded"
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: quota_exhausted
               apollo.qos.rate_limit.scope: local
               apollo.qos.rate_limit.status: rejected
@@ -1338,6 +1457,8 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
           - attributes:
               apollo.qos.rate_limit.decided_by: local
               apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: quota_exhausted
               apollo.qos.rate_limit.scope: local
               apollo.qos.rate_limit.status: rejected
@@ -1345,10 +1466,20 @@ async fn each_enforced_check_is_counted_with_its_decision_and_error() {
             value: 1
           - attributes:
               apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.policy_class: account
+              apollo.qos.rate_limit.rate_class: default
               apollo.qos.rate_limit.reason: admitted
               apollo.qos.rate_limit.scope: local
               apollo.qos.rate_limit.status: accepted
-            value: 2
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.policy_class: edge
+              apollo.qos.rate_limit.rate_class: default
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: local
+              apollo.qos.rate_limit.status: accepted
+            value: 1
         is_monotonic: true
         temporality: Cumulative
     "#);

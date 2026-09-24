@@ -1,6 +1,7 @@
 //! The limits an application's callback returns for one request.
 
 use crate::rate_limit::config::LimitConfig;
+use crate::rate_limit::layer::MetricClasses;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::store::ClientKey;
 use crate::rate_limit::store::ScopedLimitName;
@@ -15,22 +16,26 @@ pub struct ResolvedLimit {
     pub(crate) name: ScopedLimitName,
     pub(crate) key: ClientKey,
     pub(crate) limit: LimitConfig,
+    pub(crate) classes: MetricClasses,
     pub(crate) rejection_kind: RejectionKind,
 }
 
 impl ResolvedLimit {
     /// Count requests against `key`'s budget for the limit `name`, with the scope and rate of
-    /// `limit`. An exhausted budget is reported as `rejection_kind`.
+    /// `limit`. Its metrics carry `classes`, and an exhausted budget is reported as
+    /// `rejection_kind`.
     pub fn new(
         name: ScopedLimitName,
         key: ClientKey,
         limit: LimitConfig,
+        classes: MetricClasses,
         rejection_kind: RejectionKind,
     ) -> Self {
         Self {
             name,
             key,
             limit,
+            classes,
             rejection_kind,
         }
     }
