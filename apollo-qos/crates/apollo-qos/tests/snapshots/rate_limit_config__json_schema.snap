@@ -131,7 +131,7 @@ expression: "apollo_configuration::export_json_schema::<LimitEntryConfig>()"
         },
         {
           "additionalProperties": false,
-          "description": "Check a separate budget on this instance for the same client key.",
+          "description": "Check a separate budget on this instance for the same client key.\n\nEach instance has its own fallback budget, so while the store is unavailable a client\ncan be admitted up to the fallback's rate on every instance: size it for the number of\ninstances you run, including any overlap during a rollout. The budget is kept across\noutages and changes of the global rate; changing the fallback's own rate starts a new\none.",
           "properties": {
             "local": {
               "$ref": "#/$defs/LocalFallbackConfig"
