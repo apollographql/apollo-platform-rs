@@ -3,6 +3,7 @@
 use apollo_errors::tower_http::ErrorLayer;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_metrics_snapshot;
+use apollo_opentelemetry_test::assert_spans_snapshot;
 use apollo_qos::circuit_breaker::CircuitBreakerConfig;
 use apollo_qos::circuit_breaker::CircuitBreakerLayer;
 use apollo_qos::circuit_breaker::CircuitBreakerService;
@@ -1605,5 +1606,128 @@ async fn each_observed_check_is_counted_with_what_it_would_decide() {
             value: 1
         is_monotonic: true
         temporality: Cumulative
+    "#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_decision_has_a_span_with_its_limit_and_budget() {
+    let ctx = TelemetryContext::new();
+    let store = FakeStore::default()
+        .answer("exhausted", Answer::Reject)
+        .answer("fallback", Answer::Fail);
+    let mut capacity = global("exhausted");
+    capacity.kind = RejectionKind::ServiceCapacity;
+    let observed = limit(
+        "fallback",
+        "global: { max: 10, per: 60s, on_unavailable: { local: { max: 1, per: 60s, max_keys: 100 } } }",
+    );
+    let policy = Policy::new(vec![local("caller", "2"), capacity], vec![observed]);
+    let mut harness = Harness::new(&state(), store, &policy);
+
+    harness.rejected("a").await;
+
+    // Every span of a request covers its whole evaluation.
+    let spans = ctx.spans();
+    assert_eq!(spans.len(), 3);
+    assert!(
+        spans.iter().all(
+            |span| span.start_time == spans[0].start_time && span.end_time == spans[0].end_time
+        )
+    );
+    assert_spans_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit
+      span_kind: Internal
+      is_sampled: true
+      attributes:
+        apollo.qos.rate_limit.decided_by: local
+        apollo.qos.rate_limit.limit: "2"
+        apollo.qos.rate_limit.mode: enforce
+        apollo.qos.rate_limit.name: caller
+        apollo.qos.rate_limit.period: "60"
+        apollo.qos.rate_limit.policy_class: edge
+        apollo.qos.rate_limit.rate_class: default
+        apollo.qos.rate_limit.reason: admitted
+        apollo.qos.rate_limit.rejection_kind: caller_allowance
+        apollo.qos.rate_limit.remaining: "1"
+        apollo.qos.rate_limit.reset_after: "30"
+        apollo.qos.rate_limit.scope: local
+        apollo.qos.rate_limit.status: accepted
+    - name: apollo.qos.rate_limit
+      span_kind: Internal
+      is_sampled: true
+      attributes:
+        apollo.qos.rate_limit.decided_by: global
+        apollo.qos.rate_limit.error.code: "rate_limit::capacity_exceeded"
+        apollo.qos.rate_limit.limit: "10"
+        apollo.qos.rate_limit.mode: enforce
+        apollo.qos.rate_limit.name: exhausted
+        apollo.qos.rate_limit.period: "60"
+        apollo.qos.rate_limit.policy_class: edge
+        apollo.qos.rate_limit.rate_class: default
+        apollo.qos.rate_limit.reason: quota_exhausted
+        apollo.qos.rate_limit.rejection_kind: service_capacity
+        apollo.qos.rate_limit.remaining: "0"
+        apollo.qos.rate_limit.reset_after: "60"
+        apollo.qos.rate_limit.scope: global
+        apollo.qos.rate_limit.status: rejected
+        error.type: capacity_exhausted
+      status: "Error: capacity_exhausted"
+    - name: apollo.qos.rate_limit
+      span_kind: Internal
+      is_sampled: true
+      attributes:
+        apollo.qos.rate_limit.error.code: "rate_limit::unavailable"
+        apollo.qos.rate_limit.limit: "1"
+        apollo.qos.rate_limit.mode: observe
+        apollo.qos.rate_limit.name: fallback
+        apollo.qos.rate_limit.observation.fallback_outcome: would_allow
+        apollo.qos.rate_limit.observation.outcome: cannot_evaluate
+        apollo.qos.rate_limit.period: "60"
+        apollo.qos.rate_limit.policy_class: edge
+        apollo.qos.rate_limit.rate_class: default
+        apollo.qos.rate_limit.reason: store_unavailable
+        apollo.qos.rate_limit.rejection_kind: caller_allowance
+        apollo.qos.rate_limit.remaining: "0"
+        apollo.qos.rate_limit.reset_after: "60"
+        apollo.qos.rate_limit.scope: global
+        error.type: store_unavailable
+      status: "Error: store_unavailable"
+    "#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_list_has_one_span_without_limit_fields() {
+    let ctx = TelemetryContext::new();
+    let enforced = Policy::new(vec![local("limit", "1")], Vec::new()).failing(Mode::Enforce);
+    Harness::new(&state(), NoStore, &enforced)
+        .rejected_error("a")
+        .await;
+    let observed = Policy::new(Vec::new(), vec![local("limit", "1")]).failing(Mode::Observe);
+    Harness::new(&state(), NoStore, &observed)
+        .send("a")
+        .await
+        .unwrap();
+
+    assert_spans_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit
+      span_kind: Internal
+      is_sampled: true
+      attributes:
+        apollo.qos.rate_limit.error.code: "policy::unavailable"
+        apollo.qos.rate_limit.mode: enforce
+        apollo.qos.rate_limit.reason: callback_error
+        apollo.qos.rate_limit.status: rejected
+        error.type: callback_error
+      status: "Error: callback_error"
+    - name: apollo.qos.rate_limit
+      span_kind: Internal
+      is_sampled: true
+      attributes:
+        apollo.qos.rate_limit.error.code: "policy::unavailable"
+        apollo.qos.rate_limit.mode: observe
+        apollo.qos.rate_limit.observation.outcome: cannot_evaluate
+        apollo.qos.rate_limit.reason: callback_error
+        error.type: callback_error
+      status: "Error: callback_error"
     "#);
 }

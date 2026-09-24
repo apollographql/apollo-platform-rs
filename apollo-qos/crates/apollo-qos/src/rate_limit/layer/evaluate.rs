@@ -86,6 +86,20 @@ impl Outcome {
         }
     }
 
+    /// The rate and decision of the budget that decided, unless an unavailable policy decided
+    /// without one.
+    pub(crate) fn budget(&self) -> Option<(&RateConfig, &Decision)> {
+        match &self.result {
+            CheckResult::Local { rate, decision }
+            | CheckResult::Global { rate, decision }
+            | CheckResult::Unavailable {
+                fallback: Fallback::Local { rate, decision },
+                ..
+            } => Some((rate, decision)),
+            CheckResult::Unavailable { .. } => None,
+        }
+    }
+
     /// What this outcome of an observed limit would have decided.
     pub(crate) fn observation(&self) -> Observation {
         match &self.result {

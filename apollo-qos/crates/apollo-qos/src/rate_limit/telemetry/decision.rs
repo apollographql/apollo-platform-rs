@@ -15,6 +15,7 @@ use super::REASON_ATTR;
 use super::SCOPE_ATTR;
 use crate::metrics::STATUS_ACCEPTED;
 use crate::metrics::STATUS_REJECTED;
+use crate::rate_limit::config::Mode;
 use crate::rate_limit::layer::DecidedBy;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::layer::classes::ClassLabels;
@@ -139,78 +140,73 @@ impl Observation {
     }
 }
 
-/// Counts enforced rate-limit checks on `apollo.qos.rate_limit.requests`.
-///
-/// Each check records its classes, which budget decided, whether it admitted and why. A
-/// rejection also records its `error.type` and diagnostic code.
+/// The counter attributes of an enforced check with `classes` that `decided_by` decided.
+pub(super) fn enforced(
+    classes: &ClassLabels,
+    decided_by: DecidedBy,
+    verdict: Verdict,
+) -> Vec<KeyValue> {
+    with_classes(classes, verdict.attributes(decided_by))
+}
+
+/// The counter attributes of an observed check with `classes`.
+pub(super) fn observed(classes: &ClassLabels, observation: Observation) -> Vec<KeyValue> {
+    with_classes(classes, observation.attributes())
+}
+
+/// The counter attributes of a list in `mode` that failed with `error` before any check.
+pub(super) fn failed(mode: Mode, error: &(dyn Error + 'static)) -> Vec<KeyValue> {
+    let outcome = match mode {
+        Mode::Enforce => KeyValue::new(STATUS_ATTR, STATUS_REJECTED),
+        Mode::Observe => KeyValue::new(OUTCOME_ATTR, CANNOT_EVALUATE),
+    };
+    vec![
+        outcome,
+        KeyValue::new(REASON_ATTR, CALLBACK_ERROR),
+        KeyValue::new(ERROR_TYPE_ATTR, CALLBACK_ERROR),
+        KeyValue::new(
+            ERROR_CODE_ATTR,
+            apollo_errors::diagnostic_code(error).unwrap_or(OTHER),
+        ),
+    ]
+}
+
+/// The decision counter of one mode: `apollo.qos.rate_limit.requests` for enforced checks and
+/// `apollo.qos.rate_limit.observations` for observed ones.
 #[derive(Clone, Debug)]
-pub(crate) struct RequestCounter {
+pub(crate) struct DecisionCounter {
     counter: Counter<u64>,
 }
 
-impl RequestCounter {
-    pub(crate) fn new() -> Self {
-        let counter = counter(
-            "apollo.qos.rate_limit.requests",
-            "Number of enforced rate-limit checks and failures to resolve enforced limits",
-        );
+impl DecisionCounter {
+    pub(crate) fn new(mode: Mode) -> Self {
+        let (name, description) = match mode {
+            Mode::Enforce => (
+                "apollo.qos.rate_limit.requests",
+                "Number of enforced rate-limit checks and failures to resolve enforced limits",
+            ),
+            Mode::Observe => (
+                "apollo.qos.rate_limit.observations",
+                "Number of observed rate-limit checks and failures to resolve observed limits",
+            ),
+        };
+        let counter =
+            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
+                .u64_counter(name)
+                .with_description(description)
+                .with_unit("{request}")
+                .build();
         Self { counter }
     }
 
-    /// Record one completed check of an enforced limit.
+    /// Record one enforced check with `classes` that `decided_by` decided.
     pub(crate) fn record(&self, classes: &ClassLabels, decided_by: DecidedBy, verdict: Verdict) {
-        let attributes = with_classes(classes, verdict.attributes(decided_by));
-        self.counter.add(1, &attributes);
+        self.add(&enforced(classes, decided_by, verdict));
     }
 
-    /// Record that the enforced limits of a request could not be resolved or checked, because
-    /// of `error`.
-    pub(crate) fn record_failure(&self, error: &(dyn Error + 'static)) {
-        let mut attributes = vec![KeyValue::new(STATUS_ATTR, STATUS_REJECTED)];
-        attributes.extend(failure_attributes(error));
-        self.counter.add(1, &attributes);
+    pub(super) fn add(&self, attributes: &[KeyValue]) {
+        self.counter.add(1, attributes);
     }
-}
-
-/// Counts observed rate-limit checks on `apollo.qos.rate_limit.observations`.
-///
-/// Each check records its classes and what it would have decided. A check the store could not
-/// answer records `cannot_evaluate`, whatever its unavailable policy would decide.
-#[derive(Clone, Debug)]
-pub(crate) struct ObservationCounter {
-    counter: Counter<u64>,
-}
-
-impl ObservationCounter {
-    pub(crate) fn new() -> Self {
-        let counter = counter(
-            "apollo.qos.rate_limit.observations",
-            "Number of observed rate-limit checks and failures to resolve observed limits",
-        );
-        Self { counter }
-    }
-
-    /// Record one completed check of an observed limit.
-    pub(crate) fn record(&self, classes: &ClassLabels, observation: Observation) {
-        let attributes = with_classes(classes, observation.attributes());
-        self.counter.add(1, &attributes);
-    }
-
-    /// Record that the observed limits of a request could not be resolved or checked, because
-    /// of `error`.
-    pub(crate) fn record_failure(&self, error: &(dyn Error + 'static)) {
-        let mut attributes = vec![KeyValue::new(OUTCOME_ATTR, CANNOT_EVALUATE)];
-        attributes.extend(failure_attributes(error));
-        self.counter.add(1, &attributes);
-    }
-}
-
-fn counter(name: &'static str, description: &'static str) -> Counter<u64> {
-    opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
-        .u64_counter(name)
-        .with_description(description)
-        .with_unit("{request}")
-        .build()
 }
 
 fn with_classes(classes: &ClassLabels, attributes: Vec<KeyValue>) -> Vec<KeyValue> {
@@ -221,16 +217,4 @@ fn with_classes(classes: &ClassLabels, attributes: Vec<KeyValue>) -> Vec<KeyValu
     .into_iter()
     .chain(attributes)
     .collect()
-}
-
-/// The attributes of a list that failed with `error` before any check, in either mode.
-fn failure_attributes(error: &(dyn Error + 'static)) -> [KeyValue; 3] {
-    [
-        KeyValue::new(REASON_ATTR, CALLBACK_ERROR),
-        KeyValue::new(ERROR_TYPE_ATTR, CALLBACK_ERROR),
-        KeyValue::new(
-            ERROR_CODE_ATTR,
-            apollo_errors::diagnostic_code(error).unwrap_or(OTHER),
-        ),
-    ]
 }

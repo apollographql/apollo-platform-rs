@@ -8,8 +8,7 @@ use crate::rate_limit::config::Mode;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::ScopedLimitName;
 use crate::rate_limit::store::StoreError;
-use crate::rate_limit::telemetry::decision::ObservationCounter;
-use crate::rate_limit::telemetry::decision::RequestCounter;
+use crate::rate_limit::telemetry::recording::DecisionTelemetry;
 use futures::future::BoxFuture;
 use std::collections::HashSet;
 use std::future::Future;
@@ -21,7 +20,7 @@ use tower::Service;
 
 pub(crate) mod classes;
 pub(crate) mod error;
-mod evaluate;
+pub(crate) mod evaluate;
 mod prepare;
 mod resolved;
 mod state;
@@ -140,6 +139,15 @@ pub const MAX_LIMITS: usize = 64;
 /// observed list that cannot be resolved or checked increments the counter once with
 /// `cannot_evaluate` and the `callback_error` attributes above.
 ///
+/// Each count also has an `apollo.qos.rate_limit` span with the same attributes, plus
+/// `apollo.qos.rate_limit.mode`. The span of a checked limit adds its
+/// `apollo.qos.rate_limit.name` and `apollo.qos.rate_limit.rejection_kind`, and, when a budget
+/// decided, that budget's `apollo.qos.rate_limit.limit`, `apollo.qos.rate_limit.period` and
+/// `apollo.qos.rate_limit.reset_after` in seconds, and `apollo.qos.rate_limit.remaining`. The
+/// spans of a request cover its whole evaluation, from before the callback to the last decision,
+/// and end before the inner service is called. A span with an `error.type` has status Error.
+/// Client keys are never recorded.
+///
 /// # Readiness
 ///
 /// The service is ready when its inner service is ready. The store's readiness is awaited only
@@ -214,8 +222,7 @@ pub struct RateLimitLayer<S, L> {
     store: S,
     classes: AllowedClasses,
     limits: Arc<L>,
-    counter: RequestCounter,
-    observations: ObservationCounter,
+    telemetry: DecisionTelemetry,
 }
 
 impl<S, L> RateLimitLayer<S, L> {
@@ -232,8 +239,7 @@ impl<S, L> RateLimitLayer<S, L> {
             store,
             classes,
             limits: Arc::new(limits),
-            counter: RequestCounter::new(),
-            observations: ObservationCounter::new(),
+            telemetry: DecisionTelemetry::new(),
         }
     }
 }
@@ -245,8 +251,7 @@ impl<S: Clone, L> Clone for RateLimitLayer<S, L> {
             store: self.store.clone(),
             classes: self.classes.clone(),
             limits: self.limits.clone(),
-            counter: self.counter.clone(),
-            observations: self.observations.clone(),
+            telemetry: self.telemetry.clone(),
         }
     }
 }
@@ -260,8 +265,7 @@ impl<S: Clone, L, I> tower::Layer<I> for RateLimitLayer<S, L> {
             store: self.store.clone(),
             classes: self.classes.clone(),
             limits: self.limits.clone(),
-            counter: self.counter.clone(),
-            observations: self.observations.clone(),
+            telemetry: self.telemetry.clone(),
             inner,
         }
     }
@@ -274,8 +278,7 @@ pub struct RateLimitService<S, L, I> {
     store: S,
     classes: AllowedClasses,
     limits: Arc<L>,
-    counter: RequestCounter,
-    observations: ObservationCounter,
+    telemetry: DecisionTelemetry,
     inner: I,
 }
 
@@ -286,8 +289,7 @@ impl<S: Clone, L, I: Clone> Clone for RateLimitService<S, L, I> {
             store: self.store.clone(),
             classes: self.classes.clone(),
             limits: self.limits.clone(),
-            counter: self.counter.clone(),
-            observations: self.observations.clone(),
+            telemetry: self.telemetry.clone(),
             inner: self.inner.clone(),
         }
     }
@@ -323,10 +325,10 @@ where
         let store = self.store.clone();
         let classes = self.classes.clone();
         let limits = self.limits.clone();
-        let counter = self.counter.clone();
-        let observations = self.observations.clone();
+        let telemetry = self.telemetry.clone();
 
         Box::pin(async move {
+            let mut recording = telemetry.start();
             let mut lists = Lists {
                 state: &state,
                 classes: &classes,
@@ -336,7 +338,8 @@ where
             let mut entries = match lists.resolve(enforced, Mode::Enforce, MAX_LIMITS).await {
                 Ok(entries) => entries,
                 Err(error) => {
-                    counter.record_failure(error.as_ref());
+                    recording.failed(Mode::Enforce, error.as_ref());
+                    recording.finish();
                     return Err(error);
                 }
             };
@@ -345,20 +348,17 @@ where
             let observed = limits(&request, Mode::Observe);
             match lists.resolve(observed, Mode::Observe, room).await {
                 Ok(observed) => entries.extend(observed),
-                Err(error) => observations.record_failure(error.as_ref()),
+                Err(error) => recording.failed(Mode::Observe, error.as_ref()),
             }
 
             let mut rejections = Vec::new();
             for outcome in evaluate::evaluate(entries, &state, store).await {
-                match outcome.mode {
-                    Mode::Enforce => {
-                        let (decided_by, verdict) = outcome.verdict();
-                        counter.record(&outcome.classes, decided_by, verdict);
-                        rejections.extend(outcome.into_rejection());
-                    }
-                    Mode::Observe => observations.record(&outcome.classes, outcome.observation()),
+                recording.outcome(&outcome);
+                if outcome.mode == Mode::Enforce {
+                    rejections.extend(outcome.into_rejection());
                 }
             }
+            recording.finish();
             if let Some(error) = RateLimitError::rejected(rejections) {
                 return Err(error.into());
             }

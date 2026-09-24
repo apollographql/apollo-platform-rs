@@ -8,13 +8,14 @@
 use crate::error::QosError;
 use crate::error::RATE_LIMITED_CODE;
 use crate::metrics::instrument_span;
+use crate::rate_limit::config::Mode;
 use crate::rate_limit::key::ExtractKey;
 use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
 use crate::rate_limit::layer::DecidedBy;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::layer::classes::ClassLabels;
-use crate::rate_limit::telemetry::decision::RequestCounter;
+use crate::rate_limit::telemetry::decision::DecisionCounter;
 use crate::rate_limit::telemetry::decision::Verdict;
 use crate::response::ResponseFuture;
 use apollo_configuration::ErrorCollector;
@@ -173,7 +174,7 @@ where
     governor: Governor<RateLimitKey, C>,
     extractor: K,
     name: Arc<str>,
-    counter: RequestCounter,
+    counter: DecisionCounter,
 }
 
 impl<C, K> RateLimitLayer<C, K>
@@ -192,7 +193,7 @@ where
             governor,
             extractor,
             name: Arc::from(name),
-            counter: RequestCounter::new(),
+            counter: DecisionCounter::new(Mode::Enforce),
         }
     }
 }
@@ -267,7 +268,7 @@ where
     governor: Governor<RateLimitKey, C>,
     extractor: K,
     name: Arc<str>,
-    counter: RequestCounter,
+    counter: DecisionCounter,
     inner: S,
 }
 
