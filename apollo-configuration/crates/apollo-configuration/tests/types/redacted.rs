@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Url;
 use apollo_redaction::Redacted;
 
@@ -11,8 +11,11 @@ struct RedactedStringConfig {
 
 #[test]
 fn redacted_string_parses() {
-    let config: RedactedStringConfig =
-        parse_yaml("secret: my-secret-value", &Default::default()).unwrap();
+    let config: RedactedStringConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("secret: my-secret-value")
+        .unwrap();
 
     assert_eq!(config.secret.unredact(), "my-secret-value");
     assert_eq!(config.secret.to_string(), "[REDACTED]");
@@ -26,8 +29,11 @@ struct RedactedUrlConfig {
 
 #[test]
 fn redacted_url_parses() {
-    let config: RedactedUrlConfig =
-        parse_yaml("endpoint: https://secret.example.com", &Default::default()).unwrap();
+    let config: RedactedUrlConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("endpoint: https://secret.example.com")
+        .unwrap();
 
     assert_eq!(
         config.endpoint.unredact().as_str(),
@@ -38,7 +44,10 @@ fn redacted_url_parses() {
 
 #[test]
 fn redacted_url_error_propagates() {
-    let result = parse_yaml::<RedactedUrlConfig>("endpoint: '://invalid'", &Default::default());
+    let result = ConfigParser::<RedactedUrlConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("endpoint: '://invalid'");
     let err = result.expect_err("should fail to parse invalid URL");
     // Redacted intentionally doesn't leak the underlying error to avoid exposing sensitive values
     assert_eq!(

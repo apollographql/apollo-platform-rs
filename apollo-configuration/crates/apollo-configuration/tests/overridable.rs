@@ -1,4 +1,4 @@
-use apollo_configuration::{Overridable, ParseYamlOptions, configuration};
+use apollo_configuration::{ConfigParser, Overridable, configuration};
 
 #[configuration]
 struct Config {
@@ -7,8 +7,10 @@ struct Config {
 
 #[test]
 fn default_is_used_only_when_no_override_exists() {
-    let config: Config = ParseYamlOptions::default()
-        .parse("values:\n  default: fallback\n  overrides: {chosen: replacement}\n")
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("values:\n  default: fallback\n  overrides: {chosen: replacement}\n")
         .unwrap();
     let options = config.values;
     assert_eq!(options.resolve("missing"), "fallback");
@@ -24,7 +26,13 @@ fn global_is_rejected_even_when_default_is_present() {
         "values: {global: old, overrides: {}}",
         "values: {default: new, global: old, overrides: {}}",
     ] {
-        assert!(ParseYamlOptions::default().parse::<Config>(yaml).is_err());
+        assert!(
+            ConfigParser::<Config>::builder()
+                .build()
+                .unwrap()
+                .parse_yaml(yaml)
+                .is_err()
+        );
     }
     assert!(
         serde_json::from_value::<Overridable<String>>(

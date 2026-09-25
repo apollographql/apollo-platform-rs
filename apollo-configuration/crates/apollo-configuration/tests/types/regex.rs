@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -11,14 +11,21 @@ struct RegexConfig {
 
 #[test]
 fn regex_parses() {
-    let config: RegexConfig = parse_yaml(r#"pattern: "^[a-z]+$""#, &Default::default()).unwrap();
+    let config: RegexConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"pattern: "^[a-z]+$""#)
+        .unwrap();
     assert!(config.pattern.is_match("hello"));
     assert!(!config.pattern.is_match("Hello123"));
 }
 
 #[test]
 fn regex_error_message() {
-    let result = parse_yaml::<RegexConfig>(r#"pattern: "[badpattern""#, &Default::default());
+    let result = ConfigParser::<RegexConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"pattern: "[badpattern""#);
     let err = result.expect_err("should reject invalid regex");
     let report = format!("{err}");
     // Document regex errors preserve the compilation failure details.

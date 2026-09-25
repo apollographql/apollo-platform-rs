@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::{MetadataKey, MetadataValue};
 use serde::{Deserialize, Serialize};
 
@@ -13,14 +13,16 @@ struct GrpcConfig {
 
 #[test]
 fn grpc_types_parse() {
-    let config: GrpcConfig = parse_yaml(
-        r#"
+    let config: GrpcConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         metadata_key: x-custom-header
         metadata_value: some-value
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(config.metadata_key.as_str(), "x-custom-header");
     assert_eq!(config.metadata_value.to_str().unwrap(), "some-value");
@@ -34,7 +36,10 @@ fn metadata_key_error_message() {
         key: MetadataKey,
     }
 
-    let result = parse_yaml::<MetadataKeyOnly>("key: \"invalid key\"", &Default::default());
+    let result = ConfigParser::<MetadataKeyOnly>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("key: \"invalid key\"");
     let err = result.expect_err("should fail to parse invalid metadata key");
     assert_eq!(
         format!("{err}"),
@@ -50,8 +55,10 @@ fn metadata_value_error_message() {
         value: MetadataValue,
     }
 
-    let result =
-        parse_yaml::<MetadataValueOnly>("value: \"invalid\\x00value\"", &Default::default());
+    let result = ConfigParser::<MetadataValueOnly>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("value: \"invalid\\x00value\"");
     let err = result.expect_err("should fail to parse invalid metadata value");
     assert_eq!(
         format!("{err}"),

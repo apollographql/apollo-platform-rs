@@ -38,26 +38,30 @@ fn unique_headers(headers: &[HeaderOverride], mut errors: ErrorCollector<'_>) {
 }
 
 fn main() -> miette::Result<()> {
-    let _config: Config = apollo_configuration::parse_yaml(
-        r#"
+    let parser = apollo_configuration::ConfigParser::<Config>::builder()
+        .build()
+        .map_err(miette::Report::new)?;
+
+    let _config = parser
+        .parse_yaml(
+            r#"
         headers:
           - { name: example_name, value: example_value }
           - { name: other_name, value: xxx }
     "#,
-        &Default::default(),
-    )
-    .expect("no duplicates: parses correctly");
+        )
+        .expect("no duplicates: parses correctly");
 
-    apollo_configuration::parse_yaml::<Config>(
-        r#"
+    parser
+        .parse_yaml(
+            r#"
         headers:
           - { name: example_name, value: example_value }
           - { name: other_name, value: xxx }
           - { name: example_name, value: duplicate }
     "#,
-        &Default::default(),
-    )
-    .map_err(miette::Report::new)?;
+        )
+        .map_err(miette::Report::new)?;
 
     Ok(())
 }

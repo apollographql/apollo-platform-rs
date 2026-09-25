@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Url;
 
 #[configuration]
@@ -10,15 +10,17 @@ struct VecConfig {
 
 #[test]
 fn vec_parses() {
-    let config: VecConfig = parse_yaml(
-        r#"
+    let config: VecConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         urls:
           - "https://example.com"
           - "https://api.example.com"
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(config.urls.len(), 2);
     assert_eq!(config.urls[0].as_str(), "https://example.com/");
@@ -27,20 +29,26 @@ fn vec_parses() {
 
 #[test]
 fn vec_empty_parses() {
-    let config: VecConfig = parse_yaml("urls: []", &Default::default()).unwrap();
+    let config: VecConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("urls: []")
+        .unwrap();
     assert!(config.urls.is_empty());
 }
 
 #[test]
 fn vec_element_error_message() {
-    let result = parse_yaml::<VecConfig>(
-        r#"
+    let result = ConfigParser::<VecConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         urls:
           - "https://example.com"
           - "://invalid"
         "#,
-        &Default::default(),
-    );
+        );
     let err = result.expect_err("should fail to parse invalid URL");
     assert_eq!(
         format!("{err}"),

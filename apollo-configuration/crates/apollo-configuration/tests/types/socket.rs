@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::{SocketAddr, SocketAddrV4, SocketAddrV6};
 use serde::{Deserialize, Serialize};
 
@@ -15,15 +15,17 @@ struct SocketConfig {
 
 #[test]
 fn socket_addresses_parse() {
-    let config: SocketConfig = parse_yaml(
-        r#"
+    let config: SocketConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         address: 192.168.1.1:8080
         v4_address: 10.0.0.1:3000
         v6_address: "[2001:db8::1]:443"
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(
         *config.address,
@@ -43,14 +45,16 @@ fn socket_addresses_parse() {
 
 #[test]
 fn socket_address_error_message() {
-    let result = parse_yaml::<SocketConfig>(
-        r#"
+    let result = ConfigParser::<SocketConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         address: not-a-socket
         v4_address: 10.0.0.1:3000
         v6_address: "[::1]:443"
         "#,
-        &Default::default(),
-    );
+        );
     let err = result.expect_err("should fail to parse invalid socket address");
     assert_eq!(
         format!("{err}"),

@@ -43,7 +43,7 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 /// `file./run/secrets/my_secret`.
 ///
 /// ```
-/// use apollo_configuration::{configuration, ParseYamlOptions};
+/// use apollo_configuration::{configuration, ConfigParser};
 /// use apollo_configuration::expansion::{argument_for_kind, LookupError, VariableProvider};
 ///
 /// struct Settings;
@@ -58,13 +58,12 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 ///
 /// #[configuration]
 /// struct Config { limit: u32 }
-/// let config: Config = ParseYamlOptions::default()
-///     .add_variables(Settings)
-///     .parse("limit: ${settings.LIMIT}")?;
+/// let parser = ConfigParser::<Config>::builder().add_variables(Settings).build()?;
+/// let config = parser.parse_yaml("limit: ${settings.LIMIT}")?;
 /// assert_eq!(config.limit, 8);
 /// # Ok::<(), apollo_configuration::ConfigError>(())
 /// ```
-pub trait VariableProvider {
+pub trait VariableProvider: Send + Sync {
     /// Resolve a reference including its kind prefix, excluding the `:-fallback` suffix.
     ///
     /// Return [`LookupError::UnrecognizedKind`] to try the next provider. Other errors
@@ -90,7 +89,7 @@ impl VariableProvider for EnvVariables {
 ///
 /// Relative paths resolve against the process working directory.
 ///
-/// Enable with `.add_variables(FileVariables)`. Default options perform no expansion.
+/// Enable with `.add_variables(FileVariables)`. A parser performs no expansion by default.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FileVariables;
 impl VariableProvider for FileVariables {

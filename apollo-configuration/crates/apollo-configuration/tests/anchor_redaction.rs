@@ -1,4 +1,4 @@
-use apollo_configuration::{ParseYamlOptions, configuration};
+use apollo_configuration::{ConfigParser, configuration};
 use serde_json::{Value, json};
 mod common;
 use common::print_miette;
@@ -11,9 +11,11 @@ struct Config {
 }
 
 fn report(schema: Value, yaml: &str) -> String {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
-        .parse::<Config>(yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
         .unwrap_err();
     print_miette(&error)
 }
@@ -132,10 +134,12 @@ fn crlf_anchor_preserves_later_error_line() {
 #[test]
 fn expansion_error_after_multiline_anchor_keeps_its_line() {
     use apollo_configuration::expansion::MapVariables;
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(json!({"properties":{"value":{"x-apollo-secret":true}}}))
         .add_variables(MapVariables::default())
-        .parse::<Config>("defaults: &password |\n  first-secret-line\n  second-secret-line\nvalue: *password\nport: ${env.MISSING}\n")
+        .build()
+        .unwrap()
+        .parse_yaml("defaults: &password |\n  first-secret-line\n  second-secret-line\nvalue: *password\nport: ${env.MISSING}\n")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(!report.contains("first-secret-line"));
@@ -157,8 +161,10 @@ fn reject_port(_: &u32, mut errors: apollo_configuration::ErrorCollector<'_>) {
 
 #[test]
 fn custom_validation_after_multiline_anchor_keeps_its_line() {
-    let error = ParseYamlOptions::default()
-        .parse::<Validated>("defaults: &password |\n  first-secret-line\n  second-secret-line\nvalue: *password\nport: 8080\n")
+    let error = ConfigParser::<Validated>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("defaults: &password |\n  first-secret-line\n  second-secret-line\nvalue: *password\nport: 8080\n")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(!report.contains("first-secret-line"));

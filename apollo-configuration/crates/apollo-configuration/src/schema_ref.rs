@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use referencing::{Draft, Registry};
 use serde_json::Value;
 
+use crate::secrets::SecretSubtrees;
+
 pub(crate) const BASE_URI: &str = "json-schema:///";
 
 #[derive(Debug)]
@@ -36,6 +38,44 @@ pub(crate) fn build_registry(
     let registry = prepare_registry(schema, draft)?;
     reject_ambiguous_references(&registry, draft)?;
     Ok(registry)
+}
+
+/// A schema registered for resolving its references, with the draft it is read under and the
+/// redaction facts that depend on the schema alone.
+pub(crate) struct SchemaIndex {
+    registry: Registry<'static>,
+    draft: Draft,
+    secret_subtrees: SecretSubtrees,
+}
+
+impl SchemaIndex {
+    pub(crate) fn new(schema: &Value, draft: Draft) -> Result<Self, BuildError> {
+        let registry = build_registry(schema, draft)?;
+        // The registry keeps its documents behind `Arc`s, so the node addresses this records stay
+        // valid when the registry moves into the index.
+        let secret_subtrees = SecretSubtrees::new(&root_resolver(&registry, draft));
+        Ok(Self {
+            registry,
+            draft,
+            secret_subtrees,
+        })
+    }
+
+    pub(crate) fn secret_subtrees(&self) -> &SecretSubtrees {
+        &self.secret_subtrees
+    }
+
+    pub(crate) fn registry(&self) -> &Registry<'static> {
+        &self.registry
+    }
+
+    pub(crate) fn draft(&self) -> Draft {
+        self.draft
+    }
+
+    pub(crate) fn resolver(&self) -> Resolver<'_> {
+        root_resolver(&self.registry, self.draft)
+    }
 }
 
 pub(crate) fn detect_draft(schema: &Value) -> Result<Draft, BuildError> {
@@ -158,6 +198,11 @@ pub(crate) enum ResolveError {
 }
 
 impl<'a> Resolver<'a> {
+    /// The URI that relative references beneath this node resolve against.
+    pub(crate) fn base_uri(&self) -> String {
+        self.inner.base_uri().as_str().to_owned()
+    }
+
     fn at(&self, node: &'a Value) -> Result<Self, ResolveError> {
         // A lookup already entered its target's scope; applying a relative $id twice changes it.
         if std::ptr::eq(self.node, node) {

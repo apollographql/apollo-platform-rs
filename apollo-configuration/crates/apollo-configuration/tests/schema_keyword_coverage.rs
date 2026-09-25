@@ -35,7 +35,7 @@ const HANDLED: &[&str] = &[
     // This says nothing about the *messages* a validator builds from them. Several of these --
     // `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties` -- make `jsonschema`
     // serialize the whole container it rejected, secrets and all. That is a separate problem with
-    // a separate defence: the `embeds_instance_subtree` list in `parse_yaml`, which scrubs a
+    // a separate defence: the `embeds_instance_subtree` list in `ConfigParser::parse_yaml`, which scrubs a
     // message whose label merely encloses a secret. Listing a keyword here is a claim about the
     // walk only.
     "$schema",
