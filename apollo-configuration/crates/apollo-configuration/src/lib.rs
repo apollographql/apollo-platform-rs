@@ -475,6 +475,14 @@ fn empty_span() -> SourceSpan {
     SourceSpan::new(0.into(), 0)
 }
 
+/// Returns `None` for NaN and infinities, which JSON cannot represent.
+fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number> {
+    match number.as_i64() {
+        Some(integer) => Some(integer.into()),
+        None => number.as_f64().and_then(serde_json::Number::from_f64),
+    }
+}
+
 // We have to do multiple things with our YAML values.
 // 1. Validate according to JSON Schema: this requires a dynamic `serde_json::Value`.
 // 2. Report errors with source location. This requires a parse tree with location data
@@ -496,21 +504,12 @@ fn yaml_to_json<'a, 'b>(
         serde_yaml::Value::Null => serde_json::Value::Null,
         serde_yaml::Value::Bool(value) => serde_json::Value::Bool(value),
         serde_yaml::Value::Number(value) => {
-            serde_json::Value::Number(if let Some(inner) = value.as_i64() {
-                inner.into()
-            } else if let Some(inner) = value.as_f64() {
-                serde_json::Number::from_f64(inner).ok_or_else(|| {
-                    YamlToJsonError::InvalidNumberError {
-                        source_code: source_code.clone(),
-                        label: make_span(),
-                    }
-                })?
-            } else {
-                return Err(YamlToJsonError::InvalidNumberError {
+            serde_json::Value::Number(yaml_number_to_json(&value).ok_or_else(|| {
+                YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
                     label: make_span(),
-                });
-            })
+                }
+            })?)
         }
         serde_yaml::Value::String(value) => serde_json::Value::String(value),
         serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
