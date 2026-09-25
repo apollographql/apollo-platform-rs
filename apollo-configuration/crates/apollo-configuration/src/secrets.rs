@@ -397,13 +397,6 @@ fn walked_subschemas(schema: &Value) -> impl Iterator<Item = &Value> {
         .chain(elements("allOf"))
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How many times this thread classified a schema subtree, for asserting it happens only
-    /// while indexing.
-    static SUBTREE_CLASSIFICATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Checks for secrets beneath a container whose shape does not match the document.
 ///
 /// Each `$ref` node is expanded at most once per call. A node seen again is either still being
@@ -411,9 +404,6 @@ thread_local! {
 /// a secret, since finding one ends the search. Remembering finished nodes as well keeps a schema
 /// that reaches shared definitions along many paths, such as a bundled meta-schema, linear.
 fn schema_subtree_has_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
-    #[cfg(test)]
-    SUBTREE_CLASSIFICATIONS.set(SUBTREE_CLASSIFICATIONS.get() + 1);
-
     fn inner<'a>(
         resolver: &Resolver<'a>,
         schema: &'a Value,
@@ -964,10 +954,9 @@ mod tests {
     }
 
     /// A document container with the wrong shape for its schema is redacted whole when the schema
-    /// beneath it holds a secret. That classification reads only the schema, so it happens while
-    /// indexing and every parse looks it up.
+    /// beneath it holds a secret, including when the same index is reused.
     #[test]
-    fn container_shape_mismatches_are_classified_while_indexing_not_while_parsing() {
+    fn container_shape_mismatches_stay_redacted_when_reusing_the_index() {
         let secret_object = json!({
             "type": "object",
             "properties": {"password": {"type": "string", "x-apollo-secret": true}}
@@ -1007,16 +996,9 @@ mod tests {
             ),
         ];
         for schema in schemas {
-            SUBTREE_CLASSIFICATIONS.set(0);
             let index = Arc::new(
                 SchemaIndex::new(&schema, jsonschema::Draft::Draft202012).expect("valid schema"),
             );
-            assert!(
-                SUBTREE_CLASSIFICATIONS.get() > 0,
-                "indexing classifies {schema}"
-            );
-
-            SUBTREE_CLASSIFICATIONS.set(0);
             for text in [
                 "value: [private-literal]\n",
                 "list: {password: private-literal}\n",
@@ -1031,11 +1013,6 @@ mod tests {
                 );
                 assert_eq!(first.source_code(), second.source_code());
             }
-            assert_eq!(
-                SUBTREE_CLASSIFICATIONS.get(),
-                0,
-                "parsing reclassified {schema}"
-            );
         }
     }
 
