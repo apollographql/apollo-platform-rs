@@ -111,21 +111,21 @@ impl From<&RootSampler> for SdkSampler {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn always_on_conversion() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler: always_on
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
@@ -134,14 +134,14 @@ mod tests {
 
     #[test]
     fn always_off_conversion() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler: always_off
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
@@ -150,16 +150,16 @@ mod tests {
 
     #[test]
     fn trace_id_ratio_conversion() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler:
                     trace_id_ratio_based:
                       ratio: 0.5
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
@@ -171,18 +171,18 @@ mod tests {
 
     #[test]
     fn parent_based_conversion() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler:
                     parent_based:
                       root:
                         trace_id_ratio_based:
                           ratio: 0.1
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let sampler: SdkSampler = (&config.tracer_provider.sampler).into();
 
@@ -191,41 +191,41 @@ mod tests {
 
     #[test]
     fn parse_sampler_always_on() {
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler: always_on
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
     }
 
     #[test]
     fn parse_sampler_ratio() {
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler:
                     trace_id_ratio_based:
                       ratio: 0.5
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
     }
 
     #[test]
     fn parse_sampler_ratio_invalid() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
+        let result: Result<OpenTelemetryConfig, _> = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler:
                     trace_id_ratio_based:
                       ratio: 1.5
-            "},
-            &Default::default(),
-        );
+            "});
 
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());

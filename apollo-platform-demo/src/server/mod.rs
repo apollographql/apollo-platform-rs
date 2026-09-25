@@ -387,8 +387,11 @@ auth:
 
     #[tokio::test]
     async fn rate_limited() {
-        let config = apollo_configuration::parse_yaml::<Config>(
-            r#"
+        let config = apollo_configuration::ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
 auth:
   jwt_secret: "test-secret"
 qos:
@@ -399,9 +402,8 @@ mcp_servers:
   calculator:
     url: "http://localhost:9999/mock/calculator"
         "#,
-            &Default::default(),
-        )
-        .unwrap();
+            )
+            .unwrap();
         let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
 
         let fake_connect_info: ConnectInfo<SocketAddr> =
@@ -427,16 +429,18 @@ mcp_servers:
     async fn json_error_response_uses_configured_format() {
         use http_body_util::BodyExt;
 
-        let config = apollo_configuration::parse_yaml::<Config>(
-            r#"
+        let config = apollo_configuration::ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
 auth:
   jwt_secret: "test-secret"
 qos:
   rate_limit: { period: 1min, limit: 1 }
 "#,
-            &Default::default(),
-        )
-        .unwrap();
+            )
+            .unwrap();
         let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
 
         let fake_connect_info: ConnectInfo<SocketAddr> =

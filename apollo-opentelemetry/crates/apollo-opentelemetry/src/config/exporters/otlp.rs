@@ -303,7 +303,7 @@ pub(crate) struct TlsConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -326,17 +326,17 @@ mod tests {
 
     #[test]
     fn otlp_http_defaults() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
         let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
             panic!("expected Batch processor");
         };
@@ -358,17 +358,17 @@ mod tests {
 
     #[test]
     fn otlp_grpc_defaults() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_grpc: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
         let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
             panic!("expected Batch processor");
         };
@@ -412,18 +412,18 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_missing_equals() {
-        let err = parse_yaml::<OpenTelemetryConfig>(
-            indoc::indoc! {"
+        let err = ConfigParser::<OpenTelemetryConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: no-equals
-        "},
-            &Default::default(),
-        )
-        .unwrap_err();
+        "})
+            .unwrap_err();
         insta::assert_snapshot!(print_miette(&err), @r"
         apollo::configuration::schema
 
@@ -444,18 +444,18 @@ mod tests {
 
     #[test]
     fn headers_list_validate_rejects_empty_name() {
-        let err = parse_yaml::<OpenTelemetryConfig>(
-            indoc::indoc! {"
+        let err = ConfigParser::<OpenTelemetryConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"=no-name\"
-        "},
-            &Default::default(),
-        )
-        .unwrap_err();
+        "})
+            .unwrap_err();
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
@@ -476,34 +476,34 @@ mod tests {
 
     #[test]
     fn headers_list_validate_accepts_valid_entries() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
+        let result: Result<OpenTelemetryConfig, _> = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             headers_list: \"x-api-key=abc123,x-tenant=my-org\"
-            "},
-            &Default::default(),
-        );
+            "});
         assert!(result.is_ok());
     }
 
     #[test]
     fn headers_list_validate_rejects_invalid_header_name() {
-        let err = parse_yaml::<OpenTelemetryConfig>(
-            indoc::indoc! {"
+        let err = ConfigParser::<OpenTelemetryConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"invalid name=value\"
-        "},
-            &Default::default(),
-        )
-        .unwrap_err();
+        "})
+            .unwrap_err();
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
@@ -525,18 +525,18 @@ mod tests {
     #[test]
     fn headers_list_validate_rejects_invalid_header_value() {
         // %0A percent-decodes to a line feed (0x0A), which is rejected as an invalid HTTP header value.
-        let err = parse_yaml::<OpenTelemetryConfig>(
-            indoc::indoc! {"
+        let err = ConfigParser::<OpenTelemetryConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - batch:
                     exporter:
                       otlp_http:
                         headers_list: \"x-api-key=%0A\"
-        "},
-            &Default::default(),
-        )
-        .unwrap_err();
+        "})
+            .unwrap_err();
         insta::assert_snapshot!(print_miette(&err), @r#"
         apollo::configuration::schema
 
@@ -562,18 +562,18 @@ mod tests {
             ("delta", TemporalityPreference::Delta),
             ("low_memory", TemporalityPreference::LowMemory),
         ] {
-            let config: OpenTelemetryConfig = parse_yaml(
-                &indoc::formatdoc! {"
+            let config: OpenTelemetryConfig = ConfigParser::builder()
+                .build()
+                .unwrap()
+                .parse_yaml(&indoc::formatdoc! {"
                     tracer_provider:
                       processors:
                         - batch:
                             exporter:
                               otlp_http:
                                 temporality_preference: {yaml_value}
-                "},
-                &Default::default(),
-            )
-            .unwrap();
+                "})
+                .unwrap();
             let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
                 panic!("expected Batch processor");
             };

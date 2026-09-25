@@ -58,7 +58,7 @@ impl GrafanaCloudHttpExporterConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -77,8 +77,10 @@ mod tests {
 
     #[test]
     fn parse_grafana_cloud_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -87,10 +89,8 @@ mod tests {
                             instance_id: '123456'
                             api_key: glc_test_key
                             endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let gc = get_grafana_config(&config);
         assert_eq!(
@@ -101,8 +101,10 @@ mod tests {
 
     #[test]
     fn auth_header_basic_encoding() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -111,10 +113,8 @@ mod tests {
                             instance_id: '123456'
                             api_key: glc_test_key
                             endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let gc = get_grafana_config(&config);
         let auth = gc.auth_header();

@@ -9,16 +9,14 @@
 //! - **Nested configuration** - Config structs can contain other config structs.
 //! - **Enums with defaults** - Use `#[config(default)]` on enum variants.
 //!
-//! The `parse_yaml` function handles parsing with validation and produces helpful error messages
-//! with source spans pointing to the problematic location in the config file.
+//! A `ConfigParser` handles parsing with validation and produces helpful error messages with
+//! source spans pointing to the problematic location in the config file.
 
 mod error;
 
 use std::{collections::HashMap, net::SocketAddr, path::Path};
 
-use apollo_configuration::{
-    ParseYamlOptions, configuration, expansion::EnvVariables, parse_yaml, types::Url,
-};
+use apollo_configuration::{ConfigParser, configuration, expansion::EnvVariables, types::Url};
 use apollo_cors::CorsConfig;
 use apollo_opentelemetry::OpenTelemetryConfig;
 use apollo_qos::QosConfig;
@@ -108,12 +106,12 @@ impl Config {
         })?;
 
         // @readme:parse-yaml
-        parse_yaml(
-            &contents,
-            &ParseYamlOptions::default().add_variables(EnvVariables),
-        )
-        .map_err(miette::Report::new)
-        .wrap_err("failed to parse config file")
+        ConfigParser::builder()
+            .add_variables(EnvVariables)
+            .build()
+            .and_then(|parser| parser.parse_yaml(&contents))
+            .map_err(miette::Report::new)
+            .wrap_err("failed to parse config file")
     }
 
     pub fn socket_addr(&self) -> Result<SocketAddr> {

@@ -67,14 +67,16 @@ pub(crate) struct NewRelicGrpcExporterConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn parse_new_relic_http_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -82,10 +84,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-license-key
                             endpoint: https://otlp.eu01.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert!(!config.tracer_provider.processors.is_empty());
     }

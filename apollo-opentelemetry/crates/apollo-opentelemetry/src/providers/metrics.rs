@@ -143,7 +143,7 @@ fn add_periodic_reader(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use opentelemetry_sdk::metrics::SdkMeterProvider;
 
     use super::*;
@@ -151,8 +151,10 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[test]
     fn build_meter_provider_with_otlp_http() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -160,10 +162,8 @@ mod tests {
                           otlp_http:
                             endpoint: http://localhost:4318
                         interval: 60000
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -172,8 +172,10 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_resource() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 resource:
                   attributes:
                     - name: service.name
@@ -184,10 +186,8 @@ mod tests {
                         exporter:
                           console: {}
                         interval: 60000
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -196,17 +196,17 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_pull_reader() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - pull:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -215,8 +215,10 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_view_drop() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -228,10 +230,8 @@ mod tests {
                         instrument_name: 'internal.*'
                       stream:
                         aggregation: drop
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -240,8 +240,10 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_view_rename() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -254,10 +256,8 @@ mod tests {
                       stream:
                         name: 'new.metric.name'
                         description: 'Updated description'
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -266,8 +266,10 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_view_histogram_buckets() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -283,10 +285,8 @@ mod tests {
                           explicit_bucket_histogram:
                             boundaries: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0]
                             record_min_max: true
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);
@@ -295,8 +295,10 @@ mod tests {
 
     #[test]
     fn build_meter_provider_with_multiple_views() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -319,10 +321,8 @@ mod tests {
                         meter_name: 'my.library'
                       stream:
                         aggregation: sum
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkMeterProvider::builder();
         let result = build_meter_provider(&config, (&config.resource).into(), builder);

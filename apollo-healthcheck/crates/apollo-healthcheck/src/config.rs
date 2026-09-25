@@ -19,7 +19,7 @@ pub struct ProbePathsConfig {
 
 /// Configuration for the health probe service.
 ///
-/// Parse from YAML using [`apollo_configuration::parse_yaml`].
+/// Parse from YAML using [`apollo_configuration::ConfigParser`].
 ///
 /// # Example
 ///
@@ -46,9 +46,7 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Duration as StdDuration;
 
-    use apollo_configuration::{
-        ConfigError, ParseYamlOptions, expansion::MapVariables, parse_yaml,
-    };
+    use apollo_configuration::{ConfigError, ConfigParser, expansion::MapVariables};
     use indoc::indoc;
 
     use super::HealthEndpointsConfig;
@@ -61,28 +59,34 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect::<HashMap<_, _>>();
-        ParseYamlOptions::default()
+        ConfigParser::builder()
             .add_variables(MapVariables(map))
-            .parse(yaml)
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
     }
 
     // --- recovery_ttl ---
 
     #[test]
     fn recovery_ttl_defaults_to_30s() {
-        let config: HealthEndpointsConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: HealthEndpointsConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         assert_eq!(*config.recovery_ttl, StdDuration::from_secs(30));
     }
 
     #[test]
     fn recovery_ttl_parses_explicit_value() {
-        let config: HealthEndpointsConfig = parse_yaml(
-            indoc! {"
+        let config: HealthEndpointsConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {"
                 recovery_ttl: 60s
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
         assert_eq!(*config.recovery_ttl, StdDuration::from_secs(60));
     }
 
@@ -90,7 +94,11 @@ mod tests {
 
     #[test]
     fn paths_default_to_health_endpoints() {
-        let config: HealthEndpointsConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: HealthEndpointsConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         assert_eq!(config.paths.liveness, "/health/live");
         assert_eq!(config.paths.readiness, "/health/ready");
         assert_eq!(config.paths.startup, "/health/startup");
@@ -98,16 +106,16 @@ mod tests {
 
     #[test]
     fn paths_parse_custom_values() {
-        let config: HealthEndpointsConfig = parse_yaml(
-            indoc! {"
+        let config: HealthEndpointsConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {"
                 paths:
                   liveness:  /healthz/live
                   readiness: /healthz/ready
                   startup:   /healthz/startup
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
         assert_eq!(config.paths.liveness, "/healthz/live");
         assert_eq!(config.paths.readiness, "/healthz/ready");
         assert_eq!(config.paths.startup, "/healthz/startup");

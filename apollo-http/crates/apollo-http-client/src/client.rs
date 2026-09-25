@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn new_returns_invalid_config_when_proxy_url_skips_validation() {
-        // Construct a `HttpClientConfig` without going through `parse_yaml`, so
+        // Construct a `HttpClientConfig` without going through `ConfigParser`, so
         // validation is bypassed. The proxy URL parses (every absolute URL does)
         // but has no host — exactly the case the validator catches.
         use crate::config::{ProxyConfig, ProxyUrl};
@@ -358,9 +358,11 @@ mod tests {
     async fn records_error_metric_on_failed_request() {
         let ctx = TelemetryContext::new();
 
-        let config: HttpClientConfig =
-            apollo_configuration::parse_yaml("connect_timeout: 1s", &Default::default())
-                .expect("valid config");
+        let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("connect_timeout: 1s")
+            .expect("valid config");
 
         let (clock, _mock) = Clock::mock();
         let client = HttpClient::with_clock(&config, clock).expect("valid config");

@@ -8,15 +8,15 @@ A practical example demonstrating how to use the Apollo platform libraries to bu
 
 Type-safe YAML configuration with JSON Schema generation and environment variable expansion.
 
-- <!-- @readme:config-structs -->[Define configuration structs with `#[configuration]`](src/config/mod.rs#L30-L53) - Derives parsing, validation, and schema generation
-- <!-- @readme:parse-yaml -->[Parse YAML with `parse_yaml()`](src/config/mod.rs#L110) - Type-safe parsing with detailed error messages
+- <!-- @readme:config-structs -->[Define configuration structs with `#[configuration]`](src/config/mod.rs#L28-L51) - Derives parsing, validation, and schema generation
+- <!-- @readme:parse-yaml -->[Parse YAML with `ConfigParser`](src/config/mod.rs#L108) - Type-safe parsing with detailed error messages
 - <!-- @readme:export-schema -->[Export JSON Schema for IDE autocompletion](src/cli/init.rs#L78) - Generate schema with `export_json_schema::<T>()`
 
 ### apollo-cors
 
 Configurable CORS middleware for Tower/Axum applications.
 
-- <!-- @readme:cors-config -->[Add `CorsConfig` to configuration](src/config/mod.rs#L37) - Embeddable CORS configuration type
+- <!-- @readme:cors-config -->[Add `CorsConfig` to configuration](src/config/mod.rs#L35) - Embeddable CORS configuration type
 - <!-- @readme:cors-layer -->[Apply CORS layer to router](src/server/mod.rs#L209) - `CorsLayer::new(config.cors.clone())`
 - [Configure policies in YAML](src/cli/config.example.yaml) - Origin allowlists, exposed headers, credentials
 
@@ -33,7 +33,7 @@ Structured error handling with HTTP status codes, error catalogs, and Tower midd
 
 Protect sensitive values from accidental logging exposure.
 
-- <!-- @readme:redacted-type -->[Wrap secrets with `Redacted<T, Strategy>`](src/config/mod.rs#L51) - Type-safe secret protection
+- <!-- @readme:redacted-type -->[Wrap secrets with `Redacted<T, Strategy>`](src/config/mod.rs#L49) - Type-safe secret protection
 - <!-- @readme:unredact -->[Access value with `.unredact()`](src/cli/config.rs#L224) - Explicit unwrapping prevents accidental exposure
 
 ### apollo-opentelemetry

@@ -254,7 +254,10 @@ mod tests {
     use apollo_errors::miette::EyreContext as _;
 
     fn parse_with_diagnostic<T: Configuration>(yaml: &str) -> Result<T, String> {
-        let result = apollo_configuration::parse_yaml::<T>(yaml, &Default::default());
+        let result = apollo_configuration::ConfigParser::<T>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml);
         result.map_err(|err| {
             struct F<'a>(&'a dyn miette::Diagnostic);
             impl std::fmt::Display for F<'_> {
@@ -291,24 +294,28 @@ mod tests {
             allow_origins: ListOrAny<Origin>,
         }
 
-        let config: OriginConfig = apollo_configuration::parse_yaml(
-            r#"
+        let config: OriginConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         allow_origins: "*"
     "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
 
         assert!(config.allow_origins.is_any());
 
-        let config: OriginConfig = apollo_configuration::parse_yaml(
-            r#"
+        let config: OriginConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         allow_origins:
           - https://studio.apollographql.com
     "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
 
         let ListOrAny::Allowlist(list) = config.allow_origins else {
             panic!("allow_origins should be a list");
@@ -360,14 +367,16 @@ mod tests {
 
     #[test]
     fn test_valid_allow_headers_cors_configuration() {
-        let result = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let result = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_headers:
             - good-name
         "#,
-            &Default::default(),
-        );
+            );
         assert!(result.is_ok());
     }
 
@@ -393,14 +402,16 @@ mod tests {
     #[test]
     fn test_valid_allow_methods_validation() {
         // Valid methods
-        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_methods: [PUT, DELETE]
         "#,
-            &Default::default(),
-        )
-        .expect("should be valid");
+            )
+            .expect("should be valid");
     }
 
     #[test]
@@ -697,8 +708,11 @@ mod tests {
     // This ensures that wildcards are allowed when credentials are not enabled
     #[test]
     fn test_per_policy_wildcard_allowed_when_credentials_disabled() {
-        let result = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let result = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_credentials: false
             allow_origins: "*"
@@ -706,8 +720,7 @@ mod tests {
             allow_methods: "*"
             expose_headers: "*"
         "#,
-            &Default::default(),
-        );
+            );
         assert!(result.is_ok());
     }
 
@@ -715,37 +728,43 @@ mod tests {
     // This ensures preflight caching works correctly and prevents invalid configurations
     #[test]
     fn test_max_age_duration_syntax() {
-        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             policies:
              - max_age: 1h
         "#,
-            &Default::default(),
-        )
-        .expect("should be valid");
+            )
+            .expect("should be valid");
 
         // Zero max_age should be valid
-        let _cors_zero = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors_zero = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             policies:
              - max_age: 0s
         "#,
-            &Default::default(),
-        )
-        .expect("should be valid");
+            )
+            .expect("should be valid");
     }
 
     #[test]
     fn test_expose_headers_validation() {
         // Valid expose headers
-        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - expose_headers: [content-type, x-custom-header]
         "#,
-            &Default::default(),
-        )
-        .expect("should be valid");
+            )
+            .expect("should be valid");
 
         // Invalid expose header
         assert_diagnostic!(CorsConfig, r#"
@@ -766,44 +785,50 @@ mod tests {
 
     #[test]
     fn test_no_policies() {
-        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         # Means CORS is disallowed entirely.
         policies: []
         "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
     }
 
     // Test that complex regex patterns are handled correctly
     // This ensures advanced regex matching works for complex origin patterns
     #[test]
     fn test_regex_patterns() {
-        let _cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let _cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: []
           - match_origins:
             - "https://(?:www\\.)?example\\.com"
             - "https://api-[0-9]+\\.example\\.com"
         "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
     }
 
     #[test]
     fn test_policy_empty_methods() {
-        let cors = apollo_configuration::parse_yaml::<CorsConfig>(
-            r#"
+        let cors = apollo_configuration::ConfigParser::<CorsConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://example.com]
             allow_methods: []
         "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
         assert!(cors.policies[0].allow_methods.is_empty());
     }
 
@@ -958,13 +983,15 @@ mod tests {
 
     #[test]
     fn injected_wildcard_origins_with_credentials_names_the_source() {
-        let err = apollo_configuration::ParseYamlOptions::default()
+        let err = apollo_configuration::ConfigParser::<PolicyConfig>::builder()
             .inject(vec![apollo_configuration::provenance::Injection::env(
                 &["allow_origins"],
                 serde_json::json!("*"),
                 "CORS_ALLOW_ORIGINS",
             )])
-            .parse::<PolicyConfig>(indoc::indoc! {r#"
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {r#"
                 allow_credentials: true
             "#})
             .expect_err("wildcard origins plus credentials");

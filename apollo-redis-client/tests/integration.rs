@@ -1,6 +1,5 @@
-use apollo_configuration::ParseYamlOptions;
+use apollo_configuration::ConfigParser;
 use apollo_configuration::expansion::MapVariables;
-use apollo_configuration::parse_yaml;
 use apollo_opentelemetry_test::TelemetryContext;
 use apollo_opentelemetry_test::assert_metric;
 use apollo_opentelemetry_test::assert_span;
@@ -41,13 +40,14 @@ async fn test_single_redis_server() {
         ("HOST".to_string(), host_ip.to_string()),
         ("PORT".to_string(), host_port.to_string()),
     ]);
-    let config: RedisConfig = parse_yaml(
-        indoc! {r#"
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse");
+        "#})
+        .expect("config should parse");
 
     let client = RedisClient::new(config).expect("valid config");
 
@@ -95,13 +95,14 @@ async fn test_single_valkey_server() {
         ("HOST".to_string(), host_ip.to_string()),
         ("PORT".to_string(), host_port.to_string()),
     ]);
-    let config: RedisConfig = parse_yaml(
-        indoc! {r#"
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             url: valkey://${env.HOST}:${env.PORT}
-        "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse");
+        "#})
+        .expect("config should parse");
 
     let client = RedisClient::new(config).expect("valid config");
 
@@ -128,13 +129,14 @@ async fn test_server_error() {
         ("HOST".to_string(), host_ip.to_string()),
         ("PORT".to_string(), host_port.to_string()),
     ]);
-    let config: RedisConfig = parse_yaml(
-        indoc! {r#"
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse");
+        "#})
+        .expect("config should parse");
 
     let client = RedisClient::new(config).expect("valid config");
 
@@ -205,14 +207,15 @@ async fn test_connection_timeout() {
         ("HOST".to_string(), addr.ip().to_string()),
         ("PORT".to_string(), addr.port().to_string()),
     ]);
-    let config: RedisConfig = parse_yaml(
-        indoc! {r#"
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             connection_timeout: 1ns
-        "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse");
+        "#})
+        .expect("config should parse");
 
     let client = RedisClient::new(config).expect("valid config");
 
@@ -253,14 +256,15 @@ async fn test_response_timeout() {
         ("HOST".to_string(), host_ip.to_string()),
         ("PORT".to_string(), host_port.to_string()),
     ]);
-    let config: RedisConfig = parse_yaml(
-        indoc! {r#"
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             response_timeout: 1ns
-        "#},
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse");
+        "#})
+        .expect("config should parse");
 
     let client = RedisClient::new(config).expect("valid config");
 
