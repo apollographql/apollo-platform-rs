@@ -166,13 +166,25 @@
 //!
 //! Whole-value references expand to integers, numbers or booleans when the schema declares
 //! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
-//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//! Invalid values produce expansion errors. Partial substitutions and fields declared as strings
+//! stay strings.
+//!
+//! Where the schema declares no type, as for a `serde_json::Value` field or a free-form map value,
+//! or allows several scalar types, such as `["string", "number"]`, the expanded text is read as
+//! the same text written as a YAML value would be: `5` becomes a number, `false` a boolean and
+//! `~` or an empty value null, while `0042` and `yes` stay strings. Text containing YAML syntax,
+//! such as the comment in `5 # note` or surrounding whitespace, and numbers JSON cannot
+//! represent, such as `.inf`, stay strings.
 //!
 //! Type lookup supports object properties, map values, array and tuple elements, nullable types,
 //! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
-//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`.
-//! `anyOf` and `oneOf` alternatives must agree on the
-//! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
+//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`; values reached through them keep
+//! the expanded string. A property that `patternProperties` could match also keeps the expanded
+//! string unless its listed schema declares a single scalar type.
+//! `anyOf` and `oneOf` alternatives for the value itself may allow different scalar types.
+//! Alternatives for an enclosing object or array must agree on the field's scalar type, because
+//! a sibling such as an enum tag can select between them; their bounds and other validation
+//! constraints may differ. `allOf` resolves types
 //! through nested references and ignores members that declare no type. Conflicting or unsupported
 //! declared types preserve the expanded string. Other schema shapes
 //! retain the expanded string and are checked by schema validation.
