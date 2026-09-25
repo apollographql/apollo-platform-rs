@@ -34,6 +34,7 @@ struct FakeGitState {
     file_contents: HashMap<String, String>,
     merge_fails: bool,
     pushed_tags: Vec<String>,
+    protected_remote_branches: HashSet<String>,
 }
 
 /// In-memory git operations for testing
@@ -143,6 +144,17 @@ impl FakeGitOps {
 
     pub fn with_merge_failure(self) -> Self {
         self.state.borrow_mut().merge_fails = true;
+        self
+    }
+
+    /// Marks remote branches as blocked from deletion, simulating a GitHub
+    /// ruleset that rejects the delete.
+    pub fn with_protected_remote_branches(
+        self,
+        branches: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().protected_remote_branches =
+            branches.into_iter().map(Into::into).collect();
         self
     }
 
@@ -404,6 +416,11 @@ impl GitOps for FakeGitOps {
     }
 
     fn delete_remote_branch(&self, name: &str, _dry_run: bool) -> Result<()> {
+        if self.state.borrow().protected_remote_branches.contains(name) {
+            return Err(miette!(
+                "Changes must be made through a pull request. Ruleset violations: [\"release branches\"]"
+            ));
+        }
         self.state.borrow_mut().remote_branches.remove(name);
         Ok(())
     }

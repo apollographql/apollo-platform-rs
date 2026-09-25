@@ -125,27 +125,40 @@ impl AbortCmd {
         sp.start("Deleting branches...");
 
         let mut deleted = 0;
-        for (branch, _description) in &branches_to_delete {
+        let mut failures: Vec<(String, String)> = Vec::new();
+
+        for (branch, description) in &branches_to_delete {
             let local_exists = ctx.git.branch_exists(branch)?;
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
-            if local_exists {
-                let _ = ctx.git.delete_branch(branch);
+            if !local_exists && !remote_exists {
+                continue;
             }
 
-            if remote_exists {
-                if ctx.git.delete_remote_branch(branch, false).is_ok() {
-                    deleted += 1;
-                }
-            } else if local_exists {
+            let errors = Self::attempt_delete(ctx, branch, local_exists, remote_exists);
+            if errors.is_empty() {
                 deleted += 1;
+            } else {
+                failures.push((format!("{} ({})", branch, description), errors.join("; ")));
             }
         }
 
         sp.stop(format!("Deleted {} branches", deleted));
 
-        outro("Release aborted. Any open PRs have been automatically closed by GitHub.")
+        for (branch, reason) in &failures {
+            log::warning(format!("Failed to delete {}: {}", branch, reason)).into_diagnostic()?;
+        }
+
+        if failures.is_empty() {
+            outro("Release aborted. Any open PRs have been automatically closed by GitHub.")
+                .into_diagnostic()?;
+        } else {
+            outro_cancel(format!(
+                "Release partially aborted: {} branch(es) could not be deleted (see warnings above).",
+                failures.len()
+            ))
             .into_diagnostic()?;
+        }
 
         Ok(())
     }
@@ -203,18 +216,11 @@ impl AbortCmd {
             } else {
                 print!("  {} ({})... ", branch, description);
 
-                if local_exists {
-                    let _ = ctx.git.delete_branch(branch);
-                }
-
-                if remote_exists {
-                    if let Err(e) = ctx.git.delete_remote_branch(branch, false) {
-                        println!("failed: {}", e);
-                    } else {
-                        println!("deleted");
-                    }
-                } else if local_exists {
-                    println!("deleted (local only)");
+                let errors = Self::attempt_delete(ctx, branch, local_exists, remote_exists);
+                if errors.is_empty() {
+                    println!("deleted");
+                } else {
+                    println!("failed ({})", errors.join("; "));
                 }
             }
         }
@@ -225,6 +231,28 @@ impl AbortCmd {
         }
 
         Ok(())
+    }
+
+    /// Deletes a branch locally and/or remotely, returning a description of any
+    /// failures (e.g. a branch protection rule rejecting the remote delete)
+    /// instead of swallowing them.
+    fn attempt_delete(
+        ctx: &Context,
+        branch: &str,
+        local_exists: bool,
+        remote_exists: bool,
+    ) -> Vec<String> {
+        let mut errors = Vec::new();
+
+        if local_exists && let Err(e) = ctx.git.delete_branch(branch) {
+            errors.push(format!("local: {}", e));
+        }
+
+        if remote_exists && let Err(e) = ctx.git.delete_remote_branch(branch, false) {
+            errors.push(format!("remote: {}", e));
+        }
+
+        errors
     }
 
     /// Select a release branch to abort
@@ -271,6 +299,7 @@ impl AbortCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::GitOps;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
@@ -334,6 +363,45 @@ mod tests {
 
         let result = cmd.run_non_interactive(&ctx);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_attempt_delete_reports_protected_remote_branch() {
+        let git = FakeGitOps::new()
+            .with_current_branch("main")
+            .with_remote_branches(vec!["release/my-crate@1.0.0"])
+            .with_protected_remote_branches(vec!["release/my-crate@1.0.0"]);
+        let ctx = test_context(git);
+
+        let errors = AbortCmd::attempt_delete(&ctx, "release/my-crate@1.0.0", false, true);
+
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].starts_with("remote:"));
+    }
+
+    #[test]
+    fn test_abort_non_interactive_reports_protected_remote_branch_instead_of_succeeding() {
+        let git = FakeGitOps::new()
+            .with_current_branch("main")
+            .with_remote_branches(vec!["release/my-crate@1.0.0"])
+            .with_protected_remote_branches(vec!["release/my-crate@1.0.0"]);
+        let git_ref = git.clone();
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            dry_run: false,
+        };
+
+        let result = cmd.run_non_interactive(&ctx);
+        assert!(result.is_ok());
+        // The branch protection rejected the delete, so it must still be there.
+        assert!(
+            git_ref
+                .remote_branches("release/*")
+                .unwrap()
+                .contains(&"release/my-crate@1.0.0".to_string())
+        );
     }
 
     #[test]
