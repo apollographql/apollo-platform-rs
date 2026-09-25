@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-client"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-sigv4"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redaction"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redis-client"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
