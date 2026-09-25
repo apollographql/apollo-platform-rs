@@ -1,0 +1,63 @@
+{
+  "branch": "release/mossy-salmon",
+  "primary_crate": "apollo-configuration-macros",
+  "version": "0.2.3",
+  "releases": [
+    {
+      "name": "apollo-configuration-macros",
+      "version": "0.2.3"
+    },
+    {
+      "name": "apollo-configuration",
+      "version": "0.7.0"
+    },
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.11.0"
+    },
+    {
+      "name": "apollo-redis-client",
+      "version": "0.6.0"
+    },
+    {
+      "name": "apollo-http-shared",
+      "version": "0.2.1"
+    },
+    {
+      "name": "apollo-http-server-telemetry",
+      "version": "0.4.0"
+    },
+    {
+      "name": "apollo-http-client",
+      "version": "0.7.0"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.4.0"
+    },
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.5.0"
+    },
+    {
+      "name": "apollo-cors",
+      "version": "0.4.0"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.8.0"
+    },
+    {
+      "name": "apollo-cache-redis",
+      "version": "0.2.0"
+    },
+    {
+      "name": "apollo-cache-memory",
+      "version": "0.2.2"
+    },
+    {
+      "name": "apollo-blocking",
+      "version": "0.2.1"
+    }
+  ]
+}
