@@ -152,7 +152,7 @@ pub enum HttpClientError {
 
     /// The configuration failed validation.
     ///
-    /// `apollo_configuration::parse_yaml` runs validation before returning, so
+    /// `apollo_configuration::ConfigParser` runs validation before returning, so
     /// this only fires when the config reached [`HttpClient::new`] through a
     /// path that bypassed it.
     ///

@@ -23,24 +23,24 @@ pub(crate) struct MeterProviderConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn parse_meter_provider() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
                         exporter:
                           console: {}
                         interval: 60000
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert_eq!(config.meter_provider.readers.len(), 1);
     }

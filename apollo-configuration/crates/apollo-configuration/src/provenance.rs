@@ -3,7 +3,7 @@
 //! # Example
 //!
 //! ```rust
-//! use apollo_configuration::ParseYamlOptions;
+//! use apollo_configuration::ConfigParser;
 //! use apollo_configuration::configuration;
 //! use apollo_configuration::provenance::Injection;
 //! use serde_json::json;
@@ -14,14 +14,15 @@
 //!     endpoint: String,
 //! }
 //!
-//! let config: Config = ParseYamlOptions::default()
+//! let parser = ConfigParser::<Config>::builder()
 //!     .inject(vec![Injection::env(
 //!         &["endpoint"],
 //!         json!("https://from-env/"),
 //!         "MY_ENDPOINT",
 //!     )])
-//!     .parse("{}")
+//!     .build()
 //!     .unwrap();
+//! let config = parser.parse_yaml("{}").unwrap();
 //!
 //! assert_eq!(config.endpoint, "https://from-env/");
 //! ```
@@ -85,7 +86,7 @@ impl std::fmt::Display for InjectionSource {
 /// A configuration value and the environment variable or command-line flag that supplied it.
 ///
 /// Build with [`Injection::env`] or [`Injection::cli_flag`] and pass to
-/// [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject).
+/// [`ConfigParserBuilder::inject`](crate::ConfigParserBuilder::inject).
 ///
 /// Path segments name object keys, outermost first: `["telemetry", "apollo", "endpoint"]`.
 #[derive(Debug, Clone)]

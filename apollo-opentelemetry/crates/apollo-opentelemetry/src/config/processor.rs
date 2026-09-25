@@ -130,23 +130,23 @@ pub(crate) fn validate_rate_limited_processor<T: RateLimitedProcessorConfig>(
 #[cfg(test)]
 mod test {
     use crate::OpenTelemetryConfig;
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     #[test]
     fn rate_limited_span_processor_rejects_insufficient_throughput() {
         // With defaults: batch_size=512, schedule_delay=5000ms
         // throughput = 512 * 0.2 = 102.4/s < 500/s
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
+        let result: Result<OpenTelemetryConfig, _> = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - rate_limited:
                     exporter:
                       console: {}
                     max_rate: 500
-        "},
-            &Default::default(),
-        );
+        "});
 
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());
@@ -172,8 +172,10 @@ mod test {
     fn rate_limited_span_processor_valid_with_increased_batch_size() {
         // batch_size=2500 with schedule_delay=5000ms
         // throughput = 2500 * 0.2 = 500/s >= 500/s
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - rate_limited:
@@ -181,18 +183,18 @@ mod test {
                       console: {}
                     max_rate: 500
                     max_export_batch_size: 2500
-        "},
-            &Default::default(),
-        )
-        .unwrap();
+        "})
+            .unwrap();
     }
 
     #[test]
     fn rate_limited_span_processor_valid_with_decreased_schedule_delay() {
         // batch_size=512 (default) with schedule_delay=1000ms
         // throughput = 512 * 1.0 = 512/s >= 500/s
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - rate_limited:
@@ -200,43 +202,41 @@ mod test {
                       console: {}
                     max_rate: 500
                     schedule_delay: 1000
-        "},
-            &Default::default(),
-        )
-        .unwrap();
+        "})
+            .unwrap();
     }
 
     #[test]
     fn rate_limited_span_processor_valid_within_default_throughput() {
         // With defaults: batch_size=512, schedule_delay=5000ms
         // throughput = 512 * 0.2 = 102.4/s >= 100/s
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             tracer_provider:
               processors:
                 - rate_limited:
                     exporter:
                       console: {}
                     max_rate: 100
-        "},
-            &Default::default(),
-        )
-        .unwrap();
+        "})
+            .unwrap();
     }
 
     #[test]
     fn rate_limited_log_processor_rejects_insufficient_throughput() {
-        let result: Result<OpenTelemetryConfig, _> = parse_yaml(
-            indoc::indoc! {"
+        let result: Result<OpenTelemetryConfig, _> = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             logger_provider:
               processors:
                 - rate_limited:
                     exporter:
                       console: {}
                     max_rate: 500
-        "},
-            &Default::default(),
-        );
+        "});
 
         assert!(result.is_err());
         let err = format!("{:?}", result.unwrap_err());
@@ -248,8 +248,10 @@ mod test {
 
     #[test]
     fn rate_limited_log_processor_valid_with_increased_batch_size() {
-        let _config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let _config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
             logger_provider:
               processors:
                 - rate_limited:
@@ -257,9 +259,7 @@ mod test {
                       console: {}
                     max_rate: 500
                     max_export_batch_size: 2500
-        "},
-            &Default::default(),
-        )
-        .unwrap();
+        "})
+            .unwrap();
     }
 }

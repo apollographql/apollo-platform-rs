@@ -18,13 +18,16 @@
 //! use std::time::Duration;
 //! use tower::ServiceBuilder;
 //!
-//! let config: CircuitBreakerConfig = apollo_configuration::parse_yaml(r#"
+//! let parser = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
+//!     .build()
+//!     .unwrap();
+//! let config = parser.parse_yaml(r#"
 //!     failure_rate_threshold: 0.5 # open once half of the window fails
 //!     window_size: 100
 //!     min_requests: 10
 //!     open_duration: 30s
 //!     consecutive_failures: 5
-//! "#, &Default::default()).expect("it's valid yaml");
+//! "#).expect("it's valid yaml");
 //!
 //! // Stands in for the HTTP client that talks to the dependency.
 //! let http_client = tower::service_fn(async |_req: Request<()>| {
@@ -74,9 +77,12 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 ///
 /// # let rt = tokio::runtime::Runtime::new().expect("runtime");
 /// # rt.block_on(async {
-/// let config: CircuitBreakerConfig =
-///     apollo_configuration::parse_yaml("consecutive_failures: 1", &Default::default())
-///         .expect("it's valid yaml");
+/// let parser = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
+///     .build()
+///     .expect("the generated schema is valid");
+/// let config = parser
+///     .parse_yaml("consecutive_failures: 1")
+///     .expect("it's valid yaml");
 ///
 /// // Stands in for a dependency that is down.
 /// let dependency = tower::service_fn(async |_req: ()| {
@@ -221,7 +227,10 @@ fn validate_window_bounds(config: &CircuitBreakerConfig, mut errors: ErrorCollec
 pub(crate) fn parse_config(
     yaml: &str,
 ) -> Result<CircuitBreakerConfig, apollo_configuration::ConfigError> {
-    apollo_configuration::parse_yaml(yaml, &apollo_configuration::ParseYamlOptions::default())
+    apollo_configuration::ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
 }
 
 #[cfg(test)]

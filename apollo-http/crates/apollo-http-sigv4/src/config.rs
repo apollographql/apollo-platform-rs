@@ -238,13 +238,17 @@ fn validate_chunked_config(config: &ChunkedSigningConfig, mut errors: ErrorColle
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use indoc::indoc;
 
     use super::*;
 
     fn parse(yaml: &str) -> SigV4Config {
-        parse_yaml(yaml, &Default::default()).expect("valid config")
+        ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
+            .expect("valid config")
     }
 
     #[test]
@@ -347,7 +351,10 @@ mod tests {
                 access_key_id: AKID
                 secret_access_key: secret
         "#};
-        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+        let err = ConfigParser::<SigV4Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
             .expect_err("missing region must fail");
         let rendered = format!("{err:?}");
         assert!(
@@ -365,7 +372,10 @@ mod tests {
                 access_key_id: AKID
                 secret_access_key: secret
         "#};
-        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+        let err = ConfigParser::<SigV4Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
             .expect_err("missing service_name must fail");
         let rendered = format!("{err:?}");
         assert!(
@@ -380,7 +390,10 @@ mod tests {
             region: us-east-1
             service_name: appsync
         "#};
-        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+        let err = ConfigParser::<SigV4Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
             .expect_err("missing credentials must fail");
         let rendered = format!("{err:?}");
         assert!(
@@ -390,7 +403,10 @@ mod tests {
     }
 
     fn expect_validation_error(yaml: &str, expected_substring: &str) {
-        let err = parse_yaml::<SigV4Config>(yaml, &Default::default())
+        let err = ConfigParser::<SigV4Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
             .expect_err("validation must reject this config");
         let rendered = format!("{err:?}");
         assert!(
@@ -579,13 +595,15 @@ mod tests {
 
     #[test]
     fn injected_service_name_is_named_when_chunked_signing_is_rejected() {
-        let err = apollo_configuration::ParseYamlOptions::default()
+        let err = apollo_configuration::ConfigParser::<SigV4Config>::builder()
             .inject(vec![apollo_configuration::provenance::Injection::env(
                 &["service_name"],
                 "appsync".into(),
                 "AWS_SERVICE",
             )])
-            .parse::<SigV4Config>(indoc! {r#"
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 region: us-east-1
                 service_name: s3
                 credentials:

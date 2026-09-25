@@ -69,7 +69,7 @@ impl From<PropagatorConfig> for TextMapCompositePropagator {
 mod tests {
     use std::collections::HashMap;
 
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use opentelemetry::baggage::BaggageExt;
     use opentelemetry::propagation::{Injector, TextMapCompositePropagator, TextMapPropagator};
     use opentelemetry::trace::{SpanContext, SpanId, TraceContextExt, TraceFlags, TraceId};
@@ -88,16 +88,16 @@ mod tests {
 
     #[test]
     fn parse_propagator() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 propagator:
                   composite:
                     - tracecontext
                     - baggage
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert_eq!(config.propagator.composite.len(), 2);
     }

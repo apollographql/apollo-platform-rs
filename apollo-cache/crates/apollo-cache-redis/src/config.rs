@@ -22,14 +22,14 @@ use crate::backend::{RedisCache, build_key_prefix};
 /// use std::convert::Infallible;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let config = apollo_configuration::parse_yaml::<RedisCacheConfig>(
+/// let parser = apollo_configuration::ConfigParser::<RedisCacheConfig>::builder().build()?;
+/// let config = parser.parse_yaml(
 ///     r#"
 ///     name: my_cache
 ///     ttl: 5m
 ///     redis:
 ///       url: redis://localhost:6379
 ///     "#,
-///     &Default::default(),
 /// )?;
 ///
 /// let cache = config.build().await?;
@@ -160,23 +160,23 @@ impl RedisCacheConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use indoc::indoc;
 
     use super::*;
 
     #[test]
     fn parse_minimal_config() {
-        let config = parse_yaml::<RedisCacheConfig>(
-            indoc! {r#"
+        let config = ConfigParser::<RedisCacheConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 name: my_cache
                 ttl: 30s
                 redis:
                   url: redis://localhost:6379
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
 
         assert_eq!(config.name, "my_cache");
         assert_eq!(config.ttl.as_secs(), 30);
@@ -191,8 +191,10 @@ mod tests {
 
     #[test]
     fn parse_full_config() {
-        let config = parse_yaml::<RedisCacheConfig>(
-            indoc! {r#"
+        let config = ConfigParser::<RedisCacheConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 name: query_cache
                 ttl: 5m
                 namespace: myapp
@@ -201,10 +203,8 @@ mod tests {
                 required_to_start: true
                 redis:
                   url: redis://redis.internal:6379
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
 
         assert_eq!(config.name, "query_cache");
         assert_eq!(config.ttl.as_secs(), 300);
@@ -216,16 +216,16 @@ mod tests {
 
     #[tokio::test]
     async fn build_rejects_sub_second_ttl() {
-        let config = parse_yaml::<RedisCacheConfig>(
-            indoc! {r#"
+        let config = ConfigParser::<RedisCacheConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 name: my_cache
                 ttl: 500ms
                 redis:
                   url: redis://localhost:6379
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
 
         assert!(
             matches!(

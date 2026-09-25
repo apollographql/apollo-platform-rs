@@ -1,5 +1,5 @@
 use apollo_configuration::expansion::MapVariables;
-use apollo_configuration::{ParseYamlOptions, configuration};
+use apollo_configuration::{ConfigParser, configuration};
 use serde_json::{Value, json};
 mod common;
 use common::print_miette;
@@ -12,9 +12,11 @@ struct Config {
 }
 
 fn report(schema: Value, yaml: &str) -> String {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
-        .parse::<Config>(yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
         .unwrap_err();
     print_miette(&error)
 }
@@ -63,9 +65,11 @@ struct Secret {
 
 #[test]
 fn unprefixed_expansions_are_redacted() {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Secret>::builder()
         .add_variables(MapVariables::default())
-        .parse::<Secret>("value: ${private-literal}")
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${private-literal}")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(!report.contains("private-literal"), "{report}");

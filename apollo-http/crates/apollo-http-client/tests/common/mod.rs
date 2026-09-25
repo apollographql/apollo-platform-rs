@@ -232,7 +232,11 @@ pub fn new_client(config: &HttpClientConfig) -> HttpClient {
 }
 
 pub fn parse_config(yaml: &str) -> HttpClientConfig {
-    apollo_configuration::parse_yaml(yaml, &Default::default()).expect("valid config")
+    apollo_configuration::ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .expect("valid config")
 }
 
 /// Like [`parse_config`], but supplies values for `${env.…}` references in the
@@ -241,20 +245,19 @@ pub fn parse_config(yaml: &str) -> HttpClientConfig {
 /// embedding them in the YAML via `format!`, and exercises the same expansion
 /// path users hit when they template their configuration.
 pub fn parse_config_with_vars(yaml: &str, vars: &[(&str, &str)]) -> HttpClientConfig {
-    use std::collections::HashMap;
-
-    use apollo_configuration::ParseYamlOptions;
     use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
 
     let variables: HashMap<String, String> = vars
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect();
-    apollo_configuration::parse_yaml(
-        yaml,
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("valid config")
+    apollo_configuration::ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .expect("valid config")
 }
 
 pub fn default_config() -> HttpClientConfig {

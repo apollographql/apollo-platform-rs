@@ -42,7 +42,7 @@ const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-n
 /// # Configuration
 ///
 /// To configure the CORS component in your application, add the [`CorsConfig`] structure into your
-/// configuration structure, and parse it using [`apollo_configuration::parse_yaml`].
+/// configuration structure, and parse it using [`apollo_configuration::ConfigParser`].
 ///
 /// The default CORS configuration allows _no_ cross-origin requests. For Apollo products, we
 /// usually want to allow `https://studio.apollographql.com` access by default. To do this, you can
@@ -89,10 +89,11 @@ const PRIVATE_NETWORK_ACCESS_ID: HeaderName = HeaderName::from_static("private-n
 /// use apollo_cors::CorsConfig;
 /// use apollo_cors::CorsLayer;
 ///
-/// let config = apollo_configuration::parse_yaml::<CorsConfig>(r#"
+/// let parser = apollo_configuration::ConfigParser::<CorsConfig>::builder().build().unwrap();
+/// let config = parser.parse_yaml(r#"
 ///   policies:
 ///    - allow_origins: [https://studio.apollographql.com]
-/// "#, &Default::default()).expect("valid configuration");
+/// "#).expect("valid configuration");
 ///
 /// let service = tower::service_fn(|req: http::Request<()>| {
 ///     http::Response::builder().status(http::StatusCode::OK).body(())
@@ -396,15 +397,17 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             expose_headers: [x-foo, x-bar]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -431,15 +434,17 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             allow_headers: []
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::options("/")
@@ -468,15 +473,17 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             allow_headers: []
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::get("/")
@@ -503,15 +510,17 @@ mod tests {
         });
 
         // Test that Access-Control-Allow-Headers uses comma-separated format
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             allow_headers: [content-type, authorization, x-custom]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::options("/")
@@ -544,15 +553,17 @@ mod tests {
         });
 
         // Test that Access-Control-Allow-Methods uses comma-separated format
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             allow_methods: [GET, POST, PUT]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
         let req = Request::options("/")
@@ -584,15 +595,17 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://example.com]
             allow_methods: []
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -623,15 +636,17 @@ mod tests {
         });
 
         // Test that a policy with specific methods uses those methods
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://example.com]
             allow_methods: [GET, DELETE]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -662,15 +677,17 @@ mod tests {
         });
 
         // Test that null origins are rejected even with regexes that match "null"
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - match_origins: ["^null$"]
           - match_origins: [".*"]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -693,14 +710,16 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -723,14 +742,16 @@ mod tests {
         });
 
         // Test that null origins are rejected in preflight requests too
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - match_origins: [".*"]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -758,14 +779,16 @@ mod tests {
         });
 
         // Test that null origins are allowed in preflight requests when allow_any_origin is true
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -792,14 +815,16 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -825,14 +850,16 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -855,14 +882,16 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -889,14 +918,16 @@ mod tests {
             send_response.send_response(ok_response());
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: "*"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1168,15 +1199,17 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - private_network_access: {}
             allow_origins: [https://studio.apollographql.com]
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1204,16 +1237,18 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             private_network_access:
               access_name: ferris-server
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 
@@ -1243,17 +1278,19 @@ mod tests {
             }
         });
 
-        let cors = apollo_configuration::parse_yaml(
-            r#"
+        let cors = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
         policies:
           - allow_origins: [https://studio.apollographql.com]
             private_network_access:
               access_name: ferris-server
               access_id: "01:23:45:67:89:0A"
         "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
         let layer = CorsLayer::new(cors);
         let service = layer.layer(mock_service);
 

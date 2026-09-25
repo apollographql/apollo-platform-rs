@@ -60,8 +60,8 @@ impl HttpClientBuilder {
         } = self;
 
         // Re-run validation defensively so callers that bypass
-        // `apollo_configuration::parse_yaml` still get the same parse-time
-        // guarantees (well-formed proxy URL, supported scheme, …). `parse_yaml`
+        // `apollo_configuration::ConfigParser` still get the same parse-time
+        // guarantees (well-formed proxy URL, supported scheme, …). Parsing
         // already calls this; the cost is negligible and the result is a single
         // source of truth for what a valid `HttpClientConfig` looks like.
         apollo_configuration::validate(config.clone())

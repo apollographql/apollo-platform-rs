@@ -1,5 +1,7 @@
 use apollo_configuration::ConfigError;
-use apollo_configuration::ParseYamlOptions;
+use apollo_configuration::ConfigParser;
+use apollo_configuration::ConfigParserBuilder;
+use apollo_configuration::Configuration;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
 use serde_json::{Value, json};
@@ -11,8 +13,8 @@ struct RouterConfig {
     enabled: bool,
 }
 
-fn options(vars: &[(&str, &str)]) -> ParseYamlOptions {
-    ParseYamlOptions::default().add_variables(MapVariables(
+fn builder<T: Configuration>(vars: &[(&str, &str)]) -> ConfigParserBuilder<T> {
+    ConfigParser::builder().add_variables(MapVariables(
         vars.iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect::<HashMap<_, _>>(),
@@ -21,8 +23,10 @@ fn options(vars: &[(&str, &str)]) -> ParseYamlOptions {
 
 #[test]
 fn numeric_and_boolean_fields_expand_through_the_generated_schema() {
-    let config: RouterConfig = options(&[("MAX_CONCURRENCY", "512"), ("FEATURE_FLAG", "true")])
-        .parse("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
+    let config: RouterConfig = builder(&[("MAX_CONCURRENCY", "512"), ("FEATURE_FLAG", "true")])
+        .build()
+        .unwrap()
+        .parse_yaml("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
         .expect("valid");
 
     assert_eq!(config.concurrency, 512);
@@ -31,11 +35,13 @@ fn numeric_and_boolean_fields_expand_through_the_generated_schema() {
 
 #[test]
 fn a_value_that_does_not_parse_as_the_declared_numeric_type_is_an_expansion_error() {
-    let err = options(&[
+    let err = builder::<RouterConfig>(&[
         ("MAX_CONCURRENCY", "not-a-number"),
         ("FEATURE_FLAG", "true"),
     ])
-    .parse::<RouterConfig>("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
+    .build()
+    .unwrap()
+    .parse_yaml("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
     .expect_err("should fail");
 
     assert!(
@@ -46,8 +52,10 @@ fn a_value_that_does_not_parse_as_the_declared_numeric_type_is_an_expansion_erro
 
 #[test]
 fn a_value_that_does_not_parse_as_the_declared_boolean_type_is_an_expansion_error() {
-    let err = options(&[("MAX_CONCURRENCY", "512"), ("FEATURE_FLAG", "yes")])
-        .parse::<RouterConfig>("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
+    let err = builder::<RouterConfig>(&[("MAX_CONCURRENCY", "512"), ("FEATURE_FLAG", "yes")])
+        .build()
+        .unwrap()
+        .parse_yaml("concurrency: ${env.MAX_CONCURRENCY}\nenabled: ${env.FEATURE_FLAG}")
         .expect_err("should fail");
 
     assert!(
@@ -97,9 +105,11 @@ fn draft7_nested_schema() -> Value {
 
 #[test]
 fn nested_documented_and_defaulted_fields_expand_through_draft7_schema() {
-    let config: DefaultedSection = options(&[("TIMEOUT_MS", "250")])
+    let config: DefaultedSection = builder(&[("TIMEOUT_MS", "250")])
         .schema(draft7_nested_schema())
-        .parse(indoc::indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
             section:
               timeouts:
                 millis: ${env.TIMEOUT_MS}
@@ -110,9 +120,11 @@ fn nested_documented_and_defaulted_fields_expand_through_draft7_schema() {
 
 #[test]
 fn invalid_expansion_below_draft7_wrappers_reports_the_declared_type() {
-    let error = options(&[("TIMEOUT_MS", "invalid-private-number")])
+    let error = builder::<DefaultedSection>(&[("TIMEOUT_MS", "invalid-private-number")])
         .schema(draft7_nested_schema())
-        .parse::<DefaultedSection>(indoc::indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
             section:
               timeouts:
                 millis: ${env.TIMEOUT_MS}
@@ -126,8 +138,10 @@ fn invalid_expansion_below_draft7_wrappers_reports_the_declared_type() {
 
 #[test]
 fn a_field_inside_an_optional_struct_expands_through_the_generated_schema() {
-    let config: OptionalSection = options(&[("TIMEOUT_MS", "250")])
-        .parse("timeouts:\n  millis: ${env.TIMEOUT_MS}")
+    let config: OptionalSection = builder(&[("TIMEOUT_MS", "250")])
+        .build()
+        .unwrap()
+        .parse_yaml("timeouts:\n  millis: ${env.TIMEOUT_MS}")
         .expect("valid");
 
     assert_eq!(config.timeouts.expect("present").millis, 250);
@@ -142,8 +156,10 @@ enum Mode {
 
 #[test]
 fn a_field_inside_an_enum_variant_expands_through_the_generated_schema() {
-    let mode: Mode = options(&[("TIMEOUT_MS", "250")])
-        .parse("limited:\n  millis: ${env.TIMEOUT_MS}")
+    let mode: Mode = builder(&[("TIMEOUT_MS", "250")])
+        .build()
+        .unwrap()
+        .parse_yaml("limited:\n  millis: ${env.TIMEOUT_MS}")
         .expect("valid");
 
     match mode {
@@ -155,13 +171,15 @@ fn a_field_inside_an_enum_variant_expands_through_the_generated_schema() {
 #[test]
 fn injected_coercion_errors_report_the_input_source() {
     use apollo_configuration::provenance::Injection;
-    let error = options(&[("BAD", "private-invalid-number")])
+    let error = builder::<RouterConfig>(&[("BAD", "private-invalid-number")])
         .inject([Injection::env(
             &["concurrency"],
             serde_json::json!("${env.BAD}"),
             "APOLLO_CONCURRENCY",
         )])
-        .parse::<RouterConfig>("concurrency: 1")
+        .build()
+        .unwrap()
+        .parse_yaml("concurrency: 1")
         .unwrap_err();
     let report = format!("{:?}", miette::Report::new(error));
     assert!(report.contains("APOLLO_CONCURRENCY"), "{report}");
@@ -171,7 +189,7 @@ fn injected_coercion_errors_report_the_input_source() {
 
 #[test]
 fn supplied_draft7_schema_resolves_local_json_pointers() {
-    let config: RouterConfig = options(&[("COUNT", "42")])
+    let config: RouterConfig = builder(&[("COUNT", "42")])
         .schema(serde_json::json!({
             "$schema": "http://json-schema.org/draft-07/schema#",
             "$ref": "#/definitions/Root",
@@ -183,7 +201,9 @@ fn supplied_draft7_schema_resolves_local_json_pointers() {
                 "Count/Type": {"type": "integer"}
             }
         }))
-        .parse("concurrency: ${env.COUNT}")
+        .build()
+        .unwrap()
+        .parse_yaml("concurrency: ${env.COUNT}")
         .unwrap();
     assert_eq!(config.concurrency, 42);
 }
@@ -196,14 +216,16 @@ struct Unconstrained {
 
 #[test]
 fn an_unconstrained_alternative_preserves_expanded_text() {
-    let config: Unconstrained = options(&[("COUNT", "0042")])
+    let config: Unconstrained = builder(&[("COUNT", "0042")])
         .schema(serde_json::json!({
             "anyOf": [
                 {"type": "object", "properties": {"count": {"type": "integer"}}},
                 {}
             ]
         }))
-        .parse("count: ${env.COUNT}")
+        .build()
+        .unwrap()
+        .parse_yaml("count: ${env.COUNT}")
         .unwrap();
     assert_eq!(config.count, serde_json::json!("0042"));
 }
@@ -218,10 +240,12 @@ fn parse_with_schema(
     yaml: &str,
     schema: Value,
 ) -> Result<SchemaConfig, apollo_configuration::ConfigError> {
-    ParseYamlOptions::default()
+    ConfigParser::builder()
         .add_variables(MapVariables(HashMap::from([("N".into(), "4".into())])))
         .schema(schema)
-        .parse(yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
 }
 
 #[test]
@@ -275,7 +299,11 @@ struct NumericProperty {
 
 #[test]
 fn numeric_property_uses_its_generated_schema() {
-    let config: NumericProperty = options(&[("N", "4")]).parse("'0': ${env.N}").unwrap();
+    let config: NumericProperty = builder(&[("N", "4")])
+        .build()
+        .unwrap()
+        .parse_yaml("'0': ${env.N}")
+        .unwrap();
     assert_eq!(config.count, 4);
 }
 
@@ -287,8 +315,10 @@ struct TupleConfig {
 
 #[test]
 fn tuple_uses_its_generated_schema() {
-    let config: TupleConfig = options(&[("N", "4"), ("B", "true")])
-        .parse("values: ['${env.N}', '${env.B}']")
+    let config: TupleConfig = builder(&[("N", "4"), ("B", "true")])
+        .build()
+        .unwrap()
+        .parse_yaml("values: ['${env.N}', '${env.B}']")
         .unwrap();
     assert_eq!(config.values, (4, true));
 }
@@ -309,8 +339,10 @@ struct UntaggedConfig {
 
 #[test]
 fn untagged_integer_or_string_preserves_expanded_text() {
-    let config: UntaggedConfig = options(&[("VALUE", "0042")])
-        .parse("value: ${env.VALUE}")
+    let config: UntaggedConfig = builder(&[("VALUE", "0042")])
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.VALUE}")
         .unwrap();
     assert_eq!(config.value, IntegerOrText::Text("0042".into()));
 }
@@ -330,8 +362,10 @@ enum TaggedValue {
 
 #[test]
 fn tagged_string_variant_preserves_expanded_text() {
-    let config: TaggedValue = options(&[("VALUE", "0042")])
-        .parse("kind: text\nvalue: ${env.VALUE}")
+    let config: TaggedValue = builder(&[("VALUE", "0042")])
+        .build()
+        .unwrap()
+        .parse_yaml("kind: text\nvalue: ${env.VALUE}")
         .unwrap();
     assert_eq!(
         config,
@@ -343,12 +377,14 @@ fn tagged_string_variant_preserves_expanded_text() {
 
 #[test]
 fn tag_does_not_select_a_coercion_type() {
-    let options = options(&[("VALUE", "0042")]);
-    let literal: TaggedValue = options.parse("kind: integer\nvalue: 42").unwrap();
+    let parser = builder::<TaggedValue>(&[("VALUE", "0042")])
+        .build()
+        .unwrap();
+    let literal = parser.parse_yaml("kind: integer\nvalue: 42").unwrap();
     assert_eq!(literal, TaggedValue::Integer { value: 42 });
 
-    let error = options
-        .parse::<TaggedValue>("kind: integer\nvalue: ${env.VALUE}")
+    let error = parser
+        .parse_yaml("kind: integer\nvalue: ${env.VALUE}")
         .unwrap_err();
     assert!(matches!(error, ConfigError::ValidationError(_)));
 }
