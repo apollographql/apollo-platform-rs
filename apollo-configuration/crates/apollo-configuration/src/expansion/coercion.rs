@@ -3,15 +3,32 @@ use jsonschema::paths::LocationSegment;
 use serde_json::Value;
 
 use crate::schema_ref;
-use crate::schema_ref::resolve_ref;
+use crate::schema_ref::resolve_ref_with;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeclaredKind {
     Integer,
     Number,
     Boolean,
+    String,
+    /// Several of the scalar kinds above, such as `"type": ["string", "number"]`.
+    Scalars,
     Unspecified,
     Other,
+}
+
+impl DeclaredKind {
+    fn is_scalar(self) -> bool {
+        matches!(
+            self,
+            Self::Integer | Self::Number | Self::Boolean | Self::String | Self::Scalars
+        )
+    }
+
+    /// Whether expansion reads the text as a YAML scalar rather than applying a declared type.
+    fn resolves_like_yaml(self) -> bool {
+        matches!(self, Self::Scalars | Self::Unspecified)
+    }
 }
 
 fn kind_of(type_name: &str) -> DeclaredKind {
@@ -19,7 +36,19 @@ fn kind_of(type_name: &str) -> DeclaredKind {
         "integer" => DeclaredKind::Integer,
         "number" => DeclaredKind::Number,
         "boolean" => DeclaredKind::Boolean,
+        "string" => DeclaredKind::String,
         _ => DeclaredKind::Other,
+    }
+}
+
+fn kind_of_value(value: &Value) -> Option<DeclaredKind> {
+    match value {
+        Value::Null => None,
+        Value::Bool(_) => Some(DeclaredKind::Boolean),
+        Value::Number(number) if number.is_f64() => Some(DeclaredKind::Number),
+        Value::Number(_) => Some(DeclaredKind::Integer),
+        Value::String(_) => Some(DeclaredKind::String),
+        Value::Array(_) | Value::Object(_) => Some(DeclaredKind::Other),
     }
 }
 
@@ -27,15 +56,24 @@ fn kind_of(type_name: &str) -> DeclaredKind {
 // detection and have no hop limit.
 const MAX_SCHEMA_DEPTH: usize = 16;
 
-fn consensus(mut kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
-    let Some(first) = kinds.next() else {
-        return DeclaredKind::Other;
-    };
-    if first != DeclaredKind::Other && kinds.all(|kind| kind == first) {
-        first
-    } else {
-        DeclaredKind::Other
+// Type lookup follows only `$ref`. A schema reached through one of these could declare anything.
+const UNFOLLOWED_REFERENCES: [&str; 2] = ["$dynamicRef", "$recursiveRef"];
+
+// Alternatives for the value itself may mix scalar kinds. Alternatives for an enclosing object
+// or array must agree: which one applies can depend on a sibling, such as an enum tag.
+fn consensus(kinds: impl Iterator<Item = DeclaredKind>, scalars_may_differ: bool) -> DeclaredKind {
+    let mut agreed: Option<DeclaredKind> = None;
+    for kind in kinds {
+        agreed = Some(match agreed {
+            None => kind,
+            Some(existing) if existing == kind => kind,
+            Some(existing) if scalars_may_differ && existing.is_scalar() && kind.is_scalar() => {
+                DeclaredKind::Scalars
+            }
+            Some(_) => return DeclaredKind::Other,
+        });
     }
+    agreed.unwrap_or(DeclaredKind::Other)
 }
 
 // An annotation-only `allOf` member adds no type constraint. Unsupported or conflicting
@@ -58,9 +96,17 @@ fn kind_at<'a>(
     path: &[LocationSegment<'_>],
     depth: usize,
 ) -> Option<DeclaredKind> {
-    let Ok((resolver, node)) = resolve_ref(resolver, node) else {
+    let mut unfollowed = false;
+    let Ok((resolver, node)) = resolve_ref_with(resolver, node, |hop| {
+        unfollowed |= UNFOLLOWED_REFERENCES
+            .iter()
+            .any(|keyword| hop.get(keyword).is_some());
+    }) else {
         return Some(DeclaredKind::Other);
     };
+    if unfollowed {
+        return Some(DeclaredKind::Other);
+    }
     let resolver = &resolver;
     if node == &Value::Bool(false) || node.get("type").and_then(Value::as_str) == Some("null") {
         return None;
@@ -76,16 +122,19 @@ fn kind_at<'a>(
             }
         }
         let child = match segment {
-            LocationSegment::Property(name) => node
-                .get("properties")
-                .and_then(|properties| properties.get(name.as_ref()))
-                .or_else(|| {
-                    if node.get("patternProperties").is_some() {
-                        None
-                    } else {
-                        node.get("additionalProperties")
+            LocationSegment::Property(name) => {
+                match node
+                    .get("properties")
+                    .and_then(|properties| properties.get(name.as_ref()))
+                {
+                    Some(property) => Some(property),
+                    // Matching the name against the patterns is unsupported.
+                    None if node.get("patternProperties").is_some() => {
+                        return Some(DeclaredKind::Other);
                     }
-                }),
+                    None => node.get("additionalProperties"),
+                }
+            }
             LocationSegment::Index(index) => node
                 .get("prefixItems")
                 .and_then(|items| items.get(*index))
@@ -97,7 +146,15 @@ fn kind_at<'a>(
                 }),
         };
         if let Some(child) = child {
-            return kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH);
+            let kind = kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH);
+            // A matching pattern also constrains a listed property, and matching is unsupported,
+            // so the listed schema alone cannot justify reading the text as YAML.
+            let patterns_may_apply = matches!(segment, LocationSegment::Property(_))
+                && node.get("patternProperties").is_some();
+            if patterns_may_apply && kind.is_some_and(DeclaredKind::resolves_like_yaml) {
+                return Some(DeclaredKind::Other);
+            }
+            return kind;
         }
     } else if let Some(types) = node.get("type") {
         return Some(match types {
@@ -107,9 +164,14 @@ fn kind_at<'a>(
                     .iter()
                     .filter(|name| name.as_str() != Some("null"))
                     .map(|name| name.as_str().map(kind_of).unwrap_or(DeclaredKind::Other)),
+                true,
             ),
             _ => DeclaredKind::Other,
         });
+    } else if let Some(values) = node.get("enum").and_then(Value::as_array) {
+        return Some(consensus(values.iter().filter_map(kind_of_value), true));
+    } else if let Some(value) = node.get("const") {
+        return Some(kind_of_value(value).unwrap_or(DeclaredKind::Other));
     }
     if depth == 0 {
         return Some(DeclaredKind::Other);
@@ -130,9 +192,12 @@ fn kind_at<'a>(
     }
     for combinator in ["anyOf", "oneOf"] {
         if let Some(Value::Array(alternatives)) = node.get(combinator) {
-            candidates.push(consensus(alternatives.iter().filter_map(|alternative| {
-                kind_at(resolver, alternative, path, depth - 1)
-            })));
+            candidates.push(consensus(
+                alternatives
+                    .iter()
+                    .filter_map(|alternative| kind_at(resolver, alternative, path, depth - 1)),
+                path.is_empty(),
+            ));
         }
     }
     Some(agreement(candidates.into_iter()))
@@ -158,6 +223,35 @@ fn parse_number(value: &str) -> Option<serde_json::Number> {
         .ok()
         .filter(|float| float.is_finite())
         .and_then(serde_json::Number::from_f64)
+}
+
+/// Resolves `text` as a null, boolean or number when the same text, written as a plain YAML
+/// value, would parse as one.
+fn resolve_like_yaml(text: String) -> Value {
+    #[derive(serde::Deserialize)]
+    struct Literal {
+        value: serde_yaml::Value,
+    }
+
+    // Every YAML null, boolean and number is spelled with these characters. Excluding the rest
+    // rules out comments, quotes, anchors, tags, flow collections and surrounding whitespace, so
+    // the text cannot carry YAML syntax into the value. A lone `-`, which YAML reads as a
+    // sequence entry, fails to parse and stays a string.
+    let is_single_scalar = text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"+-._~".contains(&byte));
+    if !is_single_scalar {
+        return Value::String(text);
+    }
+    match serde_yaml::from_str::<Literal>(&format!("value: {text}")).map(|literal| literal.value) {
+        Ok(serde_yaml::Value::Null) => Value::Null,
+        Ok(serde_yaml::Value::Bool(boolean)) => Value::Bool(boolean),
+        Ok(serde_yaml::Value::Number(number)) => match crate::yaml_number_to_json(&number) {
+            Some(number) => Value::Number(number),
+            None => Value::String(text),
+        },
+        _ => Value::String(text),
+    }
 }
 
 pub(super) fn coerce(
@@ -195,7 +289,8 @@ pub(super) fn coerce(
             .parse::<bool>()
             .map(Value::Bool)
             .map_err(|_| ExpandErrorKind::NotABoolean { span }),
-        DeclaredKind::Other | DeclaredKind::Unspecified => Ok(Value::String(expanded)),
+        DeclaredKind::Scalars | DeclaredKind::Unspecified => Ok(resolve_like_yaml(expanded)),
+        DeclaredKind::String | DeclaredKind::Other => Ok(Value::String(expanded)),
     }
 }
 

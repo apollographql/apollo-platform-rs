@@ -315,6 +315,14 @@ fn untagged_integer_or_string_preserves_expanded_text() {
     assert_eq!(config.value, IntegerOrText::Text("0042".into()));
 }
 
+#[test]
+fn untagged_integer_or_string_takes_numeric_text_as_the_integer() {
+    let config: UntaggedConfig = options(&[("VALUE", "42")])
+        .parse("value: ${env.VALUE}")
+        .unwrap();
+    assert_eq!(config.value, IntegerOrText::Integer(42));
+}
+
 #[configuration]
 #[serde(tag = "kind")]
 #[derive(PartialEq, Eq)]
@@ -351,4 +359,77 @@ fn tag_does_not_select_a_coercion_type() {
         .parse::<TaggedValue>("kind: integer\nvalue: ${env.VALUE}")
         .unwrap_err();
     assert!(matches!(error, ConfigError::ValidationError(_)));
+}
+
+#[configuration]
+struct FreeFormConfig {
+    #[config(skip_validate)]
+    values: HashMap<String, Value>,
+    labels: HashMap<String, String>,
+}
+
+#[test]
+fn free_form_values_resolve_like_yaml_while_string_values_stay_strings() {
+    let config: FreeFormConfig = options(&[("SIZE", "50"), ("DRAFTS", "false"), ("HOST", "api")])
+        .parse(indoc::indoc! {"
+            values:
+              pageSize: ${env.SIZE}
+              includeDrafts: ${env.DRAFTS}
+              url: http://${env.HOST}:4000
+            labels:
+              size: ${env.SIZE}
+        "})
+        .unwrap();
+    assert_eq!(config.values["pageSize"], json!(50));
+    assert_eq!(config.values["includeDrafts"], json!(false));
+    assert_eq!(config.values["url"], json!("http://api:4000"));
+    assert_eq!(config.labels["size"], "50");
+}
+
+fn parse_value_with_schema(yaml: &str, schema: Value) -> Value {
+    options(&[("V", "50")])
+        .schema(schema)
+        .parse::<SchemaConfig>(yaml)
+        .expect("valid")
+        .value
+}
+
+#[test]
+fn a_dynamic_reference_keeps_the_expanded_text_while_an_unconstrained_position_resolves_it() {
+    let dynamic = parse_value_with_schema(
+        "value: ${env.V}",
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "value": { "$dynamicRef": "#text" } },
+            "$defs": { "Text": { "$dynamicAnchor": "text", "type": "string" } }
+        }),
+    );
+    assert_eq!(dynamic, json!("50"));
+
+    let unconstrained = parse_value_with_schema(
+        "value: ${env.V}",
+        json!({ "type": "object", "properties": { "value": {} } }),
+    );
+    assert_eq!(unconstrained, json!(50));
+}
+
+#[test]
+fn a_field_below_a_dynamic_reference_keeps_the_expanded_text() {
+    let value = parse_value_with_schema(
+        "value: { label: '${env.V}' }",
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "value": { "$dynamicRef": "#labelled" } },
+            "$defs": {
+                "Labelled": {
+                    "$dynamicAnchor": "labelled",
+                    "type": "object",
+                    "properties": { "label": { "type": "string" } }
+                }
+            }
+        }),
+    );
+    assert_eq!(value, json!({ "label": "50" }));
 }

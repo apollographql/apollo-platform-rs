@@ -217,7 +217,7 @@ fn combinator_alternatives_that_agree_on_a_kind_coerce() {
 }
 
 #[test]
-fn combinator_alternatives_that_disagree_stay_a_string() {
+fn combinator_alternatives_of_different_scalar_kinds_resolve_like_yaml() {
     for combinator in ["anyOf", "oneOf"] {
         let mut json = json!({ "limit": "${env.LIMIT}" });
         let schema = json!({
@@ -229,20 +229,197 @@ fn combinator_alternatives_that_disagree_stay_a_string() {
         let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
         expand(&mut json, &providers(vars), None, &schema, &no_injections())
             .expect("should succeed");
-        assert_eq!(json["limit"], json!("9"), "{combinator}");
+        assert_eq!(json["limit"], json!(9), "{combinator}");
     }
 }
 
 #[test]
-fn a_type_array_with_two_disagreeing_kinds_stays_a_string() {
-    let mut json = json!({ "limit": "${env.LIMIT}" });
+fn a_type_array_of_scalar_kinds_resolves_like_yaml() {
+    let schema = json!({ "type": ["string", "integer", "boolean", "null"] });
+    assert_eq!(expand_value(schema.clone(), "9"), json!(9));
+    assert_eq!(expand_value(schema.clone(), "false"), json!(false));
+    assert_eq!(expand_value(schema.clone(), "~"), json!(null));
+    assert_eq!(expand_value(schema, "nine"), json!("nine"));
+}
+
+#[test]
+fn a_position_without_a_declared_type_resolves_like_the_same_yaml_literal() {
+    // `serde_json::Value` fields and free-form map values declare no type.
+    let unconstrained = json!({});
+    for (text, expected) in [
+        ("", json!(null)),
+        ("~", json!(null)),
+        ("null", json!(null)),
+        ("NULL", json!(null)),
+        ("true", json!(true)),
+        ("False", json!(false)),
+        ("5", json!(5)),
+        ("-5", json!(-5)),
+        ("+5", json!(5)),
+        ("0x1F", json!(31)),
+        ("0o17", json!(15)),
+        ("0b11", json!(3)),
+        ("1.5", json!(1.5)),
+        ("1e3", json!(1000.0)),
+        ("-.5", json!(-0.5)),
+        // YAML 1.2 reads each of these as a string.
+        ("0042", json!("0042")),
+        ("yes", json!("yes")),
+        ("1_000", json!("1_000")),
+        ("Infinity", json!("Infinity")),
+    ] {
+        assert_eq!(
+            expand_value(unconstrained.clone(), text),
+            expected,
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn text_that_is_not_a_single_yaml_scalar_stays_a_string() {
+    // Written literally, each of these would be YAML syntax, such as a comment, quotes or a
+    // collection, rather than a value.
+    for text in [
+        "5 # a comment",
+        "#fff",
+        " 5",
+        "5 ",
+        "'5'",
+        "\"true\"",
+        "[1]",
+        "{a: 1}",
+        "a: 1",
+        "-",
+        "---",
+        "&anchor 5",
+        "!!int 5",
+        "1\n2",
+    ] {
+        assert_eq!(expand_value(json!({}), text), json!(text), "{text:?}");
+    }
+}
+
+#[test]
+fn numbers_json_cannot_represent_stay_strings() {
+    for text in [".inf", "-.inf", ".nan"] {
+        assert_eq!(expand_value(json!({}), text), json!(text), "{text:?}");
+    }
+}
+
+#[test]
+fn a_partial_expansion_at_an_untyped_position_stays_a_string() {
+    let mut json = json!({ "port": "${env.PORT}0" });
+    let vars = MapVariables(HashMap::from([("PORT".to_string(), "808".to_string())]));
+    expand(
+        &mut json,
+        &providers(vars),
+        None,
+        &json!({}),
+        &no_injections(),
+    )
+    .expect("should succeed");
+    assert_eq!(json["port"], json!("8080"));
+}
+
+#[test]
+fn free_form_map_values_resolve_like_yaml() {
+    let mut json = json!({ "config": { "pageSize": "${env.SIZE}", "drafts": "${env.DRAFTS}" } });
     let schema = json!({
         "type": "object",
-        "properties": { "limit": { "type": ["integer", "boolean"] } },
+        "properties": {
+            "config": { "type": "object", "additionalProperties": true },
+        },
     });
-    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
+    let vars = MapVariables(HashMap::from([
+        ("SIZE".to_string(), "50".to_string()),
+        ("DRAFTS".to_string(), "false".to_string()),
+    ]));
     expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    assert_eq!(json["limit"], json!("9"));
+    assert_eq!(json["config"], json!({ "pageSize": 50, "drafts": false }));
+}
+
+#[test]
+fn an_enumeration_without_a_type_takes_the_kinds_of_its_values() {
+    assert_eq!(expand_value(json!({ "enum": ["1", "2"] }), "1"), json!("1"));
+    assert_eq!(expand_value(json!({ "const": "1" }), "1"), json!("1"));
+    assert_eq!(expand_value(json!({ "enum": [1, 2, null] }), "1"), json!(1));
+    assert_eq!(expand_value(json!({ "enum": [1, "a"] }), "1"), json!(1));
+}
+
+#[test]
+fn a_union_with_a_non_scalar_alternative_stays_a_string() {
+    let schema = json!({ "anyOf": [{ "type": "string" }, { "type": "object" }] });
+    assert_eq!(expand_value(schema, "5"), json!("5"));
+}
+
+#[test]
+fn enclosing_alternatives_that_disagree_on_a_field_keep_it_a_string() {
+    // An internally tagged enum: the tag, not the expanded text, selects the field's type.
+    let mut json = json!({ "kind": "text", "value": "${env.VALUE}" });
+    let schema = json!({
+        "oneOf": [
+            {
+                "type": "object",
+                "properties": { "kind": { "const": "number" }, "value": { "type": "integer" } },
+            },
+            {
+                "type": "object",
+                "properties": { "kind": { "const": "text" }, "value": { "type": "string" } },
+            },
+        ],
+    });
+    let vars = MapVariables(HashMap::from([("VALUE".to_string(), "42".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["value"], json!("42"));
+}
+
+#[test]
+fn a_recursive_reference_keeps_the_expanded_text() {
+    let mut json = json!({ "value": "${env.VALUE}" });
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "$recursiveAnchor": true,
+        "type": "object",
+        "properties": { "value": { "$recursiveRef": "#" } },
+    });
+    let vars = MapVariables(HashMap::from([("VALUE".to_string(), "50".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["value"], json!("50"));
+}
+
+#[test]
+fn a_listed_property_that_a_pattern_also_matches_keeps_untyped_text() {
+    let patterns = json!({ "^value$": { "type": "string" } });
+    for (property, expected) in [
+        (json!({}), json!("50")),
+        (json!({ "type": ["string", "integer"] }), json!("50")),
+        // A declared scalar type still applies.
+        (json!({ "type": "integer" }), json!(50)),
+    ] {
+        let mut json = json!({ "value": "${env.VALUE}" });
+        let schema = json!({
+            "type": "object",
+            "properties": { "value": property },
+            "patternProperties": patterns,
+        });
+        let vars = MapVariables(HashMap::from([("VALUE".to_string(), "50".to_string())]));
+        expand(&mut json, &providers(vars), None, &schema, &no_injections())
+            .expect("should succeed");
+        assert_eq!(json["value"], expected, "{schema}");
+    }
+}
+
+#[test]
+fn a_name_that_only_pattern_properties_could_match_stays_a_string() {
+    let mut json = json!({ "x-count": "${env.COUNT}" });
+    let schema = json!({
+        "type": "object",
+        "patternProperties": { "^x-": { "type": "string" } },
+    });
+    let vars = MapVariables(HashMap::from([("COUNT".to_string(), "4".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["x-count"], json!("4"));
 }
 
 #[test]
@@ -343,7 +520,7 @@ fn all_of_wrapped_refs_nest_two_levels_deep() {
 }
 
 #[test]
-fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
+fn an_all_of_ref_that_resolves_to_no_declared_kind_resolves_like_yaml() {
     let mut json = json!({ "value": "${env.VALUE}" });
     let schema = json!({
         "type": "object",
@@ -357,7 +534,7 @@ fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
     });
     let vars = MapVariables(HashMap::from([("VALUE".to_string(), "9".to_string())]));
     expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    assert_eq!(json["value"], json!("9"));
+    assert_eq!(json["value"], json!(9));
 }
 
 #[test]
@@ -596,6 +773,15 @@ fn coerces_a_field_whose_type_is_reached_through_a_named_anchor() {
 
 fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableProvider>> {
     vec![Box::new(provider)]
+}
+
+/// Expands `${env.VALUE}`, set to `text`, at a position whose schema is `schema`.
+fn expand_value(schema: serde_json::Value, text: &str) -> serde_json::Value {
+    let mut json = json!({ "value": "${env.VALUE}" });
+    let schema = json!({ "type": "object", "properties": { "value": schema } });
+    let vars = MapVariables(HashMap::from([("VALUE".to_string(), text.to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    json["value"].take()
 }
 
 #[test]
