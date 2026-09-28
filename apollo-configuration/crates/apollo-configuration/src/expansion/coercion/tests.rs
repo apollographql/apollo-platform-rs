@@ -447,6 +447,47 @@ fn a_declared_type_applies_beside_constraints_type_lookup_does_not_read() {
 }
 
 #[test]
+fn sibling_combinators_of_a_listed_property_are_checked_before_reading_yaml() {
+    let listed = json!({ "value": {} });
+    for (combinators, expected) in [
+        // An enclosing `allOf` constrains the listed property it doesn't declare a type for.
+        (
+            json!({ "allOf": [{ "properties": { "value": { "enum": ["50"] } } }] }),
+            json!("50"),
+        ),
+        // Annotation-only members leave the property unconstrained.
+        (
+            json!({ "allOf": [{ "description": "Free-form." }] }),
+            json!(50),
+        ),
+    ] {
+        let mut object = json!({ "type": "object", "properties": listed });
+        object
+            .as_object_mut()
+            .unwrap()
+            .extend(combinators.as_object().unwrap().clone());
+        let json = expand_document(
+            object.clone(),
+            json!({ "value": "${env.VALUE}" }),
+            &[("VALUE", "50")],
+        );
+        assert_eq!(json["value"], expected, "{object}");
+    }
+}
+
+#[test]
+fn sibling_combinators_of_a_type_array_are_checked_before_reading_yaml() {
+    let narrowed = json!({ "type": ["string", "integer"], "allOf": [{ "type": "string" }] });
+    assert_eq!(expand_value(narrowed, "42"), json!("42"));
+    let annotated =
+        json!({ "type": ["string", "integer"], "allOf": [{ "description": "Either." }] });
+    assert_eq!(expand_value(annotated, "42"), json!(42));
+    // A declared single type still applies beside combinators that constrain only values.
+    let typed = json!({ "type": "integer", "anyOf": [{ "minimum": 0 }, { "maximum": -10 }] });
+    assert_eq!(expand_value(typed, "42"), json!(42));
+}
+
+#[test]
 fn boolean_unevaluated_keywords_do_not_constrain_a_value() {
     for unevaluated in [json!(false), json!(true)] {
         let schema = json!({

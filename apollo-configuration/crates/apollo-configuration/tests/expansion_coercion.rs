@@ -503,6 +503,19 @@ fn a_dynamic_reference_keeps_the_expanded_text_while_an_unconstrained_position_r
 }
 
 #[test]
+fn an_enclosing_all_of_constraint_keeps_the_expanded_text() {
+    let value = parse_value_with_schema(
+        "value: ${env.V}",
+        json!({
+            "type": "object",
+            "properties": { "value": {} },
+            "allOf": [{ "properties": { "value": { "enum": ["50"] } } }]
+        }),
+    );
+    assert_eq!(value, json!("50"));
+}
+
+#[test]
 fn a_field_below_a_dynamic_reference_keeps_the_expanded_text() {
     let value = parse_value_with_schema(
         "value: { label: '${env.V}' }",

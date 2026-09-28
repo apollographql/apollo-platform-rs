@@ -145,6 +145,8 @@ fn another_pattern_may_apply(node: &Value, chosen: &Value) -> bool {
         })
 }
 
+const COMBINATORS: [&str; 3] = ["allOf", "anyOf", "oneOf"];
+
 // Alternatives for the value itself may mix scalar kinds. Alternatives for an enclosing object
 // or array must agree: which one applies can depend on a sibling, such as an enum tag.
 fn consensus(kinds: impl Iterator<Item = DeclaredKind>, scalars_may_differ: bool) -> DeclaredKind {
@@ -209,6 +211,8 @@ fn declared_kind<'a>(
     if node == &Value::Bool(false) || node.get("type").and_then(Value::as_str) == Some("null") {
         return None;
     }
+    // What the node itself declares: the subschema along the path, or its `type` at the value.
+    let mut own = None;
     if let Some((segment, remaining)) = path.split_first() {
         if let Some(kind) = node.get("type").and_then(Value::as_str) {
             let matches_container = match segment {
@@ -232,26 +236,34 @@ fn declared_kind<'a>(
                 }),
         };
         if let Some(child) = child {
-            let kind = kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH);
-            return match segment {
+            let kind = kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH)?;
+            own = Some(match segment {
                 LocationSegment::Property(_) if another_pattern_may_apply(node, child) => {
-                    kind.map(DeclaredKind::constrained)
+                    kind.constrained()
                 }
                 _ => kind,
-            };
+            });
         }
     } else if let Some(types) = node.get("type") {
-        return Some(kind_of_types(types));
+        own = Some(kind_of_types(types));
+    }
+    if !COMBINATORS
+        .iter()
+        .any(|combinator| node.get(combinator).is_some())
+    {
+        return Some(own.unwrap_or(DeclaredKind::Unspecified));
     }
     if depth == 0 {
-        return Some(DeclaredKind::Other);
+        // Combinators past the depth limit go unread.
+        return Some(own.map_or(DeclaredKind::Other, DeclaredKind::constrained));
     }
-    // Sibling `allOf`, `anyOf` and `oneOf` keywords all constrain the same value.
+    // Sibling `allOf`, `anyOf` and `oneOf` keywords constrain the same value as the node's own
+    // declaration, so they combine with it before the text can be read as YAML.
     //
     // Draft 7 ignores keywords beside `$ref`, so a generator targeting it wraps the reference
     // in `allOf` to keep a description or default. References in such a schema mostly arrive
     // wrapped, and ignoring `allOf` leaves them with no declared type.
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<DeclaredKind> = own.into_iter().collect();
     if let Some(Value::Array(members)) = node.get("allOf") {
         let mut kinds = Vec::with_capacity(members.len());
         for member in members {
