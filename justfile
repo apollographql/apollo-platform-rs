@@ -3,6 +3,7 @@
 import "build/just/common.just"
 import "build/just/setup.just"
 import "build/just/changelog.just"
+import "build/just/redis-test.just"
 
 mod demo "apollo-platform-demo/justfile"
 

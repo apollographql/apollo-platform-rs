@@ -13,5 +13,7 @@ just = "1.51.0"
 "cargo:cargo-sweep" = "0.8.0"
 "cargo:cargo-machete" = "0.9.0"
 "npm:@mermaid-js/mermaid-cli" = "11.15.0"
+"vfox:mise-plugins/vfox-redis" = "8.10.2"
+"aqua:Shopify/toxiproxy" = "2.12.0"
 
 [env]
