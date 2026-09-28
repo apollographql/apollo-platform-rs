@@ -241,27 +241,7 @@ fn declared_kind<'a>(
             };
         }
     } else if let Some(types) = node.get("type") {
-        return Some(match types {
-            Value::String(name) => kind_of(name),
-            Value::Array(names) => {
-                let kind = consensus(
-                    names
-                        .iter()
-                        .filter(|name| name.as_str() != Some("null"))
-                        .map(|name| name.as_str().map(kind_of).unwrap_or(DeclaredKind::Other)),
-                    true,
-                );
-                match kind {
-                    // `null` doesn't stop a single other type from applying, but a YAML null is
-                    // one of the values a union admits.
-                    DeclaredKind::Scalars(types) if names.iter().any(|name| name == "null") => {
-                        DeclaredKind::Scalars(types.union(ScalarTypes::NULL))
-                    }
-                    kind => kind,
-                }
-            }
-            _ => DeclaredKind::Other,
-        });
+        return Some(kind_of_types(types));
     }
     if depth == 0 {
         return Some(DeclaredKind::Other);
@@ -291,6 +271,31 @@ fn declared_kind<'a>(
         }
     }
     Some(agreement(candidates.into_iter()))
+}
+
+/// The kind a `type` keyword declares.
+fn kind_of_types(types: &Value) -> DeclaredKind {
+    match types {
+        Value::String(name) => kind_of(name),
+        Value::Array(names) => {
+            let kind = consensus(
+                names
+                    .iter()
+                    .filter(|name| name.as_str() != Some("null"))
+                    .map(|name| name.as_str().map(kind_of).unwrap_or(DeclaredKind::Other)),
+                true,
+            );
+            match kind {
+                // `null` doesn't stop a single other type from applying, but a YAML null is one
+                // of the values a union admits.
+                DeclaredKind::Scalars(types) if names.iter().any(|name| name == "null") => {
+                    DeclaredKind::Scalars(types.union(ScalarTypes::NULL))
+                }
+                kind => kind,
+            }
+        }
+        _ => DeclaredKind::Other,
+    }
 }
 
 fn is_whole_expansion(original: &str) -> bool {
