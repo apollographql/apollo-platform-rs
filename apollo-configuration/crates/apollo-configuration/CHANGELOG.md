@@ -5,6 +5,17 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1]
+
+### ✨ Features
+
+#### implement `Configuration` for `()` ([#596](https://github.com/apollographql/apollo-platform-rs/pull/596)) by @BrynCooke
+
+Code that is generic over `Configuration` can now use `()` for a component that takes no settings.
+A `()` field accepts an absent or `null` value and rejects any other value, such as `{}`.
+
+
+
 ## [0.7.0]
 
 ### 💥 Breaking Changes
