@@ -1,0 +1,36 @@
+name: 'Setup Redis Test Servers'
+description: 'Build or restore the pinned Valkey server and check that the Redis, Valkey and Toxiproxy test servers run'
+
+# Redis and Toxiproxy are installed and cached by mise in setup-build-tools.
+runs:
+  using: 'composite'
+  steps:
+    - name: Get Valkey cache path
+      id: valkey
+      shell: bash
+      run: |
+        echo "dir=$(just --evaluate valkey_dir)" >> "$GITHUB_OUTPUT"
+        echo "version=$(just --evaluate valkey_version)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Valkey server
+      id: valkey-cache
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ steps.valkey.outputs.dir }}
+        key: ${{ runner.os }}-${{ runner.arch }}-valkey-${{ steps.valkey.outputs.version }}
+
+    - name: Build Valkey server
+      if: steps.valkey-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: just valkey-server
+
+    - name: Save Valkey server to cache
+      if: steps.valkey-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ steps.valkey.outputs.dir }}
+        key: ${{ runner.os }}-${{ runner.arch }}-valkey-${{ steps.valkey.outputs.version }}
+
+    - name: Check test servers run
+      shell: bash
+      run: just redis-test-servers

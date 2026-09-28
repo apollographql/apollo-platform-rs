@@ -31,6 +31,9 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
+      - name: Setup Redis test servers
+        uses: ./.github/actions/setup-redis-test-servers
+
       - name: Run CI
         uses: ./.github/actions/ci
         with:
