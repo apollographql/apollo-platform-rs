@@ -361,11 +361,106 @@ fn free_form_map_values_resolve_like_yaml() {
 }
 
 #[test]
-fn an_enumeration_without_a_type_takes_the_kinds_of_its_values() {
-    assert_eq!(expand_value(json!({ "enum": ["1", "2"] }), "1"), json!("1"));
-    assert_eq!(expand_value(json!({ "const": "1" }), "1"), json!("1"));
-    assert_eq!(expand_value(json!({ "enum": [1, 2, null] }), "1"), json!(1));
-    assert_eq!(expand_value(json!({ "enum": [1, "a"] }), "1"), json!(1));
+fn an_enumeration_without_a_type_keeps_the_expanded_text() {
+    // Schema validation, not expansion, reports a value outside the enumeration.
+    for schema in [
+        json!({ "enum": ["1", "2"] }),
+        json!({ "const": "1" }),
+        json!({ "enum": [1, 2, null] }),
+        json!({ "enum": [1, "a"] }),
+    ] {
+        assert_eq!(expand_value(schema.clone(), "1"), json!("1"), "{schema}");
+        assert_eq!(expand_value(schema.clone(), "x"), json!("x"), "{schema}");
+    }
+    // A declared type still applies beside an enumeration.
+    assert_eq!(
+        expand_value(json!({ "type": "integer", "enum": [1, 2] }), "1"),
+        json!(1)
+    );
+}
+
+#[test]
+fn a_constraint_type_lookup_does_not_read_keeps_untyped_text() {
+    for schema in [
+        json!({ "not": { "type": "integer" } }),
+        json!({ "if": { "type": "string" }, "then": { "minLength": 3 } }),
+        json!({ "minimum": 100 }),
+        json!({ "pattern": "^[0-9]+$" }),
+        json!({ "type": ["string", "integer"], "not": { "type": "integer" } }),
+    ] {
+        assert_eq!(expand_value(schema.clone(), "42"), json!("42"), "{schema}");
+    }
+}
+
+#[test]
+fn an_enclosing_constraint_type_lookup_does_not_read_keeps_untyped_text() {
+    let listed = json!({ "value": {} });
+    for object in [
+        json!({ "unevaluatedProperties": { "type": "string" } }),
+        json!({ "if": {}, "then": { "properties": { "value": { "type": "string" } } } }),
+        json!({ "properties": listed, "not": { "properties": { "value": { "type": "integer" } } } }),
+        json!({ "properties": listed, "dependentSchemas": { "value": { "properties": { "value": { "type": "string" } } } } }),
+        json!({ "properties": listed, "const": { "value": "42" } }),
+    ] {
+        let schema = json!({ "type": "object", "properties": { "config": object } });
+        let json = expand_document(
+            schema.clone(),
+            json!({ "config": { "value": "${env.VALUE}" } }),
+            &[("VALUE", "42")],
+        );
+        assert_eq!(json["config"]["value"], json!("42"), "{schema}");
+    }
+}
+
+#[test]
+fn a_declared_type_applies_beside_constraints_type_lookup_does_not_read() {
+    for schema in [
+        json!({ "$dynamicRef": "#count", "type": "integer" }),
+        json!({ "type": "integer", "not": { "const": 3 } }),
+        json!({ "allOf": [{ "type": "integer" }, { "not": { "const": 3 } }] }),
+    ] {
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "value": schema },
+            "$defs": { "Count": { "$dynamicAnchor": "count", "type": "integer" } },
+        });
+        let json = expand_document(
+            schema.clone(),
+            json!({ "value": "${env.VALUE}" }),
+            &[("VALUE", "5")],
+        );
+        assert_eq!(json["value"], json!(5), "{schema}");
+    }
+    // Below an enclosing constraint too.
+    let schema = json!({
+        "type": "object",
+        "properties": { "value": { "type": "integer" } },
+        "unevaluatedProperties": { "type": "string" },
+    });
+    let json = expand_document(
+        schema,
+        json!({ "value": "${env.VALUE}" }),
+        &[("VALUE", "5")],
+    );
+    assert_eq!(json["value"], json!(5));
+}
+
+#[test]
+fn boolean_unevaluated_keywords_do_not_constrain_a_value() {
+    for unevaluated in [json!(false), json!(true)] {
+        let schema = json!({
+            "type": "object",
+            "properties": { "value": {} },
+            "unevaluatedProperties": unevaluated,
+        });
+        let json = expand_document(
+            schema.clone(),
+            json!({ "value": "${env.VALUE}" }),
+            &[("VALUE", "42")],
+        );
+        assert_eq!(json["value"], json!(42), "{schema}");
+    }
 }
 
 #[test]
@@ -437,10 +532,33 @@ fn a_listed_property_that_a_pattern_also_matches_keeps_untyped_text() {
 }
 
 #[test]
-fn a_name_that_only_pattern_properties_could_match_stays_a_string() {
+fn an_unlisted_name_takes_the_pattern_properties_schema() {
+    // The shape `schemars` gives a map keyed by integers.
+    let schema = json!({
+        "type": "object",
+        "patternProperties": { "^\\d+$": { "type": "integer" } },
+        "additionalProperties": false,
+    });
+    let json = expand_document(schema, json!({ "1": "${env.COUNT}" }), &[("COUNT", "4")]);
+    assert_eq!(json["1"], json!(4));
+
     let schema = json!({
         "type": "object",
         "patternProperties": { "^x-": { "type": "string" } },
+    });
+    let json = expand_document(
+        schema,
+        json!({ "x-count": "${env.COUNT}" }),
+        &[("COUNT", "4")],
+    );
+    assert_eq!(json["x-count"], json!("4"));
+}
+
+#[test]
+fn a_name_another_pattern_could_match_keeps_untyped_text() {
+    let schema = json!({
+        "type": "object",
+        "patternProperties": { "^x-": {}, "^x-count$": { "type": "string" } },
     });
     let json = expand_document(
         schema,

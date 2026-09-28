@@ -412,6 +412,40 @@ fn tag_does_not_select_a_coercion_type() {
 }
 
 #[configuration]
+struct IntegerKeyedConfig {
+    #[config(skip_validate)]
+    counts: HashMap<u32, i32>,
+    #[config(skip_validate)]
+    values: HashMap<u32, Value>,
+}
+
+#[test]
+fn integer_keyed_map_values_expand_through_their_pattern_schema() {
+    // `schemars` describes these maps with `patternProperties` alone.
+    let config: IntegerKeyedConfig = builder(&[("N", "4")])
+        .build()
+        .unwrap()
+        .parse_yaml("counts:\n  '1': ${env.N}\nvalues:\n  '1': ${env.N}")
+        .unwrap();
+    assert_eq!(config.counts[&1], 4);
+    assert_eq!(config.values[&1], json!(4));
+}
+
+#[test]
+fn an_enumeration_without_a_type_is_reported_by_schema_validation() {
+    let error = builder::<SchemaConfig>(&[("V", "x")])
+        .schema(json!({ "type": "object", "properties": { "value": { "enum": [1, 2] } } }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.V}")
+        .unwrap_err();
+    assert!(
+        matches!(error, ConfigError::ValidationError(_)),
+        "expected a validation error, got {error:?}"
+    );
+}
+
+#[configuration]
 struct FreeFormConfig {
     #[config(skip_validate)]
     values: HashMap<String, Value>,

@@ -47,7 +47,10 @@ enum DeclaredKind {
     String,
     /// Several scalar types, such as `"type": ["string", "number"]`.
     Scalars(ScalarTypes),
+    /// No constraint on the value: the schema is empty or only annotations.
     Unspecified,
+    /// Constrained only by keywords type lookup doesn't read, such as `not` or `enum`.
+    Unread,
     Other,
 }
 
@@ -59,13 +62,18 @@ impl DeclaredKind {
             Self::Boolean => Some(ScalarTypes::BOOLEAN),
             Self::String => Some(ScalarTypes::STRING),
             Self::Scalars(types) => Some(types),
-            Self::Unspecified | Self::Other => None,
+            Self::Unspecified | Self::Unread | Self::Other => None,
         }
     }
 
-    /// Whether expansion reads the text as a YAML scalar rather than applying a declared type.
-    fn resolves_like_yaml(self) -> bool {
-        matches!(self, Self::Scalars(_) | Self::Unspecified)
+    /// The kind once a constraint type lookup doesn't read also applies. A single declared type
+    /// still applies. Reading the text as YAML could produce a value that the constraint
+    /// rejects where the text would pass, so the text is kept instead.
+    fn constrained(self) -> Self {
+        match self {
+            Self::Scalars(_) | Self::Unspecified => Self::Unread,
+            kind => kind,
+        }
     }
 }
 
@@ -79,23 +87,63 @@ fn kind_of(type_name: &str) -> DeclaredKind {
     }
 }
 
-fn kind_of_value(value: &Value) -> Option<DeclaredKind> {
-    match value {
-        Value::Null => None,
-        Value::Bool(_) => Some(DeclaredKind::Boolean),
-        Value::Number(number) if number.is_f64() => Some(DeclaredKind::Number),
-        Value::Number(_) => Some(DeclaredKind::Integer),
-        Value::String(_) => Some(DeclaredKind::String),
-        Value::Array(_) | Value::Object(_) => Some(DeclaredKind::Other),
-    }
-}
-
 // Bound nesting through schema operators such as allOf and oneOf. Plain $ref chains use cycle
 // detection and have no hop limit.
 const MAX_SCHEMA_DEPTH: usize = 16;
 
-// Type lookup follows only `$ref`. A schema reached through one of these could declare anything.
-const UNFOLLOWED_REFERENCES: [&str; 2] = ["$dynamicRef", "$recursiveRef"];
+// Keywords that can constrain a value, on its own schema or an enclosing one, that type lookup
+// doesn't read. Keywords that only apply to objects and arrays, such as `required`, and annotations
+// such as `description` cannot reject a scalar.
+const UNREAD_KEYWORDS: [&str; 20] = [
+    // Applicators.
+    "not",
+    "if",
+    "then",
+    "else",
+    "dependentSchemas",
+    "dependencies",
+    "contains",
+    // References lookup doesn't follow.
+    "$dynamicRef",
+    "$recursiveRef",
+    // Assertions on the value.
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "format",
+];
+
+fn has_unread_constraint(node: &Value) -> bool {
+    node.as_object().is_some_and(|keywords| {
+        keywords
+            .iter()
+            .any(|(keyword, value)| match keyword.as_str() {
+                // `false` only rejects keys or items the other keywords don't cover, and `true`
+                // admits them, so neither changes the type of a value.
+                "unevaluatedProperties" | "unevaluatedItems" => value.is_object(),
+                keyword => UNREAD_KEYWORDS.contains(&keyword),
+            })
+    })
+}
+
+/// Whether a `patternProperties` entry other than `chosen` might also apply to a property. Type
+/// lookup doesn't match patterns, so it can't read such an entry.
+fn another_pattern_may_apply(node: &Value, chosen: &Value) -> bool {
+    node.get("patternProperties")
+        .and_then(Value::as_object)
+        .is_some_and(|patterns| {
+            patterns
+                .values()
+                .any(|pattern| !std::ptr::eq(pattern, chosen))
+        })
+}
 
 // Alternatives for the value itself may mix scalar kinds. Alternatives for an enclosing object
 // or array must agree: which one applies can depend on a sibling, such as an enum tag.
@@ -117,38 +165,47 @@ fn consensus(kinds: impl Iterator<Item = DeclaredKind>, scalars_may_differ: bool
     agreed.unwrap_or(DeclaredKind::Other)
 }
 
-// An annotation-only `allOf` member adds no type constraint. Unsupported or conflicting
-// declarations still prevent coercion.
+// An annotation-only `allOf` member adds no type constraint, and a declared type still applies
+// beside constraints lookup doesn't read. Unsupported or conflicting declarations prevent coercion.
 fn agreement(kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
-    let mut agreed = None;
-    for kind in kinds.filter(|kind| *kind != DeclaredKind::Unspecified) {
-        match agreed {
-            Some(existing) if existing != kind => return DeclaredKind::Other,
-            _ => agreed = Some(kind),
-        }
+    let mut agreed = DeclaredKind::Unspecified;
+    for kind in kinds {
+        agreed = match (agreed, kind) {
+            (agreed, DeclaredKind::Unspecified) => agreed,
+            (DeclaredKind::Unspecified, kind) => kind,
+            (agreed, kind) if agreed == kind => agreed,
+            (DeclaredKind::Unread, kind) | (kind, DeclaredKind::Unread) => kind.constrained(),
+            _ => return DeclaredKind::Other,
+        };
     }
-    agreed.unwrap_or(DeclaredKind::Unspecified)
+    agreed
 }
 
-// None excludes an alternative; Unspecified contributes no type constraint; Other prevents coercion.
+// None excludes an alternative; Unspecified contributes no type constraint; Unread and Other keep
+// the expanded text unless a declared type applies.
 fn kind_at<'a>(
     resolver: &Resolver<'a>,
     node: &'a Value,
     path: &[LocationSegment<'_>],
     depth: usize,
 ) -> Option<DeclaredKind> {
-    let mut unfollowed = false;
+    let mut unread = false;
     let Ok((resolver, node)) = resolve_ref_with(resolver, node, |hop| {
-        unfollowed |= UNFOLLOWED_REFERENCES
-            .iter()
-            .any(|keyword| hop.get(keyword).is_some());
+        unread |= has_unread_constraint(hop);
     }) else {
         return Some(DeclaredKind::Other);
     };
-    if unfollowed {
-        return Some(DeclaredKind::Other);
-    }
-    let resolver = &resolver;
+    let kind = declared_kind(&resolver, node, path, depth)?;
+    Some(if unread { kind.constrained() } else { kind })
+}
+
+/// The kind `node`, with its references already followed, declares at `path`.
+fn declared_kind<'a>(
+    resolver: &Resolver<'a>,
+    node: &'a Value,
+    path: &[LocationSegment<'_>],
+    depth: usize,
+) -> Option<DeclaredKind> {
     if node == &Value::Bool(false) || node.get("type").and_then(Value::as_str) == Some("null") {
         return None;
     }
@@ -163,19 +220,7 @@ fn kind_at<'a>(
             }
         }
         let child = match segment {
-            LocationSegment::Property(name) => {
-                match node
-                    .get("properties")
-                    .and_then(|properties| properties.get(name.as_ref()))
-                {
-                    Some(property) => Some(property),
-                    // Matching the name against the patterns is unsupported.
-                    None if node.get("patternProperties").is_some() => {
-                        return Some(DeclaredKind::Other);
-                    }
-                    None => node.get("additionalProperties"),
-                }
-            }
+            LocationSegment::Property(name) => schema_ref::subschema_for_key(node, name),
             LocationSegment::Index(index) => node
                 .get("prefixItems")
                 .and_then(|items| items.get(*index))
@@ -188,14 +233,12 @@ fn kind_at<'a>(
         };
         if let Some(child) = child {
             let kind = kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH);
-            // A matching pattern also constrains a listed property, and matching is unsupported,
-            // so the listed schema alone cannot justify reading the text as YAML.
-            let patterns_may_apply = matches!(segment, LocationSegment::Property(_))
-                && node.get("patternProperties").is_some();
-            if patterns_may_apply && kind.is_some_and(DeclaredKind::resolves_like_yaml) {
-                return Some(DeclaredKind::Other);
-            }
-            return kind;
+            return match segment {
+                LocationSegment::Property(_) if another_pattern_may_apply(node, child) => {
+                    kind.map(DeclaredKind::constrained)
+                }
+                _ => kind,
+            };
         }
     } else if let Some(types) = node.get("type") {
         return Some(match types {
@@ -219,10 +262,6 @@ fn kind_at<'a>(
             }
             _ => DeclaredKind::Other,
         });
-    } else if let Some(values) = node.get("enum").and_then(Value::as_array) {
-        return Some(consensus(values.iter().filter_map(kind_of_value), true));
-    } else if let Some(value) = node.get("const") {
-        return Some(kind_of_value(value).unwrap_or(DeclaredKind::Other));
     }
     if depth == 0 {
         return Some(DeclaredKind::Other);
@@ -350,7 +389,9 @@ pub(super) fn coerce(
             .map_err(|_| ExpandErrorKind::NotABoolean { span }),
         DeclaredKind::Scalars(allowed) => Ok(resolve_like_yaml(expanded, allowed)),
         DeclaredKind::Unspecified => Ok(resolve_like_yaml(expanded, ScalarTypes::ALL)),
-        DeclaredKind::String | DeclaredKind::Other => Ok(Value::String(expanded)),
+        DeclaredKind::String | DeclaredKind::Unread | DeclaredKind::Other => {
+            Ok(Value::String(expanded))
+        }
     }
 }
 
