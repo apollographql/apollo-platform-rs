@@ -1,4 +1,4 @@
-use apollo_configuration::{configuration, parse_yaml};
+use apollo_configuration::{ConfigParser, configuration};
 use std::num::NonZeroUsize;
 
 #[test]
@@ -49,7 +49,10 @@ fn empty_yaml_string_parses_to_default() {
         c: bool,
     }
 
-    let parsed = parse_yaml::<Config>("", &Default::default());
+    let parsed = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("");
     assert_eq!(parsed.unwrap(), Config { a: 0, c: false });
 }
 
@@ -62,7 +65,10 @@ fn empty_yaml_string_with_required_fails() {
         c: bool,
     }
 
-    let parsed = parse_yaml::<Config>("", &Default::default())
+    let parsed = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("")
         .expect_err("should fail with validation error");
     assert_eq!(parsed.to_string(), "schema validation error");
 }
@@ -76,13 +82,15 @@ fn comment_yaml_string_parses_to_default() {
         c: bool,
     }
 
-    let parsed = parse_yaml::<Config>(
-        r#"
+    let parsed = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 # this is a comment
 
 # there's also some whitespace...if you even care...
 "#,
-        &Default::default(),
-    );
+        );
     assert_eq!(parsed.unwrap(), Config { a: 0, c: false });
 }

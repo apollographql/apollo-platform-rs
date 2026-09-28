@@ -831,7 +831,7 @@ impl Drop for Telemetry {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::error::OTelSdkResult;
     use std::time::Duration;
@@ -849,18 +849,18 @@ mod tests {
 
     #[test]
     fn build_disabled_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 disabled: true
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let telemetry = Telemetry::new(config).unwrap();
 
@@ -872,7 +872,11 @@ mod tests {
 
     #[test]
     fn builder_does_not_register_globally_by_default() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let builder = TelemetryBuilder::new(config);
         assert!(!builder.set_global_tracer);
         assert!(!builder.set_global_meter);
@@ -881,7 +885,11 @@ mod tests {
 
     #[test]
     fn builder_with_global_propagator_flag() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let builder = Telemetry::builder(config).with_global_propagator();
         assert!(builder.set_global_propagator);
         let _telemetry = builder.build().unwrap();
@@ -889,7 +897,11 @@ mod tests {
 
     #[test]
     fn builder_with_global_tracer_flag() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let builder = Telemetry::builder(config).with_global_tracer_provider();
         assert!(builder.set_global_tracer);
         let _telemetry = builder.build().unwrap();
@@ -897,7 +909,11 @@ mod tests {
 
     #[test]
     fn builder_with_global_meter_flag() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let builder = Telemetry::builder(config).with_global_meter_provider();
         assert!(builder.set_global_meter);
         let _telemetry = builder.build().unwrap();
@@ -908,7 +924,11 @@ mod tests {
         use opentelemetry::KeyValue;
         use opentelemetry_sdk::Resource;
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let _telemetry = Telemetry::builder(config)
             .with_resource_builder(
                 Resource::builder()
@@ -930,16 +950,16 @@ mod tests {
         use opentelemetry_sdk::Resource;
 
         // Config has a resource attribute
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 resource:
                   attributes:
                     - name: from.config
                       value: config-value
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         // Builder resource should override config resource
         let _telemetry = Telemetry::builder(config)
@@ -956,7 +976,11 @@ mod tests {
 
     #[test]
     fn shutdown_clears_providers() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
@@ -968,7 +992,11 @@ mod tests {
 
     #[test]
     fn shutdown_is_idempotent() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let mut telemetry = Telemetry::builder(config).build().unwrap();
 
         telemetry.shutdown();
@@ -982,17 +1010,17 @@ mod tests {
     fn global_tracer_set_and_shutdown() {
         use opentelemetry::trace::Tracer;
 
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         // Create telemetry with global tracer provider
         let telemetry = Telemetry::builder(config)
@@ -1015,18 +1043,18 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[test]
     fn global_meter_set_and_shutdown() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         // Create telemetry with global meter provider
         let telemetry = Telemetry::builder(config)
@@ -1051,18 +1079,18 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[test]
     fn explicit_shutdown() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let mut telemetry = Telemetry::builder(config)
             .with_global_tracer_provider()
@@ -1117,7 +1145,11 @@ mod tests {
             }
         }
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_simple_span_exporter(BlockingExporter)
             .build()
@@ -1171,7 +1203,11 @@ mod tests {
         let exporter = InMemorySpanExporter::default();
         let exporter_clone = exporter.clone();
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_simple_span_exporter(exporter)
             .build()
@@ -1196,7 +1232,11 @@ mod tests {
         let exporter = InMemorySpanExporter::default();
         let exporter_clone = exporter.clone();
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let mut telemetry = Telemetry::builder(config)
             .with_batch_span_exporter(exporter)
             .build()
@@ -1226,7 +1266,11 @@ mod tests {
         let exporter_clone = exporter.clone();
         let processor = SimpleSpanProcessor::new(exporter);
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_span_processor(processor)
             .build()
@@ -1246,7 +1290,11 @@ mod tests {
     fn builder_with_view() {
         use opentelemetry::metrics::MeterProvider;
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_view(|_instrument: &Instrument| None)
             .build()
@@ -1266,7 +1314,11 @@ mod tests {
         let exporter = InMemoryMetricExporter::default();
         let reader = PeriodicReader::builder(exporter.clone()).build();
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_periodic_reader(reader)
             .build()
@@ -1289,7 +1341,11 @@ mod tests {
 
         let exporter = InMemoryLogExporter::default();
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_simple_log_exporter(exporter)
             .build()
@@ -1304,7 +1360,11 @@ mod tests {
 
         let exporter = InMemoryLogExporter::default();
 
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         let telemetry = Telemetry::builder(config)
             .with_batch_log_exporter(exporter)
             .build()

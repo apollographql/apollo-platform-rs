@@ -1,4 +1,4 @@
-use apollo_configuration::{Draft, ParseYamlOptions, configuration};
+use apollo_configuration::{ConfigParser, Draft, configuration};
 use indoc::indoc;
 use serde_json::{Value, json};
 
@@ -44,9 +44,11 @@ fn diagnostics_redact_references_relative_to_a_nested_id() {
         Some("#/$defs/Child"),
         Some("#/$defs/Bridge"),
     ] {
-        let error = ParseYamlOptions::default()
+        let error = ConfigParser::<Config>::builder()
             .schema(scoped_schema(reference))
-            .parse::<Config>(indoc! {"
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {"
                 value:
                   password: private-literal
                   port: invalid-port
@@ -70,13 +72,15 @@ fn expansion_coerces_references_relative_to_a_nested_id() {
         Some("#/$defs/Child"),
         Some("#/$defs/Bridge"),
     ] {
-        let config = ParseYamlOptions::default()
+        let config = ConfigParser::<Config>::builder()
             .schema(scoped_schema(reference))
             .add_variables(MapVariables(HashMap::from([(
                 "PORT".into(),
                 "8080".into(),
             )])))
-            .parse::<Config>(indoc! {"
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {"
                 value:
                   password: private-literal
                   port: ${env.PORT}
@@ -100,10 +104,12 @@ fn scoped_secret_annotations_apply_to_injected_numbers() {
             }
         }
     });
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
         .inject([Injection::env(&["value"], json!(987654321), "TEST_SECRET")])
-        .parse::<Config>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(!report.contains("987654321"), "{report}");
@@ -112,9 +118,11 @@ fn scoped_secret_annotations_apply_to_injected_numbers() {
 
 #[test]
 fn a_container_mismatch_redacts_secrets_beneath_scoped_references() {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(scoped_schema(Some("child/")))
-        .parse::<Config>(indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
             value:
               - password: private-literal
         "})
@@ -147,9 +155,11 @@ fn identical_anchor_names_in_nested_resources_are_not_a_cycle() {
             }}
         }}
     });
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
-        .parse::<Config>(indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
             value:
               password: private-literal
               port: invalid-port
@@ -181,9 +191,11 @@ fn a_pointer_resolves_within_its_own_resource() {
             }
         }}
     });
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
-        .parse::<Config>(indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
             value:
               password: private-literal
               port: invalid-port
@@ -216,9 +228,11 @@ fn a_nested_resource_resolves_anchors_under_its_own_declared_draft() {
             "$ref": "#Secret"
         }}
     });
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(schema)
-        .parse::<Config>(indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
             value:
               password: private-literal
               port: invalid-port
@@ -272,21 +286,21 @@ fn anchor_resolution_uses_the_selected_or_declared_draft() {
                 "definitions": {"Secret": {id_key: anchor, "type": "integer", "x-apollo-secret": true}},
                 "properties": {"value": {"$ref": "#Secret"}}
             });
-            let mut options = ParseYamlOptions::default();
+            let mut builder = ConfigParser::<Config>::builder();
             if explicit {
-                options = options.draft(draft);
+                builder = builder.draft(draft);
             } else {
                 schema["$schema"] = json!(uri);
             }
-            let options = options
+            let parser = builder
                 .schema(schema)
-                .add_variables(MapVariables(HashMap::from([("VALUE".into(), "42".into())])));
-            let config = options.parse::<Config>("value: ${env.VALUE}").unwrap();
+                .add_variables(MapVariables(HashMap::from([("VALUE".into(), "42".into())])))
+                .build()
+                .unwrap();
+            let config = parser.parse_yaml("value: ${env.VALUE}").unwrap();
             assert_eq!(config.value, json!(42), "{uri}, explicit={explicit}");
 
-            let error = options
-                .parse::<Config>("value: private-literal")
-                .unwrap_err();
+            let error = parser.parse_yaml("value: private-literal").unwrap_err();
             let report = print_miette(&error);
             assert!(!report.contains("private-literal"), "{uri}: {report}");
             assert!(report.contains("[REDACTED]"), "{uri}: {report}");
@@ -326,12 +340,14 @@ fn diagnostics_redact_through_reference_chains_and_escaped_pointer_segments() {
             "type": "object",
             "properties": {"value": {"$ref": "#/definitions/Bridge"}}
         });
-        let options = ParseYamlOptions::default()
+        let parser = ConfigParser::<Config>::builder()
             .draft(Draft::Draft7)
-            .schema(schema);
+            .schema(schema)
+            .build()
+            .unwrap();
 
-        let error = options
-            .parse::<Config>(indoc! {"
+        let error = parser
+            .parse_yaml(indoc! {"
                 value:
                   password: private-literal
                   port: invalid-port
@@ -347,18 +363,18 @@ fn diagnostics_redact_through_reference_chains_and_escaped_pointer_segments() {
 
 #[test]
 fn missing_reference_returns_an_invalid_schema_diagnostic() {
-    let options = ParseYamlOptions::default().schema(json!({
-        "properties": {"value": {"$ref": "#/definitions/Missing"}}
-    }));
-
-    let error = options.parse::<Config>("value: example").unwrap_err();
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "properties": {"value": {"$ref": "#/definitions/Missing"}}
+        }))
+        .build()
+        .unwrap_err();
     let report = print_miette(&error);
 
     assert!(
         report.contains("apollo::configuration::invalid_schema"),
         "{report}"
     );
-    assert!(!report.contains("example"), "{report}");
 }
 
 // `hops` includes the reference on `value` and those in definitions.
@@ -390,20 +406,20 @@ fn long_reference_chains_coerce_and_redact_terminal_schemas() {
             ("number", "1.25", json!(1.25)),
             ("boolean", "true", json!(true)),
         ] {
-            let options = ParseYamlOptions::default()
+            let parser = ConfigParser::<Config>::builder()
                 .schema(reference_chain(
                     hops,
                     json!({"type": kind, "x-apollo-secret": true}),
                 ))
-                .add_variables(MapVariables(HashMap::from([("VALUE".into(), text.into())])));
-            let config = options
-                .parse::<Config>("value: ${env.VALUE}")
+                .add_variables(MapVariables(HashMap::from([("VALUE".into(), text.into())])))
+                .build()
+                .unwrap();
+            let config = parser
+                .parse_yaml("value: ${env.VALUE}")
                 .unwrap_or_else(|error| panic!("{hops} hops, {kind}: {error}"));
             assert_eq!(config.value, expected, "{hops} hops, {kind}");
 
-            let error = options
-                .parse::<Config>("value: private-literal")
-                .unwrap_err();
+            let error = parser.parse_yaml("value: private-literal").unwrap_err();
             let report = print_miette(&error);
             assert!(!report.contains("private-literal"), "{hops} hops: {report}");
             assert!(report.contains("[REDACTED]"), "{hops} hops: {report}");
@@ -414,10 +430,12 @@ fn long_reference_chains_coerce_and_redact_terminal_schemas() {
 #[test]
 fn long_public_reference_chains_are_not_redacted() {
     for hops in [31, 32, 33, 128] {
-        let options =
-            ParseYamlOptions::default().schema(reference_chain(hops, json!({"type": "integer"})));
-        let error = options
-            .parse::<Config>("value: public-invalid-value")
+        let parser = ConfigParser::<Config>::builder()
+            .schema(reference_chain(hops, json!({"type": "integer"})))
+            .build()
+            .unwrap();
+        let error = parser
+            .parse_yaml("value: public-invalid-value")
             .unwrap_err();
         let report = print_miette(&error);
         assert!(
@@ -436,19 +454,18 @@ fn unindexed_resource_diagnostic_does_not_assume_an_external_reference() {
             "$id": "https://example.test/child", "type": "integer"
         }}),
     ] {
-        let error = ParseYamlOptions::default()
+        let error = ConfigParser::<Config>::builder()
             .draft(Draft::Draft7)
             .schema(json!({
                 "$defs": definitions,
                 "properties": {"value": {"$ref": "https://example.test/child"}}
             }))
-            .parse::<Config>("value: private-literal")
+            .build()
             .unwrap_err();
         let report = print_miette(&error);
         assert!(report.contains("https://example.test/child"), "{report}");
         assert!(report.contains("does not resolve"), "{report}");
         assert!(!report.contains("references must point inside"), "{report}");
-        assert!(!report.contains("private-literal"), "{report}");
     }
 }
 
@@ -471,12 +488,14 @@ fn an_explicitly_selected_draft_resolves_that_draft_s_own_anchors() {
         "type": "object",
         "properties": {"value": {"$ref": "#Secret"}}
     });
-    let options = ParseYamlOptions::default()
+    let parser = ConfigParser::<Config>::builder()
         .draft(Draft::Draft7)
-        .schema(schema);
+        .schema(schema)
+        .build()
+        .unwrap();
 
-    let error = options
-        .parse::<Config>(indoc! {"
+    let error = parser
+        .parse_yaml(indoc! {"
             value:
               password: private-literal
               port: invalid-port
@@ -501,14 +520,14 @@ fn two_resources_claiming_one_id_are_rejected() {
             "properties": {"password": {"$ref": "#/$defs/Secret"}}
         })
     };
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(json!({
             "$id": "https://example.test/config/",
             "$defs": {"Unused": twin(true)},
             "type": "object",
             "properties": {"value": twin(false)}
         }))
-        .parse::<Config>("value:\n  password: private-literal\n")
+        .build()
         .unwrap_err();
     let report = print_miette(&error);
 
@@ -534,7 +553,7 @@ fn one_id_string_in_two_scopes_is_not_a_duplicate() {
             }
         })
     };
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(json!({
             "$id": "https://example.test/config/",
             "type": "object",
@@ -543,7 +562,9 @@ fn one_id_string_in_two_scopes_is_not_a_duplicate() {
                 "other": {"$id": "a/", "properties": {"inner": nested(false)}}
             }
         }))
-        .parse::<Config>(indoc! {"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
             value:
               password: private-literal
               port: invalid-port
@@ -567,14 +588,16 @@ fn bundled_resources_resolve_relative_ids_and_fragments_in_their_own_scopes() {
 
     let schema: Value =
         serde_json::from_str(include_str!("fixtures/bundled-resources.json")).unwrap();
-    let options = ParseYamlOptions::default()
+    let parser = ConfigParser::<Config>::builder()
         .schema(schema)
         .add_variables(MapVariables(HashMap::from([
             ("COUNT".into(), "8080".into()),
             ("ENABLED".into(), "true".into()),
-        ])));
-    let config = options
-        .parse::<Config>(indoc! {"
+        ])))
+        .build()
+        .unwrap();
+    let config = parser
+        .parse_yaml(indoc! {"
         value:
           left:
             count: ${env.COUNT}
@@ -591,8 +614,8 @@ fn bundled_resources_resolve_relative_ids_and_fragments_in_their_own_scopes() {
             "right": {"enabled": true, "mirror": true}
         })
     );
-    let error = options
-        .parse::<Config>(indoc! {"
+    let error = parser
+        .parse_yaml(indoc! {"
         value:
           left:
             count: private-count
@@ -611,7 +634,7 @@ fn bundled_resources_resolve_relative_ids_and_fragments_in_their_own_scopes() {
 
 #[test]
 fn different_id_spellings_can_claim_the_same_resource_uri() {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(json!({
             "$id": "https://example.test/config/",
             "$defs": {
@@ -619,19 +642,18 @@ fn different_id_spellings_can_claim_the_same_resource_uri() {
                 "Absolute": {"$id": "https://example.test/config/child", "type": "boolean"}
             }
         }))
-        .parse::<Config>("value: private-literal")
+        .build()
         .unwrap_err();
     let report = print_miette(&error);
     assert!(
         report.contains("two schemas resolve to the id 'https://example.test/config/child'"),
         "{report}"
     );
-    assert!(!report.contains("private-literal"), "{report}");
 }
 
 #[test]
 fn two_schemas_claiming_one_anchor_name_are_refused() {
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .schema(json!({
             "type": "object",
             "$defs": {
@@ -640,17 +662,15 @@ fn two_schemas_claiming_one_anchor_name_are_refused() {
             },
             "properties": {"value": {"$ref": "#Shared"}}
         }))
-        .parse::<Config>("value: 987654321")
+        .build()
         .unwrap_err();
     let report = print_miette(&error);
     assert!(report.contains("claim the anchor 'Shared'"), "{report}");
-    // Whichever definition the reference had selected, the value must not reach the diagnostic.
-    assert!(!report.contains("987654321"), "{report}");
 }
 
 #[test]
 fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
-    let config = ParseYamlOptions::default()
+    let config = ConfigParser::<Config>::builder()
         .schema(json!({
             "type": "object",
             "$defs": {
@@ -658,7 +678,9 @@ fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
             },
             "properties": {"value": {"$ref": "#Count"}}
         }))
-        .parse::<Config>("value: 7")
+        .build()
+        .unwrap()
+        .parse_yaml("value: 7")
         .expect("distinct anchor kinds on one node name a single location");
     assert_eq!(config.value, json!(7));
 }

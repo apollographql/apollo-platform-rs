@@ -28,13 +28,13 @@ use crate::credentials::AwsCredentialsProvider;
 /// # Examples
 ///
 /// ```rust,no_run
-/// use apollo_configuration::parse_yaml;
 /// use apollo_http_client::{HttpClient, HttpClientConfig};
 /// use apollo_http_sigv4::{SigV4Config, SigV4SigningLayer};
 /// use tower::ServiceBuilder;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let config: SigV4Config = parse_yaml(
+/// let parser = apollo_configuration::ConfigParser::<SigV4Config>::builder().build()?;
+/// let config = parser.parse_yaml(
 ///     r#"
 ///     region: us-east-1
 ///     service_name: appsync
@@ -43,7 +43,6 @@ use crate::credentials::AwsCredentialsProvider;
 ///         access_key_id: AKIDEXAMPLE
 ///         secret_access_key: wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY
 ///     "#,
-///     &Default::default(),
 /// )?;
 ///
 /// let http_client = HttpClient::new(&HttpClientConfig::default())?;

@@ -131,31 +131,30 @@ fn vec_can_be_connection_info(urls: &[Redacted<Url>], mut errors: ErrorCollector
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apollo_configuration::ConfigParser;
     use apollo_configuration::export_json_schema;
-    use apollo_configuration::parse_yaml;
     use indoc::indoc;
     use insta::assert_json_snapshot;
 
     #[test]
     fn parse_single_server_config() {
-        parse_yaml::<RedisConfig>(
-            indoc! {r#"
+        ConfigParser::<RedisConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 pool:
                     min_idle: 2
                     max_size: 5
                 url: redis://localhost:6379
                 response_timeout: 50ms
                 connection_timeout: 5s
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
     }
 
     #[test]
     fn parse_cluster_server_config() {
-        parse_yaml::<RedisConfig>(
-            indoc! {r#"
+        ConfigParser::<RedisConfig>::builder().build().unwrap().parse_yaml(indoc! {r#"
             cluster:
                 urls: [redis://127.0.0.1:6379, redis://127.0.0.2:6379, redis://127.0.0.3:6379, redis://127.0.0.4:6379]
             pool:
@@ -163,43 +162,41 @@ mod tests {
                 max_size: 5
             response_timeout: 50ms
             connection_timeout: 5s
-            "#},
-            &Default::default(),
-        )
+            "#})
         .expect("should parse");
     }
 
     #[test]
     fn default_pool_name() {
         // w/ explicit database ID
-        let config: RedisConfig = parse_yaml(
-            indoc! {r#"
+        let config: RedisConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 url: redis://10.1.2.8/0
-            "#},
-            &Default::default(),
-        )
-        .expect("valid");
+            "#})
+            .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.8:6379/0");
 
         // w/ explicit port
-        let config: RedisConfig = parse_yaml(
-            indoc! {r#"
+        let config: RedisConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 url: redis://10.1.2.8:6378
-            "#},
-            &Default::default(),
-        )
-        .expect("valid");
+            "#})
+            .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.8:6378/0");
 
         // use first cluster node
-        let config: RedisConfig = parse_yaml(
-            indoc! {r#"
+        let config: RedisConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 cluster:
                     urls: [redis://10.1.2.1, redis://10.1.2.2, redis://10.1.2.3]
-            "#},
-            &Default::default(),
-        )
-        .expect("valid");
+            "#})
+            .expect("valid");
         assert_eq!(config.default_pool_name(), "10.1.2.1:6379/0");
     }
 

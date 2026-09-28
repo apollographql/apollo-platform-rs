@@ -122,10 +122,11 @@ pub use key::RateLimitKey;
 /// use std::num::NonZeroUsize;
 ///
 /// // Allow 50 requests per second
-/// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
+/// let parser = apollo_configuration::ConfigParser::<RateLimitConfig>::builder().build().unwrap();
+/// let config = parser.parse_yaml(r#"
 ///     period: 1s
 ///     limit: 50
-/// "#, &Default::default()).unwrap();
+/// "#).unwrap();
 /// let service = tower::service_fn(async |_req: &Request<()>| {
 ///     // Simulate some work
 ///     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -320,7 +321,6 @@ mod tests {
     use crate::rate_limit::key::KeyFromExtension;
 
     use super::RateLimitLayer;
-    use apollo_configuration::ParseYamlOptions;
     use apollo_errors::Error;
     use apollo_errors::tower_http::ErrorLayer;
     use apollo_opentelemetry_test::TelemetryContext;
@@ -373,14 +373,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 10
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitLayer::new("server", config))
@@ -428,14 +430,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 10
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
@@ -501,14 +505,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 5
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|req| {
@@ -570,14 +576,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 3
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitLayer::with_key(
@@ -635,14 +643,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1s
             limit: 5
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let clock = FakeRelativeClock::default();
         let service = ServiceBuilder::new()
@@ -705,14 +715,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 24 hours
             limit: 1
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let clock = FakeRelativeClock::default();
         let service = ServiceBuilder::new()
@@ -823,23 +835,27 @@ mod tests {
         // We'll prepare two separate rate limits, one stricter than the other, to test that
         // metrics are tagged correctly
 
-        let server_config = apollo_configuration::parse_yaml(
-            r#"
+        let server_config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 2
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
-        let client_config = apollo_configuration::parse_yaml(
-            r#"
+        let client_config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 1
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
@@ -926,14 +942,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 10
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
@@ -984,14 +1002,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1h
             limit: 1
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
@@ -1058,14 +1078,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 1
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req: &Request<()>| {
@@ -1112,14 +1134,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 1
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         // Provide an Exempt key for every request.
         let service = ServiceBuilder::new()
@@ -1166,14 +1190,16 @@ mod tests {
             assert!(handle.next_request().await.is_none());
         });
 
-        let config = apollo_configuration::parse_yaml(
-            r#"
+        let config = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             period: 1min
             limit: 2
         "#,
-            &ParseYamlOptions::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         // Requests with X-Exempt header bypass rate limiting; others are keyed by IP.
         let service = ServiceBuilder::new()
