@@ -344,8 +344,13 @@ impl UpdateCmd {
                     crate::commits::BumpLevel::None => "no change",
                 };
                 format!(
-                    "- `{}@{}` ({} → {}, {})",
-                    r.name, r.new_version, r.current_version, r.new_version, bump_desc
+                    "- `{}@{}` ({} → {}, {}) — {}",
+                    r.name,
+                    r.new_version,
+                    r.current_version,
+                    r.new_version,
+                    bump_desc,
+                    r.reason.description()
                 )
             })
             .collect();
