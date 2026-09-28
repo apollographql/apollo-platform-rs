@@ -66,6 +66,17 @@ impl DeclaredKind {
         }
     }
 
+    /// Whether this union allows every value of the single declared type `declared`.
+    fn admits(self, declared: Self) -> bool {
+        match (self, declared) {
+            (Self::Scalars(_), Self::Scalars(_)) => false,
+            (Self::Scalars(union), declared) => declared
+                .scalar_types()
+                .is_some_and(|types| union.contains(types)),
+            _ => false,
+        }
+    }
+
     /// The kind once a constraint type lookup doesn't read also applies. A single declared type
     /// still applies. Reading the text as YAML could produce a value that the constraint
     /// rejects where the text would pass, so the text is kept instead.
@@ -263,7 +274,7 @@ fn declared_kind<'a>(
     // Draft 7 ignores keywords beside `$ref`, so a generator targeting it wraps the reference
     // in `allOf` to keep a description or default. References in such a schema mostly arrive
     // wrapped, and ignoring `allOf` leaves them with no declared type.
-    let mut candidates: Vec<DeclaredKind> = own.into_iter().collect();
+    let mut candidates = Vec::new();
     if let Some(Value::Array(members)) = node.get("allOf") {
         let mut kinds = Vec::with_capacity(members.len());
         for member in members {
@@ -282,7 +293,13 @@ fn declared_kind<'a>(
             ));
         }
     }
-    Some(agreement(candidates.into_iter()))
+    let siblings = agreement(candidates.into_iter());
+    Some(match own {
+        // A declared scalar type stays in force beside a union that admits it.
+        Some(declared) if siblings.admits(declared) => declared,
+        Some(own) => agreement([own, siblings].into_iter()),
+        None => siblings,
+    })
 }
 
 /// The kind a `type` keyword declares.

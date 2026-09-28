@@ -516,6 +516,25 @@ fn an_enclosing_all_of_constraint_keeps_the_expanded_text() {
 }
 
 #[test]
+fn a_declared_type_beside_a_union_that_admits_it_converts_and_validates() {
+    for combinator in ["anyOf", "oneOf"] {
+        let config = builder::<SchemaConfig>(&[("V", "42")])
+            .schema(json!({
+                "type": "object",
+                "properties": { "value": {
+                    "type": "integer",
+                    combinator: [{ "type": "integer" }, { "type": "string" }]
+                } }
+            }))
+            .build()
+            .unwrap()
+            .parse_yaml("value: ${env.V}")
+            .unwrap_or_else(|error| panic!("{combinator}: {error:?}"));
+        assert_eq!(config.value, json!(42), "{combinator}");
+    }
+}
+
+#[test]
 fn a_field_below_a_dynamic_reference_keeps_the_expanded_text() {
     let value = parse_value_with_schema(
         "value: { label: '${env.V}' }",

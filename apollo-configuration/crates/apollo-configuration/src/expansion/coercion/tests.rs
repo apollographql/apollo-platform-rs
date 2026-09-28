@@ -488,6 +488,17 @@ fn sibling_combinators_of_a_type_array_are_checked_before_reading_yaml() {
 }
 
 #[test]
+fn a_declared_type_applies_beside_a_union_that_admits_it() {
+    for combinator in ["anyOf", "oneOf"] {
+        let schema = json!({
+            "type": "integer",
+            combinator: [{ "type": "integer" }, { "type": "string" }],
+        });
+        assert_eq!(expand_value(schema, "42"), json!(42), "{combinator}");
+    }
+}
+
+#[test]
 fn boolean_unevaluated_keywords_do_not_constrain_a_value() {
     for unevaluated in [json!(false), json!(true)] {
         let schema = json!({
