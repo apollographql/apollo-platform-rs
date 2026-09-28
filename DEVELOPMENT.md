@@ -400,6 +400,47 @@ just pr-check
   areas, split it into multiple PRs.
 - Keep refactors in their own commits; if substantial, in their own PR.
 
+## Redis Test Servers
+
+Provision pinned Redis, Valkey and Toxiproxy binaries for the planned
+native-process test harness. Existing integration tests still use Docker.
+Install the binaries and check that they run with:
+
+```sh
+just redis-test-servers
+```
+
+On a clean macOS or Linux machine this needs [mise](https://mise.jdx.dev),
+a C compiler and `make` (Xcode Command Line Tools on macOS,
+`build-essential` on Debian/Ubuntu). The first run builds Redis and Valkey
+from source, which takes one to three minutes; later runs reuse the builds.
+
+Each version is pinned in one place:
+
+- **Redis** and **Toxiproxy**: `mise.toml`. mise installs them and puts
+  them on `PATH` when mise is activated.
+- **Valkey**: `valkey_version` and `valkey_sha256` in
+  `build/just/redis-test.just`. Valkey is not in the mise registry, so
+  `just valkey-server` builds the source release into the user cache
+  directory and prints the binary's path. To upgrade, take the tarball's
+  checksum from [valkey-hashes](https://github.com/valkey-io/valkey-hashes);
+  a download that does not match fails with an error naming the tarball.
+
+The planned harness will choose binaries from these environment variables,
+falling back to the named binary on `PATH`. Existing tests do not read these
+variables.
+
+| Variable                      | Path to                           | Fallback           |
+|-------------------------------|-----------------------------------|--------------------|
+| `APOLLO_REDIS_TEST_SERVER`    | `redis-server` or `valkey-server` | `redis-server`     |
+| `APOLLO_REDIS_TEST_TOXIPROXY` | `toxiproxy-server`                | `toxiproxy-server` |
+
+Once tests adopt the harness, select Valkey instead of Redis with:
+
+```sh
+APOLLO_REDIS_TEST_SERVER="$(just valkey-server)" cargo test -p <crate>
+```
+
 ## Further Reading
 
 - [Changesets](./apollo-build-tools/book/src/changesets.md) — full format
