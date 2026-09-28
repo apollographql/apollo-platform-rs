@@ -35,6 +35,7 @@ struct FakeGitState {
     merge_fails: bool,
     pushed_tags: Vec<String>,
     protected_remote_branches: HashSet<String>,
+    protected_local_branches: HashSet<String>,
 }
 
 /// In-memory git operations for testing
@@ -154,6 +155,17 @@ impl FakeGitOps {
         branches: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.state.borrow_mut().protected_remote_branches =
+            branches.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Marks local branches as blocked from deletion, e.g. because they are
+    /// checked out in another worktree.
+    pub fn with_protected_local_branches(
+        self,
+        branches: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().protected_local_branches =
             branches.into_iter().map(Into::into).collect();
         self
     }
@@ -356,6 +368,12 @@ impl GitOps for FakeGitOps {
     }
 
     fn delete_branch(&self, name: &str) -> Result<()> {
+        if self.state.borrow().protected_local_branches.contains(name) {
+            return Err(miette!(
+                "error: Cannot delete branch '{}' checked out at another worktree",
+                name
+            ));
+        }
         self.state.borrow_mut().branches.remove(name);
         Ok(())
     }
