@@ -267,6 +267,7 @@ fn a_position_without_a_declared_type_resolves_like_the_same_yaml_literal() {
         ("yes", json!("yes")),
         ("1_000", json!("1_000")),
         ("Infinity", json!("Infinity")),
+        ("18446744073709551615", json!(u64::MAX)),
     ] {
         assert_eq!(
             expand_value(unconstrained.clone(), text),
