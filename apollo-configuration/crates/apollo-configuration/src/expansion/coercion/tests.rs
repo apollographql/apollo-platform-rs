@@ -325,18 +325,17 @@ fn a_partial_expansion_at_an_untyped_position_stays_a_string() {
 
 #[test]
 fn free_form_map_values_resolve_like_yaml() {
-    let mut json = json!({ "config": { "pageSize": "${env.SIZE}", "drafts": "${env.DRAFTS}" } });
     let schema = json!({
         "type": "object",
         "properties": {
             "config": { "type": "object", "additionalProperties": true },
         },
     });
-    let vars = MapVariables(HashMap::from([
-        ("SIZE".to_string(), "50".to_string()),
-        ("DRAFTS".to_string(), "false".to_string()),
-    ]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    let json = expand_document(
+        schema,
+        json!({ "config": { "pageSize": "${env.SIZE}", "drafts": "${env.DRAFTS}" } }),
+        &[("SIZE", "50"), ("DRAFTS", "false")],
+    );
     assert_eq!(json["config"], json!({ "pageSize": 50, "drafts": false }));
 }
 
@@ -357,7 +356,6 @@ fn a_union_with_a_non_scalar_alternative_stays_a_string() {
 #[test]
 fn enclosing_alternatives_that_disagree_on_a_field_keep_it_a_string() {
     // An internally tagged enum: the tag, not the expanded text, selects the field's type.
-    let mut json = json!({ "kind": "text", "value": "${env.VALUE}" });
     let schema = json!({
         "oneOf": [
             {
@@ -370,22 +368,27 @@ fn enclosing_alternatives_that_disagree_on_a_field_keep_it_a_string() {
             },
         ],
     });
-    let vars = MapVariables(HashMap::from([("VALUE".to_string(), "42".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    let json = expand_document(
+        schema,
+        json!({ "kind": "text", "value": "${env.VALUE}" }),
+        &[("VALUE", "42")],
+    );
     assert_eq!(json["value"], json!("42"));
 }
 
 #[test]
 fn a_recursive_reference_keeps_the_expanded_text() {
-    let mut json = json!({ "value": "${env.VALUE}" });
     let schema = json!({
         "$schema": "https://json-schema.org/draft/2019-09/schema",
         "$recursiveAnchor": true,
         "type": "object",
         "properties": { "value": { "$recursiveRef": "#" } },
     });
-    let vars = MapVariables(HashMap::from([("VALUE".to_string(), "50".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    let json = expand_document(
+        schema,
+        json!({ "value": "${env.VALUE}" }),
+        &[("VALUE", "50")],
+    );
     assert_eq!(json["value"], json!("50"));
 }
 
@@ -398,28 +401,31 @@ fn a_listed_property_that_a_pattern_also_matches_keeps_untyped_text() {
         // A declared scalar type still applies.
         (json!({ "type": "integer" }), json!(50)),
     ] {
-        let mut json = json!({ "value": "${env.VALUE}" });
         let schema = json!({
             "type": "object",
             "properties": { "value": property },
             "patternProperties": patterns,
         });
-        let vars = MapVariables(HashMap::from([("VALUE".to_string(), "50".to_string())]));
-        expand(&mut json, &providers(vars), None, &schema, &no_injections())
-            .expect("should succeed");
+        let json = expand_document(
+            schema.clone(),
+            json!({ "value": "${env.VALUE}" }),
+            &[("VALUE", "50")],
+        );
         assert_eq!(json["value"], expected, "{schema}");
     }
 }
 
 #[test]
 fn a_name_that_only_pattern_properties_could_match_stays_a_string() {
-    let mut json = json!({ "x-count": "${env.COUNT}" });
     let schema = json!({
         "type": "object",
         "patternProperties": { "^x-": { "type": "string" } },
     });
-    let vars = MapVariables(HashMap::from([("COUNT".to_string(), "4".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    let json = expand_document(
+        schema,
+        json!({ "x-count": "${env.COUNT}" }),
+        &[("COUNT", "4")],
+    );
     assert_eq!(json["x-count"], json!("4"));
 }
 
@@ -776,13 +782,39 @@ fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableP
     vec![Box::new(provider)]
 }
 
+/// Expands `document` against the root `schema`, with each `(name, value)` pair in `variables`
+/// available as `${env.name}`.
+fn expand_document(
+    schema: serde_json::Value,
+    mut document: serde_json::Value,
+    variables: &[(&str, &str)],
+) -> serde_json::Value {
+    let variables = MapVariables(
+        variables
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect(),
+    );
+    expand(
+        &mut document,
+        &providers(variables),
+        None,
+        &schema,
+        &no_injections(),
+    )
+    .expect("should succeed");
+    document
+}
+
 /// Expands `${env.VALUE}`, set to `text`, at a position whose schema is `schema`.
 fn expand_value(schema: serde_json::Value, text: &str) -> serde_json::Value {
-    let mut json = json!({ "value": "${env.VALUE}" });
     let schema = json!({ "type": "object", "properties": { "value": schema } });
-    let vars = MapVariables(HashMap::from([("VALUE".to_string(), text.to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    json["value"].take()
+    expand_document(
+        schema,
+        json!({ "value": "${env.VALUE}" }),
+        &[("VALUE", text)],
+    )["value"]
+        .take()
 }
 
 #[test]
