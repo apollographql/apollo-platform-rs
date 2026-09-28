@@ -331,6 +331,15 @@ impl StartCmd {
                     crate::release_plan::ReleaseReason::FirstRelease { .. }
                 );
 
+                // Crates pulled in as a hard requirement (a prerequisite that must
+                // publish, or a dependent needed for semver compatibility) can't be
+                // skipped without leaving the release in a broken/inconsistent state.
+                let is_mandatory = matches!(
+                    release.reason,
+                    crate::release_plan::ReleaseReason::Pre1MinorDependency { .. }
+                        | crate::release_plan::ReleaseReason::UnpinnedDependency { .. }
+                );
+
                 let mut selector = cliclack::select(prompt);
 
                 // For first releases of non-primary crates, show Skip first as the default
@@ -350,8 +359,9 @@ impl StartCmd {
                     selector = selector.item(Some(level), label, hint);
                 }
 
-                // Add Skip option at the end for non-primary crates that have been released before
-                if !is_primary && !is_first_release {
+                // Add Skip option at the end for non-primary crates that have been
+                // released before and aren't mandatory prerequisites/dependents
+                if !is_primary && !is_first_release && !is_mandatory {
                     selector = selector.item(None, "Skip", "Don't release this crate");
                 }
 
@@ -376,15 +386,23 @@ impl StartCmd {
                     continue;
                 };
 
-                // Apply version and check for cascade expansion
-                // expand_plan_for_version_override updates the version and adds dependents if needed
+                // Apply version and reconcile the cascade in both directions
+                // expand_plan_for_version_override updates the version, adds dependents
+                // that are newly required, and drops ones that are no longer needed
                 let new_version = bump_version(&current_version, selected_bump);
-                let new_crates = expand_plan_for_version_override(
+                let (new_crates, removed_crates) = expand_plan_for_version_override(
                     &workspace,
                     &mut plan,
                     &crate_name,
                     new_version,
                 )?;
+
+                // Drop crates that are no longer part of the plan from the queue so
+                // we don't prompt for a bump on something that won't be released
+                if !removed_crates.is_empty() {
+                    show_shrink_feedback(&removed_crates)?;
+                    pending.retain(|name| !removed_crates.contains(name));
+                }
 
                 // Show feedback for newly expanded crates
                 if !new_crates.is_empty() {
@@ -719,6 +737,26 @@ fn show_cascade_feedback(
         } else {
             println!("   • {}", name);
         }
+    }
+    println!();
+
+    Ok(())
+}
+
+/// Show feedback about crates dropped because a downgraded bump no longer
+/// requires them to release alongside their dependency
+fn show_shrink_feedback(crate_names: &[String]) -> Result<()> {
+    use cliclack::log;
+
+    println!();
+    log::remark(format!(
+        "No longer required, removed from the release ({} crate(s)):",
+        crate_names.len()
+    ))
+    .into_diagnostic()?;
+
+    for name in crate_names {
+        println!("   • {}", name);
     }
     println!();
 
