@@ -431,9 +431,9 @@ fn shrink_plan_for_semver_compatibility(
             .iter()
             .filter(|r| matches!(r.reason, ReleaseReason::Pre1MinorDependency { .. }))
             .filter(|r| {
-                let Some(crate_info) = workspace.get_crate(&r.name) else {
-                    return false;
-                };
+                let crate_info = workspace
+                    .get_crate(&r.name)
+                    .expect("release entry must correspond to a workspace crate");
                 !crate_info.internal_deps.keys().any(|dep_name| {
                     plan.releases.iter().any(|dep_release| {
                         &dep_release.name == dep_name
@@ -1444,6 +1444,33 @@ mod tests {
         assert!(removed_crates.is_empty());
 
         assert_eq!(plan.releases.len(), 3);
+    }
+
+    #[test]
+    fn test_expand_plan_no_dependents_to_add_for_leaf_crate() {
+        use crate::workspace::fixtures::fix;
+
+        // crate-a has no dependents at all, so overriding it to an
+        // incompatible bump has nothing to cascade to.
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![CrateBuilder::new("crate-a").commit(fix("bug fix")).build()],
+        );
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+        assert_eq!(plan.releases.len(), 1);
+
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 2, 0),
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert!(removed_crates.is_empty());
+        assert_eq!(plan.releases.len(), 1);
     }
 
     #[test]
