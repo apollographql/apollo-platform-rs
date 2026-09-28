@@ -166,29 +166,38 @@
 //! a parser leaves expansion syntax unchanged.
 //!
 //! Whole-value references expand to integers, numbers or booleans when the schema declares
-//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
+//! a single scalar type. Numeric values must be finite; booleans accept `true` or `false`.
 //! Invalid values produce expansion errors. Partial substitutions and fields declared as strings
 //! stay strings.
 //!
-//! Where the schema declares no type, as for a `serde_json::Value` field or a free-form map value,
-//! or allows several scalar types, such as `["string", "number"]`, the expanded text is read as
-//! the same text written as a YAML value would be: `5` becomes a number, `false` a boolean and
-//! `~` or an empty value null, while `0042` and `yes` stay strings. Text containing YAML syntax,
-//! such as the comment in `5 # note` or surrounding whitespace, and numbers JSON cannot
-//! represent, such as `.inf`, stay strings.
+//! Where the schema places no constraint on the value, as for a `serde_json::Value` field or a
+//! free-form map value, the expanded text is read as the same text written as a YAML value would
+//! be: `5` becomes a number, `false` a boolean and `~` or an empty value null, while `0042` and
+//! `yes` stay strings. Where the schema allows several scalar types, such as
+//! `["string", "integer"]`, the text is read the same way but stays a string unless YAML reads it
+//! as one of those types, so `42` becomes a number while `true` stays a string. Text containing
+//! YAML syntax, such as the comment in `5 # note` or surrounding whitespace, and numbers JSON
+//! cannot represent, such as `.inf`, stay strings.
 //!
 //! Type lookup supports object properties, map values, array and tuple elements, nullable types,
 //! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
-//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`; values reached through them keep
-//! the expanded string. A property that `patternProperties` could match also keeps the expanded
-//! string unless its listed schema declares a single scalar type.
-//! `anyOf` and `oneOf` alternatives for the value itself may allow different scalar types.
+//! A name no property lists takes an object `additionalProperties` schema, otherwise the first
+//! `patternProperties` schema: a map schema names one value type whichever keys its patterns
+//! select. `anyOf` and `oneOf` alternatives for the value itself may allow different scalar types.
 //! Alternatives for an enclosing object or array must agree on the field's scalar type, because
 //! a sibling such as an enum tag can select between them; their bounds and other validation
-//! constraints may differ. `allOf` resolves types
-//! through nested references and ignores members that declare no type. Conflicting or unsupported
-//! declared types preserve the expanded string. Other schema shapes
-//! retain the expanded string and are checked by schema validation.
+//! constraints may differ. `allOf` resolves types through nested references and ignores members
+//! that declare no type. Conflicting or unsupported declared types preserve the expanded string.
+//!
+//! Some keywords can reject a value without type lookup interpreting them: the applicators `not`,
+//! `if`, `then`, `else`, `dependentSchemas`, `dependencies`, `contains` and an object-valued
+//! `unevaluatedProperties` or `unevaluatedItems`; the references `$dynamicRef` and
+//! `$recursiveRef`; and the assertions `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`,
+//! `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern` and `format`. Where one
+//! appears on the value's schema or a schema enclosing it, the expanded string is kept instead of
+//! being read as YAML, as it is when a `patternProperties` entry other than the one lookup chose
+//! could also match the name. A single declared scalar type still applies beside them. Schema
+//! validation then checks the value.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
