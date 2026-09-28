@@ -357,6 +357,18 @@ fn untagged_integer_or_string_takes_numeric_text_as_the_integer() {
     assert_eq!(config.value, IntegerOrText::Integer(42));
 }
 
+#[test]
+fn untagged_integer_or_string_keeps_text_yaml_reads_as_another_type() {
+    for text in ["true", "", "~", "1.5"] {
+        let config: UntaggedConfig = builder(&[("VALUE", text)])
+            .build()
+            .unwrap()
+            .parse_yaml("value: ${env.VALUE}")
+            .unwrap();
+        assert_eq!(config.value, IntegerOrText::Text(text.into()), "{text:?}");
+    }
+}
+
 #[configuration]
 #[serde(tag = "kind")]
 #[derive(PartialEq, Eq)]

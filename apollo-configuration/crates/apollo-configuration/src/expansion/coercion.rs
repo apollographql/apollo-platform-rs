@@ -5,29 +5,67 @@ use serde_json::Value;
 use crate::schema_ref;
 use crate::schema_ref::resolve_ref_with;
 
+/// A set of JSON Schema scalar types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScalarTypes(u8);
+
+impl ScalarTypes {
+    const NULL: Self = Self(1);
+    const BOOLEAN: Self = Self(1 << 1);
+    const INTEGER: Self = Self(1 << 2);
+    const NUMBER: Self = Self(1 << 3);
+    const STRING: Self = Self(1 << 4);
+    const ALL: Self = Self(0b1_1111);
+
+    fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether a value of one of these types would be valid as far as `type` goes. As in JSON
+    /// Schema, `number` also admits integers.
+    fn admits(self, value: &Value) -> bool {
+        match value {
+            Value::Null => self.contains(Self::NULL),
+            Value::Bool(_) => self.contains(Self::BOOLEAN),
+            Value::Number(number) if number.is_f64() => self.contains(Self::NUMBER),
+            Value::Number(_) => self.contains(Self::INTEGER) || self.contains(Self::NUMBER),
+            Value::String(_) => self.contains(Self::STRING),
+            Value::Array(_) | Value::Object(_) => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeclaredKind {
     Integer,
     Number,
     Boolean,
     String,
-    /// Several of the scalar kinds above, such as `"type": ["string", "number"]`.
-    Scalars,
+    /// Several scalar types, such as `"type": ["string", "number"]`.
+    Scalars(ScalarTypes),
     Unspecified,
     Other,
 }
 
 impl DeclaredKind {
-    fn is_scalar(self) -> bool {
-        matches!(
-            self,
-            Self::Integer | Self::Number | Self::Boolean | Self::String | Self::Scalars
-        )
+    fn scalar_types(self) -> Option<ScalarTypes> {
+        match self {
+            Self::Integer => Some(ScalarTypes::INTEGER),
+            Self::Number => Some(ScalarTypes::NUMBER),
+            Self::Boolean => Some(ScalarTypes::BOOLEAN),
+            Self::String => Some(ScalarTypes::STRING),
+            Self::Scalars(types) => Some(types),
+            Self::Unspecified | Self::Other => None,
+        }
     }
 
     /// Whether expansion reads the text as a YAML scalar rather than applying a declared type.
     fn resolves_like_yaml(self) -> bool {
-        matches!(self, Self::Scalars | Self::Unspecified)
+        matches!(self, Self::Scalars(_) | Self::Unspecified)
     }
 }
 
@@ -67,8 +105,11 @@ fn consensus(kinds: impl Iterator<Item = DeclaredKind>, scalars_may_differ: bool
         agreed = Some(match agreed {
             None => kind,
             Some(existing) if existing == kind => kind,
-            Some(existing) if scalars_may_differ && existing.is_scalar() && kind.is_scalar() => {
-                DeclaredKind::Scalars
+            Some(existing) if scalars_may_differ => {
+                match (existing.scalar_types(), kind.scalar_types()) {
+                    (Some(existing), Some(types)) => DeclaredKind::Scalars(existing.union(types)),
+                    _ => return DeclaredKind::Other,
+                }
             }
             Some(_) => return DeclaredKind::Other,
         });
@@ -159,13 +200,23 @@ fn kind_at<'a>(
     } else if let Some(types) = node.get("type") {
         return Some(match types {
             Value::String(name) => kind_of(name),
-            Value::Array(names) => consensus(
-                names
-                    .iter()
-                    .filter(|name| name.as_str() != Some("null"))
-                    .map(|name| name.as_str().map(kind_of).unwrap_or(DeclaredKind::Other)),
-                true,
-            ),
+            Value::Array(names) => {
+                let kind = consensus(
+                    names
+                        .iter()
+                        .filter(|name| name.as_str() != Some("null"))
+                        .map(|name| name.as_str().map(kind_of).unwrap_or(DeclaredKind::Other)),
+                    true,
+                );
+                match kind {
+                    // `null` doesn't stop a single other type from applying, but a YAML null is
+                    // one of the values a union admits.
+                    DeclaredKind::Scalars(types) if names.iter().any(|name| name == "null") => {
+                        DeclaredKind::Scalars(types.union(ScalarTypes::NULL))
+                    }
+                    kind => kind,
+                }
+            }
             _ => DeclaredKind::Other,
         });
     } else if let Some(values) = node.get("enum").and_then(Value::as_array) {
@@ -226,8 +277,16 @@ fn parse_number(value: &str) -> Option<serde_json::Number> {
 }
 
 /// Resolves `text` as a null, boolean or number when the same text, written as a plain YAML
-/// value, would parse as one.
-fn resolve_like_yaml(text: String) -> Value {
+/// value, would parse as one of the `allowed` types. Otherwise the text stays a string.
+fn resolve_like_yaml(text: String, allowed: ScalarTypes) -> Value {
+    match yaml_scalar(&text) {
+        Some(value) if allowed.admits(&value) => value,
+        _ => Value::String(text),
+    }
+}
+
+/// The null, boolean or number `text` would be written as a plain YAML value, if any.
+fn yaml_scalar(text: &str) -> Option<Value> {
     #[derive(serde::Deserialize)]
     struct Literal {
         value: serde_yaml::Value,
@@ -241,16 +300,16 @@ fn resolve_like_yaml(text: String) -> Value {
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || b"+-._~".contains(&byte));
     if !is_single_scalar {
-        return Value::String(text);
+        return None;
     }
-    match serde_yaml::from_str::<Literal>(&format!("value: {text}")).map(|literal| literal.value) {
-        Ok(serde_yaml::Value::Null) => Value::Null,
-        Ok(serde_yaml::Value::Bool(boolean)) => Value::Bool(boolean),
-        Ok(serde_yaml::Value::Number(number)) => match crate::yaml_number_to_json(&number) {
-            Some(number) => Value::Number(number),
-            None => Value::String(text),
-        },
-        _ => Value::String(text),
+    match serde_yaml::from_str::<Literal>(&format!("value: {text}"))
+        .ok()?
+        .value
+    {
+        serde_yaml::Value::Null => Some(Value::Null),
+        serde_yaml::Value::Bool(boolean) => Some(Value::Bool(boolean)),
+        serde_yaml::Value::Number(number) => crate::yaml_number_to_json(&number).map(Value::Number),
+        _ => None,
     }
 }
 
@@ -289,7 +348,8 @@ pub(super) fn coerce(
             .parse::<bool>()
             .map(Value::Bool)
             .map_err(|_| ExpandErrorKind::NotABoolean { span }),
-        DeclaredKind::Scalars | DeclaredKind::Unspecified => Ok(resolve_like_yaml(expanded)),
+        DeclaredKind::Scalars(allowed) => Ok(resolve_like_yaml(expanded, allowed)),
+        DeclaredKind::Unspecified => Ok(resolve_like_yaml(expanded, ScalarTypes::ALL)),
         DeclaredKind::String | DeclaredKind::Other => Ok(Value::String(expanded)),
     }
 }

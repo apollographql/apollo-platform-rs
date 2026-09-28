@@ -243,6 +243,27 @@ fn a_type_array_of_scalar_kinds_resolves_like_yaml() {
 }
 
 #[test]
+fn a_scalar_union_keeps_the_text_when_yaml_reads_a_type_it_does_not_allow() {
+    for schema in [
+        json!({ "type": ["string", "integer"] }),
+        json!({ "anyOf": [{ "type": "string" }, { "type": "integer" }] }),
+    ] {
+        for text in ["true", "", "~", "1.5"] {
+            assert_eq!(
+                expand_value(schema.clone(), text),
+                json!(text),
+                "{schema} {text:?}"
+            );
+        }
+        assert_eq!(expand_value(schema.clone(), "42"), json!(42), "{schema}");
+    }
+    // `number` admits integers as well as floats.
+    let schema = json!({ "type": ["string", "number"] });
+    assert_eq!(expand_value(schema.clone(), "42"), json!(42));
+    assert_eq!(expand_value(schema, "1.5"), json!(1.5));
+}
+
+#[test]
 fn a_position_without_a_declared_type_resolves_like_the_same_yaml_literal() {
     // `serde_json::Value` fields and free-form map values declare no type.
     let unconstrained = json!({});
