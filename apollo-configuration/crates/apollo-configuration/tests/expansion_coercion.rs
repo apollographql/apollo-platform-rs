@@ -349,8 +349,10 @@ fn untagged_integer_or_string_preserves_expanded_text() {
 
 #[test]
 fn untagged_integer_or_string_takes_numeric_text_as_the_integer() {
-    let config: UntaggedConfig = options(&[("VALUE", "42")])
-        .parse("value: ${env.VALUE}")
+    let config: UntaggedConfig = builder(&[("VALUE", "42")])
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.VALUE}")
         .unwrap();
     assert_eq!(config.value, IntegerOrText::Integer(42));
 }
@@ -406,8 +408,10 @@ struct FreeFormConfig {
 
 #[test]
 fn free_form_values_resolve_like_yaml_while_string_values_stay_strings() {
-    let config: FreeFormConfig = options(&[("SIZE", "50"), ("DRAFTS", "false"), ("HOST", "api")])
-        .parse(indoc::indoc! {"
+    let config: FreeFormConfig = builder(&[("SIZE", "50"), ("DRAFTS", "false"), ("HOST", "api")])
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
             values:
               pageSize: ${env.SIZE}
               includeDrafts: ${env.DRAFTS}
@@ -423,9 +427,11 @@ fn free_form_values_resolve_like_yaml_while_string_values_stay_strings() {
 }
 
 fn parse_value_with_schema(yaml: &str, schema: Value) -> Value {
-    options(&[("V", "50")])
+    builder::<SchemaConfig>(&[("V", "50")])
         .schema(schema)
-        .parse::<SchemaConfig>(yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
         .expect("valid")
         .value
 }
