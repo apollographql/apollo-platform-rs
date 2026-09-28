@@ -10,5 +10,6 @@ mod redacted;
 mod regex;
 mod schema;
 mod socket;
+mod unit;
 mod url;
 mod vec;

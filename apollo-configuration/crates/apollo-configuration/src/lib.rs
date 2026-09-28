@@ -466,6 +466,9 @@ impl Draft {
 /// documentation.
 pub trait Configuration: JsonSchema + for<'de> Deserialize<'de> + Validate {}
 
+/// Lets consumers that are generic over [`Configuration`] accept "no settings".
+impl Configuration for () {}
+
 impl<T> Configuration for Box<T> where T: Configuration {}
 // XXX(@goto-bus-stop): make sure we can do this?
 // impl <T> Configuration for Arc<T> where T: Configuration {}
