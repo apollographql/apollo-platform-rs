@@ -288,30 +288,6 @@ pub(crate) fn resolve_ref_with<'a>(
     }
 }
 
-/// The subschema that governs an object's `key`, checked in the order `properties`,
-/// `additionalProperties`, `patternProperties`. A map keyed by anything other than a plain string
-/// (an enum key, for instance) gets a `patternProperties` entry from `schemars` instead of
-/// `additionalProperties`; a map schema names exactly one value type regardless of how many key
-/// patterns select it, so the first entry covers every key without needing to match the pattern
-/// itself.
-pub(crate) fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
-    schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .and_then(|properties| properties.get(key))
-        .or_else(|| {
-            schema
-                .get("additionalProperties")
-                .filter(|value| value.is_object())
-        })
-        .or_else(|| {
-            schema
-                .get("patternProperties")
-                .and_then(Value::as_object)
-                .and_then(|patterns| patterns.values().next())
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
