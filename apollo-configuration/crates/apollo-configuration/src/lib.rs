@@ -181,23 +181,22 @@
 //!
 //! Type lookup supports object properties, map values, array and tuple elements, nullable types,
 //! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
-//! A name no property lists takes an object `additionalProperties` schema, otherwise the first
-//! `patternProperties` schema: a map schema names one value type whichever keys its patterns
-//! select. `anyOf` and `oneOf` alternatives for the value itself may allow different scalar types.
-//! Alternatives for an enclosing object or array must agree on the field's scalar type, because
-//! a sibling such as an enum tag can select between them; their bounds and other validation
-//! constraints may differ. `allOf` resolves types through nested references and ignores members
-//! that declare no type. Conflicting or unsupported declared types preserve the expanded string.
+//! A name no property lists takes the `additionalProperties` schema. Type lookup doesn't match
+//! `patternProperties` names, so it reads a pattern only when the object has a single pattern and
+//! `additionalProperties: false`, the schema generated for a map with integer keys. Any other name
+//! a pattern might govern keeps the expanded string. `anyOf` and `oneOf` alternatives for the
+//! value itself may allow different scalar types. Alternatives for an enclosing object or array
+//! must agree on the field's scalar type, because a sibling such as an enum tag can select
+//! between them; their bounds and other validation constraints may differ. `allOf` resolves types
+//! through nested references and ignores members that declare no type, and a union narrows to a
+//! type it admits, so `integer` beside `["integer", "string"]` converts as an integer.
+//! Conflicting or unsupported declared types preserve the expanded string.
 //!
-//! Some keywords can reject a value without type lookup interpreting them: the applicators `not`,
-//! `if`, `then`, `else`, `dependentSchemas`, `dependencies`, `contains` and an object-valued
-//! `unevaluatedProperties` or `unevaluatedItems`; the references `$dynamicRef` and
-//! `$recursiveRef`; and the assertions `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`,
-//! `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern` and `format`. Where one
-//! appears on the value's schema or a schema enclosing it, the expanded string is kept instead of
-//! being read as YAML, as it is when a `patternProperties` entry other than the one lookup chose
-//! could also match the name. A single declared scalar type still applies beside them. Schema
-//! validation then checks the value.
+//! Keywords that can reject a value but that type lookup doesn't interpret, such as `not`,
+//! `if`/`then`/`else`, `$dynamicRef`, `minimum` or an `enum` without a `type`, keep the expanded
+//! string instead of reading it as YAML, whether they sit on the value's schema or an enclosing
+//! one. A single declared scalar type still applies beside them. Schema validation then checks
+//! the value.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;

@@ -20,7 +20,13 @@ where the schema constrains the field with keywords expansion does not interpret
 `type`. Schema validation checks it as before, so a value outside an untyped `enum` is reported as
 a validation error.
 
-Map values described only by `patternProperties`, as for a map with integer keys, now convert to
-the value type the map declares, as other typed map values already did.
+A declared type now also applies beside a union that admits it, so an `allOf` of `integer` and
+`["integer", "string"]` converts `42` to a number instead of keeping text that integer validation
+rejects.
+
+Values of a map with integer keys, whose schema has a single `patternProperties` entry and
+`additionalProperties: false`, now convert to the value type the map declares, as other typed map
+values already did. Expansion doesn't match pattern names, so any other name that a
+`patternProperties` entry might govern keeps the expanded text as before.
 
 **Migration:** a field that must receive the expanded text should declare the `string` type.
