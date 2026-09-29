@@ -390,6 +390,98 @@ fn tag_does_not_select_a_coercion_type() {
 }
 
 #[configuration]
+struct TextPositions {
+    name: String,
+    labels: HashMap<String, String>,
+    tagged: TaggedValue,
+    small_or_text: SmallOrText,
+}
+
+#[configuration]
+#[serde(untagged)]
+#[derive(PartialEq, Eq)]
+enum SmallOrText {
+    #[config(default)]
+    Small(u8),
+    Text(String),
+}
+
+#[test]
+fn a_number_where_the_schema_needs_text_stays_text() {
+    let config: TextPositions = builder(&[("N", "42"), ("LARGE", "300")])
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
+            name: ${env.N}
+            labels: {team: '${env.N}'}
+            tagged: {kind: text, value: '${env.N}'}
+            small_or_text: ${env.LARGE}
+        "})
+        .unwrap();
+    assert_eq!(config.name, "42");
+    assert_eq!(config.labels["team"], "42");
+    assert_eq!(config.tagged, TaggedValue::Text { value: "42".into() });
+    assert_eq!(config.small_or_text, SmallOrText::Text("300".into()));
+}
+
+#[test]
+fn an_unconstrained_position_resolves_like_yaml() {
+    let parser = builder::<Unconstrained>(&[
+        ("N", "42"),
+        ("B", "True"),
+        ("Z", "0042"),
+        ("E", ""),
+        ("T", "~"),
+    ])
+    .build()
+    .unwrap();
+    for (text, expected) in [
+        ("${env.N}", json!(42)),
+        ("${env.B}", json!(true)),
+        ("${env.Z}", json!("0042")),
+        ("${env.E}", json!(null)),
+        ("${env.T}", json!(null)),
+    ] {
+        let config = parser.parse_yaml(&format!("count: {text}")).unwrap();
+        assert_eq!(config.count, expected, "{text}");
+    }
+}
+
+#[test]
+fn a_position_that_only_reaches_a_reference_cycle_resolves_like_yaml() {
+    let result = parse_with_schema(
+        "value: ${env.N}",
+        json!({
+            "$defs": {"Loop": {"$ref": "#/$defs/Loop"}},
+            "properties": {"value": {"$ref": "#/$defs/Loop"}}
+        }),
+    )
+    .unwrap();
+    assert_eq!(result.value, json!(4));
+}
+
+#[configuration]
+struct OptionalPort {
+    port: Option<u16>,
+}
+
+#[test]
+fn an_optional_number_that_does_not_parse_is_an_expansion_error() {
+    let parser = builder::<OptionalPort>(&[("PORT", "8080"), ("BAD", "abc")])
+        .build()
+        .unwrap();
+    assert_eq!(
+        parser.parse_yaml("port: ${env.PORT}").unwrap().port,
+        Some(8080)
+    );
+    let error = parser.parse_yaml("port: ${env.BAD}").unwrap_err();
+    assert!(
+        matches!(error, ConfigError::ExpansionError(_)),
+        "expected an expansion error, got {error:?}"
+    );
+}
+
+#[configuration]
 struct LargeInteger {
     value: u64,
 }
@@ -413,4 +505,263 @@ fn an_integer_above_i64_max_expands_exactly() {
         .parse_yaml("value: ${env.N}")
         .unwrap();
     assert_eq!(config.value, 9_223_372_036_854_775_809);
+}
+
+#[configuration]
+struct TextPair {
+    first: String,
+    second: String,
+}
+
+#[configuration]
+struct TextsAndCount {
+    first: String,
+    second: String,
+    count: u32,
+}
+
+#[configuration]
+struct OptionalSections {
+    pair: Option<TextPair>,
+    mixed: Option<TextsAndCount>,
+}
+
+#[test]
+fn several_numbers_in_one_optional_object_that_needs_text_stay_text() {
+    let config: OptionalSections = builder(&[("N", "42")])
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
+            pair: {first: '${env.N}', second: '${env.N}'}
+            mixed: {first: '${env.N}', second: '${env.N}', count: '${env.N}'}
+        "})
+        .unwrap();
+    let pair = config.pair.unwrap();
+    assert_eq!((pair.first.as_str(), pair.second.as_str()), ("42", "42"));
+    let mixed = config.mixed.unwrap();
+    assert_eq!(
+        (mixed.first.as_str(), mixed.second.as_str(), mixed.count),
+        ("42", "42", 42)
+    );
+}
+
+#[configuration]
+struct NumericInner {
+    value: u32,
+}
+
+#[configuration]
+struct OptionalNumeric {
+    section: Option<NumericInner>,
+}
+
+#[test]
+fn a_number_inside_an_optional_object_parses_like_a_declared_integer() {
+    let parser = builder::<OptionalNumeric>(&[("N", "0042"), ("BAD", "abc")])
+        .build()
+        .unwrap();
+    let config = parser.parse_yaml("section: {value: '${env.N}'}").unwrap();
+    assert_eq!(config.section.unwrap().value, 42);
+
+    let error = parser
+        .parse_yaml("section: {value: '${env.BAD}'}")
+        .unwrap_err();
+    assert!(
+        matches!(error, ConfigError::ExpansionError(_)),
+        "expected an expansion error, got {error:?}"
+    );
+}
+
+#[configuration]
+#[serde(tag = "kind")]
+#[derive(PartialEq, Eq)]
+enum Choice {
+    #[config(default)]
+    Text {
+        first: String,
+        second: String,
+    },
+    Number {
+        first: u32,
+        second: u32,
+    },
+    Mixed {
+        count: u32,
+        label: String,
+    },
+    Labels {
+        count: String,
+        label: String,
+    },
+}
+
+/// A field another variant declares with a different type keeps its text whatever the tag: `text`
+/// and `labels` load, while `mixed` and `number` are reported by schema validation.
+#[test]
+fn a_tag_does_not_choose_the_type_of_a_field_variants_declare_differently() {
+    let parser = builder::<Choice>(&[("N", "42")]).build().unwrap();
+    assert_eq!(
+        parser
+            .parse_yaml("kind: text\nfirst: ${env.N}\nsecond: ${env.N}")
+            .unwrap(),
+        Choice::Text {
+            first: "42".into(),
+            second: "42".into(),
+        }
+    );
+    assert_eq!(
+        parser
+            .parse_yaml("kind: labels\ncount: ${env.N}\nlabel: ${env.N}")
+            .unwrap(),
+        Choice::Labels {
+            count: "42".into(),
+            label: "42".into(),
+        }
+    );
+    for yaml in [
+        "kind: mixed\ncount: ${env.N}\nlabel: ${env.N}",
+        "kind: number\nfirst: ${env.N}\nsecond: ${env.N}",
+    ] {
+        let error = parser.parse_yaml(yaml).unwrap_err();
+        assert!(
+            matches!(error, ConfigError::ValidationError(_)),
+            "{yaml}: expected a schema validation error, got {error:?}"
+        );
+    }
+}
+
+#[configuration]
+struct Settings {
+    #[config(skip_validate)]
+    settings: Value,
+}
+
+fn parse_settings(schema: Value, yaml: &str) -> Value {
+    builder::<Settings>(&[("K", "text"), ("N", "42"), ("T", "true")])
+        .schema(json!({"type": "object", "properties": {"settings": schema}}))
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .unwrap_or_else(|error| panic!("{yaml}: {error:?}"))
+        .settings
+}
+
+/// `value` is declared as text only when `kind` is `text`. Checking whether `value` is unconstrained
+/// must leave `kind` as it is, so an expanded `kind` selects the branch just as a literal one does.
+#[test]
+fn a_type_that_depends_on_an_expanded_value_is_read_with_that_value_in_place() {
+    let conditional = json!({
+        "type": "object",
+        "properties": {"kind": {"type": "string"}},
+        "if": {"properties": {"kind": {"const": "text"}}},
+        "then": {"properties": {"value": {"type": "string"}}}
+    });
+    let dependent = json!({
+        "type": "object",
+        "properties": {"kind": {"type": "string"}},
+        "dependentSchemas": {"kind": {
+            "if": {"properties": {"kind": {"const": "text"}}},
+            "then": {"properties": {"value": {"type": "string"}}}
+        }}
+    });
+    for schema in [conditional, dependent] {
+        for yaml in [
+            "settings: {kind: text, value: '${env.N}'}",
+            "settings: {kind: '${env.K}', value: '${env.N}'}",
+            "settings: {value: '${env.N}', kind: '${env.K}'}",
+        ] {
+            assert_eq!(
+                parse_settings(schema.clone(), yaml),
+                json!({"kind": "text", "value": "42"}),
+                "{schema} with {yaml}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unconstrained_positions_are_checked_independently_of_their_order() {
+    let schema = json!({"type": "object"});
+    for yaml in [
+        "settings: {first: '${env.N}', second: '${env.T}'}",
+        "settings: {second: '${env.T}', first: '${env.N}'}",
+    ] {
+        assert_eq!(
+            parse_settings(schema.clone(), yaml),
+            json!({"first": 42, "second": true}),
+            "{yaml}"
+        );
+    }
+}
+
+fn parse_settings_with(
+    schema: Value,
+    vars: &[(&str, &str)],
+    yaml: &str,
+) -> Result<Value, ConfigError> {
+    builder::<Settings>(vars)
+        .schema(json!({"type": "object", "properties": {"settings": schema}}))
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .map(|config| config.settings)
+}
+
+/// Declared types that apply together combine `integer` and `number` into an integer, so an
+/// expanded `5` converts just as the literal `5` validates.
+#[test]
+fn integer_and_number_declared_together_convert_like_the_literal() {
+    for schema in [
+        json!({"type": "integer", "anyOf": [{"type": "number"}]}),
+        json!({"allOf": [{"type": "number"}, {"type": "integer"}]}),
+    ] {
+        for yaml in ["settings: 5", "settings: ${env.V}"] {
+            assert_eq!(
+                parse_settings_with(schema.clone(), &[("V", "5")], yaml).unwrap(),
+                json!(5),
+                "{schema} with {yaml}"
+            );
+        }
+        assert!(matches!(
+            parse_settings_with(schema.clone(), &[("V", "1.5")], "settings: ${env.V}"),
+            Err(ConfigError::ExpansionError(_))
+        ));
+    }
+}
+
+/// Text YAML reads as null is null wherever the position admits null, just as the literal is.
+#[test]
+fn empty_text_is_null_where_null_is_admitted() {
+    let schema = json!({"type": ["integer", "string", "null"], "anyOf": [{"type": "integer"}, {"type": "null"}]});
+    for (vars, yaml) in [
+        (&[("V", "")][..], "settings: null"),
+        (&[("V", "")][..], "settings: ${env.V}"),
+        (&[("V", "~")][..], "settings: ${env.V}"),
+        (&[("V", "null")][..], "settings: ${env.V}"),
+    ] {
+        assert_eq!(
+            parse_settings_with(schema.clone(), vars, yaml).unwrap(),
+            Value::Null,
+            "{vars:?} with {yaml}"
+        );
+    }
+    // A position that does not admit null still reports text that is not a number.
+    assert!(matches!(
+        parse_settings_with(
+            json!({"type": "integer"}),
+            &[("V", "")],
+            "settings: ${env.V}"
+        ),
+        Err(ConfigError::ExpansionError(_))
+    ));
+}
+
+#[test]
+fn empty_text_at_an_optional_number_is_none() {
+    let parser = builder::<OptionalPort>(&[("EMPTY", ""), ("TILDE", "~")])
+        .build()
+        .unwrap();
+    for yaml in ["port: null", "port: ${env.EMPTY}", "port: ${env.TILDE}"] {
+        assert_eq!(parser.parse_yaml(yaml).unwrap().port, None, "{yaml}");
+    }
 }

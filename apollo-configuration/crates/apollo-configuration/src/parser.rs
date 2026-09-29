@@ -247,8 +247,7 @@ impl<T: Configuration> ConfigParser<T> {
                 &mut raw_instance,
                 &self.variables,
                 Some(&location_data),
-                self.schema.registry(),
-                self.schema.draft(),
+                &self.validator,
                 &injected,
             )
         {

@@ -88,10 +88,6 @@ impl SchemaIndex {
         &self.registry
     }
 
-    pub(crate) fn draft(&self) -> Draft {
-        self.draft
-    }
-
     pub(crate) fn resolver(&self) -> Resolver<'_> {
         root_resolver(&self.registry, self.draft)
     }
@@ -351,6 +347,7 @@ pub(crate) fn follow_ref_once<'a>(
     Ok(Some(node))
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_ref<'a>(
     resolver: &Resolver<'a>,
     schema: &'a Value,
@@ -358,9 +355,10 @@ pub(crate) fn resolve_ref<'a>(
     resolve_ref_with(resolver, schema, |_, _| ())
 }
 
-/// [`resolve_ref`], calling `inspect` on every node of the `$ref` chain, `schema` and the node the
-/// chain ends at included, with a resolver scoped to that node. Sharing this walk keeps a caller
-/// that reads a keyword at each hop looking at exactly the nodes the resolved type comes from.
+/// Follows `schema`'s `$ref` chain to the node it ends at, calling `inspect` on every node of the
+/// chain, `schema` and the node the chain ends at included, with a resolver scoped to that node.
+/// Sharing this walk keeps a caller that reads a keyword at each hop looking at exactly the nodes
+/// the resolved type comes from.
 ///
 /// # Errors
 ///
