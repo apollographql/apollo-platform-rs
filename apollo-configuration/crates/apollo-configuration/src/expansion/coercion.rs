@@ -324,12 +324,20 @@ fn declared_kind<'a>(
     }
     for combinator in ["anyOf", "oneOf"] {
         if let Some(Value::Array(alternatives)) = node.get(combinator) {
-            candidates.push(consensus(
-                alternatives
-                    .iter()
-                    .filter_map(|alternative| kind_at(resolver, alternative, path, depth - 1)),
-                path.is_empty(),
-            ));
+            let kinds: Vec<_> = alternatives
+                .iter()
+                .filter_map(|alternative| kind_at(resolver, alternative, path, depth - 1))
+                .collect();
+            // An `anyOf` alternative that accepts any value leaves the value itself unconstrained.
+            // Under `oneOf`, a value another alternative also accepts would be invalid.
+            let accepts_anything = combinator == "anyOf"
+                && path.is_empty()
+                && kinds.contains(&DeclaredKind::Unspecified);
+            candidates.push(if accepts_anything {
+                DeclaredKind::Unspecified
+            } else {
+                consensus(kinds.into_iter(), path.is_empty())
+            });
         }
     }
     Some(agreement(candidates.into_iter()))

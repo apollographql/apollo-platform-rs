@@ -550,6 +550,21 @@ fn a_union_with_a_non_scalar_alternative_stays_a_string() {
 }
 
 #[test]
+fn a_union_with_an_alternative_that_accepts_anything_resolves_like_yaml() {
+    let schema = json!({ "anyOf": [{ "type": "integer" }, {}] });
+    assert_eq!(expand_value(schema, "5"), json!(5));
+    let schema = json!({ "anyOf": [{ "type": "string" }, true] });
+    assert_eq!(expand_value(schema, "false"), json!(false));
+    // Such a union adds no constraint beside a declared type.
+    let schema =
+        json!({ "allOf": [{ "type": "integer" }, { "anyOf": [{ "type": "integer" }, {}] }] });
+    assert_eq!(expand_value(schema, "0042"), json!(42));
+    // Under `oneOf`, a value both alternatives accept would be invalid.
+    let schema = json!({ "oneOf": [{ "type": "integer" }, {}] });
+    assert_eq!(expand_value(schema, "5"), json!("5"));
+}
+
+#[test]
 fn enclosing_alternatives_that_disagree_on_a_field_keep_it_a_string() {
     // An internally tagged enum: the tag, not the expanded text, selects the field's type.
     let schema = json!({
@@ -853,7 +868,7 @@ fn all_of_preserves_unsupported_and_ambiguous_members() {
     for member in [
         json!({ "type": "string" }),
         json!({ "allOf": [{ "type": "integer" }, { "type": "boolean" }] }),
-        json!({ "anyOf": [{ "type": "integer" }, {}] }),
+        json!({ "oneOf": [{ "type": "integer" }, {}] }),
     ] {
         let mut value = json!({ "limit": "${env.LIMIT}" });
         let schema = json!({
