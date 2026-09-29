@@ -144,16 +144,52 @@ fn has_unread_constraint(node: &Value) -> bool {
     })
 }
 
-/// Whether a `patternProperties` entry other than `chosen` might also apply to a property. Type
-/// lookup doesn't match patterns, so it can't read such an entry.
-fn another_pattern_may_apply(node: &Value, chosen: &Value) -> bool {
-    node.get("patternProperties")
+/// What a container schema says about one of its elements.
+enum ElementSchema<'a> {
+    /// The subschema that governs the element.
+    Governing(&'a Value),
+    /// A listed property, beside which a `patternProperties` entry may also apply.
+    BesidePatterns(&'a Value),
+    /// A `patternProperties` entry may or may not govern the property.
+    Unknown,
+    /// Nothing describes the element.
+    Absent,
+}
+
+/// Type lookup doesn't match `patternProperties` names against their patterns, so a pattern is
+/// read only where it must govern every valid name: the sole pattern of an object that allows no
+/// other names, as in the schema `schemars` gives a map with integer keys.
+fn property_schema<'a>(node: &'a Value, name: &str) -> ElementSchema<'a> {
+    let listed = node
+        .get("properties")
         .and_then(Value::as_object)
-        .is_some_and(|patterns| {
-            patterns
-                .values()
-                .any(|pattern| !std::ptr::eq(pattern, chosen))
+        .and_then(|properties| properties.get(name));
+    let additional = node.get("additionalProperties");
+    let patterns = node
+        .get("patternProperties")
+        .and_then(Value::as_object)
+        .filter(|patterns| !patterns.is_empty());
+    match (listed, patterns) {
+        (Some(listed), None) => ElementSchema::Governing(listed),
+        (Some(listed), Some(_)) => ElementSchema::BesidePatterns(listed),
+        (None, None) => additional.map_or(ElementSchema::Absent, ElementSchema::Governing),
+        (None, Some(patterns)) => match patterns.values().next() {
+            Some(sole) if patterns.len() == 1 && additional == Some(&Value::Bool(false)) => {
+                ElementSchema::Governing(sole)
+            }
+            _ => ElementSchema::Unknown,
+        },
+    }
+}
+
+fn item_schema(node: &Value, index: usize) -> ElementSchema<'_> {
+    node.get("prefixItems")
+        .and_then(|items| items.get(index))
+        .or_else(|| match node.get("items") {
+            Some(Value::Array(items)) => items.get(index).or_else(|| node.get("additionalItems")),
+            items => items,
         })
+        .map_or(ElementSchema::Absent, ElementSchema::Governing)
 }
 
 const COMBINATORS: [&str; 3] = ["allOf", "anyOf", "oneOf"];
@@ -235,26 +271,19 @@ fn declared_kind<'a>(
             }
         }
         let child = match segment {
-            LocationSegment::Property(name) => schema_ref::subschema_for_key(node, name),
-            LocationSegment::Index(index) => node
-                .get("prefixItems")
-                .and_then(|items| items.get(*index))
-                .or_else(|| match node.get("items") {
-                    Some(Value::Array(items)) => {
-                        items.get(*index).or_else(|| node.get("additionalItems"))
-                    }
-                    items => items,
-                }),
+            LocationSegment::Property(name) => property_schema(node, name),
+            LocationSegment::Index(index) => item_schema(node, *index),
         };
-        if let Some(child) = child {
-            let kind = kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH)?;
-            own = Some(match segment {
-                LocationSegment::Property(_) if another_pattern_may_apply(node, child) => {
-                    kind.constrained()
-                }
-                _ => kind,
-            });
-        }
+        own = match child {
+            ElementSchema::Governing(child) => {
+                Some(kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH)?)
+            }
+            ElementSchema::BesidePatterns(child) => {
+                Some(kind_at(resolver, child, remaining, MAX_SCHEMA_DEPTH)?.constrained())
+            }
+            ElementSchema::Unknown => Some(DeclaredKind::Unread),
+            ElementSchema::Absent => None,
+        };
     } else if let Some(types) = node.get("type") {
         own = Some(kind_of_types(types));
     }

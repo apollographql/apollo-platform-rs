@@ -621,6 +621,34 @@ fn a_name_another_pattern_could_match_keeps_untyped_text() {
 }
 
 #[test]
+fn a_name_a_pattern_may_not_govern_keeps_its_text() {
+    for schema in [
+        // Without `additionalProperties: false`, a name may match no pattern.
+        json!({ "patternProperties": { "^[0-9]+$": { "type": "integer" } } }),
+        // `additionalProperties` doesn't apply to a name a pattern matches.
+        json!({
+            "additionalProperties": { "type": "integer" },
+            "patternProperties": { "^x-": { "type": "string" } },
+        }),
+        // The first pattern may not be the one that matches.
+        json!({
+            "patternProperties": {
+                "^[0-9]+$": { "type": "integer" },
+                "^x-": { "type": "string" },
+            },
+            "additionalProperties": false,
+        }),
+    ] {
+        let json = expand_document(
+            schema.clone(),
+            json!({ "x-name": "${env.NAME}" }),
+            &[("NAME", "bob")],
+        );
+        assert_eq!(json["x-name"], json!("bob"), "{schema}");
+    }
+}
+
+#[test]
 fn a_field_wrapped_in_a_single_member_all_of_ref_still_coerces() {
     let mut json = json!({ "supergraph": { "introspection": "${env.INTROSPECTION}" } });
     let schema = json!({
