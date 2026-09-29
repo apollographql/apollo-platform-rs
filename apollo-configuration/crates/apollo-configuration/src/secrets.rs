@@ -1098,6 +1098,29 @@ mod tests {
     }
 
     #[test]
+    fn a_boolean_additional_properties_marks_no_value_secret() {
+        for additional in [json!(true), json!(false)] {
+            let schema = json!({
+                "type": "object",
+                "properties": { "token": { "type": "string", "x-apollo-secret": true } },
+                "additionalProperties": additional,
+            });
+            let location_data = YamlLocationData::parse(indoc! {"
+                token: hunter2
+                other: visible
+            "})
+            .expect("valid yaml");
+
+            let redaction = Redaction::compute(&location_data, &schema);
+
+            assert!(!redaction.source_code().contains("hunter2"), "{schema}");
+            assert!(redaction.source_code().contains("visible"), "{schema}");
+            let other = Location::new().join("other");
+            assert!(!redaction.is_secret_schema_path(&other), "{schema}");
+        }
+    }
+
+    #[test]
     fn is_secret_schema_path_finds_a_secret_behind_a_ref_and_one_of() {
         let schema = serde_json::json!({
             "$defs": {

@@ -290,25 +290,26 @@ pub(crate) fn resolve_ref_with<'a>(
 
 /// The subschema that governs an object's `key`, checked in the order `properties`,
 /// `additionalProperties`, `patternProperties`. A map keyed by anything other than a plain string
-/// (an integer key, for instance) gets a `patternProperties` entry from `schemars` instead of
+/// (an enum key, for instance) gets a `patternProperties` entry from `schemars` instead of
 /// `additionalProperties`; a map schema names exactly one value type regardless of how many key
 /// patterns select it, so the first entry covers every key without needing to match the pattern
-/// itself. A boolean `additionalProperties` comes last: it has no annotations or types, but
-/// `false` rules out a key nothing else describes.
+/// itself.
 pub(crate) fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
-    let additional = schema.get("additionalProperties");
     schema
         .get("properties")
         .and_then(Value::as_object)
         .and_then(|properties| properties.get(key))
-        .or_else(|| additional.filter(|value| value.is_object()))
+        .or_else(|| {
+            schema
+                .get("additionalProperties")
+                .filter(|value| value.is_object())
+        })
         .or_else(|| {
             schema
                 .get("patternProperties")
                 .and_then(Value::as_object)
                 .and_then(|patterns| patterns.values().next())
         })
-        .or(additional)
 }
 
 #[cfg(test)]
