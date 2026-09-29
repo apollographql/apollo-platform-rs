@@ -492,9 +492,12 @@ fn empty_span() -> SourceSpan {
 
 /// Returns `None` for NaN and infinities, which JSON cannot represent.
 fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number> {
-    match number.as_i64() {
-        Some(integer) => Some(integer.into()),
-        None => number.as_f64().and_then(serde_json::Number::from_f64),
+    if let Some(integer) = number.as_i64() {
+        Some(integer.into())
+    } else if let Some(integer) = number.as_u64() {
+        Some(integer.into())
+    } else {
+        number.as_f64().and_then(serde_json::Number::from_f64)
     }
 }
 
@@ -854,6 +857,12 @@ mod tests {
         ] {
             assert_eq!(ours.to_jsonschema(), theirs, "wrong mapping for {ours:?}");
         }
+    }
+
+    #[test]
+    fn integers_above_i64_max_keep_their_precision() {
+        let number: serde_yaml::Number = serde_yaml::from_str("18446744073709551615").unwrap();
+        assert_eq!(crate::yaml_number_to_json(&number), Some(u64::MAX.into()));
     }
 
     #[test]

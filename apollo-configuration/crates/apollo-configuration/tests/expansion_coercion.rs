@@ -388,3 +388,29 @@ fn tag_does_not_select_a_coercion_type() {
         .unwrap_err();
     assert!(matches!(error, ConfigError::ValidationError(_)));
 }
+
+#[configuration]
+struct LargeInteger {
+    value: u64,
+}
+
+#[test]
+fn a_literal_integer_above_i64_max_parses_exactly() {
+    let parser = builder::<LargeInteger>(&[]).build().unwrap();
+    for (yaml, expected) in [
+        ("value: 9223372036854775809", 9_223_372_036_854_775_809),
+        ("value: 18446744073709551615", u64::MAX),
+    ] {
+        assert_eq!(parser.parse_yaml(yaml).unwrap().value, expected, "{yaml}");
+    }
+}
+
+#[test]
+fn an_integer_above_i64_max_expands_exactly() {
+    let config: LargeInteger = builder(&[("N", "9223372036854775809")])
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.N}")
+        .unwrap();
+    assert_eq!(config.value, 9_223_372_036_854_775_809);
+}
