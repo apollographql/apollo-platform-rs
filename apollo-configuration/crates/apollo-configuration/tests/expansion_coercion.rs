@@ -339,12 +339,15 @@ struct UntaggedConfig {
 
 #[test]
 fn untagged_integer_or_string_preserves_expanded_text() {
-    let config: UntaggedConfig = builder(&[("VALUE", "0042")])
-        .build()
-        .unwrap()
-        .parse_yaml("value: ${env.VALUE}")
-        .unwrap();
-    assert_eq!(config.value, IntegerOrText::Text("0042".into()));
+    // Including text YAML reads as another type: the alternatives disagree, so the text stays.
+    for text in ["0042", "true", "", "~", "1.5"] {
+        let config: UntaggedConfig = builder(&[("VALUE", text)])
+            .build()
+            .unwrap()
+            .parse_yaml("value: ${env.VALUE}")
+            .unwrap();
+        assert_eq!(config.value, IntegerOrText::Text(text.into()), "{text:?}");
+    }
 }
 
 #[configuration]
@@ -763,5 +766,165 @@ fn empty_text_at_an_optional_number_is_none() {
         .unwrap();
     for yaml in ["port: null", "port: ${env.EMPTY}", "port: ${env.TILDE}"] {
         assert_eq!(parser.parse_yaml(yaml).unwrap().port, None, "{yaml}");
+    }
+}
+
+#[configuration]
+struct IntegerKeyedConfig {
+    #[config(skip_validate)]
+    counts: HashMap<u32, i32>,
+    #[config(skip_validate)]
+    values: HashMap<u32, Value>,
+}
+
+#[test]
+fn integer_keyed_map_values_expand_through_their_pattern_schema() {
+    // `schemars` describes these maps with one `patternProperties` entry and
+    // `additionalProperties: false`.
+    let config: IntegerKeyedConfig = builder(&[("N", "4")])
+        .build()
+        .unwrap()
+        .parse_yaml("counts:\n  '1': ${env.N}\nvalues:\n  '1': ${env.N}")
+        .unwrap();
+    assert_eq!(config.counts[&1], 4);
+    assert_eq!(config.values[&1], json!(4));
+}
+
+fn parse_value_with_schema(yaml: &str, schema: Value) -> Value {
+    builder::<SchemaConfig>(&[("V", "50")])
+        .schema(schema)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .expect("valid")
+        .value
+}
+
+#[test]
+fn a_name_no_pattern_matches_takes_the_additional_properties_type() {
+    let value = parse_value_with_schema(
+        "value: { x: '${env.V}', y-a: '${env.V}' }",
+        json!({
+            "type": "object",
+            "properties": { "value": {
+                "type": "object",
+                "additionalProperties": { "type": "integer" },
+                "patternProperties": { "^y-": { "type": "string" } }
+            } }
+        }),
+    );
+    assert_eq!(value, json!({ "x": 50, "y-a": "50" }));
+}
+
+#[test]
+fn an_enumeration_without_a_type_is_reported_by_schema_validation() {
+    let error = builder::<SchemaConfig>(&[("V", "x")])
+        .schema(json!({ "type": "object", "properties": { "value": { "enum": [1, 2] } } }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.V}")
+        .unwrap_err();
+    assert!(
+        matches!(error, ConfigError::ValidationError(_)),
+        "expected a validation error, got {error:?}"
+    );
+}
+
+#[configuration]
+struct FreeFormConfig {
+    #[config(skip_validate)]
+    values: HashMap<String, Value>,
+    labels: HashMap<String, String>,
+}
+
+#[test]
+fn free_form_values_resolve_like_yaml_while_string_values_stay_strings() {
+    let config: FreeFormConfig = builder(&[("SIZE", "50"), ("DRAFTS", "false"), ("HOST", "api")])
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
+            values:
+              pageSize: ${env.SIZE}
+              includeDrafts: ${env.DRAFTS}
+              url: http://${env.HOST}:4000
+            labels:
+              size: ${env.SIZE}
+        "})
+        .unwrap();
+    assert_eq!(config.values["pageSize"], json!(50));
+    assert_eq!(config.values["includeDrafts"], json!(false));
+    assert_eq!(config.values["url"], json!("http://api:4000"));
+    assert_eq!(config.labels["size"], "50");
+}
+
+#[test]
+fn a_dynamic_reference_to_text_keeps_the_expanded_text() {
+    let scalar = parse_value_with_schema(
+        "value: ${env.V}",
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "value": { "$dynamicRef": "#text" } },
+            "$defs": { "Text": { "$dynamicAnchor": "text", "type": "string" } }
+        }),
+    );
+    assert_eq!(scalar, json!("50"));
+
+    let field = parse_value_with_schema(
+        "value: { label: '${env.V}' }",
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": { "value": { "$dynamicRef": "#labelled" } },
+            "$defs": {
+                "Labelled": {
+                    "$dynamicAnchor": "labelled",
+                    "type": "object",
+                    "properties": { "label": { "type": "string" } }
+                }
+            }
+        }),
+    );
+    assert_eq!(field, json!({ "label": "50" }));
+}
+
+#[test]
+fn an_enclosing_all_of_constraint_keeps_the_expanded_text() {
+    let value = parse_value_with_schema(
+        "value: ${env.V}",
+        json!({
+            "type": "object",
+            "properties": { "value": {} },
+            "allOf": [{ "properties": { "value": { "enum": ["50"] } } }]
+        }),
+    );
+    assert_eq!(value, json!("50"));
+}
+
+#[test]
+fn a_declared_type_beside_a_union_that_admits_it_converts_and_validates() {
+    for combinator in ["anyOf", "oneOf"] {
+        for value in [
+            json!({
+                "type": "integer",
+                combinator: [{ "type": "integer" }, { "type": "string" }]
+            }),
+            json!({
+                "type": "integer",
+                combinator: [{ "type": "number" }, { "type": "string" }]
+            }),
+            json!({ "allOf": [
+                { "type": "integer" },
+                { combinator: [{ "type": "integer" }, { "type": "string" }] }
+            ] }),
+        ] {
+            let config = builder::<SchemaConfig>(&[("V", "42")])
+                .schema(json!({ "type": "object", "properties": { "value": value } }))
+                .build()
+                .unwrap()
+                .parse_yaml("value: ${env.V}")
+                .unwrap_or_else(|error| panic!("{value}: {error:?}"));
+            assert_eq!(config.value, json!(42), "{value}");
+        }
     }
 }
