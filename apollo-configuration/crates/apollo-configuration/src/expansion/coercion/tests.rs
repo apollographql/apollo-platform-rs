@@ -490,12 +490,40 @@ fn sibling_combinators_of_a_type_array_are_checked_before_reading_yaml() {
 #[test]
 fn a_declared_type_applies_beside_a_union_that_admits_it() {
     for combinator in ["anyOf", "oneOf"] {
-        let schema = json!({
-            "type": "integer",
-            combinator: [{ "type": "integer" }, { "type": "string" }],
-        });
-        assert_eq!(expand_value(schema, "42"), json!(42), "{combinator}");
+        for schema in [
+            json!({
+                "type": "integer",
+                combinator: [{ "type": "integer" }, { "type": "string" }],
+            }),
+            // `number` admits integers.
+            json!({
+                "type": "integer",
+                combinator: [{ "type": "number" }, { "type": "string" }],
+            }),
+            // The same rule applies between `allOf` members.
+            json!({
+                "allOf": [
+                    { "type": "integer" },
+                    { combinator: [{ "type": "integer" }, { "type": "string" }] },
+                ],
+            }),
+        ] {
+            assert_eq!(expand_value(schema.clone(), "42"), json!(42), "{schema}");
+        }
     }
+}
+
+#[test]
+fn a_union_applies_beside_a_union_that_admits_it() {
+    let schema = json!({
+        "type": ["integer", "string"],
+        "anyOf": [{ "type": "integer" }, { "type": "string" }, { "type": "boolean" }],
+    });
+    assert_eq!(expand_value(schema.clone(), "42"), json!(42));
+    assert_eq!(expand_value(schema, "true"), json!("true"));
+    // A declared integer beside a type array that admits it converts as an integer.
+    let schema = json!({ "allOf": [{ "type": "integer" }, { "type": ["integer", "string"] }] });
+    assert_eq!(expand_value(schema, "0042"), json!(42));
 }
 
 #[test]
@@ -824,10 +852,8 @@ fn an_all_of_member_that_excludes_the_value_excludes_the_whole_alternative() {
 fn all_of_preserves_unsupported_and_ambiguous_members() {
     for member in [
         json!({ "type": "string" }),
-        json!({ "type": ["integer", "string"] }),
         json!({ "allOf": [{ "type": "integer" }, { "type": "boolean" }] }),
         json!({ "anyOf": [{ "type": "integer" }, {}] }),
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }] }),
     ] {
         let mut value = json!({ "limit": "${env.LIMIT}" });
         let schema = json!({
@@ -850,9 +876,13 @@ fn all_of_preserves_unsupported_and_ambiguous_members() {
 
 #[test]
 fn all_of_checks_both_sibling_disjunctions() {
-    for one_of in [
-        json!([{ "type": "boolean" }]),
-        json!([{ "type": "integer" }, { "type": "string" }]),
+    for (one_of, expected) in [
+        (json!([{ "type": "boolean" }]), json!("0042")),
+        // A union that admits the declared integer leaves it in force.
+        (
+            json!([{ "type": "integer" }, { "type": "string" }]),
+            json!(42),
+        ),
     ] {
         let mut value = json!({ "limit": "${env.LIMIT}" });
         let schema = json!({
@@ -871,7 +901,7 @@ fn all_of_checks_both_sibling_disjunctions() {
             &no_injections(),
         )
         .unwrap();
-        assert_eq!(value["limit"], json!("0042"), "{schema}");
+        assert_eq!(value["limit"], expected, "{schema}");
     }
 }
 

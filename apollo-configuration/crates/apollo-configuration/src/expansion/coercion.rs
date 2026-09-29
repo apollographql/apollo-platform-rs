@@ -25,6 +25,17 @@ impl ScalarTypes {
         self.0 & other.0 == other.0
     }
 
+    /// Whether every value of one of `other`'s types has one of these types. As in JSON Schema,
+    /// `number` also admits integers.
+    fn admits_all(self, other: Self) -> bool {
+        let admitted = if self.contains(Self::NUMBER) {
+            self.union(Self::INTEGER)
+        } else {
+            self
+        };
+        admitted.contains(other)
+    }
+
     /// Whether a value of one of these types would be valid as far as `type` goes. As in JSON
     /// Schema, `number` also admits integers.
     fn admits(self, value: &Value) -> bool {
@@ -66,13 +77,10 @@ impl DeclaredKind {
         }
     }
 
-    /// Whether this union allows every value of the single declared type `declared`.
-    fn admits(self, declared: Self) -> bool {
-        match (self, declared) {
-            (Self::Scalars(_), Self::Scalars(_)) => false,
-            (Self::Scalars(union), declared) => declared
-                .scalar_types()
-                .is_some_and(|types| union.contains(types)),
+    /// Whether this union allows every value `other` allows.
+    fn admits(self, other: Self) -> bool {
+        match (self, other.scalar_types()) {
+            (Self::Scalars(union), Some(types)) => union.admits_all(types),
             _ => false,
         }
     }
@@ -214,8 +222,9 @@ fn consensus(kinds: impl Iterator<Item = DeclaredKind>, scalars_may_differ: bool
     agreed.unwrap_or(DeclaredKind::Other)
 }
 
-// An annotation-only `allOf` member adds no type constraint, and a declared type still applies
-// beside constraints lookup doesn't read. Unsupported or conflicting declarations prevent coercion.
+// An annotation-only `allOf` member adds no type constraint, a union narrows to a type it admits,
+// and a declared type still applies beside constraints lookup doesn't read. Unsupported or
+// conflicting declarations prevent coercion.
 fn agreement(kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
     let mut agreed = DeclaredKind::Unspecified;
     for kind in kinds {
@@ -224,6 +233,7 @@ fn agreement(kinds: impl Iterator<Item = DeclaredKind>) -> DeclaredKind {
             (DeclaredKind::Unspecified, kind) => kind,
             (agreed, kind) if agreed == kind => agreed,
             (DeclaredKind::Unread, kind) | (kind, DeclaredKind::Unread) => kind.constrained(),
+            (union, kind) | (kind, union) if union.admits(kind) => kind,
             _ => return DeclaredKind::Other,
         };
     }
@@ -303,7 +313,7 @@ fn declared_kind<'a>(
     // Draft 7 ignores keywords beside `$ref`, so a generator targeting it wraps the reference
     // in `allOf` to keep a description or default. References in such a schema mostly arrive
     // wrapped, and ignoring `allOf` leaves them with no declared type.
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<DeclaredKind> = own.into_iter().collect();
     if let Some(Value::Array(members)) = node.get("allOf") {
         let mut kinds = Vec::with_capacity(members.len());
         for member in members {
@@ -322,13 +332,7 @@ fn declared_kind<'a>(
             ));
         }
     }
-    let siblings = agreement(candidates.into_iter());
-    Some(match own {
-        // A declared scalar type stays in force beside a union that admits it.
-        Some(declared) if siblings.admits(declared) => declared,
-        Some(own) => agreement([own, siblings].into_iter()),
-        None => siblings,
-    })
+    Some(agreement(candidates.into_iter()))
 }
 
 /// The kind a `type` keyword declares.
