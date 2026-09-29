@@ -165,18 +165,22 @@
 //! Write `$$` for a literal dollar sign while expansion is enabled. Without variable providers,
 //! a parser leaves expansion syntax unchanged.
 //!
-//! Whole-value references expand to integers, numbers or booleans when the schema declares
-//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
-//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//! A whole-value reference such as `port: ${env.PORT}` takes the type the schema declares at its
+//! position:
 //!
-//! Type lookup supports object properties, map values, array and tuple elements, nullable types,
-//! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
-//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`.
-//! `anyOf` and `oneOf` alternatives must agree on the
-//! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
-//! through nested references and ignores members that declare no type. Conflicting or unsupported
-//! declared types preserve the expanded string. Other schema shapes
-//! retain the expanded string and are checked by schema validation.
+//! - An integer, number or boolean position converts the text: `8080` becomes a number, and
+//!   `true`, `True` or `TRUE` a boolean. Integer and number positions also accept text such as
+//!   `0042`, and numbers must be finite. Text that does not spell the declared type produces an
+//!   expansion error.
+//! - A position declared as a string keeps the text, so `name: ${env.N}` with `N=42` gives `"42"`.
+//! - Where the alternatives of a union or enum declare different types, the text stays. An
+//!   alternative that cannot hold the value does not count, such as `null` in an `Option`, a
+//!   constant the text is not, or an enum variant that does not have the field.
+//! - A position the schema leaves unconstrained, such as a `serde_json::Value` field, takes the
+//!   text's plain YAML reading: `8080` becomes a number, `true` a boolean, and `~` or empty text
+//!   null.
+//!
+//! Partial substitutions such as `count-${env.N}` stay strings.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
