@@ -26,10 +26,10 @@ use opentelemetry::{Context, KeyValue};
 
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
 
-const STATE_TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.state.transitions";
-const ATTR_STATE_FROM: &str = "apollo.qos.circuit_breaker.state.from";
-const ATTR_STATE_TO: &str = "apollo.qos.circuit_breaker.state.to";
-const STATE_CHANGED_EVENT: &str = "apollo.qos.circuit_breaker.state.changed";
+const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
+const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
+const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
+const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
 
 /// Identifies the epoch a permit was issued in.
 ///
@@ -64,7 +64,7 @@ impl StateChange {
     pub(crate) fn record_on_current_span(self) {
         Context::current()
             .span()
-            .add_event(STATE_CHANGED_EVENT, self.attributes);
+            .add_event(TRANSITION_EVENT, self.attributes);
     }
 }
 
@@ -154,7 +154,7 @@ impl Circuit {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
         let transition_counter = meter
-            .u64_counter(STATE_TRANSITIONS_COUNTER)
+            .u64_counter(TRANSITIONS_COUNTER)
             .with_description("Number of circuit breaker state transitions")
             .with_unit("{transition}")
             .build();
@@ -410,15 +410,15 @@ impl Circuit {
             1,
             &[
                 KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_STATE_FROM, from_str),
-                KeyValue::new(ATTR_STATE_TO, to_str),
+                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
+                KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
         );
         self.pending_state_change = Some(StateChange {
             attributes: vec![
                 KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_STATE_FROM, from_str),
-                KeyValue::new(ATTR_STATE_TO, to_str),
+                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
+                KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
         });
     }

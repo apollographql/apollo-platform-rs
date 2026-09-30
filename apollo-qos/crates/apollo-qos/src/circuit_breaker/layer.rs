@@ -49,10 +49,10 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// | Name | Attributes | Events |
 /// |---|---|---|
-/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.state.changed` |
+/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.transition` |
 ///
-/// The `state.changed` event fires on the span of the request that moved the circuit, carrying
-/// `apollo.qos.circuit_breaker.state.from` and `apollo.qos.circuit_breaker.state.to`.
+/// The `transition` event fires on the span of the request that moved the circuit, carrying
+/// `apollo.qos.circuit_breaker.transition.from` and `apollo.qos.circuit_breaker.transition.to`.
 ///
 /// ## Metrics
 ///
@@ -60,7 +60,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// |---|---|---|---|
 /// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`) |
 /// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `state` |
-/// | `apollo.qos.circuit_breaker.state.transitions` | counter | `{transition}` | `name`, `state.from`, `state.to` |
+/// | `apollo.qos.circuit_breaker.transitions` | counter | `{transition}` | `name`, `transition.from`, `transition.to` |
 ///
 /// Labels are suffixes of `apollo.qos.circuit_breaker.`, matching the span attributes.
 /// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
@@ -858,11 +858,11 @@ mod tests {
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
-            - name: apollo.qos.circuit_breaker.state.changed
+            - name: apollo.qos.circuit_breaker.transition
               attributes:
                 apollo.qos.circuit_breaker.name: server
-                apollo.qos.circuit_breaker.state.from: closed
-                apollo.qos.circuit_breaker.state.to: open
+                apollo.qos.circuit_breaker.transition.from: closed
+                apollo.qos.circuit_breaker.transition.to: open
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
@@ -907,7 +907,7 @@ mod tests {
                 value: 1
             is_monotonic: false
             temporality: Cumulative
-        - name: apollo.qos.circuit_breaker.state.transitions
+        - name: apollo.qos.circuit_breaker.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
           data:
@@ -915,8 +915,8 @@ mod tests {
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: closed
-                  apollo.qos.circuit_breaker.state.to: open
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -961,11 +961,11 @@ mod tests {
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
-            - name: apollo.qos.circuit_breaker.state.changed
+            - name: apollo.qos.circuit_breaker.transition
               attributes:
                 apollo.qos.circuit_breaker.name: server
-                apollo.qos.circuit_breaker.state.from: closed
-                apollo.qos.circuit_breaker.state.to: open
+                apollo.qos.circuit_breaker.transition.from: closed
+                apollo.qos.circuit_breaker.transition.to: open
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
@@ -1010,7 +1010,7 @@ mod tests {
                 value: 1
             is_monotonic: false
             temporality: Cumulative
-        - name: apollo.qos.circuit_breaker.state.transitions
+        - name: apollo.qos.circuit_breaker.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
           data:
@@ -1018,8 +1018,8 @@ mod tests {
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: closed
-                  apollo.qos.circuit_breaker.state.to: open
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -1252,7 +1252,7 @@ mod tests {
                 value: 0
             is_monotonic: false
             temporality: Cumulative
-        - name: apollo.qos.circuit_breaker.state.transitions
+        - name: apollo.qos.circuit_breaker.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
           data:
@@ -1260,13 +1260,13 @@ mod tests {
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: closed
-                  apollo.qos.circuit_breaker.state.to: open
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
                 value: 1
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: open
-                  apollo.qos.circuit_breaker.state.to: half_open
+                  apollo.qos.circuit_breaker.transition.from: open
+                  apollo.qos.circuit_breaker.transition.to: half_open
                 value: 1
             is_monotonic: true
             temporality: Cumulative
