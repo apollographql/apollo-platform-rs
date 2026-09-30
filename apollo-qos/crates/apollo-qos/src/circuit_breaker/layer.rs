@@ -32,8 +32,10 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// # Cancellation
 ///
 /// Dropping a request before the inner service responds records no outcome: a client
-/// disconnect says nothing about the dependency. Dropping a half-open probe ends that trial,
-/// so the circuit reopens and the next probe follows `open_duration` later.
+/// disconnect says nothing about the dependency. Dropping a half-open probe releases its
+/// permit: the circuit stays half-open and the next request becomes the probe, with no further
+/// wait. A probe still in flight `open_duration` after dispatch counts as failed instead, and
+/// reopens the circuit.
 ///
 /// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
 /// error, and an error is a failure. A timeout outside this layer drops the request instead.
@@ -1145,7 +1147,8 @@ mod tests {
     // ── Probe cancellation ────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
-    async fn cancelled_probe_reopens_the_circuit_instead_of_handing_on_the_slot() {
+    async fn cancelled_probe_hands_the_probe_to_the_next_request() {
+        let ctx = TelemetryContext::new();
         let (mut svc, mut handle) = make_service(
             indoc! {"
                 failure_rate_threshold: 1.0
@@ -1169,23 +1172,105 @@ mod tests {
             .next_request()
             .await
             .expect("the probe reaches the inner service");
-        tokio::time::timeout(Duration::from_millis(10), probe)
-            .await
-            .expect_err("the probe is dropped before it reports");
+        // Dropping the probe directly keeps the clock where it is, unlike a timeout.
+        drop(probe);
 
-        // The dropped probe ended the trial rather than passing the slot on, so a client
-        // that reconnects immediately is turned away instead of reaching the downstream.
-        let err = short_circuited_call(&mut svc, &mut handle)
-            .await
-            .expect_err("the circuit is open again");
-        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
-
-        // The next probe follows open_duration later, and its success closes the circuit.
-        tokio::time::advance(Duration::from_secs(31)).await;
+        // The dropped probe released its permit, so the next request probes with no time
+        // advanced, and its success closes the circuit.
         let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
             .await
-            .expect("the replacement probe succeeds");
+            .expect("the replacement probe reaches the inner service");
         assert_eq!(res.status(), StatusCode::OK);
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_probe_leaves_the_circuit_half_open() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+            "},
+            classifiers::errors_only(),
+        );
+
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        svc.ready().await.expect("poll_ready ok");
+        let probe = svc.call(Request::new(()));
+        let (_req, _send_response) = handle
+            .next_request()
+            .await
+            .expect("the probe reaches the inner service");
+        drop(probe);
+
+        // The state stays at half_open, and the transitions stop at the one that admitted
+        // the probe: the drop records none.
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.circuit_breaker.requests
+          description: The number of requests processed by a circuit breaker
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: accepted
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: probe
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.state
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: closed
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 0
+            is_monotonic: false
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.state.transitions
+          description: Number of circuit breaker state transitions
+          unit: "{transition}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state.from: closed
+                  apollo.qos.circuit_breaker.state.to: open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state.from: open
+                  apollo.qos.circuit_breaker.state.to: half_open
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 
     // ── poll_ready Tower contract ─────────────────────────────────────────────
