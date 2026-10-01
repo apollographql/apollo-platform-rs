@@ -124,7 +124,10 @@ impl<T: Configuration> ConfigParserBuilder<T> {
     /// The supplied schema must include redaction metadata for all secret fields. Preserve the
     /// `x-apollo-secret: true` annotations that [`apollo_redaction::Redacted`] adds to the
     /// generated schema. Missing annotations can expose secret values in error messages and
-    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`.
+    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`. A value reached
+    /// through an unsupported schema keyword, such as `not` or `propertyNames`, is redacted in
+    /// full. Values outside that node remain visible; if the affected node is the document root,
+    /// the entire document is hidden.
     ///
     /// Values must still deserialize into `T` and pass its [`Validate`](crate::Validate)
     /// implementation.
