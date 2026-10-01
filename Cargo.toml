@@ -177,7 +177,7 @@ apollo-configuration = { path = "apollo-configuration/crates/apollo-configuratio
 # Internal crates - layers
 apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.1"}
 apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.4.1"}
-apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.8.1"}
+apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.9.0"}
 
 # Internal crates - apollo-redaction
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.2"}

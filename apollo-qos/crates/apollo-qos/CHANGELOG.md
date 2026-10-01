@@ -5,6 +5,25 @@ All notable changes to **apollo-qos** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0]
+
+### 💥 Breaking Changes
+
+#### a dropped circuit-breaker probe hands the probe to the next request ([#603](https://github.com/apollographql/apollo-platform-rs/pull/603)) by @rohan-b99
+
+When the half-open probe is dropped before the inner service responds, the circuit stays
+half-open and the next request becomes the probe without another wait. Anything the
+dropped call reports later is ignored. A probe still in flight `open_duration` after
+dispatch counts as failed and reopens the circuit.
+
+#### rename the circuit-breaker transition counter, attributes and span event ([#603](https://github.com/apollographql/apollo-platform-rs/pull/603)) by @rohan-b99
+
+Transitions are reported as the `apollo.qos.circuit_breaker.transitions` counter and the
+`apollo.qos.circuit_breaker.transition` span event, with `apollo.qos.circuit_breaker.transition.from`
+and `apollo.qos.circuit_breaker.transition.to` attributes.
+
+
+
 ## [0.7.0]
 
 ### ✨ Features
