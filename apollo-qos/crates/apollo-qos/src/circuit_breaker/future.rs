@@ -17,8 +17,8 @@ pin_project_lite::pin_project! {
         // Transition taken while admitting this request. The span covering the request is
         // only opened on first poll, so the event has to wait until then.
         state_change: Option<StateChange>,
-        // Owned by the future so that dropping the future drops this too, which is how an
-        // abandoned probe ends the trial it was holding.
+        // Owned by the future so that dropping the future drops this too, which is how a
+        // dropped probe releases its permit.
         recorder: Option<OutcomeRecorder<C>>,
     }
 }
@@ -123,12 +123,8 @@ impl<C> Drop for OutcomeRecorder<C> {
         }
         // A drop is not an outcome: a client disconnect says nothing about the dependency,
         // and a timeout that should count belongs inside this layer, where it completes as
-        // an error. The one effect is ending a half-open trial this request was holding.
-        let mut circuit = lock(&self.circuit);
-        circuit.abandon_probe(Instant::now(), self.generation);
-        // The request's span is not active while its future is being dropped, so attaching
-        // the event here would land it on an unrelated span. Leave the transition to the
-        // state metric and the transition counter.
-        drop(circuit.take_state_change());
+        // an error. The one effect is releasing a half-open probe this request was holding,
+        // which moves the circuit to no other state.
+        lock(&self.circuit).release_probe(self.generation);
     }
 }
