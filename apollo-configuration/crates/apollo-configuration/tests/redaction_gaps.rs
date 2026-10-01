@@ -244,6 +244,28 @@ fn a_ref_into_an_alternative_redacts_the_secret_and_keeps_its_neighbour() {
     assert!(report.contains("[REDACTED]"), "{report}");
 }
 
+#[test]
+fn a_secret_under_a_key_that_is_not_a_string_is_hidden() {
+    for (schema, yaml) in [
+        (
+            json!({"properties": {"value": {"additionalProperties": {"x-apollo-secret": true}}}}),
+            "value: {1: private-literal}",
+        ),
+        (
+            json!({"properties": {"value": {"properties": {"1": {"x-apollo-secret": true}}}}}),
+            "value: {1: private-literal}",
+        ),
+        (
+            json!({"properties": {"value": {"additionalProperties": {"x-apollo-secret": true}}}}),
+            "value: {~: private-literal}",
+        ),
+    ] {
+        let report = report(schema, yaml);
+        assert!(!report.contains("private-literal"), "{report}");
+        assert!(report.contains("[REDACTED]"), "{report}");
+    }
+}
+
 /// The public decoy and secret targets a relative `target` reaches from the outer base and from
 /// `nested/`.
 fn nested_scope_targets(kind: &str) -> Value {

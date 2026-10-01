@@ -290,15 +290,24 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
 /// The subschemas that govern an object's `key`: its `properties` entry, every
 /// `patternProperties` entry and, when `properties` does not name the key,
 /// `additionalProperties`. Patterns are not matched against the key, so a key can be governed by
-/// more schemas than a validator would apply, which only ever redacts more.
+/// more schemas than a validator would apply, which only ever redacts more. A key that is not a
+/// string (`None`) could be read as any name, so every `properties` entry governs it.
 ///
 /// `unevaluatedProperties` is included even when another schema names the key: whether a key
 /// counts as evaluated depends on sibling schemas.
-fn subschemas_for_key<'a>(schema: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    let named = schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .and_then(|properties| properties.get(key));
+fn subschemas_for_key<'a>(schema: &'a Value, key: Option<&str>) -> impl Iterator<Item = &'a Value> {
+    let properties = schema.get("properties").and_then(Value::as_object);
+    let named: Vec<&Value> = match key {
+        Some(key) => properties
+            .and_then(|properties| properties.get(key))
+            .into_iter()
+            .collect(),
+        None => properties
+            .into_iter()
+            .flat_map(|properties| properties.values())
+            .collect(),
+    };
+    let unnamed = key.is_none() || named.is_empty();
     named
         .into_iter()
         .chain(
@@ -308,11 +317,7 @@ fn subschemas_for_key<'a>(schema: &'a Value, key: &str) -> impl Iterator<Item = 
                 .into_iter()
                 .flat_map(|patterns| patterns.values()),
         )
-        .chain(
-            schema
-                .get("additionalProperties")
-                .filter(|_| named.is_none()),
-        )
+        .chain(schema.get("additionalProperties").filter(|_| unnamed))
         .chain(schema.get("unevaluatedProperties"))
         .filter(|subschema| subschema.is_object())
 }
@@ -595,10 +600,9 @@ fn walk_hop<'a>(
     if let Some(mapping) = node.data.as_mapping() {
         if describes_mapping {
             for (key, value) in mapping {
-                let Some(key) = key.data.as_str() else {
-                    continue;
-                };
-                for subschema in subschemas_for_key(schema, key) {
+                // A key that is not a string is rejected before any schema validation, with its
+                // value in the snippet.
+                for subschema in subschemas_for_key(schema, key.data.as_str()) {
                     walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
                 }
             }
@@ -674,8 +678,10 @@ fn walk_segments_from_root(index: &SchemaIndex, path: &Location) -> bool {
                     let mut segments = segments.clone();
                     match segments.next() {
                         None => false,
-                        Some(LocationSegment::Property(name)) => subschemas_for_key(hop, &name)
-                            .any(|subschema| walk(resolver, subschema, segments.clone())),
+                        Some(LocationSegment::Property(name)) => {
+                            subschemas_for_key(hop, Some(&name))
+                                .any(|subschema| walk(resolver, subschema, segments.clone()))
+                        }
                         Some(LocationSegment::Index(position)) => {
                             subschemas_for_index(hop, position)
                                 .any(|subschema| walk(resolver, subschema, segments.clone()))
