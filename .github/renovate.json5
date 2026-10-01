@@ -5,6 +5,9 @@
     ':semanticCommits',
     ':preserveSemverRanges',
   ],
+  // The Renovate runner resolves cargo lookups through a registry other than
+  // crates.io, which Renovate refuses to use unless a repo explicitly opts in.
+  allowCustomCrateRegistries: true,
   packageRules: [
     // serde_yaml 0.9.34+ prints deprecation warnings. We use 0.9 in Cargo.toml
     // to allow downstream users flexibility, but pin the lockfile to 0.9.33.
