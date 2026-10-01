@@ -1,0 +1,11 @@
+{
+  "branch": "release/calm-mill",
+  "primary_crate": "apollo-qos",
+  "version": "0.9.0",
+  "releases": [
+    {
+      "name": "apollo-qos",
+      "version": "0.9.0"
+    }
+  ]
+}
