@@ -13,9 +13,10 @@
       matchPackageNames: ['serde_yaml'],
       enabled: false,
     },
-    // Automerge non-major updates (across cargo, GitHub Actions, npm, etc.) once
-    // CI passes. Major version bumps still require a human to review and merge.
+    // Automerge non-major cargo updates once CI passes. Major version bumps
+    // still require a human to review and merge.
     {
+      matchManagers: ['cargo'],
       matchUpdateTypes: [
         'minor',
         'patch',
