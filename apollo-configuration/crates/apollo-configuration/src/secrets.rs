@@ -12,12 +12,13 @@
 //! tree carries both, and exists from the moment the document parses, so the same walk serves
 //! every diagnostic including the ones raised before a JSON instance could be built at all.
 
+mod keywords;
+
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::schema_ref::Resolver;
-use apollo_redaction::SECRET_SCHEMA_KEY;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
@@ -26,9 +27,10 @@ use serde_json::Value;
 
 use crate::YamlLocationData;
 use crate::schema_ref;
+use crate::schema_ref::DynamicAnchors;
 use crate::schema_ref::SchemaIndex;
-use crate::schema_ref::resolve_ref;
-use crate::schema_ref::resolve_ref_with;
+use crate::schema_ref::dynamic_targets;
+use keywords::Keyword;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -120,7 +122,7 @@ impl Redaction {
         let mut seen_refs = HashSet::new();
         let cx = WalkContext {
             location_data,
-            subtrees: schema.secret_subtrees(),
+            index: &schema,
         };
         walk(
             &cx,
@@ -173,7 +175,7 @@ impl Redaction {
 
     /// Checks secret annotations when an instance path has no YAML span, including injected values.
     pub(crate) fn is_secret_schema_path(&self, path: &Location) -> bool {
-        walk_segments_from_root(&self.schema.resolver(), path)
+        walk_segments_from_root(&self.schema, path)
     }
 
     /// The copy of the document to attach to a diagnostic's `#[source_code]` in place of the
@@ -285,194 +287,121 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
-/// Checks annotations at each reference hop, including siblings of `$ref`.
-/// Treats a chain that cannot be resolved as secret.
-fn marks_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
-    let mut annotated = false;
-    let resolved = resolve_ref_with(resolver, schema, |node| {
-        annotated |= node.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true);
-    });
-    annotated || resolved.is_err()
-}
-
-/// The subschema that governs an object's `key`, checked in the order `properties`,
-/// `additionalProperties`, `patternProperties`. A map keyed by anything other than a plain string
-/// (an enum key, for instance) gets a `patternProperties` entry from `schemars` instead of
-/// `additionalProperties`; a map schema names exactly one value type regardless of how many key
-/// patterns select it, so the first entry covers every key without needing to match the pattern
-/// itself.
-fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
-    schema
+/// The subschemas that govern an object's `key`: its `properties` entry, every
+/// `patternProperties` entry and, when `properties` does not name the key,
+/// `additionalProperties`. Patterns are not matched against the key, so a key can be governed by
+/// more schemas than a validator would apply, which only ever redacts more.
+///
+/// `unevaluatedProperties` is included even when another schema names the key: whether a key
+/// counts as evaluated depends on sibling schemas.
+fn subschemas_for_key<'a>(schema: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    let named = schema
         .get("properties")
         .and_then(Value::as_object)
-        .and_then(|properties| properties.get(key))
-        .or_else(|| {
-            schema
-                .get("additionalProperties")
-                .filter(|value| value.is_object())
-        })
-        .or_else(|| {
+        .and_then(|properties| properties.get(key));
+    named
+        .into_iter()
+        .chain(
             schema
                 .get("patternProperties")
                 .and_then(Value::as_object)
-                .and_then(|patterns| patterns.values().next())
-        })
+                .into_iter()
+                .flat_map(|patterns| patterns.values()),
+        )
+        .chain(
+            schema
+                .get("additionalProperties")
+                .filter(|_| named.is_none()),
+        )
+        .chain(schema.get("unevaluatedProperties"))
+        .filter(|subschema| subschema.is_object())
 }
 
-/// Whether each container schema the document walk can reach holds a secret anywhere beneath it.
-///
-/// The answer depends only on the schema, so it is computed once when the schema is indexed. A
-/// node is keyed by its address together with the base URI it is read under, because a relative
-/// `$ref` beneath it resolves against that base.
-pub(crate) struct SecretSubtrees(HashMap<(usize, String), bool>);
+/// The key a schema node's precomputed facts are stored under: its address together with the base
+/// URI it is read under, because a relative `$ref` beneath it resolves against that base.
+fn node_key(resolver: &Resolver<'_>, schema: &Value) -> (usize, String) {
+    (std::ptr::from_ref(schema) as usize, resolver.base_uri())
+}
+
+/// What decides how the walk treats one schema node, for any document. It depends only on the
+/// schema, so it is computed once when the schema is indexed.
+#[derive(Clone, Copy)]
+struct NodeFacts {
+    /// The node describes a container and holds a secret somewhere beneath it.
+    container_holds_secret: bool,
+    /// One of the node's unfollowed keywords can reach a secret mark.
+    unfollowed_reaches_secret: bool,
+}
+
+impl NodeFacts {
+    fn of(resolver: &Resolver<'_>, schema: &Value, anchors: &DynamicAnchors) -> Self {
+        let is_container = container_shapes(schema) != (false, false);
+        Self {
+            container_holds_secret: is_container
+                && keywords::reaches_secret(resolver, schema, anchors, &mut HashSet::new()),
+            unfollowed_reaches_secret: keywords::unfollowed_reaches_secret(
+                resolver, schema, anchors,
+            ),
+        }
+    }
+}
+
+/// [`NodeFacts`] for every schema node the document walk can reach.
+pub(crate) struct SecretSubtrees(HashMap<(usize, String), NodeFacts>);
 
 impl SecretSubtrees {
     /// Classify every schema node reachable from the root the way [`walk`] descends: through
-    /// object and array keywords, `oneOf`/`anyOf`/`allOf` alternatives and `$ref`s.
-    pub(crate) fn new(resolver: &Resolver<'_>) -> Self {
+    /// every followed keyword, each node of a `$ref` chain, and every dynamic reference target.
+    pub(crate) fn new(resolver: &Resolver<'_>, anchors: &DynamicAnchors) -> Self {
         let mut classified = HashMap::new();
         let mut pending = vec![(resolver.clone(), schema_ref::root(resolver))];
         while let Some((resolver, schema)) = pending.pop() {
-            let Ok((resolver, schema)) = resolve_ref(&resolver, schema) else {
+            let Ok(hops) = keywords::hops(&resolver, schema) else {
                 continue;
             };
-            let key = (std::ptr::from_ref(schema) as usize, resolver.base_uri());
-            if classified.contains_key(&key) {
-                continue;
+            for (resolver, hop) in hops {
+                let key = node_key(&resolver, hop);
+                if classified.contains_key(&key) {
+                    continue;
+                }
+                classified.insert(key, NodeFacts::of(&resolver, hop, anchors));
+                pending.extend(
+                    keywords::subschemas_of(hop, &[Keyword::Members, Keyword::InPlace])
+                        .map(|subschema| (resolver.clone(), subschema)),
+                );
+                pending.extend(
+                    dynamic_targets(&resolver, hop, anchors)
+                        .into_iter()
+                        .flatten(),
+                );
             }
-            let is_container = container_shapes(schema) != (false, false);
-            classified.insert(
-                key,
-                is_container && schema_subtree_has_secret(&resolver, schema),
-            );
-            pending
-                .extend(walked_subschemas(schema).map(|subschema| (resolver.clone(), subschema)));
         }
         Self(classified)
     }
 
-    /// Whether the container `schema`, already resolved to `resolver`'s scope, holds a secret.
-    fn contains_secret(&self, resolver: &Resolver<'_>, schema: &Value) -> bool {
-        let key = (std::ptr::from_ref(schema) as usize, resolver.base_uri());
-        let classified = self.0.get(&key).copied();
+    fn facts(
+        &self,
+        resolver: &Resolver<'_>,
+        schema: &Value,
+        anchors: &DynamicAnchors,
+    ) -> NodeFacts {
+        let classified = self.0.get(&node_key(resolver, schema)).copied();
         debug_assert!(
             classified.is_some(),
             "the document walk reached a schema node that indexing did not classify"
         );
-        classified.unwrap_or_else(|| schema_subtree_has_secret(resolver, schema))
+        classified.unwrap_or_else(|| NodeFacts::of(resolver, schema, anchors))
     }
 }
 
-/// Every subschema [`walk`] can descend into from `schema`, for any document.
-fn walked_subschemas(schema: &Value) -> impl Iterator<Item = &Value> {
-    let members = |keyword: &str| {
-        schema
-            .get(keyword)
-            .and_then(Value::as_object)
-            .into_iter()
-            .flat_map(|members| members.values())
-    };
-    let elements = |keyword: &str| {
-        schema
-            .get(keyword)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-    };
-    members("properties")
-        .chain(members("patternProperties"))
-        .chain(
-            ["additionalProperties", "items"]
-                .into_iter()
-                .filter_map(|keyword| schema.get(keyword).filter(|value| value.is_object())),
-        )
-        .chain(
-            ["unevaluatedProperties", "unevaluatedItems"]
-                .into_iter()
-                .filter_map(|keyword| schema.get(keyword)),
-        )
-        .chain(elements("prefixItems"))
-        .chain(elements("oneOf"))
-        .chain(elements("anyOf"))
-        .chain(elements("allOf"))
-}
-
-/// Checks for secrets beneath a container whose shape does not match the document.
-///
-/// Each `$ref` node is expanded at most once per call. A node seen again is either still being
-/// expanded, a self-referential schema rather than a secret leaf, or was expanded without finding
-/// a secret, since finding one ends the search. Remembering finished nodes as well keeps a schema
-/// that reaches shared definitions along many paths, such as a bundled meta-schema, linear.
-fn schema_subtree_has_secret<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> bool {
-    fn inner<'a>(
-        resolver: &Resolver<'a>,
-        schema: &'a Value,
-        seen_refs: &mut HashSet<(usize, String)>,
-    ) -> bool {
-        if schema.get("$ref").is_some()
-            && !seen_refs.insert((std::ptr::from_ref(schema) as usize, resolver.base_uri()))
-        {
-            return false;
-        }
-        let found = marks_secret(resolver, schema);
-        let Ok((resolver, schema)) = resolve_ref(resolver, schema) else {
-            return true;
-        };
-        let resolver = &resolver;
-
-        found
-            || schema
-                .get("properties")
-                .and_then(Value::as_object)
-                .is_some_and(|properties| {
-                    properties
-                        .values()
-                        .any(|subschema| inner(resolver, subschema, seen_refs))
-                })
-            || ["unevaluatedProperties", "unevaluatedItems"]
-                .iter()
-                .any(|keyword| {
-                    schema
-                        .get(*keyword)
-                        .is_some_and(|subschema| inner(resolver, subschema, seen_refs))
-                })
-            || schema
-                .get("additionalProperties")
-                .filter(|value| value.is_object())
-                .is_some_and(|subschema| inner(resolver, subschema, seen_refs))
-            || schema
-                .get("patternProperties")
-                .and_then(Value::as_object)
-                .is_some_and(|patterns| {
-                    patterns
-                        .values()
-                        .any(|subschema| inner(resolver, subschema, seen_refs))
-                })
-            || schema
-                .get("items")
-                .filter(|value| value.is_object())
-                .is_some_and(|subschema| inner(resolver, subschema, seen_refs))
-            || schema
-                .get("prefixItems")
-                .and_then(Value::as_array)
-                .is_some_and(|prefix| {
-                    prefix
-                        .iter()
-                        .any(|subschema| inner(resolver, subschema, seen_refs))
-                })
-            || ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
-                schema
-                    .get(*keyword)
-                    .and_then(Value::as_array)
-                    .is_some_and(|alternatives| {
-                        alternatives
-                            .iter()
-                            .any(|alternative| inner(resolver, alternative, seen_refs))
-                    })
-            })
-    }
-
-    inner(resolver, schema, &mut HashSet::new())
+/// Whether the document node `schema` describes must be redacted as a whole: `schema` marks it
+/// secret, or applies it through a keyword the walk does not follow and that can reach a secret.
+fn redacts_whole(index: &SchemaIndex, resolver: &Resolver<'_>, schema: &Value) -> bool {
+    keywords::is_marked(schema)
+        || index
+            .secret_subtrees()
+            .facts(resolver, schema, index.anchors())
+            .unfollowed_reaches_secret
 }
 
 /// Record `node`'s span as holding a secret. A bare `${env.NAME}` reference is left out of
@@ -568,19 +497,23 @@ fn follow_aliases(location_data: &YamlLocationData, spans: &mut SecretSpans) {
     }
 }
 
-/// The subschema governing element `index` of a sequence: its own entry in `prefixItems` if there
-/// is one, otherwise `items`, which covers everything past the fixed prefix.
-fn subschema_for_index(schema: &Value, index: usize) -> Option<&Value> {
+/// The subschemas governing element `index` of a sequence: its own entry in `prefixItems` if there
+/// is one, otherwise `items`, which covers everything past the fixed prefix, and
+/// `unevaluatedItems`, whose reach depends on sibling schemas.
+fn subschemas_for_index(schema: &Value, index: usize) -> impl Iterator<Item = &Value> {
     schema
         .get("prefixItems")
         .and_then(Value::as_array)
         .and_then(|prefix| prefix.get(index))
-        .or_else(|| schema.get("items").filter(|value| value.is_object()))
+        .or_else(|| schema.get("items"))
+        .into_iter()
+        .chain(schema.get("unevaluatedItems"))
+        .filter(|subschema| subschema.is_object())
 }
 
 /// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
-/// describes neither expresses its shape through `oneOf`/`anyOf` alternatives instead, which
-/// [`walk`] recurses into separately.
+/// describes neither expresses its shape through in-place subschemas instead, which [`walk`]
+/// recurses into separately.
 fn container_shapes(schema: &Value) -> (bool, bool) {
     let mapping = schema.get("properties").is_some()
         || schema
@@ -596,16 +529,15 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
     (mapping, sequence)
 }
 
-/// What [`walk`] reads for one document: the document itself, and the schema's precomputed
-/// subtree classification.
+/// What [`walk`] reads for one document: the document itself, and the indexed schema.
 struct WalkContext<'d> {
     location_data: &'d YamlLocationData,
-    subtrees: &'d SecretSubtrees,
+    index: &'d SchemaIndex,
 }
 
 /// Records secret spans before expansion or deserialization can fail.
-/// A container with the wrong shape needs full redaction if its schema contains a secret.
-/// `seen_refs` tracks schema nodes at each document depth so recursive types can still descend.
+/// `seen_refs` tracks referencing schema nodes at each document depth so recursive types can
+/// still descend.
 fn walk<'a>(
     cx: &WalkContext<'_>,
     resolver: &Resolver<'a>,
@@ -615,9 +547,8 @@ fn walk<'a>(
     seen_refs: &mut HashSet<(usize, usize)>,
     spans: &mut SecretSpans,
 ) {
-    let ref_key = schema
-        .get("$ref")
-        .map(|_| (depth, std::ptr::from_ref(schema) as usize));
+    let ref_key =
+        keywords::has_reference(schema).then(|| (depth, std::ptr::from_ref(schema) as usize));
     if let Some(key) = &ref_key
         && !seen_refs.insert(*key)
     {
@@ -625,94 +556,94 @@ fn walk<'a>(
         // without descending into the document, not a secret leaf.
         return;
     }
-    let is_secret = marks_secret(resolver, schema);
-    let resolved = resolve_ref(resolver, schema);
-    let (resolver, schema) = match &resolved {
-        Ok((resolver, schema)) => (resolver, *schema),
-        Err(_) => {
-            record_secret(cx.location_data, node, spans);
-            if let Some(key) = &ref_key {
-                seen_refs.remove(key);
-            }
-            return;
-        }
-    };
-
-    if is_secret {
-        record_secret(cx.location_data, node, spans);
-    } else {
-        let (describes_mapping, describes_sequence) = container_shapes(schema);
-
-        if let Some(mapping) = node.data.as_mapping() {
-            if describes_mapping {
-                for (key, value) in mapping {
-                    let Some(key) = key.data.as_str() else {
-                        continue;
-                    };
-                    // Evaluation can depend on sibling schemas. Treat unevaluated-property
-                    // secret annotations as applying even when another schema names the key.
-                    for subschema in subschema_for_key(schema, key)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedProperties"))
-                    {
-                        walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
-                    }
-                }
-            } else if describes_sequence && cx.subtrees.contains_secret(resolver, schema) {
-                record_secret(cx.location_data, node, spans);
-            }
-        } else if let Some(sequence) = node.data.as_sequence() {
-            if describes_sequence {
-                for (index, value) in sequence.iter().enumerate() {
-                    for item_schema in subschema_for_index(schema, index)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedItems"))
-                    {
-                        walk(
-                            cx,
-                            resolver,
-                            item_schema,
-                            value,
-                            depth + 1,
-                            seen_refs,
-                            spans,
-                        );
-                    }
-                }
-            } else if describes_mapping && cx.subtrees.contains_secret(resolver, schema) {
-                record_secret(cx.location_data, node, spans);
+    match keywords::hops(resolver, schema) {
+        Ok(hops)
+            if !hops
+                .iter()
+                .any(|(resolver, hop)| redacts_whole(cx.index, resolver, hop)) =>
+        {
+            for (resolver, hop) in &hops {
+                walk_hop(cx, resolver, hop, node, depth, seen_refs, spans);
             }
         }
-
-        // `oneOf`/`anyOf` cover both enum variant selection and `Option<T>`'s nullable wrapping;
-        // `allOf` composes subschemas that all apply at once. All three describe this same node
-        // rather than a step down the document, so all three recurse on it. Recursing into every
-        // branch is safe without knowing which matched: the descent above simply finds nothing for
-        // a key the document doesn't have.
-        for keyword in ["oneOf", "anyOf", "allOf"] {
-            if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
-                for alternative in alternatives {
-                    walk(cx, resolver, alternative, node, depth, seen_refs, spans);
-                }
-            }
-        }
+        _ => record_secret(cx.location_data, node, spans),
     }
-
     if let Some(key) = &ref_key {
         seen_refs.remove(key);
     }
 }
 
-/// [`Redaction::is_secret_schema_path`], for a caller that already has a [`Resolver`].
-fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
+/// Walk `node` against one schema of a `$ref` chain. Every schema in the chain applies to the
+/// node, as `allOf` members do.
+fn walk_hop<'a>(
+    cx: &WalkContext<'_>,
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    node: &MarkedYamlOwned,
+    depth: usize,
+    seen_refs: &mut HashSet<(usize, usize)>,
+    spans: &mut SecretSpans,
+) {
+    let (describes_mapping, describes_sequence) = container_shapes(schema);
+    // A container with the wrong shape needs full redaction if its schema contains a secret.
+    let holds_secret = || {
+        cx.index
+            .secret_subtrees()
+            .facts(resolver, schema, cx.index.anchors())
+            .container_holds_secret
+    };
+    if let Some(mapping) = node.data.as_mapping() {
+        if describes_mapping {
+            for (key, value) in mapping {
+                let Some(key) = key.data.as_str() else {
+                    continue;
+                };
+                for subschema in subschemas_for_key(schema, key) {
+                    walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
+                }
+            }
+        } else if describes_sequence && holds_secret() {
+            record_secret(cx.location_data, node, spans);
+        }
+    } else if let Some(sequence) = node.data.as_sequence() {
+        if describes_sequence {
+            for (index, value) in sequence.iter().enumerate() {
+                for subschema in subschemas_for_index(schema, index) {
+                    walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
+                }
+            }
+        } else if describes_mapping && holds_secret() {
+            record_secret(cx.location_data, node, spans);
+        }
+    }
+
+    // In-place subschemas and dynamic references describe this same node rather than a step down
+    // the document. Walking every branch is safe without knowing which applies -- an `if` that
+    // fails, a `oneOf` alternative that doesn't match, a dynamic anchor outside the scope taken:
+    // the descent above simply finds nothing for a key the document doesn't have.
+    let Ok(targets) = dynamic_targets(resolver, schema, cx.index.anchors()) else {
+        record_secret(cx.location_data, node, spans);
+        return;
+    };
+    for subschema in keywords::subschemas_of(schema, &[Keyword::InPlace]) {
+        walk(cx, resolver, subschema, node, depth, seen_refs, spans);
+    }
+    for (resolver, target) in &targets {
+        walk(cx, resolver, target, node, depth, seen_refs, spans);
+    }
+}
+
+/// [`Redaction::is_secret_schema_path`], mirroring [`walk`] along `path` instead of a document.
+fn walk_segments_from_root(index: &SchemaIndex, path: &Location) -> bool {
     fn walk_segments<'a>(
+        index: &SchemaIndex,
         resolver: &Resolver<'a>,
         schema: &'a Value,
         segments: std::vec::IntoIter<LocationSegment<'_>>,
         seen_refs: &mut HashSet<(usize, usize)>,
     ) -> bool {
         // Re-entering a schema after consuming a path segment is valid recursion.
-        let ref_key = schema.get("$ref").map(|_| {
+        let ref_key = keywords::has_reference(schema).then(|| {
             (
                 segments.as_slice().len(),
                 std::ptr::from_ref(schema) as usize,
@@ -723,46 +654,35 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
         {
             return false;
         }
-        let found = marks_secret(resolver, schema);
-        let Ok((resolver, schema)) = resolve_ref(resolver, schema) else {
+        let Ok(hops) = keywords::hops(resolver, schema) else {
             return true;
         };
-        let resolver = &resolver;
-
-        let found = found
-            || {
-                // `oneOf`/`anyOf`/`allOf` all describe this same location rather than a further
-                // step down `path`; try each against the segments as they stand, mirroring
-                // `walk`'s own recursion.
-                ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
-                    schema
-                        .get(*keyword)
-                        .and_then(Value::as_array)
-                        .is_some_and(|alternatives| {
-                            alternatives.iter().any(|alternative| {
-                                walk_segments(resolver, alternative, segments.clone(), seen_refs)
-                            })
-                        })
-                })
-            }
-            || {
-                let mut segments = segments;
-                match segments.next() {
-                    None => false,
-                    Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedProperties"))
-                        .any(|subschema| {
-                            walk_segments(resolver, subschema, segments.clone(), seen_refs)
-                        }),
-                    Some(LocationSegment::Index(index)) => subschema_for_index(schema, index)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedItems"))
-                        .any(|subschema| {
-                            walk_segments(resolver, subschema, segments.clone(), seen_refs)
-                        }),
-                }
+        let found = hops.iter().any(|(resolver, hop)| {
+            let mut walk = |resolver: &Resolver<'a>, subschema: &'a Value, segments| {
+                walk_segments(index, resolver, subschema, segments, seen_refs)
             };
+            redacts_whole(index, resolver, hop)
+                || keywords::subschemas_of(hop, &[Keyword::InPlace])
+                    .any(|subschema| walk(resolver, subschema, segments.clone()))
+                || match dynamic_targets(resolver, hop, index.anchors()) {
+                    Ok(targets) => targets
+                        .iter()
+                        .any(|(resolver, target)| walk(resolver, target, segments.clone())),
+                    Err(_) => true,
+                }
+                || {
+                    let mut segments = segments.clone();
+                    match segments.next() {
+                        None => false,
+                        Some(LocationSegment::Property(name)) => subschemas_for_key(hop, &name)
+                            .any(|subschema| walk(resolver, subschema, segments.clone())),
+                        Some(LocationSegment::Index(position)) => {
+                            subschemas_for_index(hop, position)
+                                .any(|subschema| walk(resolver, subschema, segments.clone()))
+                        }
+                    }
+                }
+        });
 
         if let Some(key) = &ref_key {
             seen_refs.remove(key);
@@ -770,8 +690,9 @@ fn walk_segments_from_root(resolver: &Resolver<'_>, path: &Location) -> bool {
         found
     }
 
-    let root = schema_ref::root(resolver);
-    walk_segments(resolver, root, path.iter(), &mut HashSet::new())
+    let resolver = index.resolver();
+    let root = schema_ref::root(&resolver);
+    walk_segments(index, &resolver, root, path.iter(), &mut HashSet::new())
 }
 
 /// Render strings, numbers, and booleans as text; return `None` for other JSON values.
@@ -816,6 +737,8 @@ pub(crate) fn injected_message_quotes_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema_ref::resolve_ref;
+    use apollo_redaction::SECRET_SCHEMA_KEY;
     use indoc::indoc;
     use serde_json::json;
 
@@ -1187,6 +1110,79 @@ mod tests {
             "expected the filter to select exactly the one test, to rule out a false green \
              from a filter that matched nothing; child stdout was:\n{stdout}"
         );
+    }
+
+    /// Injected values carry no document span, so their messages rely on the schema path alone;
+    /// it must reach secrets the way the document walk does.
+    #[test]
+    fn is_secret_schema_path_follows_conditionals_dynamic_references_and_unfollowed_keywords() {
+        let secret = json!({"type": "string", "x-apollo-secret": true});
+        let schema = json!({
+            "$defs": {"Token": {"$dynamicAnchor": "token", "allOf": [secret]}},
+            "properties": {
+                "conditional": {"if": true, "then": {"properties": {"token": secret}}},
+                "dynamic": {"properties": {"token": {"$dynamicRef": "#token"}}},
+                "negated": {"not": {"properties": {"token": secret}}},
+                "public": {"properties": {"token": {"type": "string"}}}
+            }
+        });
+        let redaction = redaction_for(&schema);
+        let path = |field: &str| Location::new().join(field).join("token");
+
+        assert!(redaction.is_secret_schema_path(&path("conditional")));
+        assert!(redaction.is_secret_schema_path(&path("dynamic")));
+        assert!(redaction.is_secret_schema_path(&path("negated")));
+        assert!(redaction.is_secret_schema_path(&Location::new().join("negated")));
+        assert!(!redaction.is_secret_schema_path(&path("public")));
+    }
+
+    /// The path check resolves a relative reference against every `$id` between it and the root,
+    /// as the document walk does: `target` read from a nested resource is secret, and read from
+    /// the outer base is the public decoy.
+    #[test]
+    fn is_secret_schema_path_resolves_references_in_their_nested_scope() {
+        let nested = |id: &str| json!({"$id": id, "allOf": [{"$ref": "target"}]});
+        let secret = json!({"type": "string", SECRET_SCHEMA_KEY: true});
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "Decoy": {"$id": "target", "type": "string"},
+                "Followed": {"$id": "followed/target", "allOf": [secret]},
+                "Negated": {"$id": "negated/target", "allOf": [secret]}
+            },
+            "properties": {
+                "followed": {"properties": {"token": nested("followed/")}},
+                "negated": {"not": {"properties": {"token": nested("negated/")}}},
+                "outer": {"properties": {"token": {"$ref": "target"}}}
+            }
+        });
+        let redaction = redaction_for(&schema);
+        let path = |field: &str| Location::new().join(field).join("token");
+
+        assert!(redaction.is_secret_schema_path(&path("followed")));
+        assert!(redaction.is_secret_schema_path(&path("negated")));
+        assert!(!redaction.is_secret_schema_path(&path("outer")));
+    }
+
+    /// From draft 2019-09 on, keywords beside `$ref` apply alongside the referenced schema.
+    #[test]
+    fn a_secret_beside_a_ref_is_redacted() {
+        let schema = json!({
+            "$defs": {"Base": {"properties": {"port": {"type": "integer"}}}},
+            "properties": {"value": {
+                "$ref": "#/$defs/Base",
+                "properties": {"token": {"type": "string", "x-apollo-secret": true}}
+            }}
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: {token: hunter2, port: visible}
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("visible"));
     }
 
     #[test]

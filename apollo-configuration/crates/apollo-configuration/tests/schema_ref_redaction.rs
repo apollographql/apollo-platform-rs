@@ -684,3 +684,132 @@ fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
         .expect("distinct anchor kinds on one node name a single location");
     assert_eq!(config.value, json!(7));
 }
+
+/// Renders the diagnostic for `yaml`, where `value` holds a secret and `port` a public value the
+/// document gets wrong.
+fn rendered(schema: Value, yaml: &str) -> String {
+    let error = ConfigParser::<Config>::builder()
+        .schema(schema)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .unwrap_err();
+    print_miette(&error)
+}
+
+/// A string schema at `target`, secret when `secret` is set. `id` names the identifier keyword,
+/// which draft 4 spells `id`.
+fn scope_target(id: &str, target: &str, secret: bool) -> Value {
+    let mut schema = json!({id: target, "type": "string"});
+    if secret {
+        schema["x-apollo-secret"] = json!(true);
+    }
+    schema
+}
+
+/// Draft 4 names a resource with `id`. A relative reference beneath it resolves against that `id`
+/// whether the walk follows the keyword above it or not, so the public decoy at the outer base is
+/// never mistaken for the secret.
+#[test]
+fn a_draft_4_id_scopes_the_references_beneath_it() {
+    let nested = json!({"id": "nested/", "allOf": [{"$ref": "target"}]});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": nested}}})),
+        (
+            "allOf",
+            json!({"allOf": [{"properties": {"token": nested}}]}),
+        ),
+        ("properties", json!({"properties": {"token": nested}})),
+    ] {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "id": "https://example.test/",
+            "definitions": {
+                "Decoy": scope_target("id", "target", false),
+                "Secret": scope_target("id", "nested/target", true)
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// Before draft 2019-09, a `$ref` replaces every keyword beside it, `$id` included, so the
+/// reference resolves against the outer base. Reading it against the sibling `$id` instead would
+/// reach the public schema here and print the secret the validator applies.
+#[test]
+fn a_draft_7_id_beside_a_ref_does_not_scope_it() {
+    let nested = json!({"$id": "nested/", "$ref": "target"});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": nested}}})),
+        ("properties", json!({"properties": {"token": nested}})),
+    ] {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$id": "https://example.test/",
+            "definitions": {
+                "Secret": scope_target("$id", "target", true),
+                "Public": scope_target("$id", "nested/target", false)
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// A JSON pointer into the middle of a resource lands in that resource's scope, so a relative
+/// reference at the pointer's target resolves against the `$id` the pointer passed through.
+#[test]
+fn a_pointer_through_a_nested_id_keeps_its_scope() {
+    let pointer = json!({"$ref": "#/$defs/Nested/properties/token"});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": pointer}}})),
+        ("properties", json!({"properties": {"token": pointer}})),
+    ] {
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "Decoy": scope_target("$id", "target", false),
+                "Secret": scope_target("$id", "nested/target", true),
+                "Nested": {"$id": "nested/", "properties": {"token": {"$ref": "target"}}}
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// A document container of the wrong shape is redacted whole when its schema holds a secret. That
+/// search resolves references beneath a nested `$id` against it, not against the outer base.
+#[test]
+fn a_container_mismatch_finds_a_secret_beneath_a_nested_id() {
+    let schema = json!({
+        "$id": "https://example.test/",
+        "$defs": {
+            "Decoy": scope_target("$id", "target", false),
+            "Secret": scope_target("$id", "nested/target", true)
+        },
+        "properties": {
+            "value": {"$id": "nested/", "properties": {"token": {"$ref": "target"}}},
+            "port": {"type": "integer"}
+        }
+    });
+    let report = rendered(schema, "value: [private-literal]\nport: public-port\n");
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("public-port"), "{report}");
+}

@@ -145,3 +145,184 @@ fn standalone_validation_preserves_messages_with_redacted_values() {
     );
     assert!(report.contains("invalid password: [REDACTED]"), "{report}");
 }
+
+/// Schemas that reach a `token` secret through applicators that depend on sibling values or on
+/// the path taken, next to a public integer `port`.
+fn conditional_secret_schemas(secret: Value) -> [(&'static str, Value); 4] {
+    let port = json!({"type": "integer"});
+    [
+        (
+            "then",
+            json!({"properties": {"value": {
+                "properties": {"port": port},
+                "if": {"required": ["kind"]},
+                "then": {"properties": {"token": secret}}
+            }}}),
+        ),
+        (
+            "else",
+            json!({"properties": {"value": {
+                "properties": {"port": port},
+                "if": {"required": ["absent"]},
+                "else": {"properties": {"token": secret}}
+            }}}),
+        ),
+        (
+            "dependentSchemas",
+            json!({"properties": {"value": {
+                "properties": {"port": port},
+                "dependentSchemas": {"kind": {"properties": {"token": secret}}}
+            }}}),
+        ),
+        (
+            "$dynamicRef",
+            json!({
+                "$defs": {"Token": {"$dynamicAnchor": "token", "allOf": [secret]}},
+                "properties": {"value": {
+                    "properties": {"port": port, "token": {"$dynamicRef": "#token"}}
+                }}
+            }),
+        ),
+    ]
+}
+
+#[test]
+fn conditional_secrets_are_hidden_from_the_snippet_of_a_neighbouring_error() {
+    let secret = json!({"type": "string", "x-apollo-secret": true});
+    for (keyword, schema) in conditional_secret_schemas(secret) {
+        let report = report(
+            schema,
+            "value: {kind: a, token: private-literal, port: public-port}",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("[REDACTED]"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+#[test]
+fn conditional_secrets_that_fail_validation_are_hidden_from_the_message() {
+    let secret = json!({"type": "integer", "x-apollo-secret": true});
+    for (keyword, schema) in conditional_secret_schemas(secret) {
+        let report = report(schema, "value: {kind: a, token: private-literal}");
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("[REDACTED]"), "{keyword}: {report}");
+    }
+}
+
+#[test]
+fn a_secret_in_an_alternative_that_does_not_match_is_hidden() {
+    let report = report(
+        json!({"properties": {"value": {"oneOf": [
+            {"properties": {"kind": {"const": "direct"},
+                            "token": {"type": "string", "x-apollo-secret": true}}},
+            {"properties": {"kind": {"const": "pooled"}}}
+        ]}}}),
+        "value: {kind: unknown, token: private-literal}",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn a_ref_into_an_alternative_redacts_the_secret_and_keeps_its_neighbour() {
+    let report = report(
+        json!({
+            "$defs": {"Creds": {"oneOf": [
+                {"properties": {"token": {"type": "string", "x-apollo-secret": true}}},
+                {"type": "null"}
+            ]}},
+            "properties": {
+                "value": {"$ref": "#/$defs/Creds/oneOf/0"},
+                "port": {"type": "integer"}
+            }
+        }),
+        "value: {token: private-literal}\nport: public-port\n",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("public-port"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+/// The public decoy and secret targets a relative `target` reaches from the outer base and from
+/// `nested/`.
+fn nested_scope_targets(kind: &str) -> Value {
+    json!({
+        "Public": {"$id": "target", "type": kind},
+        "Secret": {"$id": "nested/target", "type": kind, "x-apollo-secret": true}
+    })
+}
+
+/// A reference beneath an unfollowed keyword resolves against the resource scope of every schema
+/// between the keyword and the reference. Read from the outer base, `target` would reach the
+/// public decoy instead of the secret.
+#[test]
+fn unfollowed_keyword_preserves_nested_resource_scope() {
+    let report = report(
+        json!({
+            "$id": "https://example.test/",
+            "$defs": nested_scope_targets("string"),
+            "properties": {"value": {"not": {
+                "$id": "nested/",
+                "properties": {"token": {"$ref": "target"}}
+            }}}
+        }),
+        "value: {token: private-literal}",
+    );
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[configuration]
+struct Narrow {
+    #[allow(dead_code)]
+    #[config(skip_validate)]
+    token: u8,
+}
+
+/// An injected value has no document span, so whether a message may quote it depends on the
+/// schema path alone. The number overflows `u8`, and the deserialization error quotes it unless
+/// that path is secret. `contains` passes for a number, so only the path decides.
+#[test]
+fn an_injected_value_under_a_nested_resource_scope_is_hidden() {
+    let schema = json!({
+        "$id": "https://example.test/",
+        "$defs": nested_scope_targets("integer"),
+        "properties": {"token": {"contains": {
+            "$id": "nested/",
+            "allOf": [{"$ref": "target"}]
+        }}}
+    });
+    let error = ConfigParser::<Narrow>::builder()
+        .schema(schema)
+        .inject([apollo_configuration::provenance::Injection::env(
+            &["token"],
+            json!(987654321u64),
+            "TOKEN",
+        )])
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("987654321"), "{report}");
+    assert!(report.contains("TOKEN"), "{report}");
+}
+
+/// Redaction under an unfollowed keyword covers the node the keyword applies to. When that node is
+/// the document root, the whole document is hidden, public values included.
+#[test]
+fn an_unfollowed_keyword_at_the_root_hides_the_whole_document() {
+    use miette::Diagnostic as _;
+    let schema = json!({"not": {"properties": {"token": {"x-apollo-secret": true}}}});
+    let error = ConfigParser::<Config>::builder()
+        .schema(schema)
+        .build()
+        .unwrap()
+        .parse_yaml("token: private-literal\nport: public-port\n")
+        .unwrap_err();
+    let source = error.source_code().unwrap();
+    let contents = source.read_span(&(0, 0).into(), 0, usize::MAX).unwrap();
+    let text = std::str::from_utf8(contents.data()).unwrap();
+    assert_eq!(text, "[REDACTED]\n\n");
+}
