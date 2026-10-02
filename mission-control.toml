@@ -1,0 +1,6 @@
+# Mission Control project settings, read from the default branch.
+# Maps each Jira project key to the repository directories its tickets cover;
+# "." is the whole repository.
+
+[jira.projects]
+PLAT = ["."]
