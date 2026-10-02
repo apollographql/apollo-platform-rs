@@ -59,5 +59,5 @@ rcgen = { version = "0.14", default-features = false, features = ["pem", "aws_lc
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 tower = { workspace = true }
-tower-http = { version = "0.6.8", features = ["follow-redirect"] }
+tower-http = { version = "0.7.0", features = ["follow-redirect"] }
 turmoil = "0.7"

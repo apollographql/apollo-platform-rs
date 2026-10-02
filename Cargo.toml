@@ -41,7 +41,7 @@ pin-project-lite = "0.2"
 # Tower
 tower = { version = "0.5", features = ["util"] }
 tower-test = "0.4"
-tower-http = { version = "0.6", features = ["util"] }
+tower-http = { version = "0.7", features = ["util"] }
 axum = { version = "0.8" }
 
 # Async
