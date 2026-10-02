@@ -32,7 +32,7 @@ runs:
 
     - name: Restore apollo-build-tools binary
       id: build-tools-cache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ~/.local/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
@@ -58,7 +58,7 @@ runs:
 
     - name: Save apollo-build-tools binary to cache
       if: steps.build-tools-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ~/.local/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
