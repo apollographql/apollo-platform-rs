@@ -1,5 +1,4 @@
-//! How each schema keyword relates to the document node its schema describes, and whether a
-//! schema can mark anything secret.
+//! How each schema keyword relates to the document node its schema describes.
 //!
 //! The secret walk follows a fixed set of keywords. Every other keyword is either known never to
 //! apply a subschema to the document, or is unfollowed: a node whose schema carries an unfollowed
@@ -7,14 +6,10 @@
 //! vendor is unfollowed until it is classified here, so it over-redacts one node instead of
 //! printing a secret.
 
-use std::collections::HashSet;
-
 use apollo_redaction::SECRET_SCHEMA_KEY;
 use serde_json::Value;
 
-use crate::schema_ref::DynamicAnchors;
 use crate::schema_ref::Resolver;
-use crate::schema_ref::dynamic_targets;
 use crate::schema_ref::resolve_ref_with;
 
 /// How a keyword in a schema object applies to the document node the schema describes.
@@ -170,93 +165,4 @@ pub(super) fn hops<'a>(
         hops.push((resolver.clone(), hop));
     })?;
     Ok(hops)
-}
-
-/// Whether an unfollowed keyword in `schema` can reach a secret mark.
-pub(super) fn unfollowed_reaches_secret(
-    resolver: &Resolver<'_>,
-    schema: &Value,
-    anchors: &DynamicAnchors,
-) -> bool {
-    let mut seen = HashSet::new();
-    schema
-        .as_object()
-        .into_iter()
-        .flatten()
-        .any(|(keyword, value)| {
-            classify(keyword, value) == Keyword::Unfollowed
-                && mentions_secret(resolver, value, anchors, &mut seen)
-        })
-}
-
-/// Whether anything `schema` applies, to the node it describes or beneath it, is marked secret.
-/// A reference that cannot be resolved counts as secret.
-///
-/// Each referencing node is expanded at most once per call. A node seen again is either still
-/// being expanded, a recursive schema rather than a secret leaf, or was expanded without finding a
-/// secret, since finding one ends the search.
-pub(super) fn reaches_secret<'a>(
-    resolver: &Resolver<'a>,
-    schema: &'a Value,
-    anchors: &DynamicAnchors,
-    seen: &mut HashSet<(usize, String)>,
-) -> bool {
-    if has_reference(schema)
-        && !seen.insert((std::ptr::from_ref(schema) as usize, resolver.base_uri()))
-    {
-        return false;
-    }
-    let Ok(hops) = hops(resolver, schema) else {
-        return true;
-    };
-    hops.iter().any(|(resolver, hop)| {
-        is_marked(hop)
-            || subschemas_of(hop, &[Keyword::Members, Keyword::InPlace])
-                .any(|member| reaches_secret(resolver, member, anchors, seen))
-            || match dynamic_targets(resolver, hop, anchors) {
-                Ok(targets) => targets
-                    .iter()
-                    .any(|(resolver, target)| reaches_secret(resolver, target, anchors, seen)),
-                Err(_) => true,
-            }
-            || hop
-                .as_object()
-                .into_iter()
-                .flatten()
-                .any(|(keyword, value)| {
-                    classify(keyword, value) == Keyword::Unfollowed
-                        && mentions_secret(resolver, value, anchors, seen)
-                })
-    })
-}
-
-/// [`reaches_secret`] for a value whose structure is unknown: every object in it may be a schema,
-/// so every value is searched, `$defs` and assertion values included.
-///
-/// Each object is entered as a scope before anything beneath it is searched, so a reference
-/// resolves against every `$id` between it and `resolver`'s node, as the validator reads it. A
-/// scope that cannot be entered could send a reference beneath it anywhere, so it counts as
-/// secret.
-fn mentions_secret<'a>(
-    resolver: &Resolver<'a>,
-    value: &'a Value,
-    anchors: &DynamicAnchors,
-    seen: &mut HashSet<(usize, String)>,
-) -> bool {
-    match value {
-        Value::Object(entries) => {
-            let Ok(resolver) = resolver.at(value) else {
-                return true;
-            };
-            is_marked(value)
-                || (has_reference(value) && reaches_secret(&resolver, value, anchors, seen))
-                || entries
-                    .values()
-                    .any(|member| mentions_secret(&resolver, member, anchors, seen))
-        }
-        Value::Array(elements) => elements
-            .iter()
-            .any(|member| mentions_secret(resolver, member, anchors, seen)),
-        _ => false,
-    }
 }

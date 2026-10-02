@@ -13,8 +13,10 @@
 //! every diagnostic including the ones raised before a JSON instance could be built at all.
 
 mod keywords;
+#[cfg(any(test, feature = "__check-secret-facts"))]
+pub(crate) mod oracle;
+mod subtrees;
 
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -27,10 +29,11 @@ use serde_json::Value;
 
 use crate::YamlLocationData;
 use crate::schema_ref;
-use crate::schema_ref::DynamicAnchors;
 use crate::schema_ref::SchemaIndex;
 use crate::schema_ref::dynamic_targets;
 use keywords::Keyword;
+use subtrees::NodeFacts;
+pub(crate) use subtrees::SecretSubtrees;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -322,91 +325,24 @@ fn subschemas_for_key<'a>(schema: &'a Value, key: Option<&str>) -> impl Iterator
         .filter(|subschema| subschema.is_object())
 }
 
-/// The key a schema node's precomputed facts are stored under: its address together with the base
-/// URI it is read under, because a relative `$ref` beneath it resolves against that base.
-fn node_key(resolver: &Resolver<'_>, schema: &Value) -> (usize, String) {
-    (std::ptr::from_ref(schema) as usize, resolver.base_uri())
-}
-
-/// What decides how the walk treats one schema node, for any document. It depends only on the
-/// schema, so it is computed once when the schema is indexed.
-#[derive(Clone, Copy)]
-struct NodeFacts {
-    /// The node describes a container and holds a secret somewhere beneath it.
-    container_holds_secret: bool,
-    /// One of the node's unfollowed keywords can reach a secret mark.
-    unfollowed_reaches_secret: bool,
-}
-
-impl NodeFacts {
-    fn of(resolver: &Resolver<'_>, schema: &Value, anchors: &DynamicAnchors) -> Self {
-        let is_container = container_shapes(schema) != (false, false);
-        Self {
-            container_holds_secret: is_container
-                && keywords::reaches_secret(resolver, schema, anchors, &mut HashSet::new()),
-            unfollowed_reaches_secret: keywords::unfollowed_reaches_secret(
-                resolver, schema, anchors,
-            ),
-        }
-    }
-}
-
-/// [`NodeFacts`] for every schema node the document walk can reach.
-pub(crate) struct SecretSubtrees(HashMap<(usize, String), NodeFacts>);
-
-impl SecretSubtrees {
-    /// Classify every schema node reachable from the root the way [`walk`] descends: through
-    /// every followed keyword, each node of a `$ref` chain, and every dynamic reference target.
-    pub(crate) fn new(resolver: &Resolver<'_>, anchors: &DynamicAnchors) -> Self {
-        let mut classified = HashMap::new();
-        let mut pending = vec![(resolver.clone(), schema_ref::root(resolver))];
-        while let Some((resolver, schema)) = pending.pop() {
-            let Ok(hops) = keywords::hops(&resolver, schema) else {
-                continue;
-            };
-            for (resolver, hop) in hops {
-                let key = node_key(&resolver, hop);
-                if classified.contains_key(&key) {
-                    continue;
-                }
-                classified.insert(key, NodeFacts::of(&resolver, hop, anchors));
-                pending.extend(
-                    keywords::subschemas_of(hop, &[Keyword::Members, Keyword::InPlace])
-                        .map(|subschema| (resolver.clone(), subschema)),
-                );
-                pending.extend(
-                    dynamic_targets(&resolver, hop, anchors)
-                        .into_iter()
-                        .flatten(),
-                );
-            }
-        }
-        Self(classified)
-    }
-
-    fn facts(
-        &self,
-        resolver: &Resolver<'_>,
-        schema: &Value,
-        anchors: &DynamicAnchors,
-    ) -> NodeFacts {
-        let classified = self.0.get(&node_key(resolver, schema)).copied();
-        debug_assert!(
-            classified.is_some(),
-            "the document walk reached a schema node that indexing did not classify"
-        );
-        classified.unwrap_or_else(|| NodeFacts::of(resolver, schema, anchors))
-    }
+/// The precomputed facts for a schema node the walk reached. Indexing classifies every node the
+/// walk can reach; a node it missed is treated as holding a secret.
+fn facts(index: &SchemaIndex, resolver: &Resolver<'_>, schema: &Value) -> NodeFacts {
+    let facts = index.secret_subtrees().get(resolver, schema);
+    debug_assert!(
+        facts.is_some(),
+        "the document walk reached a schema node that indexing did not classify"
+    );
+    facts.unwrap_or(NodeFacts {
+        container_holds_secret: true,
+        unfollowed_reaches_secret: true,
+    })
 }
 
 /// Whether the document node `schema` describes must be redacted as a whole: `schema` marks it
 /// secret, or applies it through a keyword the walk does not follow and that can reach a secret.
 fn redacts_whole(index: &SchemaIndex, resolver: &Resolver<'_>, schema: &Value) -> bool {
-    keywords::is_marked(schema)
-        || index
-            .secret_subtrees()
-            .facts(resolver, schema, index.anchors())
-            .unfollowed_reaches_secret
+    keywords::is_marked(schema) || facts(index, resolver, schema).unfollowed_reaches_secret
 }
 
 /// Record `node`'s span as holding a secret. A bare `${env.NAME}` reference is left out of
@@ -591,12 +527,7 @@ fn walk_hop<'a>(
 ) {
     let (describes_mapping, describes_sequence) = container_shapes(schema);
     // A container with the wrong shape needs full redaction if its schema contains a secret.
-    let holds_secret = || {
-        cx.index
-            .secret_subtrees()
-            .facts(resolver, schema, cx.index.anchors())
-            .container_holds_secret
-    };
+    let holds_secret = || facts(cx.index, resolver, schema).container_holds_secret;
     if let Some(mapping) = node.data.as_mapping() {
         if describes_mapping {
             for (key, value) in mapping {

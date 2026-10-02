@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use referencing::{Draft, Registry};
+use referencing::{Draft, Registry, Uri};
 use serde_json::Value;
 
 use crate::secrets::SecretSubtrees;
@@ -61,6 +62,12 @@ impl SchemaIndex {
         // The registry keeps its documents behind `Arc`s, so the node addresses this records stay
         // valid when the registry moves into the index.
         let secret_subtrees = SecretSubtrees::new(&root_resolver(&registry, draft), &anchors);
+        #[cfg(any(test, feature = "__check-secret-facts"))]
+        crate::secrets::oracle::assert_matches(
+            &secret_subtrees,
+            &root_resolver(&registry, draft),
+            &anchors,
+        );
         Ok(Self {
             registry,
             draft,
@@ -244,8 +251,8 @@ pub(crate) enum ResolveError {
 
 impl<'a> Resolver<'a> {
     /// The URI that relative references beneath this node resolve against.
-    pub(crate) fn base_uri(&self) -> String {
-        self.inner.base_uri().as_str().to_owned()
+    pub(crate) fn base_uri(&self) -> Arc<Uri<String>> {
+        self.inner.base_uri()
     }
 
     /// This resolver entered into `node`'s own scope: its `$id` (draft 4 `id`) resolved against
@@ -321,7 +328,7 @@ pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
 }
 
 /// Returns `Ok(None)` when the node has no reference, and `Err` when resolution fails.
-fn follow_ref_once<'a>(
+pub(crate) fn follow_ref_once<'a>(
     resolver: &mut Resolver<'a>,
     schema: &'a Value,
 ) -> Result<Option<&'a Value>, ResolveError> {

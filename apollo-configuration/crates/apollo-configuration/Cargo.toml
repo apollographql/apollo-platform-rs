@@ -61,8 +61,11 @@ grpc = ["dep:tonic"]
 http = ["dep:http"]
 regex = ["dep:regex"]
 url = ["schemars/url2", "dep:url"]
+# Checks every schema index against a slower, independent computation. For this crate's tests.
+__check-secret-facts = []
 
 [dev-dependencies]
+apollo-configuration = { path = ".", features = ["__check-secret-facts"] }
 indoc = { workspace = true }
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
