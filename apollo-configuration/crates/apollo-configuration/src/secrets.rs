@@ -17,6 +17,7 @@ mod keywords;
 pub(crate) mod oracle;
 mod subtrees;
 
+use std::cell::LazyCell;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -106,7 +107,18 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
     merged
 }
 
+/// A [`Redaction`] computed the first time something reads it. A document that parses cleanly
+/// never needs one.
+pub(crate) type LazyRedaction<'d> = LazyCell<Redaction, Box<dyn FnOnce() -> Redaction + 'd>>;
+
 impl Redaction {
+    pub(crate) fn lazy(
+        location_data: &YamlLocationData,
+        schema: Arc<SchemaIndex>,
+    ) -> LazyRedaction<'_> {
+        LazyCell::new(Box::new(move || Self::new(location_data, schema)))
+    }
+
     #[cfg(test)]
     pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
         let draft = jsonschema::Draft::default().detect(schema);

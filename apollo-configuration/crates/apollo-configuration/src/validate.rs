@@ -16,6 +16,7 @@ use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use serde_json::Value;
 use std::fmt::Display;
+use std::ops::Deref;
 use std::sync::Arc;
 
 /// Error collector for custom validation rules.
@@ -33,7 +34,8 @@ pub(crate) struct ValidationContext<'e> {
     pub(crate) injected: &'e ProvenanceMap,
     /// Configuration values after injection and expansion.
     pub(crate) json_instance: &'e Value,
-    pub(crate) redaction: &'e Redaction,
+    /// Computed only when a diagnostic needs it.
+    pub(crate) redaction: &'e dyn Deref<Target = Redaction>,
 }
 
 impl<'e> ErrorCollector<'e> {
@@ -329,7 +331,7 @@ pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let empty = Value::Object(Default::default());
     let index = crate::schema_ref::SchemaIndex::new(&empty, jsonschema::Draft::default())
         .expect("empty schema is valid");
-    let redaction = Redaction::new(&location_data, Arc::new(index));
+    let redaction = Redaction::lazy(&location_data, Arc::new(index));
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];

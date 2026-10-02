@@ -211,7 +211,7 @@ impl<T: Configuration> ConfigParser<T> {
     /// Returns a [`ConfigError`] describing why the document is not a valid `T`.
     pub fn parse_yaml(&self, text: &str) -> Result<T, ConfigError> {
         let location_data = YamlLocationData::parse(text)?;
-        let redaction = Redaction::new(&location_data, Arc::clone(&self.schema));
+        let redaction = Redaction::lazy(&location_data, Arc::clone(&self.schema));
 
         let instance = serde_yaml::from_str(text)?;
         let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
