@@ -88,7 +88,7 @@ opentelemetry-proto = { version = "0.32.0", features = [
     "with-serde",
 ] }
 tracing = "0.1"
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
 # Logging
