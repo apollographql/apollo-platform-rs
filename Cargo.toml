@@ -129,7 +129,7 @@ governor = "0.10"
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-quanta = "0.12.6"
+quanta = "0.13.0"
 
 # Text
 regex = "1.12.2"
