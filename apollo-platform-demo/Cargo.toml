@@ -10,7 +10,7 @@ publish = false
 # Web framework
 axum = { version = "0.8", features = ["macros"] }
 tower = { workspace = true, features = ["util"] }
-tower-http = { version = "0.6", features = ["request-id", "util"] }
+tower-http = { version = "0.7", features = ["request-id", "util"] }
 
 # Auth
 jsonwebtoken = { version = "10", default-features = false, features = ["aws_lc_rs"] }
