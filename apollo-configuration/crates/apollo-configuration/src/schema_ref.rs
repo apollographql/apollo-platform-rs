@@ -231,6 +231,7 @@ fn reject_ambiguous_references(
 #[derive(Clone)]
 pub(crate) struct Resolver<'a> {
     inner: referencing::Resolver<'a>,
+    registry: &'a Registry<'a>,
     draft: Draft,
     node: &'a Value,
 }
@@ -260,7 +261,43 @@ impl<'a> Resolver<'a> {
             .inner
             .in_subresource(draft.create_resource_ref(node))
             .map_err(|_| ResolveError::Unresolved)?;
-        Ok(Self { inner, draft, node })
+        Ok(Self {
+            inner,
+            draft,
+            node,
+            ..*self
+        })
+    }
+
+    /// The schema `reference` names, looked up from a dynamic scope holding only its own
+    /// resource. A dynamic anchor looked up from this resolver's scope instead re-anchors to the
+    /// outermost anchor of the same name the scope passed through, so the result would depend on
+    /// the path that led here.
+    fn lookup_unscoped(&self, reference: &str) -> Result<(Self, &'a Value), ResolveError> {
+        let (resource, fragment) = reference.split_once('#').unwrap_or((reference, ""));
+        let base = self.inner.base_uri();
+        let resource = if resource.is_empty() {
+            base
+        } else {
+            self.registry
+                .resolve_uri(&base.borrow(), resource)
+                .map_err(|_| ResolveError::Unresolved)?
+        };
+        let (node, inner, draft) = self
+            .registry
+            .resolver((*resource).clone())
+            .lookup(&format!("#{fragment}"))
+            .map_err(|_| ResolveError::Unresolved)?
+            .into_inner();
+        Ok((
+            Self {
+                inner,
+                draft,
+                node,
+                ..*self
+            },
+            node,
+        ))
     }
 }
 
@@ -271,7 +308,12 @@ pub(crate) fn root_resolver<'a>(registry: &'a Registry<'a>, draft: Draft) -> Res
     let inner = inner
         .in_subresource(draft.create_resource_ref(node))
         .expect("registered root ID");
-    Resolver { inner, draft, node }
+    Resolver {
+        inner,
+        registry,
+        draft,
+        node,
+    }
 }
 
 pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
@@ -293,7 +335,12 @@ fn follow_ref_once<'a>(
         .lookup(reference)
         .map_err(|_| ResolveError::Unresolved)?;
     let (node, inner, draft) = resolved.into_inner();
-    *resolver = Resolver { inner, draft, node };
+    *resolver = Resolver {
+        inner,
+        draft,
+        node,
+        ..*resolver
+    };
     Ok(Some(node))
 }
 
@@ -335,9 +382,10 @@ pub(crate) fn resolve_ref_with<'a>(
     }
 }
 
-/// Every schema `schema`'s `$dynamicRef` or `$recursiveRef` can resolve to: the reference read
-/// statically, plus each dynamic anchor it could re-anchor to under some dynamic scope. Empty when
-/// `schema` has neither keyword.
+/// Every schema a reference in `schema` could re-anchor to under some dynamic scope: the target
+/// of its `$dynamicRef` or `$recursiveRef`, and each dynamic anchor that reference, or a `$ref`
+/// naming an anchor, could resolve to. Every target is looked up on its own, so the result depends
+/// only on `schema` and its resource, never on the path that reached it.
 ///
 /// # Errors
 ///
@@ -347,24 +395,35 @@ pub(crate) fn dynamic_targets<'a>(
     schema: &'a Value,
     anchors: &DynamicAnchors,
 ) -> Result<Vec<(Resolver<'a>, &'a Value)>, ResolveError> {
+    // Only a plain-name fragment names an anchor; a JSON pointer fragment reads like `$ref`.
+    let anchor_name = |reference: &'a str| {
+        reference
+            .split_once('#')
+            .map(|(_, name)| name)
+            .filter(|name| !name.is_empty() && !name.starts_with('/'))
+    };
+    let named = |name| {
+        anchors
+            .named
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    };
     let mut uris = Vec::new();
     if let Some(reference) = schema.get("$dynamicRef") {
         let reference = reference.as_str().ok_or(ResolveError::Unresolved)?;
         uris.push(reference);
-        // Only a plain-name fragment re-anchors; a JSON pointer fragment reads like `$ref`.
-        if let Some((_, name)) = reference.split_once('#')
-            && !name.is_empty()
-            && !name.starts_with('/')
-        {
-            uris.extend(
-                anchors
-                    .named
-                    .get(name)
-                    .into_iter()
-                    .flatten()
-                    .map(String::as_str),
-            );
-        }
+        uris.extend(anchor_name(reference).into_iter().flat_map(named));
+    }
+    // The validator's lookup re-anchors a `$ref` to a dynamic anchor through the dynamic scope
+    // too, so every anchor of that name is a target.
+    if let Some(name) = schema
+        .get("$ref")
+        .and_then(Value::as_str)
+        .and_then(anchor_name)
+    {
+        uris.extend(named(name));
     }
     if let Some(reference) = schema.get("$recursiveRef") {
         uris.push(reference.as_str().ok_or(ResolveError::Unresolved)?);
@@ -372,14 +431,7 @@ pub(crate) fn dynamic_targets<'a>(
     }
     let resolver = resolver.at(schema)?;
     uris.into_iter()
-        .map(|uri| {
-            let (node, inner, draft) = resolver
-                .inner
-                .lookup(uri)
-                .map_err(|_| ResolveError::Unresolved)?
-                .into_inner();
-            Ok((Resolver { inner, draft, node }, node))
-        })
+        .map(|uri| resolver.lookup_unscoped(uri))
         .collect()
 }
 

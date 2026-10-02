@@ -348,3 +348,39 @@ fn an_unfollowed_keyword_at_the_root_hides_the_whole_document() {
     let text = std::str::from_utf8(contents.data()).unwrap();
     assert_eq!(text, "[REDACTED]\n\n");
 }
+
+/// Two properties reach the same `tree` schema, one through `extended`, which declares the same
+/// dynamic anchor and the secret. A reference to that anchor inside `tree` re-anchors to
+/// `extended` only on the path through `extended`. The wrong-shape `children` mapping is hidden
+/// whichever property the schema lists first.
+#[test]
+fn a_secret_reached_by_re_anchoring_is_hidden_whatever_path_reaches_the_schema_first() {
+    for reference in [json!({"$dynamicRef": "#node"}), json!({"$ref": "#node"})] {
+        for (extended, plain) in [("value", "plain"), ("a_value", "z_plain")] {
+            let schema = json!({
+                "properties": {extended: {"$ref": "extended"}, plain: {"$ref": "tree"}},
+                "$defs": {
+                    "tree": {
+                        "$id": "tree",
+                        "$dynamicAnchor": "node",
+                        "properties": {"children": {"type": "array", "items": reference}}
+                    },
+                    "extended": {
+                        "$id": "extended",
+                        "$dynamicAnchor": "node",
+                        "$ref": "tree",
+                        "properties": {"token": {"x-apollo-secret": true}}
+                    }
+                }
+            });
+            let report = report(
+                schema,
+                &format!("{extended}:\n  children:\n    token: private-literal\n"),
+            );
+            assert!(
+                !report.contains("private-literal"),
+                "{reference} {extended}: {report}"
+            );
+        }
+    }
+}
