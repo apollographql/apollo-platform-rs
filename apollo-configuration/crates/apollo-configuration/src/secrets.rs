@@ -33,6 +33,8 @@ use crate::schema_ref;
 use crate::schema_ref::SchemaIndex;
 use crate::schema_ref::dynamic_targets;
 use keywords::Keyword;
+#[cfg(feature = "__check-secret-facts")]
+pub(crate) use keywords::groups as keyword_groups;
 use subtrees::NodeFacts;
 pub(crate) use subtrees::SecretSubtrees;
 

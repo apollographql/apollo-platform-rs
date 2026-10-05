@@ -51,6 +51,12 @@ const IN_PLACE: &[&str] = &[
 
 const REFERENCES: &[&str] = &["$ref", "$dynamicRef", "$recursiveRef"];
 
+/// Keywords that never apply a subschema to the document. `$defs` and `definitions` hold schemas
+/// that apply only where something references them.
+///
+/// This says nothing about the messages a validator builds from them. Several, such as `minItems`
+/// and `uniqueItems`, make `jsonschema` serialize the whole container it rejected, secrets and
+/// all. Those messages are scrubbed separately, when a label merely encloses a secret.
 const INERT: &[&str] = &[
     SECRET_SCHEMA_KEY,
     "$schema",
@@ -94,6 +100,17 @@ const INERT: &[&str] = &[
     "contentEncoding",
     "contentMediaType",
 ];
+
+/// The keywords [`classify`] names, by group. Any other keyword is unfollowed.
+#[cfg(feature = "__check-secret-facts")]
+pub(crate) fn groups() -> [(&'static str, &'static [&'static str]); 4] {
+    [
+        ("MEMBERS", MEMBERS),
+        ("IN_PLACE", IN_PLACE),
+        ("REFERENCES", REFERENCES),
+        ("INERT", INERT),
+    ]
+}
 
 pub(super) fn classify(keyword: &str, value: &Value) -> Keyword {
     // A tuple-form `items` (drafts before 2020-12) positions its schemas differently.

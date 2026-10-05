@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
 use apollo_configuration::export_json_schema;
+use apollo_configuration::private::secret_keyword_groups;
 use apollo_redaction::Redacted;
 use miette::Diagnostic as _;
 use referencing::meta;
@@ -24,81 +25,27 @@ use serde_json::json;
 mod common;
 use common::print_miette;
 
-/// Keywords the walk follows with their own semantics. `items` is followed in its single-schema
-/// form only; its tuple form, from drafts before 2020-12, is unfollowed.
-const FOLLOWED: &[&str] = &[
-    "properties",
-    "patternProperties",
-    "additionalProperties",
-    "unevaluatedProperties",
-    "items",
-    "prefixItems",
-    "unevaluatedItems",
-    "allOf",
-    "anyOf",
-    "oneOf",
-    "if",
-    "then",
-    "else",
-    "dependentSchemas",
-    "dependencies",
-    "$ref",
-    "$dynamicRef",
-    "$recursiveRef",
-];
+/// The keywords the walk follows. `items` is followed in its single-schema form only; its tuple
+/// form, from drafts before 2020-12, is unfollowed.
+fn followed() -> Vec<&'static str> {
+    secret_keyword_groups()
+        .into_iter()
+        .filter(|(group, _)| *group != "INERT")
+        .flat_map(|(_, keywords)| keywords.iter().copied())
+        .collect()
+}
 
-/// Keywords that never apply a subschema to the document. `$defs` and `definitions` hold schemas
-/// that apply only where something references them.
-///
-/// This says nothing about the *messages* a validator builds from them. Several of these --
-/// `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties` -- make `jsonschema`
-/// serialize the whole container it rejected, secrets and all. That has a separate defence, which
-/// scrubs a message whose label merely encloses a secret.
-const INERT: &[&str] = &[
-    "x-apollo-secret",
-    "$schema",
-    "$id",
-    "id",
-    "$anchor",
-    "$dynamicAnchor",
-    "$recursiveAnchor",
-    "$vocabulary",
-    "$comment",
-    "$defs",
-    "definitions",
-    "title",
-    "description",
-    "default",
-    "examples",
-    "deprecated",
-    "readOnly",
-    "writeOnly",
-    "type",
-    "enum",
-    "const",
-    "multipleOf",
-    "maximum",
-    "exclusiveMaximum",
-    "minimum",
-    "exclusiveMinimum",
-    "maxLength",
-    "minLength",
-    "pattern",
-    "maxItems",
-    "minItems",
-    "uniqueItems",
-    "maxContains",
-    "minContains",
-    "maxProperties",
-    "minProperties",
-    "required",
-    "dependentRequired",
-    "format",
-    "contentEncoding",
-    "contentMediaType",
-];
+/// The keywords that never apply a subschema to the document.
+fn inert() -> &'static [&'static str] {
+    secret_keyword_groups()
+        .into_iter()
+        .find_map(|(group, keywords)| (group == "INERT").then_some(keywords))
+        .expect("the walk classifies inert keywords")
+}
 
-/// Keywords deliberately left unfollowed: a value they can mark secret is redacted whole.
+/// Keywords deliberately left unfollowed: a value they can mark secret is redacted whole. The
+/// walk has no such list, since it leaves every keyword it doesn't name unfollowed; this one
+/// records that each was considered.
 const UNFOLLOWED: &[&str] = &[
     "not",
     "contains",
@@ -161,11 +108,8 @@ fn meta_schema_keywords() -> BTreeMap<String, bool> {
 #[test]
 fn every_meta_schema_keyword_is_classified_once() {
     let keywords = meta_schema_keywords();
-    let lists = [
-        ("FOLLOWED", FOLLOWED),
-        ("INERT", INERT),
-        ("UNFOLLOWED", UNFOLLOWED),
-    ];
+    let mut lists = secret_keyword_groups().to_vec();
+    lists.push(("UNFOLLOWED", UNFOLLOWED));
     for keyword in keywords.keys() {
         let classified: Vec<&str> = lists
             .iter()
@@ -175,18 +119,19 @@ fn every_meta_schema_keyword_is_classified_once() {
         assert_eq!(
             classified.len(),
             1,
-            "`{keyword}` must be in exactly one of FOLLOWED, INERT or UNFOLLOWED, found {classified:?}"
+            "`{keyword}` must be in exactly one of the groups in src/secrets/keywords.rs or in \
+             UNFOLLOWED here, found {classified:?}"
         );
     }
-    for (name, list) in lists {
-        for keyword in list {
+    for (name, list) in &lists {
+        for keyword in list.iter() {
             assert!(
                 keywords.contains_key(*keyword) || *keyword == "x-apollo-secret",
                 "{name} lists `{keyword}`, which no supported draft defines"
             );
         }
     }
-    for keyword in INERT {
+    for keyword in inert() {
         assert!(
             !keywords.get(*keyword).copied().unwrap_or_default()
                 || matches!(*keyword, "$defs" | "definitions"),
@@ -273,7 +218,7 @@ fn every_keyword_the_generator_emits_is_followed_or_inert() {
     let unfollowed: Vec<&String> = found
         .iter()
         .filter(|keyword| {
-            !FOLLOWED.contains(&keyword.as_str()) && !INERT.contains(&keyword.as_str())
+            !followed().contains(&keyword.as_str()) && !inert().contains(&keyword.as_str())
         })
         .collect();
     assert!(
@@ -438,7 +383,7 @@ fn leaks_through(keyword: &str, schema: Value, value: &str) -> bool {
     }
     assert!(report.contains("[REDACTED]"), "{keyword}: {report}");
     assert!(report.contains("public-port"), "{keyword}: {report}");
-    if FOLLOWED.contains(&keyword) && value.contains("public-note") {
+    if followed().contains(&keyword) && value.contains("public-note") {
         assert!(report.contains("public-note"), "{keyword}: {report}");
     }
     false
