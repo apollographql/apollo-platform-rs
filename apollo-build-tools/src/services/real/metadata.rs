@@ -37,7 +37,7 @@ impl MetadataOps for RealMetadataOps {
                 && let Some(manifest_dir) = package.manifest_path.parent()
                 && let Ok(rel_path) = manifest_dir.strip_prefix(workspace_root)
             {
-                paths.push((package.name.clone(), PathBuf::from(rel_path.as_str())));
+                paths.push((package.name.to_string(), PathBuf::from(rel_path.as_str())));
             }
         }
 
@@ -64,7 +64,7 @@ impl MetadataOps for RealMetadataOps {
                                 .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
                         })
                     })
-                    .map(|p| p.name.clone())
+                    .map(|p| p.name.to_string())
             })
             .collect();
 
@@ -80,7 +80,7 @@ impl MetadataOps for RealMetadataOps {
             .workspace_members
             .iter()
             .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
-            .map(|p| p.name.clone())
+            .map(|p| p.name.to_string())
             .collect();
 
         let mut crates = Vec::new();
@@ -121,12 +121,12 @@ impl MetadataOps for RealMetadataOps {
                 .filter(|d| d.kind != DependencyKind::Development)
                 .map(|d| InternalDep {
                     name: d.name.clone(),
-                    source: d.source.clone(),
+                    source: d.source.as_ref().map(|s| s.repr.clone()),
                 })
                 .collect();
 
             crates.push(CrateMeta {
-                name: package.name.clone(),
+                name: package.name.to_string(),
                 version: package.version.to_string(),
                 path,
                 is_proc_macro,
