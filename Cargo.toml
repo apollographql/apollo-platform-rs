@@ -78,7 +78,6 @@ opentelemetry-stdout = { version = "0.32.0", default-features = false }
 opentelemetry-appender-log = { version = "0.32.0", default-features = false }
 opentelemetry-appender-tracing = { version = "0.32.0", default-features = false }
 opentelemetry-aws = { version = "0.20.0", default-features = false }
-opentelemetry-datadog = { version = "0.20.0", features = ["agent-sampling"] }
 opentelemetry-http = { version = "0.32.0", default-features = false }
 opentelemetry-proto = { version = "0.32.0", features = [
     "trace",
