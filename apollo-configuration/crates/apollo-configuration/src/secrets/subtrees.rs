@@ -90,8 +90,8 @@ impl SecretSubtrees {
 /// [`node_key`].
 #[derive(PartialEq, Eq, Hash)]
 enum Question {
-    /// Whether anything a node of a `$ref` chain applies, the rest of its chain included, is
-    /// secret.
+    /// Whether this node, or anything it applies, is secret. A node of a `$ref` chain also
+    /// applies the rest of the chain after it.
     Applies(NodeKey),
     /// Whether an object found beneath an unfollowed keyword can reach a secret mark. Its
     /// structure is unknown, so every object in it may be a schema.
