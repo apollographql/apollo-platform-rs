@@ -24,7 +24,8 @@ pub(super) enum Keyword {
     /// Applies no subschema to the document: an assertion, annotation, identifier or a store of
     /// definitions that apply only when referenced.
     Inert,
-    /// Not followed by the walk.
+    /// Not followed by the walk. A node whose schema can reach a secret through it is redacted
+    /// whole. Any keyword [`classify`] doesn't name falls into this group.
     Unfollowed,
 }
 
