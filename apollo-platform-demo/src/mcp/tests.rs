@@ -420,10 +420,7 @@ async fn forwards_tool_list_changed_notification() {
         .await
         .expect("failed to call toggle_forecast");
 
-    let text = result.content[0]
-        .raw
-        .as_text()
-        .expect("expected text content");
+    let text = result.content[0].as_text().expect("expected text content");
 
     assert!(text.text.contains("notification sent"));
 
@@ -489,10 +486,7 @@ async fn toggle_forecast_removes_and_adds_tool() {
         .await
         .expect("failed to toggle forecast");
 
-    let text = result.content[0]
-        .raw
-        .as_text()
-        .expect("expected text content");
+    let text = result.content[0].as_text().expect("expected text content");
     assert!(text.text.contains("disabled"), "should report disabled");
 
     // Now get_forecast should be gone
@@ -512,10 +506,7 @@ async fn toggle_forecast_removes_and_adds_tool() {
         .await
         .expect("failed to toggle forecast");
 
-    let text = result.content[0]
-        .raw
-        .as_text()
-        .expect("expected text content");
+    let text = result.content[0].as_text().expect("expected text content");
     assert!(text.text.contains("enabled"), "should report enabled");
 
     // Now get_forecast should be back

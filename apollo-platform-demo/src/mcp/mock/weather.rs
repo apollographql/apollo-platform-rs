@@ -12,7 +12,7 @@ use rmcp::{
     Peer, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolRequestParams, CallToolResult, Content, ErrorData as McpError, Implementation,
+        CallToolRequestParams, CallToolResult, ContentBlock, ErrorData as McpError, Implementation,
         ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
     },
     schemars,
@@ -91,7 +91,7 @@ impl WeatherServer {
             "weather.conditions" = conditions
         );
         let response = format!("Weather in {}: {}°C, {}", request.city, temp, conditions);
-        Ok(CallToolResult::success(vec![Content::text(response)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(response)]))
     }
 
     /// Get weather forecast for a city.
@@ -116,7 +116,7 @@ impl WeatherServer {
         }
 
         span_attr!("forecast.days_returned" = days as i64);
-        Ok(CallToolResult::success(vec![Content::text(forecast)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(forecast)]))
     }
 
     /// Toggle the forecast tool and send a tools/list_changed notification.
@@ -138,7 +138,7 @@ impl WeatherServer {
         } else {
             "disabled"
         };
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Forecast tool is now {status}. Tool list changed notification sent."
         ))]))
     }
@@ -208,7 +208,7 @@ mod tests {
         result
             .content
             .first()
-            .and_then(|c| c.raw.as_text())
+            .and_then(|c| c.as_text())
             .map(|t| t.text.as_str())
             .expect("Expected text content")
     }
