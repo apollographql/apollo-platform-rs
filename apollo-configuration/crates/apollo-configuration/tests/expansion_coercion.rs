@@ -4,8 +4,12 @@ use apollo_configuration::ConfigParserBuilder;
 use apollo_configuration::Configuration;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
+use apollo_redaction::Redacted;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+
+mod common;
+use common::print_miette;
 
 #[configuration]
 struct RouterConfig {
@@ -927,4 +931,32 @@ fn a_declared_type_beside_a_union_that_admits_it_converts_and_validates() {
             assert_eq!(config.value, json!(42), "{value}");
         }
     }
+}
+
+#[configuration]
+struct SecretAndExpandedConfig {
+    #[config(required)]
+    secret: Redacted<String>,
+    #[config(required)]
+    port: u16,
+}
+
+// Expansion errors are reported before schema validation, so their source and spans must come
+// from the redacted copy. A secret elsewhere in the document stays hidden in the message and the
+// snippet.
+#[test]
+fn an_expansion_error_still_redacts_a_secret_elsewhere_in_the_document() {
+    let error = builder::<SecretAndExpandedConfig>(&[("PORT", "not-a-number")])
+        .build()
+        .unwrap()
+        .parse_yaml("secret: my-secret-value\nport: ${env.PORT}")
+        .expect_err("should fail");
+    assert!(
+        matches!(error, ConfigError::ExpansionError(_)),
+        "expected an expansion error, got {error:?}"
+    );
+
+    let report = print_miette(&error);
+    assert!(!report.contains("my-secret-value"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
 }
