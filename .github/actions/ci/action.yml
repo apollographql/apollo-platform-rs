@@ -42,7 +42,7 @@ runs:
 
     - name: Upload coverage to Codecov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
-      uses: codecov/codecov-action@v6
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ inputs.codecov-token }}
         files: lcov.info
