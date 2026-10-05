@@ -6,6 +6,8 @@ mod layer;
 
 pub(crate) use layer::AuthLayer;
 
+use std::collections::HashSet;
+
 use apollo_errors::Error;
 use apollo_opentelemetry::{span_attr, traced};
 use http::StatusCode;
@@ -83,10 +85,11 @@ pub(crate) enum AuthError {
 #[traced("auth.validate_jwt")]
 pub(crate) fn validate_jwt(token: &str, secret: &str) -> Result<Claims, AuthError> {
     let key = DecodingKey::from_secret(secret.as_bytes());
-    let mut validation = Validation::default();
-    // We handle expiration manually to provide better error messages
-    validation.validate_exp = true;
-    validation.required_spec_claims.clear();
+    // Tokens without `exp` are accepted; when present, it is still validated (the default).
+    let validation = Validation {
+        required_spec_claims: HashSet::new(),
+        ..Validation::default()
+    };
 
     let token_data: TokenData<Claims> =
         decode(token, &key, &validation).map_err(|e| match e.kind() {
@@ -142,6 +145,21 @@ mod tests {
         let result = validate_jwt(&token, secret).unwrap();
         assert_eq!(result.sub, "user123");
         assert!(result.claims.contains(&"calc:use".to_string()));
+    }
+
+    #[test]
+    fn validate_jwt_accepts_token_without_exp() {
+        let secret = "test-secret";
+        let token = encode(
+            &Header::default(),
+            &serde_json::json!({ "sub": "user123" }),
+            &EncodingKey::from_secret(secret.as_bytes()),
+        )
+        .unwrap();
+
+        let result = validate_jwt(&token, secret).unwrap();
+        assert_eq!(result.sub, "user123");
+        assert_eq!(result.exp, None);
     }
 
     #[test]

@@ -136,7 +136,7 @@ impl ClientArgs {
                 .into_diagnostic()?;
 
             for content in &result.content {
-                if let Some(text) = content.raw.as_text() {
+                if let Some(text) = content.as_text() {
                     println!("{}", text.text);
                 }
             }
