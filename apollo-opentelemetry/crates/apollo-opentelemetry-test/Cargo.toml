@@ -27,7 +27,7 @@ ctor = "0.8"
 log = { workspace = true, features = ["kv", "kv_std"] }
 opentelemetry-appender-log = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
-env_filter = "1.0"
+env_filter = "2.0"
 
 # Tracing bridge
 tracing-subscriber = { workspace = true }
