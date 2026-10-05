@@ -124,7 +124,9 @@ impl<T: Configuration> ConfigParserBuilder<T> {
     /// The supplied schema must include redaction metadata for all secret fields. Preserve the
     /// `x-apollo-secret: true` annotations that [`apollo_redaction::Redacted`] adds to the
     /// generated schema. Missing annotations can expose secret values in error messages and
-    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`.
+    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`. If the schema can
+    /// reach a secret through a keyword such as `not` or `propertyNames`, diagnostics hide the
+    /// whole value that keyword applies to, or the whole document when that is the root.
     ///
     /// Values must still deserialize into `T` and pass its [`Validate`](crate::Validate)
     /// implementation.
@@ -208,7 +210,7 @@ impl<T: Configuration> ConfigParser<T> {
     /// Returns a [`ConfigError`] describing why the document is not a valid `T`.
     pub fn parse_yaml(&self, text: &str) -> Result<T, ConfigError> {
         let location_data = YamlLocationData::parse(text)?;
-        let redaction = Redaction::new(&location_data, Arc::clone(&self.schema));
+        let redaction = Redaction::lazy(&location_data, Arc::clone(&self.schema));
 
         let instance = serde_yaml::from_str(text)?;
         let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
