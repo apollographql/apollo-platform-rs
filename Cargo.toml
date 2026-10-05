@@ -96,7 +96,7 @@ log = "0.4.29"
 # JSON Schema
 schemars = "1"
 jsonschema = { version = "0.56", default-features = false }
-referencing = "0.56"
+referencing = "0.58"
 
 # Proc macro
 syn = { version = "3.0.3", features = ["full", "extra-traits"] }
