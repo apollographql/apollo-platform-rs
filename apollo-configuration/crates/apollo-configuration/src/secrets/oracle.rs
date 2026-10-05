@@ -1,7 +1,9 @@
 //! A search per schema node that recomputes [`SecretSubtrees`]' facts independently, to check them.
 //!
 //! Every schema index built by this crate's tests is checked against it. It is slow: each node
-//! searches its whole subtree again.
+//! searches its whole subtree again. It reuses the keyword helpers and reference resolution, but
+//! not the traversal of the one-pass graph in `subtrees.rs`, so it has to keep its own search for
+//! a mistake in that traversal to show up as a mismatch.
 
 use std::collections::HashSet;
 
@@ -70,14 +72,23 @@ fn unfollowed_reaches_secret(
     schema: &Value,
     anchors: &DynamicAnchors,
 ) -> bool {
-    let mut seen = HashSet::new();
+    unfollowed_mentions_secret(resolver, schema, anchors, &mut HashSet::new())
+}
+
+/// [`unfollowed_reaches_secret`] within a search that has already expanded the nodes in `seen`.
+fn unfollowed_mentions_secret<'a>(
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    anchors: &DynamicAnchors,
+    seen: &mut HashSet<NodeKey>,
+) -> bool {
     schema
         .as_object()
         .into_iter()
         .flatten()
         .any(|(keyword, value)| {
             keywords::classify(keyword, value) == Keyword::Unfollowed
-                && mentions_secret(resolver, value, anchors, &mut seen)
+                && mentions_secret(resolver, value, anchors, seen)
         })
 }
 
@@ -111,14 +122,7 @@ fn reaches_secret<'a>(
                     .any(|(resolver, target)| reaches_secret(resolver, target, anchors, seen)),
                 Err(_) => true,
             }
-            || hop
-                .as_object()
-                .into_iter()
-                .flatten()
-                .any(|(keyword, value)| {
-                    keywords::classify(keyword, value) == Keyword::Unfollowed
-                        && mentions_secret(resolver, value, anchors, seen)
-                })
+            || unfollowed_mentions_secret(resolver, hop, anchors, seen)
     })
 }
 
