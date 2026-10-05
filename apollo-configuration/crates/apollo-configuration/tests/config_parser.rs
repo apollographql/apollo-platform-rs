@@ -142,6 +142,12 @@ fn a_parser_can_be_held_for_the_whole_process() {
 }
 
 #[test]
+fn an_error_collector_can_be_shared_across_threads() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<apollo_configuration::ErrorCollector<'static>>();
+}
+
+#[test]
 fn an_invalid_schema_is_reported_by_build() {
     for schema in [
         json!({ "type": "not-a-real-type" }),

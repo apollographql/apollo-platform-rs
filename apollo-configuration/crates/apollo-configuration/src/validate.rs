@@ -9,6 +9,7 @@ use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
 use crate::provenance::Provenance;
 use crate::provenance::ProvenanceMap;
+use crate::secrets::LazyRedaction;
 use crate::secrets::Redaction;
 use crate::secrets::strip_matching_quotes;
 use jsonschema::paths::Location;
@@ -16,7 +17,6 @@ use jsonschema::paths::LocationSegment;
 use miette::Diagnostic;
 use serde_json::Value;
 use std::fmt::Display;
-use std::ops::Deref;
 use std::sync::Arc;
 
 /// Error collector for custom validation rules.
@@ -35,7 +35,7 @@ pub(crate) struct ValidationContext<'e> {
     /// Configuration values after injection and expansion.
     pub(crate) json_instance: &'e Value,
     /// Computed only when a diagnostic needs it.
-    pub(crate) redaction: &'e dyn Deref<Target = Redaction>,
+    pub(crate) redaction: &'e LazyRedaction<'e>,
 }
 
 impl<'e> ErrorCollector<'e> {

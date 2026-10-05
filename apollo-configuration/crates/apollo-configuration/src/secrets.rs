@@ -17,9 +17,10 @@ mod keywords;
 pub(crate) mod oracle;
 mod subtrees;
 
-use std::cell::LazyCell;
 use std::collections::HashSet;
+use std::ops::Deref;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use crate::schema_ref::Resolver;
 use jsonschema::paths::Location;
@@ -111,14 +112,31 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
 
 /// A [`Redaction`] computed the first time something reads it. A document that parses cleanly
 /// never needs one.
-pub(crate) type LazyRedaction<'d> = LazyCell<Redaction, Box<dyn FnOnce() -> Redaction + 'd>>;
+pub(crate) struct LazyRedaction<'d> {
+    location_data: &'d YamlLocationData,
+    schema: Arc<SchemaIndex>,
+    redaction: OnceLock<Redaction>,
+}
+
+impl Deref for LazyRedaction<'_> {
+    type Target = Redaction;
+
+    fn deref(&self) -> &Redaction {
+        self.redaction
+            .get_or_init(|| Redaction::new(self.location_data, Arc::clone(&self.schema)))
+    }
+}
 
 impl Redaction {
     pub(crate) fn lazy(
         location_data: &YamlLocationData,
         schema: Arc<SchemaIndex>,
     ) -> LazyRedaction<'_> {
-        LazyCell::new(Box::new(move || Self::new(location_data, schema)))
+        LazyRedaction {
+            location_data,
+            schema,
+            redaction: OnceLock::new(),
+        }
     }
 
     #[cfg(test)]
