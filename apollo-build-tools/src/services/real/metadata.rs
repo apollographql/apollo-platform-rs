@@ -153,3 +153,80 @@ impl MetadataOps for RealMetadataOps {
         Ok(None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads `tests/fixtures/workspace`, which covers each dependency source
+    fn fixture() -> RealMetadataOps {
+        RealMetadataOps::new(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace"),
+        )
+    }
+
+    #[test]
+    fn test_crate_paths() {
+        let mut paths = fixture().crate_paths().unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [
+                ("fixture-app".to_string(), PathBuf::from("app")),
+                ("fixture-core".to_string(), PathBuf::from("core")),
+                ("fixture-macros".to_string(), PathBuf::from("macros")),
+                ("fixture-plugin".to_string(), PathBuf::from("plugin")),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_proc_macro_crates() {
+        let proc_macros = fixture().proc_macro_crates().unwrap();
+        assert_eq!(proc_macros, HashSet::from(["fixture-macros".to_string()]));
+    }
+
+    #[test]
+    fn test_repository_url() {
+        assert_eq!(
+            fixture().repository_url().unwrap().as_deref(),
+            Some("https://github.com/example/fixture")
+        );
+    }
+
+    #[test]
+    fn test_all_crates_internal_dep_sources() {
+        let crates = fixture().all_crates().unwrap();
+        let internal_deps = |name: &str| {
+            let meta = crates.iter().find(|c| c.name == name).unwrap();
+            let mut deps: Vec<_> = meta
+                .internal_deps
+                .iter()
+                .map(|d| (d.name.as_str(), d.source.as_deref()))
+                .collect();
+            deps.sort_unstable();
+            deps
+        };
+
+        assert_eq!(crates.len(), 4);
+        assert_eq!(
+            internal_deps("fixture-app"),
+            [("fixture-core", None), ("fixture-macros", None)]
+        );
+        assert_eq!(
+            internal_deps("fixture-macros"),
+            [(
+                "fixture-core",
+                Some("registry+https://github.com/rust-lang/crates.io-index")
+            )]
+        );
+        // Only workspace members are internal; the external git dep is filtered out
+        assert_eq!(
+            internal_deps("fixture-plugin"),
+            [(
+                "fixture-core",
+                Some("git+https://github.com/example/fixture?tag=fixture-core@0.1.0")
+            )]
+        );
+    }
+}
