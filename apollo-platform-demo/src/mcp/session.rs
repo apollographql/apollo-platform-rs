@@ -8,7 +8,7 @@ use std::{collections::HashMap, sync::Arc};
 use apollo_opentelemetry::{span_attr, traced};
 use rmcp::{
     Peer, RoleServer,
-    model::{CallToolResult, Tool},
+    model::{CallToolResult, TaskMetadata, Tool},
 };
 
 use crate::auth::Claims;
@@ -143,7 +143,7 @@ impl GatewaySession {
         #[attr("mcp.server")] server_name: &str,
         #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
-        task: Option<serde_json::Map<String, serde_json::Value>>,
+        task: Option<TaskMetadata>,
     ) -> Result<CallToolResult, SessionError> {
         // Use persistent connection - this ensures notifications are forwarded
         let conn = self.ensure_connected(server_name).await?;

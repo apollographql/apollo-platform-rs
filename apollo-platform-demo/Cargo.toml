@@ -29,7 +29,7 @@ futures = { workspace = true }
 http = { workspace = true }
 
 # MCP
-rmcp = { version = "1", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
+rmcp = { version = "2", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
 sse-stream = "0.2"
 schemars = { workspace = true }
 
