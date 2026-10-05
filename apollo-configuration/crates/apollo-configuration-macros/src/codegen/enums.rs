@@ -42,8 +42,9 @@ fn generate_field(field: FieldDefinition, default_fn: Option<&syn::Ident>) -> sy
         ident: Some(field.name),
         ty: field.ty,
         vis: field.vis,
-        mutability: syn::FieldMutability::None,
+        modifiers: syn::FieldModifiers::default(),
         colon_token: None,
+        default: None,
     };
 
     output.attrs.extend(default_attribute);
