@@ -37,7 +37,7 @@ impl MetadataOps for RealMetadataOps {
                 && let Some(manifest_dir) = package.manifest_path.parent()
                 && let Ok(rel_path) = manifest_dir.strip_prefix(workspace_root)
             {
-                paths.push((package.name.clone(), PathBuf::from(rel_path.as_str())));
+                paths.push((package.name.to_string(), PathBuf::from(rel_path.as_str())));
             }
         }
 
@@ -64,7 +64,7 @@ impl MetadataOps for RealMetadataOps {
                                 .any(|k| matches!(k, cargo_metadata::TargetKind::ProcMacro))
                         })
                     })
-                    .map(|p| p.name.clone())
+                    .map(|p| p.name.to_string())
             })
             .collect();
 
@@ -80,7 +80,7 @@ impl MetadataOps for RealMetadataOps {
             .workspace_members
             .iter()
             .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
-            .map(|p| p.name.clone())
+            .map(|p| p.name.to_string())
             .collect();
 
         let mut crates = Vec::new();
@@ -121,12 +121,12 @@ impl MetadataOps for RealMetadataOps {
                 .filter(|d| d.kind != DependencyKind::Development)
                 .map(|d| InternalDep {
                     name: d.name.clone(),
-                    source: d.source.clone(),
+                    source: d.source.as_ref().map(|s| s.repr.clone()),
                 })
                 .collect();
 
             crates.push(CrateMeta {
-                name: package.name.clone(),
+                name: package.name.to_string(),
                 version: package.version.to_string(),
                 path,
                 is_proc_macro,
@@ -151,5 +151,82 @@ impl MetadataOps for RealMetadataOps {
         }
 
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads `tests/fixtures/workspace`, which covers each dependency source
+    fn fixture() -> RealMetadataOps {
+        RealMetadataOps::new(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace"),
+        )
+    }
+
+    #[test]
+    fn test_crate_paths() {
+        let mut paths = fixture().crate_paths().unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [
+                ("fixture-app".to_string(), PathBuf::from("app")),
+                ("fixture-core".to_string(), PathBuf::from("core")),
+                ("fixture-macros".to_string(), PathBuf::from("macros")),
+                ("fixture-plugin".to_string(), PathBuf::from("plugin")),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_proc_macro_crates() {
+        let proc_macros = fixture().proc_macro_crates().unwrap();
+        assert_eq!(proc_macros, HashSet::from(["fixture-macros".to_string()]));
+    }
+
+    #[test]
+    fn test_repository_url() {
+        assert_eq!(
+            fixture().repository_url().unwrap().as_deref(),
+            Some("https://github.com/example/fixture")
+        );
+    }
+
+    #[test]
+    fn test_all_crates_internal_dep_sources() {
+        let crates = fixture().all_crates().unwrap();
+        let internal_deps = |name: &str| {
+            let meta = crates.iter().find(|c| c.name == name).unwrap();
+            let mut deps: Vec<_> = meta
+                .internal_deps
+                .iter()
+                .map(|d| (d.name.as_str(), d.source.as_deref()))
+                .collect();
+            deps.sort_unstable();
+            deps
+        };
+
+        assert_eq!(crates.len(), 4);
+        assert_eq!(
+            internal_deps("fixture-app"),
+            [("fixture-core", None), ("fixture-macros", None)]
+        );
+        assert_eq!(
+            internal_deps("fixture-macros"),
+            [(
+                "fixture-core",
+                Some("registry+https://github.com/rust-lang/crates.io-index")
+            )]
+        );
+        // Only workspace members are internal; the external git dep is filtered out
+        assert_eq!(
+            internal_deps("fixture-plugin"),
+            [(
+                "fixture-core",
+                Some("git+https://github.com/example/fixture?tag=fixture-core@0.1.0")
+            )]
+        );
     }
 }

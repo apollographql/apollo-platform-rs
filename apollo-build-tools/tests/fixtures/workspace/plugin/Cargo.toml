@@ -1,0 +1,11 @@
+[package]
+name = "fixture-plugin"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+fixture-core = { git = "https://github.com/example/fixture", tag = "fixture-core@0.1.0" }
+external-dep = { git = "https://github.com/example/external", rev = "abc123", version = "0.0.6" }
+
+[dev-dependencies]
+external-dev-dep = { git = "https://github.com/example/external", rev = "def456" }
