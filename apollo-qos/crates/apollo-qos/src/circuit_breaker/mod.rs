@@ -59,7 +59,7 @@ mod future;
 mod layer;
 pub(crate) mod state;
 
-pub use classify::{ClassifyFailure, classifiers};
+pub use classify::{ClassifyFailure, Outcome, classifiers};
 pub use error::CircuitOpen;
 pub use future::ResponseFuture;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
