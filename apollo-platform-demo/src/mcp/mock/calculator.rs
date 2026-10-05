@@ -9,7 +9,7 @@ use rmcp::{
     RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolRequestParams, CallToolResult, Content, ErrorData as McpError, Implementation,
+        CallToolRequestParams, CallToolResult, ContentBlock, ErrorData as McpError, Implementation,
         ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
     },
     schemars,
@@ -61,7 +61,7 @@ impl CalculatorServer {
         Parameters(request): Parameters<AddRequest>,
     ) -> Result<CallToolResult, McpError> {
         let result = request.a + request.b;
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             result.to_string(),
         )]))
     }
@@ -74,7 +74,7 @@ impl CalculatorServer {
         Parameters(request): Parameters<MultiplyRequest>,
     ) -> Result<CallToolResult, McpError> {
         let result = request.a * request.b;
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             result.to_string(),
         )]))
     }
@@ -132,7 +132,7 @@ mod tests {
         result
             .content
             .first()
-            .and_then(|c| c.raw.as_text())
+            .and_then(|c| c.as_text())
             .map(|t| t.text.as_str())
             .expect("Expected text content")
     }

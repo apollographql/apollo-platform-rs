@@ -70,17 +70,16 @@ redis = { version = "1.0", features = ["tokio-comp"] }
 tonic = "0.14"
 
 # OpenTelemetry
-opentelemetry = { version = "0.32.0", default-features = false }
-opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio", "spec_unstable_metrics_views"] }
-opentelemetry-semantic-conventions = { version = "0.32.1", features = ["semconv_experimental"] }
-opentelemetry-otlp = { version = "0.32.0", features = ["grpc-tonic", "tls-aws-lc"] }
-opentelemetry-stdout = { version = "0.32.0", default-features = false }
-opentelemetry-appender-log = { version = "0.32.0", default-features = false }
-opentelemetry-appender-tracing = { version = "0.32.0", default-features = false }
-opentelemetry-aws = { version = "0.20.0", default-features = false }
-opentelemetry-datadog = { version = "0.20.0", features = ["agent-sampling"] }
-opentelemetry-http = { version = "0.32.0", default-features = false }
-opentelemetry-proto = { version = "0.32.0", features = [
+opentelemetry = { version = "0.33.0", default-features = false }
+opentelemetry_sdk = { version = "0.33.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
+opentelemetry-semantic-conventions = { version = "0.33.0", features = ["semconv_experimental"] }
+opentelemetry-otlp = { version = "0.33.0", features = ["grpc-tonic", "tls-aws-lc"] }
+opentelemetry-stdout = { version = "0.33.0", default-features = false }
+opentelemetry-appender-log = { version = "0.33.0", default-features = false }
+opentelemetry-appender-tracing = { version = "0.33.0", default-features = false }
+opentelemetry-aws = { version = "0.21.0", default-features = false }
+opentelemetry-http = { version = "0.33.0", default-features = false }
+opentelemetry-proto = { version = "0.33.0", features = [
     "trace",
     "logs",
     "metrics",
@@ -100,11 +99,11 @@ jsonschema = { version = "0.58", default-features = false }
 referencing = "0.58"
 
 # Proc macro
-syn = { version = "2.0.110", features = ["full", "extra-traits"] }
+syn = { version = "3.0.3", features = ["full", "extra-traits"] }
 quote = "1.0.42"
 proc-macro2 = "1.0.103"
 regex-syntax = "0.8.8"
-prettyplease = "0.2"
+prettyplease = "0.3"
 
 # Derive macros
 derive_more = { version = "2", default-features = false }
