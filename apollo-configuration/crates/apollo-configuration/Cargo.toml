@@ -66,7 +66,7 @@ url = ["schemars/url2", "dep:url"]
 __check-secret-facts = []
 
 [dev-dependencies]
-apollo-configuration = { features = ["__check-secret-facts"] , workspace = true }
+apollo-configuration = { path = ".", features = ["__check-secret-facts"] }
 indoc = { workspace = true }
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
