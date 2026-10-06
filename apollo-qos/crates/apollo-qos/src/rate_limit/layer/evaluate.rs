@@ -118,30 +118,39 @@ where
         .into_iter()
         .map(|entry| {
             let result = match entry.check {
-                Check::Local(map) => CheckResult::Local {
-                    rate: map.rate().clone(),
-                    decision: map.check(&entry.key, state.now_us()),
+                Check::Local(generation) => CheckResult::Local {
+                    rate: generation.rate().clone(),
+                    decision: generation.check(&entry.key, state.now_us()),
                 },
                 Check::Global {
                     check,
+                    generation,
                     on_unavailable,
-                } => match answers.next().expect("one answer per global check") {
-                    Ok(decision) => CheckResult::Global {
-                        rate: check.rate().clone(),
-                        decision,
-                    },
-                    Err(cause) => CheckResult::Unavailable {
-                        cause,
-                        fallback: match on_unavailable {
-                            OnUnavailable::Allow => Fallback::Allowed,
-                            OnUnavailable::Deny => Fallback::Denied,
-                            OnUnavailable::Local(map) => Fallback::Local {
-                                rate: map.rate().clone(),
-                                decision: map.check(&entry.key, state.now_us()),
+                } => {
+                    let answer = answers.next().expect("one answer per global check");
+                    // Anything but a quota rejection may have spent, including a failed store
+                    // request whose check was applied before its reply was lost.
+                    if !matches!(answer, Ok(Decision::Rejected { .. })) {
+                        generation.spent(state.now_us());
+                    }
+                    match answer {
+                        Ok(decision) => CheckResult::Global {
+                            rate: check.rate().clone(),
+                            decision,
+                        },
+                        Err(cause) => CheckResult::Unavailable {
+                            cause,
+                            fallback: match on_unavailable {
+                                OnUnavailable::Allow => Fallback::Allowed,
+                                OnUnavailable::Deny => Fallback::Denied,
+                                OnUnavailable::Local(fallback) => Fallback::Local {
+                                    rate: fallback.rate().clone(),
+                                    decision: fallback.check(&entry.key, state.now_us()),
+                                },
                             },
                         },
-                    },
-                },
+                    }
+                }
             };
             Outcome {
                 mode: entry.mode,

@@ -167,9 +167,7 @@ impl StoreKey {
         key: &ClientKey,
     ) -> Result<Self, IdentityError> {
         rate.check()?;
-        if key_prefix.is_some_and(|prefix| prefix.len() > MAX_KEY_PREFIX_BYTES) {
-            return Err(IdentityError::KeyPrefix);
-        }
+        check_key_prefix(key_prefix)?;
         let client = key.0.unredact();
         let prefix_len = key_prefix.map_or(1, |prefix| 1 + 2 * prefix.len());
         // The rate needs at most 7 + 12 digits, plus the separators and braces around the tag.
@@ -217,6 +215,14 @@ impl fmt::Debug for StoreKey {
             .field("slot", &self.slot)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether `key_prefix` fits in a store key.
+pub(crate) fn check_key_prefix(key_prefix: Option<&str>) -> Result<(), IdentityError> {
+    if key_prefix.is_some_and(|prefix| prefix.len() > MAX_KEY_PREFIX_BYTES) {
+        return Err(IdentityError::KeyPrefix);
+    }
+    Ok(())
 }
 
 /// `x` followed by lowercase hexadecimal for every byte.
