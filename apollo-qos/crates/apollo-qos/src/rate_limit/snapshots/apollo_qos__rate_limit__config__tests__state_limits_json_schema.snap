@@ -1,0 +1,31 @@
+---
+source: apollo-qos/crates/apollo-qos/src/rate_limit/config.rs
+expression: "apollo_configuration::export_json_schema::<StateLimits>()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Bounds on the rate-limit state an instance retains. Each mode has its own pool with these\nbounds.",
+  "properties": {
+    "max_generations": {
+      "description": "The most budget generations (distinct limit and rate combinations) retained per mode,\nfrom 1 through 65536.",
+      "format": "uint32",
+      "maximum": 65536,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "max_total_keys": {
+      "description": "The most local and fallback keys reserved per mode, summed over every map's `max_keys`,\nfrom 1 through 10000000.",
+      "format": "uint32",
+      "maximum": 10000000,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "max_generations",
+    "max_total_keys"
+  ],
+  "title": "StateLimits",
+  "type": "object"
+}

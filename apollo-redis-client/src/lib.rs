@@ -302,6 +302,8 @@ pub type PooledConnection<'a> = pool::PooledConnection<'a, InstrumentedRedisClie
 #[derive(Clone)]
 pub struct RedisClient {
     pool: WithPoolTelemetry<InstrumentedRedisClient>,
+    cluster: bool,
+    at_most_once: bool,
 }
 
 impl RedisClient {
@@ -331,6 +333,35 @@ impl RedisClient {
     /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
     /// fail if the configuration was created programmatically.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
+        Self::build(config, true)
+    }
+
+    /// Create a Redis client pool that sends each command at most once.
+    ///
+    /// A Redis Cluster client normally resends a command after a dropped connection or a
+    /// timeout, which can run a command that is not idempotent twice. This client returns those
+    /// errors instead. Single-server clients never resend commands, so they behave the same with
+    /// either constructor.
+    ///
+    /// The Cluster client uses one retry budget for every kind of retry, so turning off resends
+    /// also turns off following redirections and waiting out cluster errors. These commands fail
+    /// with the server's error, although Redis sent it before running anything:
+    ///
+    /// - While a slot migrates, commands for keys that have already moved fail with `ASK`, and
+    ///   multi-key commands whose keys are split between the nodes fail with `TRYAGAIN`, until
+    ///   the migration finishes.
+    /// - After a slot moves, the next command for it fails with `MOVED`. The client refreshes its
+    ///   slot map, so later commands route correctly.
+    /// - During a failover, commands fail with `CLUSTERDOWN` or `MASTERDOWN` until a new primary
+    ///   takes over.
+    ///
+    /// # Errors
+    /// As for [`RedisClient::new`].
+    pub fn new_at_most_once(config: RedisConfig) -> redis::RedisResult<Self> {
+        Self::build(config, false)
+    }
+
+    fn build(config: RedisConfig, cluster_retries: bool) -> redis::RedisResult<Self> {
         let pool_name = config.default_pool_name();
         let (client, base_config) = match config {
             config::RedisConfig::Single(single) => {
@@ -362,6 +393,11 @@ impl RedisClient {
                         redis::cluster_read_routing::RoundRobinReplicaStrategy::default(),
                     ),
                 };
+                let builder = if cluster_retries {
+                    builder
+                } else {
+                    builder.retries(0)
+                };
                 let client = builder
                     .response_timeout(*cluster.base.response_timeout)
                     .connection_timeout(*cluster.base.connection_timeout)
@@ -383,6 +419,7 @@ impl RedisClient {
         // which wraps connections _inside_ the pool; `WithBorrowedConnectionTelemetry` only wraps
         // connections _borrowed from_ the pool.
 
+        let cluster = matches!(client, RedisClientKind::Cluster(_));
         let metrics = Arc::new(Metrics::new(base_attributes(&pool_name, &client)));
 
         let client = WithConnectionOperationTelemetry::new(client, metrics.clone());
@@ -395,7 +432,22 @@ impl RedisClient {
             metrics,
         );
 
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            cluster,
+            at_most_once: !cluster || !cluster_retries,
+        })
+    }
+
+    /// Whether this client connects to a Redis Cluster.
+    pub fn is_cluster(&self) -> bool {
+        self.cluster
+    }
+
+    /// Whether this client sends each command at most once, even after a dropped connection or a
+    /// timeout. See [`RedisClient::new_at_most_once`].
+    pub fn sends_at_most_once(&self) -> bool {
+        self.at_most_once
     }
 
     /// Obtain a connection from the pool.
@@ -437,6 +489,36 @@ mod tests {
         fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
             false
         }
+    }
+
+    #[tokio::test]
+    async fn only_default_cluster_clients_may_resend_commands() {
+        let single: RedisConfig =
+            parse_yaml("url: redis://localhost", &Default::default()).expect("should parse");
+        let cluster: RedisConfig = parse_yaml(
+            indoc! {r#"
+                cluster:
+                    urls: [redis://localhost:7000, redis://localhost:7001]
+            "#},
+            &Default::default(),
+        )
+        .expect("should parse");
+
+        let client = RedisClient::new(single.clone()).unwrap();
+        assert!(!client.is_cluster());
+        assert!(client.sends_at_most_once());
+        assert!(
+            RedisClient::new_at_most_once(single)
+                .unwrap()
+                .sends_at_most_once()
+        );
+
+        let client = RedisClient::new(cluster.clone()).unwrap();
+        assert!(client.is_cluster());
+        assert!(!client.sends_at_most_once());
+        let client = RedisClient::new_at_most_once(cluster).unwrap();
+        assert!(client.is_cluster());
+        assert!(client.sends_at_most_once());
     }
 
     #[tokio::test]
