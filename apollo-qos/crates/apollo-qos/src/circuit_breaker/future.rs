@@ -6,8 +6,8 @@ use std::task::{Poll, ready};
 use tokio::time::Instant;
 use tower::BoxError;
 
-use super::ClassifyFailure;
 use super::state::{Circuit, Generation, StateChange, lock};
+use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {
     /// Future returned by [`CircuitBreakerService`](super::CircuitBreakerService).
@@ -58,7 +58,7 @@ impl<C, F, R, E> Future for ResponseFuture<C, F>
 where
     F: Future<Output = Result<R, E>>,
     E: Into<BoxError>,
-    C: ClassifyFailure<R>,
+    C: ClassifyResponse<R>,
 {
     type Output = Result<R, BoxError>;
 
@@ -89,23 +89,23 @@ struct OutcomeRecorder<C> {
 impl<C> OutcomeRecorder<C> {
     /// Record the outcome and hand the result back untouched.
     ///
-    /// A tower `Err` is always a failure; an `Ok` response is one only if the classifier
-    /// says so.
+    /// A tower `Err` is always a failure; the classifier decides what an `Ok` response counts
+    /// as. An ignored response records nothing, exactly like a dropped request.
     fn record<R>(&mut self, result: Result<R, BoxError>) -> Result<R, BoxError>
     where
-        C: ClassifyFailure<R>,
+        C: ClassifyResponse<R>,
     {
         self.completed = true;
-        let failed = match &result {
-            Ok(response) => self.classifier.is_failure(response),
-            Err(_) => true,
+        let outcome = match &result {
+            Ok(response) => self.classifier.classify(response),
+            Err(_) => Outcome::Failure,
         };
         let state_change = {
             let mut circuit = lock(&self.circuit);
-            if failed {
-                circuit.record_failure(Instant::now(), self.generation);
-            } else {
-                circuit.record_success(self.generation);
+            match outcome {
+                Outcome::Failure => circuit.record_failure(Instant::now(), self.generation),
+                Outcome::Success => circuit.record_success(self.generation),
+                Outcome::Ignored => circuit.release_probe(self.generation),
             }
             circuit.take_state_change()
         };
@@ -126,5 +126,60 @@ impl<C> Drop for OutcomeRecorder<C> {
         // an error. The one effect is releasing a half-open probe this request was holding,
         // which moves the circuit to no other state.
         lock(&self.circuit).release_probe(self.generation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::circuit_breaker::parse_config as parse;
+    use crate::circuit_breaker::state::{CircuitState, Permit};
+    use std::time::Duration;
+
+    /// A circuit that opened on one failure and has just admitted a probe, with that probe's
+    /// generation and the time it was admitted.
+    fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Generation, Instant) {
+        let config = parse("consecutive_failures: 1").expect("valid config");
+        let mut circuit = Circuit::new("test", &config);
+        let opened = Instant::now();
+        let Permit::Allowed(closed) = circuit.try_permit(opened) else {
+            panic!("a new circuit is closed");
+        };
+        circuit.record_failure(opened, closed);
+        let admitted = opened + *config.open_duration + Duration::from_secs(1);
+        let Permit::Probe(probe) = circuit.try_permit(admitted) else {
+            panic!("the open duration has elapsed");
+        };
+        (Arc::new(Mutex::new(circuit)), probe, admitted)
+    }
+
+    #[test]
+    fn ignored_probe_reporting_late_does_not_decide_the_next_trial() {
+        let (circuit, probe, admitted) = half_open_with_probe();
+        let mut recorder = OutcomeRecorder {
+            circuit: Arc::clone(&circuit),
+            classifier: |_: &()| Outcome::Ignored,
+            generation: probe,
+            completed: false,
+        };
+        recorder
+            .record(Ok(()))
+            .expect("the response is handed back");
+        drop(recorder);
+
+        let mut circuit = lock(&circuit);
+        assert_eq!(circuit.state(), CircuitState::HalfOpen);
+        let Permit::Probe(next) = circuit.try_permit(admitted) else {
+            panic!("the ignored probe released its permit to the next request");
+        };
+
+        // Anything reported later under the ignored probe's permit is stale.
+        circuit.record_success(probe);
+        circuit.record_failure(admitted, probe);
+        assert_eq!(circuit.state(), CircuitState::HalfOpen);
+
+        // The new probe alone decides.
+        circuit.record_success(next);
+        assert_eq!(circuit.state(), CircuitState::Closed);
     }
 }

@@ -338,12 +338,13 @@ impl Circuit {
         }
     }
 
-    /// Release the permit of a probe dropped before it reported.
+    /// Release the permit of a call that ends without an outcome: dropped before it reported,
+    /// or answered with a response its classifier ignored.
     ///
-    /// A drop is not an outcome: a caller that disconnects says nothing about the
-    /// dependency. The Closed state therefore ignores it entirely, and in HalfOpen the circuit
-    /// stays put, with no transition, and hands the probe to the next request. The generation
-    /// still advances, so nothing the dropped call reports later can decide the next trial.
+    /// Neither says anything about the dependency. The Closed state therefore ignores it
+    /// entirely, and in HalfOpen the circuit stays put, with no transition, and hands the probe
+    /// to the next request. The generation still advances, so nothing the call reports later
+    /// can decide the next trial.
     pub(crate) fn release_probe(&mut self, generation: Generation) {
         if self.state != CircuitState::HalfOpen || generation != self.generation {
             return;
