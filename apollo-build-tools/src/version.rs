@@ -74,6 +74,10 @@ pub(crate) fn update_cargo_toml_version(
 /// - Remove local `registry` overrides (registry is defined in workspace root)
 /// - Preserve other attributes like `optional`, `features`, `default-features`
 ///
+/// A crate's dependency on itself (typically a dev-dependency enabling test-only features) is left
+/// untouched: inheriting the workspace version would make `cargo publish` look up the version
+/// being published on the registry, which cannot succeed.
+///
 /// The workspace root should be updated first via `update_workspace_dependency_version()`
 /// to ensure the version is defined there.
 ///
@@ -89,8 +93,16 @@ pub(crate) fn normalize_internal_dependencies(
     fs: &dyn FileOps,
 ) -> Result<()> {
     with_cargo_toml(cargo_toml_path, fs, |doc| {
+        let package_name = doc
+            .get("package")
+            .and_then(|package| package.get("name"))
+            .and_then(|name| name.as_str())
+            .map(str::to_owned);
         for_each_dep_table(doc, |deps| {
             for crate_name in internal_crates {
+                if package_name.as_deref() == Some(crate_name.as_str()) {
+                    continue;
+                }
                 if let Some(dep) = deps.get_mut(crate_name)
                     && let Some(table) = dep.as_table_like_mut()
                     && (table.contains_key("path") || table.contains_key("workspace"))
@@ -668,6 +680,43 @@ my-build-tool = { path = "../my-build-tool", version = "0.4.0" }
                 && !result.contains(r#"version = "0.3.0""#)
                 && !result.contains(r#"version = "0.4.0""#),
             "Dependency versions should be removed. Got:\n{}",
+            result
+        );
+    }
+
+    #[test]
+    fn test_normalize_leaves_self_dev_dependency_path_only() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/Cargo.toml",
+            r#"[package]
+name = "my-lib"
+version = "0.1.0"
+
+[dependencies]
+my-other-lib = { path = "../my-other-lib" }
+
+[dev-dependencies]
+my-lib = { path = ".", features = ["test-only"] }
+"#,
+        )]);
+
+        let internal_crates: HashSet<String> = ["my-lib", "my-other-lib"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        normalize_internal_dependencies(&cargo_toml_path(), &internal_crates, &fs).unwrap();
+
+        let result = fs.get(&cargo_toml_path()).unwrap();
+
+        assert!(
+            result.contains(r#"my-lib = { path = ".", features = ["test-only"] }"#),
+            "Self dev-dependency should stay path-only. Got:\n{}",
+            result
+        );
+        assert!(
+            result.contains("my-other-lib = { workspace = true }"),
+            "Other internal deps should still be normalized. Got:\n{}",
             result
         );
     }
