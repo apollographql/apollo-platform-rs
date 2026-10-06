@@ -37,7 +37,9 @@ impl AbortCmd {
             Some(b) => b.clone(),
             None => match self.select_release_branch(ctx)? {
                 Some(b) => b,
-                None => bail!("No branch specified. Usage: release abort <BRANCH>"),
+                None => {
+                    bail!("No branch specified. Usage: release abort <BRANCH>");
+                }
             },
         };
 
