@@ -2,9 +2,9 @@
 
 use http::Response;
 
-/// What a response the inner service considered successful says about the dependency.
+/// What a response from the inner service says about the dependency.
 ///
-/// Returned by [`ClassifyFailure::classify`]. A tower `Err` from the inner service is always
+/// Returned by [`ClassifyResponse::classify`]. A tower `Err` from the inner service is always
 /// a failure and is never classified.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -27,22 +27,11 @@ pub enum Outcome {
     Ignored,
 }
 
-/// Decides how a response the inner service considered successful counts against the circuit:
-/// as a failure, a success, or, with [`Outcome::Ignored`], not at all.
+/// Decides how a response from the inner service counts against the circuit.
 ///
 /// A tower `Err` from the inner service always counts as a failure; this trait only governs
-/// the `Ok` case. Any `Fn(&Res) -> bool` implements it, with `true` meaning a failure, so a
-/// closure works anywhere a classifier is expected:
-///
-/// ```rust
-/// # use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer};
-/// # let config = CircuitBreakerConfig::default();
-/// let layer = CircuitBreakerLayer::new("upstream", config, |res: &http::Response<()>| {
-///     res.status().is_server_error()
-/// });
-/// ```
-///
-/// So does any `Fn(&Res) -> Outcome`, for when some responses should record nothing:
+/// the `Ok` case. Any `Fn(&Res) -> Outcome` implements it, so a closure works anywhere a
+/// classifier is expected:
 ///
 /// ```rust
 /// # use apollo_qos::circuit_breaker::{CircuitBreakerConfig, CircuitBreakerLayer, Outcome};
@@ -59,51 +48,23 @@ pub enum Outcome {
 /// });
 /// ```
 ///
-/// The circuit asks [`classify`](Self::classify), which by default turns
-/// [`is_failure`](Self::is_failure) into [`Outcome::Failure`] or [`Outcome::Success`]. A
-/// classifier that ignores some responses overrides `classify`.
-///
-/// See [`classifiers`](crate::circuit_breaker::classifiers) for ready-made implementations.
-pub trait ClassifyFailure<Res> {
-    /// Returns `true` when `response` should be recorded as a failure.
-    fn is_failure(&self, response: &Res) -> bool;
-
+/// See [`Outcome`] for what each answer does to the circuit, and
+/// [`classifiers`](crate::circuit_breaker::classifiers) for ready-made implementations.
+pub trait ClassifyResponse<Res> {
     /// Returns how `response` counts against the circuit.
-    ///
-    /// The circuit calls only this method. A classifier that overrides it should still return
-    /// `true` from [`is_failure`](Self::is_failure) exactly when this returns
-    /// [`Outcome::Failure`].
-    fn classify(&self, response: &Res) -> Outcome {
-        self.is_failure(response).into()
-    }
+    fn classify(&self, response: &Res) -> Outcome;
 }
 
-/// `true` is a failure, as [`ClassifyFailure::is_failure`] answers.
-impl From<bool> for Outcome {
-    fn from(is_failure: bool) -> Self {
-        if is_failure {
-            Outcome::Failure
-        } else {
-            Outcome::Success
-        }
-    }
-}
-
-impl<F, Res, O> ClassifyFailure<Res> for F
+impl<F, Res> ClassifyResponse<Res> for F
 where
-    F: Fn(&Res) -> O,
-    O: Into<Outcome>,
+    F: Fn(&Res) -> Outcome,
 {
-    fn is_failure(&self, response: &Res) -> bool {
-        self.classify(response) == Outcome::Failure
-    }
-
     fn classify(&self, response: &Res) -> Outcome {
-        self(response).into()
+        self(response)
     }
 }
 
-/// Ready-made [`ClassifyFailure`] implementations.
+/// Ready-made [`ClassifyResponse`] implementations.
 ///
 /// # Example
 ///
@@ -119,9 +80,9 @@ where
 /// let _layer = CircuitBreakerLayer::new("database", config, classifiers::errors_only());
 /// ```
 pub mod classifiers {
-    use super::{ClassifyFailure, Response};
+    use super::{ClassifyResponse, Outcome, Response};
 
-    /// Counts 5xx responses as failures.
+    /// Counts 5xx responses as failures and every other response as a success.
     ///
     /// Returned by [`http_server_errors`].
     #[derive(Clone, Copy, Debug)]
@@ -129,13 +90,17 @@ pub mod classifiers {
         _private: (),
     }
 
-    impl<B> ClassifyFailure<Response<B>> for HttpServerErrors {
-        fn is_failure(&self, response: &Response<B>) -> bool {
-            response.status().is_server_error()
+    impl<B> ClassifyResponse<Response<B>> for HttpServerErrors {
+        fn classify(&self, response: &Response<B>) -> Outcome {
+            if response.status().is_server_error() {
+                Outcome::Failure
+            } else {
+                Outcome::Success
+            }
         }
     }
 
-    /// Counts no response as a failure, leaving tower errors as the only trip signal.
+    /// Counts every response as a success, leaving tower errors as the only trip signal.
     ///
     /// Returned by [`errors_only`].
     #[derive(Clone, Copy, Debug)]
@@ -143,9 +108,9 @@ pub mod classifiers {
         _private: (),
     }
 
-    impl<Res> ClassifyFailure<Res> for ErrorsOnly {
-        fn is_failure(&self, _response: &Res) -> bool {
-            false
+    impl<Res> ClassifyResponse<Res> for ErrorsOnly {
+        fn classify(&self, _response: &Res) -> Outcome {
+            Outcome::Success
         }
     }
 
@@ -179,51 +144,23 @@ mod tests {
     #[test]
     fn http_server_errors_flags_only_5xx() {
         let c = classifiers::http_server_errors();
-        assert!(c.is_failure(&response(500)));
-        assert!(c.is_failure(&response(503)));
-        assert!(!c.is_failure(&response(200)));
-        assert!(!c.is_failure(&response(404)));
-        assert!(!c.is_failure(&response(302)));
+        assert_eq!(c.classify(&response(500)), Outcome::Failure);
+        assert_eq!(c.classify(&response(503)), Outcome::Failure);
+        assert_eq!(c.classify(&response(200)), Outcome::Success);
+        assert_eq!(c.classify(&response(404)), Outcome::Success);
+        assert_eq!(c.classify(&response(302)), Outcome::Success);
     }
 
     #[test]
     fn errors_only_flags_nothing() {
         let c = classifiers::errors_only();
         for status in [200u16, 404, 500, 503] {
-            assert!(!c.is_failure(&response(status)));
+            assert_eq!(c.classify(&response(status)), Outcome::Success);
         }
     }
 
     #[test]
     fn closures_are_classifiers() {
-        let c = |res: &Response<()>| res.status() == 418;
-        assert!(c.is_failure(&response(418)));
-        assert!(!c.is_failure(&response(500)));
-    }
-
-    #[test]
-    fn failure_classifiers_answer_failure_or_success() {
-        let c = classifiers::http_server_errors();
-        assert_eq!(c.classify(&response(503)), Outcome::Failure);
-        assert_eq!(c.classify(&response(200)), Outcome::Success);
-
-        let c = |res: &Response<()>| res.status() == 418;
-        assert_eq!(c.classify(&response(418)), Outcome::Failure);
-        assert_eq!(c.classify(&response(500)), Outcome::Success);
-
-        // A classifier type that implements only `is_failure`.
-        struct Teapot;
-        impl ClassifyFailure<Response<()>> for Teapot {
-            fn is_failure(&self, response: &Response<()>) -> bool {
-                response.status() == 418
-            }
-        }
-        assert_eq!(Teapot.classify(&response(418)), Outcome::Failure);
-        assert_eq!(Teapot.classify(&response(500)), Outcome::Success);
-    }
-
-    #[test]
-    fn outcome_closures_are_classifiers() {
         let c = |res: &Response<()>| match res.status().as_u16() {
             499 => Outcome::Ignored,
             500.. => Outcome::Failure,
@@ -232,8 +169,5 @@ mod tests {
         assert_eq!(c.classify(&response(499)), Outcome::Ignored);
         assert_eq!(c.classify(&response(502)), Outcome::Failure);
         assert_eq!(c.classify(&response(200)), Outcome::Success);
-        // Only a failure is a failure: an ignored response is not one.
-        assert!(!c.is_failure(&response(499)));
-        assert!(c.is_failure(&response(502)));
     }
 }

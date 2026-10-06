@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use tower::BoxError;
 
 use super::state::{Circuit, Generation, StateChange, lock};
-use super::{ClassifyFailure, Outcome};
+use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {
     /// Future returned by [`CircuitBreakerService`](super::CircuitBreakerService).
@@ -58,7 +58,7 @@ impl<C, F, R, E> Future for ResponseFuture<C, F>
 where
     F: Future<Output = Result<R, E>>,
     E: Into<BoxError>,
-    C: ClassifyFailure<R>,
+    C: ClassifyResponse<R>,
 {
     type Output = Result<R, BoxError>;
 
@@ -93,7 +93,7 @@ impl<C> OutcomeRecorder<C> {
     /// as. An ignored response records nothing, exactly like a dropped request.
     fn record<R>(&mut self, result: Result<R, BoxError>) -> Result<R, BoxError>
     where
-        C: ClassifyFailure<R>,
+        C: ClassifyResponse<R>,
     {
         self.completed = true;
         let outcome = match &result {

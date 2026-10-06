@@ -13,7 +13,7 @@ use crate::metrics::CircuitBreakerCounter;
 use super::error::CircuitOpen;
 use super::future::ResponseFuture;
 use super::state::{Circuit, Permit, lock};
-use super::{ClassifyFailure, STATE};
+use super::{ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
@@ -32,23 +32,9 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// # Classification
 ///
 /// A tower `Err` from the inner service is always a failure. For an `Ok` response the
-/// classifier gives one of three answers, an [`Outcome`]:
-///
-/// - [`Outcome::Failure`]: the dependency failed, and the response counts towards opening the
-///   circuit. A failed probe reopens it.
-/// - [`Outcome::Success`]: the dependency handled the request. A successful probe closes the
-///   circuit.
-/// - [`Outcome::Ignored`]: the response carries no evidence about the dependency, so the
-///   circuit records nothing, as if the request had been dropped (see below). A closed circuit
-///   adds no sample to its failure rate and keeps its consecutive-failure count; an ignored
-///   probe hands the probe to the next request.
-///
-/// Answer `Ignored` only when the dependency did not decide the response, for example when the
-/// client aborted a request body part way, or a cache or local policy answered without
-/// reaching the dependency. Never use it to hide a dependency failure: the circuit could then
-/// no longer protect callers from it.
-///
-/// Whatever the answer, the caller receives the response unchanged.
+/// classifier answers an [`Outcome`]: a failure, a success, or [`Outcome::Ignored`] for a
+/// response that says nothing about the dependency's health. The caller receives the
+/// response unchanged whatever the answer.
 ///
 /// # Cancellation
 ///
@@ -104,8 +90,6 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
 /// [`Outcome`]: super::Outcome
-/// [`Outcome::Failure`]: super::Outcome::Failure
-/// [`Outcome::Success`]: super::Outcome::Success
 /// [`Outcome::Ignored`]: super::Outcome::Ignored
 /// [`TimeoutLayer`]: crate::timeout::TimeoutLayer
 #[derive(Clone)]
@@ -121,12 +105,11 @@ impl<C> CircuitBreakerLayer<C> {
     /// `name` tags metrics and spans — use a name that identifies the downstream service
     /// being protected, such as `"products"`, `"reviews"` or `"upstream"`.
     ///
-    /// `classifier` decides how each successful response counts. A tower `Err` from the inner
-    /// service always counts as a failure. Pass
+    /// `classifier` answers an [`Outcome`](super::Outcome) for each response from the inner
+    /// service; a tower `Err` always counts as a failure. Pass
     /// [`classifiers::http_server_errors`](super::classifiers::http_server_errors) to trip on
     /// 5xx responses, [`classifiers::errors_only`](super::classifiers::errors_only) to trip
-    /// only on errors, any `Fn(&Response) -> bool`, or an `Fn(&Response) -> Outcome` when
-    /// some responses should record nothing (see [`Outcome`](super::Outcome)).
+    /// only on errors, or any `Fn(&Response) -> Outcome`.
     ///
     /// All services built from this layer share the same circuit state. Every state reads `0`
     /// once every layer and service built from it has been dropped.
@@ -180,7 +163,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
 
 impl<C, S, Req> Service<Req> for CircuitBreakerService<C, S>
 where
-    C: ClassifyFailure<S::Response> + Clone,
+    C: ClassifyResponse<S::Response> + Clone,
     S: Service<Req>,
     S::Error: Into<BoxError>,
 {
@@ -455,7 +438,11 @@ mod tests {
     #[tokio::test]
     async fn custom_closure_classifier_trips_the_circuit() {
         let (mut svc, mut handle) = make_service(TRIP_ON_TWO, |res: &Response<String>| {
-            res.status() == StatusCode::IM_A_TEAPOT
+            if res.status() == StatusCode::IM_A_TEAPOT {
+                Outcome::Failure
+            } else {
+                Outcome::Success
+            }
         });
 
         for _ in 0..2 {
@@ -1312,7 +1299,7 @@ mod tests {
     }
 
     /// Ignores responses marked [`NoEvidence`] and counts 5xx as failures.
-    fn evidence_aware() -> impl ClassifyFailure<Response<String>> + Clone {
+    fn evidence_aware() -> impl ClassifyResponse<Response<String>> + Clone {
         |res: &Response<String>| {
             if res.extensions().get::<NoEvidence>().is_some() {
                 Outcome::Ignored
