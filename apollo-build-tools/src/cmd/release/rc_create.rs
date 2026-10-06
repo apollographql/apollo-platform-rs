@@ -10,6 +10,7 @@ use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
     make_rc_version, normalize_internal_dependencies, update_cargo_toml_version,
     update_workspace_dependency_version,
@@ -64,6 +65,9 @@ impl RcCreateCmd {
 
         // Checkout the release branch
         ctx.git.checkout(&base_info.branch_name)?;
+
+        // Stop before any manifest is rewritten if a crate depends on itself
+        validate_no_self_dependencies(&*ctx.metadata)?;
 
         // Load workspace and manifest; manifest provides primary_crate and version.
         let workspace = Workspace::load_from_metadata(ctx)?;

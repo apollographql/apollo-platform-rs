@@ -1,7 +1,7 @@
 //! Real implementation of metadata operations using cargo_metadata
 
 use crate::services::{CrateMeta, InternalDep, MetadataOps};
-use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
+use cargo_metadata::{Dependency, DependencyKind, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -125,6 +125,15 @@ impl MetadataOps for RealMetadataOps {
                 })
                 .collect();
 
+            // `name` is the package a dependency resolves to, so a `package =` rename of this
+            // crate still matches and another crate's dependency never does.
+            let self_dependency_tables = package
+                .dependencies
+                .iter()
+                .filter(|d| d.name == *package.name)
+                .map(dependency_table)
+                .collect();
+
             crates.push(CrateMeta {
                 name: package.name.to_string(),
                 version: package.version.to_string(),
@@ -133,6 +142,7 @@ impl MetadataOps for RealMetadataOps {
                 is_binary,
                 is_publishable,
                 internal_deps,
+                self_dependency_tables,
             });
         }
 
@@ -154,6 +164,19 @@ impl MetadataOps for RealMetadataOps {
     }
 }
 
+/// The manifest table a dependency is declared in, as written in `Cargo.toml`
+fn dependency_table(dependency: &Dependency) -> String {
+    let kind = match dependency.kind {
+        DependencyKind::Development => "dev-dependencies",
+        DependencyKind::Build => "build-dependencies",
+        _ => "dependencies",
+    };
+    match &dependency.target {
+        Some(platform) => format!("target.'{platform}'.{kind}"),
+        None => kind.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +186,55 @@ mod tests {
         RealMetadataOps::new(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace"),
         )
+    }
+
+    /// The tables in which a crate of `tests/fixtures/self-dependency` lists itself
+    fn self_dependency_tables(name: &str) -> Vec<String> {
+        RealMetadataOps::new(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/self-dependency"),
+        )
+        .all_crates()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == name)
+        .unwrap()
+        .self_dependency_tables
+    }
+
+    #[test]
+    fn test_no_self_dependency_in_fixture_workspace() {
+        let crates = fixture().all_crates().unwrap();
+        assert!(crates.iter().all(|c| c.self_dependency_tables.is_empty()));
+    }
+
+    #[test]
+    fn test_self_dependency_in_dev_table() {
+        assert_eq!(
+            self_dependency_tables("fixture-dev-self"),
+            ["dev-dependencies"]
+        );
+    }
+
+    #[test]
+    fn test_self_dependency_in_target_table() {
+        assert_eq!(
+            self_dependency_tables("fixture-target-self"),
+            ["target.'cfg(unix)'.dev-dependencies"]
+        );
+    }
+
+    #[test]
+    fn test_self_dependency_through_package_rename() {
+        assert_eq!(
+            self_dependency_tables("fixture-renamed-self"),
+            ["build-dependencies"]
+        );
+    }
+
+    #[test]
+    fn test_dependency_on_another_crate_is_not_a_self_dependency() {
+        // fixture-other depends on fixture-dev-self under the key `fixture-other`
+        assert!(self_dependency_tables("fixture-other").is_empty());
     }
 
     #[test]

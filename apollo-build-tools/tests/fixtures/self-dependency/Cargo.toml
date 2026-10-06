@@ -1,0 +1,4 @@
+# Fixture workspace for tests that detect a crate depending on itself. Its crates are never built.
+[workspace]
+members = ["dev-self", "other", "renamed-self", "target-self"]
+resolver = "3"

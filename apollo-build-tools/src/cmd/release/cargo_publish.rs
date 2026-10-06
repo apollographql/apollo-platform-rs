@@ -9,6 +9,7 @@ use crate::support::config::{
     ReleaseConfig, read_crates_io_license, read_crates_io_mit_crates, read_crates_io_owner,
 };
 use crate::support::license::validate_licenses;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::ResolvedPublish;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -53,6 +54,7 @@ impl CargoPublishCmd {
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", branch_name))?;
         let releases = manifest.releases;
         let primary_crate = manifest.primary_crate;
+        validate_no_self_dependencies(&*ctx.metadata)?;
         let workspace = Workspace::load_from_metadata(ctx)?;
 
         print_plan(&primary_crate, &releases, &workspace);
@@ -525,5 +527,29 @@ mod tests {
             cargo_ref.published_crates_io().is_empty(),
             "licenses are validated before the first crate is published"
         );
+    }
+
+    #[test]
+    fn test_run_publishes_nothing_when_a_crate_depends_on_itself() {
+        let cargo = FakeCargoOps::new();
+        let cargo_ref = cargo.clone();
+        let mut ctx = crates_io_context(
+            cargo,
+            vec![(
+                "/test/workspace/crates/my-crate/LICENSE",
+                "Elastic License 2.0 text",
+            )],
+        );
+        ctx.metadata = Box::new(
+            FakeMetadataOps::new().with_crate(
+                CrateMeta::library("my-crate", "crates/my-crate")
+                    .with_version("0.2.0")
+                    .with_self_dependency("dev-dependencies"),
+            ),
+        );
+
+        let err = publish_cmd().run(&ctx).unwrap_err().to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(cargo_ref.published_crates_io().is_empty());
     }
 }

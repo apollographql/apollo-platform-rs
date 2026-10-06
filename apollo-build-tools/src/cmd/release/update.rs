@@ -12,6 +12,7 @@ use crate::release_plan::create_release_plan_with_additions;
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
     normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
     update_workspace_dependency_version,
@@ -155,6 +156,9 @@ impl UpdateCmd {
 
         // Ensure we're on the release branch
         ctx.git.checkout(&branch_name)?;
+
+        // Stop before any manifest is rewritten if a crate depends on itself
+        validate_no_self_dependencies(&*ctx.metadata)?;
 
         // Load workspace and build release plan
         let workspace = Workspace::load_from_metadata(ctx)?;
@@ -754,6 +758,35 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_update_stops_before_any_change_when_a_crate_depends_on_itself() {
+        let git = FakeGitOps::new()
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+        let git_ref = git.clone();
+        let metadata = FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate")
+                .with_version("0.9.0")
+                .with_self_dependency("dev-dependencies"),
+        );
+        let ctx = full_test_context(git, FakeGithubOps::new(), workspace_files(), metadata);
+
+        let cmd = UpdateCmd {
+            releases: Some("my-crate@1.0.0".to_string()),
+            dry_run: false,
+            create_pr: false,
+        };
+
+        let err = cmd.run(&ctx).unwrap_err().to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(git_ref.commits().is_empty());
+        assert!(
+            !git_ref
+                .branches_snapshot()
+                .contains(&FINAL_BRANCH.to_string())
+        );
     }
 
     #[test]
