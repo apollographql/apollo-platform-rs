@@ -5,6 +5,17 @@ All notable changes to **apollo-redis-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2]
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
 ## [0.5.0]
 
 ### 🐛 Bug Fixes

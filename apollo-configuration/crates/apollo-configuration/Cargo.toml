@@ -3,7 +3,7 @@ name = "apollo-configuration"
 description = "A typed, friendly configuration system for Apollo products."
 categories = ["config"]
 keywords = ["apollo-platform", "config", "configuration", "yaml"]
-version = "0.7.1"
+version = "0.7.2"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = "MIT"
@@ -66,7 +66,7 @@ url = ["schemars/url2", "dep:url"]
 __check-secret-facts = []
 
 [dev-dependencies]
-apollo-configuration = { path = ".", features = ["__check-secret-facts"] }
+apollo-configuration = { features = ["__check-secret-facts"] , workspace = true }
 indoc = { workspace = true }
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
