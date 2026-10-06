@@ -173,6 +173,19 @@ pub enum RejectionKind {
     ServiceCapacity,
 }
 
+impl RejectionKind {
+    /// The diagnostic code of the error for an exhausted budget of this kind.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::CallerAllowance => "rate_limit::exceeded",
+            Self::ServiceCapacity => "rate_limit::capacity_exceeded",
+        }
+    }
+}
+
+/// The diagnostic code of [`RateLimitError::StoreUnavailable`].
+pub(crate) const STORE_UNAVAILABLE_CODE: &str = "rate_limit::unavailable";
+
 /// Every enforced limit that rejected one request, in the order the limits were returned.
 ///
 /// Never empty.
@@ -283,6 +296,26 @@ mod tests {
             Some(RateLimitError::StoreUnavailable { .. }) => "unavailable",
             other => panic!("unexpected classification: {other:?}"),
         }
+    }
+
+    fn code(error: Option<RateLimitError>) -> String {
+        miette::Diagnostic::code(&error.expect("a rejection"))
+            .expect("a diagnostic code")
+            .to_string()
+    }
+
+    #[test]
+    fn telemetry_codes_are_the_codes_of_the_rejections() {
+        let second = Duration::from_secs(1);
+        for kind in [
+            RejectionKind::CallerAllowance,
+            RejectionKind::ServiceCapacity,
+        ] {
+            let error = RateLimitError::rejected(vec![exhausted("a", kind, second)]);
+            assert_eq!(code(error), kind.code());
+        }
+        let error = RateLimitError::rejected(vec![denied("a")]);
+        assert_eq!(code(error), STORE_UNAVAILABLE_CODE);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! The multi-limit rate-limit layer, through its public API.
 
 use apollo_errors::tower_http::ErrorLayer;
+use apollo_opentelemetry_test::TelemetryContext;
+use apollo_opentelemetry_test::assert_metrics_snapshot;
 use apollo_qos::circuit_breaker::CircuitBreakerConfig;
 use apollo_qos::circuit_breaker::CircuitBreakerLayer;
 use apollo_qos::circuit_breaker::CircuitBreakerService;
@@ -1240,4 +1242,114 @@ async fn an_observed_limit_the_store_cannot_answer_never_rejects() {
     }
 
     assert_eq!(harness.inner_calls(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_enforced_check_is_counted_with_its_decision_and_error() {
+    let ctx = TelemetryContext::new();
+    let mut capacity = local("capacity", "1");
+    capacity.kind = RejectionKind::ServiceCapacity;
+    let store = FakeStore::default()
+        .answer("exhausted", Answer::Reject)
+        .answer("allow", Answer::Fail)
+        .answer("deny", Answer::Fail)
+        .answer("fallback", Answer::Fail);
+    let policy = Policy::new(
+        vec![
+            local("caller", "1"),
+            capacity,
+            global("shared"),
+            global("exhausted"),
+            global("allow"),
+            limit(
+                "deny",
+                "global: { max: 10, per: 60s, on_unavailable: deny }",
+            ),
+            limit(
+                "fallback",
+                "global: { max: 10, per: 60s, on_unavailable: { local: { max: 1, per: 60s, max_keys: 100 } } }",
+            ),
+        ],
+        vec![local("observed", "1")],
+    );
+    let mut harness = Harness::new(&state(), store, &policy);
+
+    // The first request spends every one-request budget; the second finds them exhausted.
+    harness.rejected("a").await;
+    harness.rejected("a").await;
+
+    assert_metrics_snapshot!(ctx, @r#"
+    - name: apollo.qos.rate_limit.requests
+      description: Number of enforced rate-limit checks
+      unit: "{request}"
+      data:
+        type: Sum
+        data_points:
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: rejected
+              error.type: quota_exhausted
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.error.code: "rate_limit::unavailable"
+              apollo.qos.rate_limit.reason: store_unavailable
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: rejected
+              error.type: store_unavailable
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: accepted
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: fallback
+              apollo.qos.rate_limit.reason: store_unavailable
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: accepted
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: rejected
+              error.type: quota_exhausted
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.decided_by: global
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: global
+              apollo.qos.rate_limit.status: accepted
+            value: 2
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.error.code: "rate_limit::capacity_exceeded"
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: local
+              apollo.qos.rate_limit.status: rejected
+              error.type: capacity_exhausted
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.error.code: "rate_limit::exceeded"
+              apollo.qos.rate_limit.reason: quota_exhausted
+              apollo.qos.rate_limit.scope: local
+              apollo.qos.rate_limit.status: rejected
+              error.type: quota_exhausted
+            value: 1
+          - attributes:
+              apollo.qos.rate_limit.decided_by: local
+              apollo.qos.rate_limit.reason: admitted
+              apollo.qos.rate_limit.scope: local
+              apollo.qos.rate_limit.status: accepted
+            value: 2
+        is_monotonic: true
+        temporality: Cumulative
+    "#);
 }

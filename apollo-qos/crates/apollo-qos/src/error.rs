@@ -1,6 +1,9 @@
 use apollo_errors::Error;
 use apollo_errors::miette;
 
+/// The diagnostic code of [`QosError::RateLimited`].
+pub(crate) const RATE_LIMITED_CODE: &str = "qos::rate_limited";
+
 // We'll have to manually build an error response in the rate limit layer,
 // because we need to specify headers (unsupported by ErrorLayer). The
 // response format will be hardcoded for now `.to_json()` but can be negotiated
@@ -35,4 +38,16 @@ pub(crate) enum QosError {
     #[diagnostic(code(qos::request_body_timeout))]
     #[http_status(408)]
     RequestBodyTimeout,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rate_limited_code_is_the_code_of_the_rejection() {
+        let error = QosError::RateLimited { retry_after: 1 };
+        let code = miette::Diagnostic::code(&error).expect("a diagnostic code");
+        assert_eq!(code.to_string(), RATE_LIMITED_CODE);
+    }
 }

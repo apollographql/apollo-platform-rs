@@ -5,6 +5,7 @@
 
 use crate::rate_limit::Decision;
 use crate::rate_limit::config::Mode;
+use crate::rate_limit::metrics::RequestCounter;
 use crate::rate_limit::store::LimitCheck;
 use crate::rate_limit::store::StoreError;
 use futures::future::BoxFuture;
@@ -95,6 +96,22 @@ pub const MAX_LIMITS: usize = 64;
 ///
 /// An observed limit the store cannot answer never rejects, whatever its policy.
 ///
+/// # Observability
+///
+/// Every check of an enforced limit increments the `apollo.qos.rate_limit.requests` counter
+/// once, with these attributes:
+///
+/// | Attribute | Values |
+/// | --- | --- |
+/// | `apollo.qos.rate_limit.scope` | `local` or `global` |
+/// | `apollo.qos.rate_limit.decided_by` | `local`, `global`, or `fallback` when the store could not answer |
+/// | `apollo.qos.rate_limit.status` | `accepted` or `rejected` |
+/// | `apollo.qos.rate_limit.reason` | `admitted`, `quota_exhausted` or `store_unavailable` |
+///
+/// A rejection also carries `error.type` (`quota_exhausted`, `capacity_exhausted` or
+/// `store_unavailable`) and `apollo.qos.rate_limit.error.code`, the diagnostic code of the
+/// [`RateLimitError`] for that one limit. Limit names and keys are never attributes.
+///
 /// # Readiness
 ///
 /// The service is ready when its inner service is ready. The store's readiness is awaited only
@@ -164,6 +181,7 @@ pub struct RateLimitLayer<S, L> {
     state: RateLimitState,
     store: S,
     limits: Arc<L>,
+    counter: RequestCounter,
 }
 
 impl<S, L> RateLimitLayer<S, L> {
@@ -179,6 +197,7 @@ impl<S, L> RateLimitLayer<S, L> {
             state,
             store,
             limits: Arc::new(limits),
+            counter: RequestCounter::new(),
         }
     }
 }
@@ -189,6 +208,7 @@ impl<S: Clone, L> Clone for RateLimitLayer<S, L> {
             state: self.state.clone(),
             store: self.store.clone(),
             limits: self.limits.clone(),
+            counter: self.counter.clone(),
         }
     }
 }
@@ -201,6 +221,7 @@ impl<S: Clone, L, I> tower::Layer<I> for RateLimitLayer<S, L> {
             state: self.state.clone(),
             store: self.store.clone(),
             limits: self.limits.clone(),
+            counter: self.counter.clone(),
             inner,
         }
     }
@@ -212,6 +233,7 @@ pub struct RateLimitService<S, L, I> {
     state: RateLimitState,
     store: S,
     limits: Arc<L>,
+    counter: RequestCounter,
     inner: I,
 }
 
@@ -221,6 +243,7 @@ impl<S: Clone, L, I: Clone> Clone for RateLimitService<S, L, I> {
             state: self.state.clone(),
             store: self.store.clone(),
             limits: self.limits.clone(),
+            counter: self.counter.clone(),
             inner: self.inner.clone(),
         }
     }
@@ -255,6 +278,7 @@ where
         let state = self.state.clone();
         let store = self.store.clone();
         let limits = self.limits.clone();
+        let counter = self.counter.clone();
 
         Box::pin(async move {
             let mut names = HashSet::new();
@@ -275,6 +299,10 @@ where
                 .await
                 .into_iter()
                 .filter(|outcome| outcome.mode == Mode::Enforce)
+                .inspect(|outcome| {
+                    let (decided_by, verdict) = outcome.verdict();
+                    counter.record(decided_by, verdict);
+                })
                 .filter_map(evaluate::Outcome::into_rejection)
                 .collect();
             if let Some(error) = RateLimitError::rejected(rejections) {

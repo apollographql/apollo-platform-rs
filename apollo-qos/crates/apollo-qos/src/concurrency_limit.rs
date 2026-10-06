@@ -14,12 +14,11 @@ use tower::limit::concurrency::GlobalConcurrencyLimitLayer;
 
 use crate::error::QosError;
 use crate::metrics::LimitCounter;
+use crate::metrics::Limiter;
 use crate::response::ResponseFuture;
 
 /// Name of the span opened per request by [`ConcurrencyLimit`].
 const SPAN_NAME: &str = "apollo.qos.concurrency_limit";
-/// `name` attribute on the per-request span.
-const ATTR_NAME: &str = "apollo.qos.concurrency_limit.name";
 /// Marks a rejection on the per-request span.
 const EXCEEDED_ATTR: &str = "apollo.qos.concurrency_limit.exceeded";
 
@@ -31,9 +30,9 @@ const EXCEEDED_ATTR: &str = "apollo.qos.concurrency_limit.exceeded";
 /// Every request opens an `apollo.qos.concurrency_limit` span carrying
 /// `apollo.qos.concurrency_limit.name = <name>`. On rejection the span additionally
 /// records `apollo.qos.concurrency_limit.exceeded = true`. Every request also
-/// increments the shared `apollo.platform.qos.limits.requests` counter with
-/// `limit.kind = "concurrency"`, `limit.name = <name>`, and
-/// `limit.status = "accepted"` or `"rejected"`.
+/// increments the `apollo.qos.concurrency_limit.requests` counter with
+/// `apollo.qos.concurrency_limit.name = <name>` and
+/// `apollo.qos.concurrency_limit.status = "accepted"` or `"rejected"`.
 ///
 /// # Layer placement
 /// Concurrency limiting is security-critical and should be placed towards the front of your layer stack.
@@ -94,7 +93,7 @@ impl ConcurrencyLimitLayer {
             inner: GlobalConcurrencyLimitLayer::with_semaphore(Arc::new(Semaphore::new(
                 limit.get(),
             ))),
-            counter: LimitCounter::new("concurrency", name),
+            counter: LimitCounter::new(Limiter::Concurrency, name),
         }
     }
 }
@@ -163,8 +162,7 @@ where
             (ResponseFuture::error(QosError::Overloaded.into()), true)
         };
         let exceeded = rejected.then(|| KeyValue::new(EXCEEDED_ATTR, true));
-        self.counter
-            .instrument(response, SPAN_NAME, ATTR_NAME, exceeded)
+        self.counter.instrument(response, SPAN_NAME, exceeded)
     }
 }
 
@@ -448,16 +446,15 @@ mod tests {
             apollo.qos.concurrency_limit.name: server
         "#);
         apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.concurrency_limit.requests
+          description: Number of requests checked by a concurrency limit
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: concurrency
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.concurrency_limit.name: server
+                  apollo.qos.concurrency_limit.status: accepted
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -517,21 +514,19 @@ mod tests {
             apollo.qos.concurrency_limit.name: server
         "#);
         apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.concurrency_limit.requests
+          description: Number of requests checked by a concurrency limit
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: concurrency
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.concurrency_limit.name: server
+                  apollo.qos.concurrency_limit.status: accepted
                 value: 1
               - attributes:
-                  limit.kind: concurrency
-                  limit.name: server
-                  limit.status: rejected
+                  apollo.qos.concurrency_limit.name: server
+                  apollo.qos.concurrency_limit.status: rejected
                 value: 1
             is_monotonic: true
             temporality: Cumulative

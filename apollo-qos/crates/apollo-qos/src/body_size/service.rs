@@ -17,13 +17,10 @@ use crate::body_size::limited_body::ObserverOutcome;
 use crate::error::QosError;
 use crate::metrics::LimitCounter;
 use crate::metrics::LimitMetricGuard;
+use crate::metrics::Limiter;
 
-/// `limit.kind` attribute used by the rejection counter.
-const METRIC_KIND: &str = "body_size";
 /// Name of the span opened per request by [`BodySizeLimitService`].
 const SPAN_NAME: &str = "apollo.qos.body_size_limit";
-/// `name` attribute on the per-request span.
-const ATTR_NAME: &str = "apollo.qos.body_size_limit.name";
 
 /// A layer that rejects requests whose body exceeds a configured byte limit with [`HTTP 413`].
 ///
@@ -49,9 +46,9 @@ const ATTR_NAME: &str = "apollo.qos.body_size_limit.name";
 /// # Observability
 ///
 /// Every request opens an `apollo.qos.body_size_limit` span carrying
-/// `apollo.qos.body_size_limit.name = <name>` and increments the shared
-/// `apollo.platform.qos.limits.requests` counter with `limit.kind = "body_size"`,
-/// `limit.name = <name>`, and `limit.status = "accepted"` or `"rejected"`. Rejections
+/// `apollo.qos.body_size_limit.name = <name>` and increments the
+/// `apollo.qos.body_size_limit.requests` counter with `apollo.qos.body_size_limit.name = <name>`
+/// and `apollo.qos.body_size_limit.status = "accepted"` or `"rejected"`. Rejections
 /// additionally set `apollo.qos.body_size_limit.exceeded = true` on the span.
 ///
 /// # Example
@@ -102,7 +99,7 @@ impl BodySizeLimitLayer {
     pub fn new(name: &str, max_bytes: u64) -> Self {
         Self {
             max_bytes,
-            counter: LimitCounter::new(METRIC_KIND, name),
+            counter: LimitCounter::new(Limiter::BodySize, name),
         }
     }
 }
@@ -152,7 +149,7 @@ where
             state: ObserverState::Pending(observer),
             metric_guard: Some(self.counter.request_guard()),
         };
-        self.counter.instrument(response, SPAN_NAME, ATTR_NAME, [])
+        self.counter.instrument(response, SPAN_NAME, [])
     }
 }
 
@@ -501,21 +498,19 @@ mod tests {
             .expect_err("over-limit request should be rejected");
 
         apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
-        - name: apollo.platform.qos.limits.requests
-          description: The number of requests processed by rate limiting layer
+        - name: apollo.qos.body_size_limit.requests
+          description: Number of requests checked by a body size limit
           unit: "{request}"
           data:
             type: Sum
             data_points:
               - attributes:
-                  limit.kind: body_size
-                  limit.name: server
-                  limit.status: accepted
+                  apollo.qos.body_size_limit.name: server
+                  apollo.qos.body_size_limit.status: accepted
                 value: 1
               - attributes:
-                  limit.kind: body_size
-                  limit.name: server
-                  limit.status: rejected
+                  apollo.qos.body_size_limit.name: server
+                  apollo.qos.body_size_limit.status: rejected
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -599,17 +594,15 @@ mod tests {
 
         apollo_opentelemetry_test::assert_metric!(
             ctx,
-            "apollo.platform.qos.limits.requests",
-            "limit.kind" = "body_size",
-            "limit.name" = "server",
-            "limit.status" = "rejected",
+            "apollo.qos.body_size_limit.requests",
+            "apollo.qos.body_size_limit.name" = "server",
+            "apollo.qos.body_size_limit.status" = "rejected",
         );
         apollo_opentelemetry_test::assert_metric!(
             ctx,
-            "apollo.platform.qos.limits.requests",
-            "limit.kind" = "body_size",
-            "limit.name" = "upload",
-            "limit.status" = "rejected",
+            "apollo.qos.body_size_limit.requests",
+            "apollo.qos.body_size_limit.name" = "upload",
+            "apollo.qos.body_size_limit.status" = "rejected",
         );
     }
 }

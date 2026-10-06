@@ -11,8 +11,8 @@ use crate::body_read_timeout::TimeoutKind;
 use crate::circuit_breaker::ATTR_NAME as CIRCUIT_BREAKER_NAME_ATTR;
 use crate::circuit_breaker::state::Permit;
 
-const STATUS_ACCEPTED: &str = "accepted";
-const STATUS_REJECTED: &str = "rejected";
+pub(crate) const STATUS_ACCEPTED: &str = "accepted";
+pub(crate) const STATUS_REJECTED: &str = "rejected";
 const STATUS_PROBE: &str = "probe";
 
 const CIRCUIT_BREAKER_STATUS_ATTR: &str = "apollo.qos.circuit_breaker.status";
@@ -69,59 +69,105 @@ impl ReadTimeoutCounter {
     }
 }
 
-/// A metric instrument to count possibly limited requests.
+/// A limiting layer that counts the requests it checks on its own `requests` counter.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Limiter {
+    /// The in-flight concurrency limiter.
+    Concurrency,
+    /// The request body size limiter.
+    BodySize,
+}
+
+impl Limiter {
+    fn counter_name(self) -> &'static str {
+        match self {
+            Self::Concurrency => "apollo.qos.concurrency_limit.requests",
+            Self::BodySize => "apollo.qos.body_size_limit.requests",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Concurrency => "Number of requests checked by a concurrency limit",
+            Self::BodySize => "Number of requests checked by a body size limit",
+        }
+    }
+
+    /// The attribute naming the layer, on both its counter and its span.
+    fn name_attr(self) -> &'static str {
+        match self {
+            Self::Concurrency => "apollo.qos.concurrency_limit.name",
+            Self::BodySize => "apollo.qos.body_size_limit.name",
+        }
+    }
+
+    fn status_attr(self) -> &'static str {
+        match self {
+            Self::Concurrency => "apollo.qos.concurrency_limit.status",
+            Self::BodySize => "apollo.qos.body_size_limit.status",
+        }
+    }
+}
+
+/// A metric instrument to count the requests a limiting layer accepts or rejects.
 #[derive(Clone, Debug)]
 pub(crate) struct LimitCounter {
     counter: Counter<u64>,
-    kind: &'static str,
+    limiter: Limiter,
     name: Arc<str>,
 }
 
 impl LimitCounter {
-    /// Create a limit counter instrument with the given kind (eg: "rate", "concurrency") and name
-    /// (a user-provided label).
-    pub(crate) fn new(kind: &'static str, name: &str) -> Self {
+    /// Create the counter for `limiter`, tagged with `name` (a label supplied in code).
+    pub(crate) fn new(limiter: Limiter, name: &str) -> Self {
         let counter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone())
-                .u64_counter("apollo.platform.qos.limits.requests")
-                .with_description("The number of requests processed by rate limiting layer")
+                .u64_counter(limiter.counter_name())
+                .with_description(limiter.description())
                 .with_unit("{request}")
                 .build();
 
-        let name = Arc::from(name);
-
         Self {
             counter,
-            kind,
-            name,
+            limiter,
+            name: Arc::from(name),
         }
     }
 
     /// Return a guard that increments the counter when dropped. When using this, all code paths
     /// are guaranteed to actually increment the counter.
     pub(crate) fn request_guard(&self) -> LimitMetricGuard {
-        LimitMetricGuard::new(self.counter.clone(), self.kind, self.name.clone())
+        LimitMetricGuard {
+            counter: self.clone(),
+            status: STATUS_ACCEPTED,
+        }
     }
 
     /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
-    /// tagged with the layer's name under `name_attr`, plus any caller-supplied attributes.
+    /// tagged with the layer's name, plus any caller-supplied attributes.
     pub(crate) fn instrument<F, I>(
         &self,
         response: F,
         span_name: &'static str,
-        name_attr: &'static str,
         extra_attrs: I,
     ) -> TracedFuture<F>
     where
         F: Future,
         I: IntoIterator<Item = KeyValue>,
     {
-        instrument_span(&self.name, response, span_name, name_attr, extra_attrs)
+        instrument_span(
+            &self.name,
+            response,
+            span_name,
+            self.limiter.name_attr(),
+            extra_attrs,
+        )
     }
 }
 
-/// Shared implementation behind the layers' `instrument` methods.
-fn instrument_span<F, I>(
+/// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`, tagged with
+/// `name` under `name_attr` plus any caller-supplied attributes.
+pub(crate) fn instrument_span<F, I>(
     name: &Arc<str>,
     response: F,
     span_name: &'static str,
@@ -208,22 +254,11 @@ impl CircuitBreakerCounter {
 /// By using this, all exit paths from a limiting layer's `call()` function are guaranteed to
 /// increment the counter.
 pub(crate) struct LimitMetricGuard {
-    counter: Counter<u64>,
-    kind: &'static str,
-    name: Arc<str>,
+    counter: LimitCounter,
     status: &'static str,
 }
 
 impl LimitMetricGuard {
-    fn new(counter: Counter<u64>, kind: &'static str, name: Arc<str>) -> Self {
-        Self {
-            counter,
-            kind,
-            name,
-            status: STATUS_ACCEPTED,
-        }
-    }
-
     /// Mark the metric status as rejected.
     pub(crate) fn reject(mut self) {
         self.status = STATUS_REJECTED;
@@ -234,12 +269,16 @@ impl LimitMetricGuard {
 
 impl Drop for LimitMetricGuard {
     fn drop(&mut self) {
-        self.counter.add(
+        let LimitCounter {
+            counter,
+            limiter,
+            name,
+        } = &self.counter;
+        counter.add(
             1,
             &[
-                KeyValue::new("limit.kind", self.kind),
-                KeyValue::new("limit.name", self.name.clone()),
-                KeyValue::new("limit.status", self.status),
+                KeyValue::new(limiter.name_attr(), name.clone()),
+                KeyValue::new(limiter.status_attr(), self.status),
             ],
         );
     }
