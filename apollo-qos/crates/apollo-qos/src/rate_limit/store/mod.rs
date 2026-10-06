@@ -11,11 +11,17 @@
 //! including a rejection. `Err(StoreError)` means the store could not answer for that check. The
 //! service returns a top-level error only when it could not attempt any check.
 
+use crate::rate_limit::Decision;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::RateConfig;
 use std::error::Error;
 use std::fmt;
+use std::future::Ready;
 use std::sync::Arc;
+use std::task::Context;
+use std::task::Poll;
+use tower::BoxError;
+use tower::Service;
 
 pub mod key;
 pub mod redis;
@@ -124,4 +130,30 @@ pub enum ProtocolError {
     /// The state was left unchanged.
     #[error("the stored budget state is malformed or inconsistent with the store clock")]
     StoredState,
+}
+
+/// A check service for applications whose limits are all local.
+///
+/// Every call fails with [`NoStoreError`], so a global limit checked against it applies its
+/// unavailable policy.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoStore;
+
+/// [`NoStore`] was asked to check a global limit.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("no rate-limit store is configured")]
+pub struct NoStoreError;
+
+impl Service<Vec<LimitCheck>> for NoStore {
+    type Response = Vec<Result<Decision, StoreError>>;
+    type Error = BoxError;
+    type Future = Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _checks: Vec<LimitCheck>) -> Self::Future {
+        std::future::ready(Err(NoStoreError.into()))
+    }
 }
