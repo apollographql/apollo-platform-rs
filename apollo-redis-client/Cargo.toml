@@ -2,6 +2,7 @@
 name = "apollo-redis-client"
 version = "0.6.1"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Redis client for Apollo platform"

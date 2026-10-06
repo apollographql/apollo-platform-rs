@@ -5,6 +5,7 @@ categories = ["development-tools::debugging", "value-formatting"]
 keywords = ["apollo-platform", "redact"]
 version = "0.3.2"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 
