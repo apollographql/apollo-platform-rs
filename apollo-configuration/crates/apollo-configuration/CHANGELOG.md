@@ -5,6 +5,48 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2]
+
+### 🐛 Bug Fixes
+
+#### keep integers above i64::MAX exact ([#655](https://github.com/apollographql/apollo-platform-rs/pull/655)) by @BrynCooke
+
+A YAML integer between `9223372036854775808` and `18446744073709551615` became a rounded
+floating-point number, so a `u64` field could not receive it. Such integers now keep their exact
+value.
+
+#### redact secrets behind every schema keyword and under non-string keys ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Diagnostics for an invalid document printed a secret in full when a supplied schema reached its
+`x-apollo-secret` mark through `if`/`then`/`else`, `dependentSchemas`, `dependencies`, a keyword
+beside a `$ref`, or `$dynamicRef`/`$recursiveRef`. Such secrets are now redacted from both the
+source snippet and the error message. If a supplied schema can reach a secret through a keyword
+such as `not` or `propertyNames`, diagnostics hide the whole value that keyword applies to, or the
+whole document when that is the root.
+
+A value under a mapping key that is not a string, such as `1` or `~`, is now redacted when the
+schema marks a value there secret. This also applies to generated schemas. Generated schemas
+otherwise keep their public values visible in diagnostics.
+
+
+### ⚡ Performance
+
+#### build parsers for large schemas faster, and parse valid documents faster ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Building a `ConfigParser` now takes time in proportion to the size of its schema. In release
+builds, a parser for a schema of around 400 KB builds in about 5 ms instead of 17 ms. Parsing a
+document that has no errors also skips finding its secret values, which only diagnostics need.
+
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
 ## [0.7.1]
 
 ### ✨ Features
