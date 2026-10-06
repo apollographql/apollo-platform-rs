@@ -1,6 +1,12 @@
 //! The multi-limit rate-limit layer, through its public API.
 
 use apollo_errors::tower_http::ErrorLayer;
+use apollo_qos::circuit_breaker::CircuitBreakerConfig;
+use apollo_qos::circuit_breaker::CircuitBreakerLayer;
+use apollo_qos::circuit_breaker::CircuitBreakerService;
+use apollo_qos::circuit_breaker::classifiers;
+use apollo_qos::circuit_breaker::classifiers::AnyStoreError;
+use apollo_qos::circuit_breaker::is_circuit_open;
 use apollo_qos::rate_limit::Decision;
 use apollo_qos::rate_limit::QuotaSnapshot;
 use apollo_qos::rate_limit::config::LimitConfig;
@@ -26,11 +32,16 @@ use apollo_qos::rate_limit::store::NoStore;
 use apollo_qos::rate_limit::store::ProtocolError;
 use apollo_qos::rate_limit::store::ScopedLimitName;
 use apollo_qos::rate_limit::store::StoreError;
+use apollo_qos::rate_limit::store::redis::RedisGlobalCheck;
+use apollo_qos::rate_limit::store::redis::RedisScriptRunner;
+use apollo_qos::rate_limit::store::redis::ScriptReply;
 use http::Request;
 use http::Response;
 use http::StatusCode;
 use indoc::indoc;
 use std::collections::HashMap;
+use std::error::Error as _;
+use std::future::Future;
 use std::future::Ready;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -43,6 +54,7 @@ use tower::BoxError;
 use tower::Layer as _;
 use tower::Service;
 use tower::ServiceExt as _;
+use tower::timeout::error::Elapsed;
 use tower::util::BoxCloneService;
 
 mod common;
@@ -50,12 +62,22 @@ use common::parse_config_with_vars;
 
 const CLIENT_HEADER: &str = "x-client-id";
 
-/// One limit a [`Policy`] applies to every request, counted against the request's client.
+/// One limit a [`Policy`] applies to every request, counted against the request's client unless
+/// it has a fixed key.
 #[derive(Clone)]
 struct Limit {
     name: &'static str,
     config: LimitConfig,
     kind: RejectionKind,
+    key: Option<&'static str>,
+}
+
+impl Limit {
+    /// Count every request against the one budget of `key`, such as a downstream service's name.
+    fn keyed(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
+        self
+    }
 }
 
 /// A limit named `name`, parsed from its YAML configuration with `${env.NAME}` variables.
@@ -64,6 +86,7 @@ fn limit_with(name: &'static str, yaml: &str, vars: &[(&str, &str)]) -> Limit {
         name,
         config: parse_config_with_vars(yaml, vars).expect("valid limit configuration"),
         kind: RejectionKind::CallerAllowance,
+        key: None,
     }
 }
 
@@ -133,7 +156,9 @@ impl Policy {
                 .map(|limit| {
                     ResolvedLimit::new(
                         ScopedLimitName::new(limit.name).unwrap(),
-                        key.clone(),
+                        limit
+                            .key
+                            .map_or_else(|| key.clone(), |key| ClientKey::new(key).unwrap()),
                         limit.config.clone(),
                         limit.kind,
                     )
@@ -658,6 +683,7 @@ async fn a_configuration_that_does_not_fit_is_refused_and_the_active_one_keeps_s
                 max_keys: 0,
             }),
             kind: RejectionKind::CallerAllowance,
+            key: None,
         }],
         Vec::new(),
     );
@@ -936,4 +962,282 @@ async fn rejections_render_with_their_status_and_retry_after() {
         // One request per minute: the next unit returns 60 seconds after the admission.
         assert_eq!(response.headers()["retry-after"], "60");
     }
+}
+
+/// A Redis Cluster script runner that times out every call holding a budget of one failing
+/// client key, admits everything else with the reply of an untouched 10-per-minute budget, and
+/// records how many keys each call carried.
+#[derive(Clone)]
+struct FaultRunner {
+    failing_tag: String,
+    calls: Arc<Mutex<Vec<usize>>>,
+}
+
+impl FaultRunner {
+    fn failing(client: &str) -> Self {
+        Self {
+            failing_tag: format!(
+                "{{x{}}}",
+                client
+                    .bytes()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            ),
+            calls: Arc::default(),
+        }
+    }
+
+    /// The number of keys in each script call so far.
+    fn calls(&self) -> Vec<usize> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl RedisScriptRunner for FaultRunner {
+    fn is_cluster(&self) -> bool {
+        true
+    }
+
+    fn run(
+        &self,
+        keys: Vec<String>,
+        _args: Vec<bytes::Bytes>,
+    ) -> impl Future<Output = Result<ScriptReply, BoxError>> + Send {
+        self.calls.lock().unwrap().push(keys.len());
+        let fails = keys.iter().any(|key| key.ends_with(&self.failing_tag));
+        let reply = if fails {
+            // The script may have run; only its reply is lost.
+            Err(Elapsed::new().into())
+        } else {
+            let admitted = ["ok", "1", "9", "6000000", "0"]
+                .map(|field| ScriptReply::Bulk(bytes::Bytes::from_static(field.as_bytes())));
+            let entry = ScriptReply::Array(admitted.to_vec());
+            Ok(ScriptReply::Array(vec![entry; keys.len()]))
+        };
+        std::future::ready(reply)
+    }
+}
+
+/// A circuit around `checks` that opens on the first failed call and stays open for a minute.
+fn circuit<S>(checks: S) -> CircuitBreakerService<AnyStoreError, S> {
+    let config: CircuitBreakerConfig =
+        parse_config_with_vars("{ consecutive_failures: 1, open_duration: 60s }", &[]).unwrap();
+    CircuitBreakerLayer::new("rate-limit-store", config, classifiers::any_store_error())
+        .layer(checks)
+}
+
+/// The store error behind a limit the store could not answer and whose policy denied it.
+fn denial_cause<'e>(error: &'e RateLimitError, name: &str) -> &'e StoreError {
+    let rejection = error
+        .rejections()
+        .expect("budgets were checked")
+        .iter()
+        .find(|rejection| rejection.name().as_str() == name)
+        .expect("the limit rejected");
+    match rejection.reason() {
+        RejectionReason::StoreUnavailable(cause) => cause,
+        other => panic!("expected a store denial, got {other:?}"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_unavailable_policy_applies_on_a_timeout_and_then_on_the_open_circuit() {
+    let runner = FaultRunner::failing("a");
+    let store = circuit(RedisGlobalCheck::new(
+        runner.clone(),
+        Namespace::new("test").unwrap(),
+    ));
+    let policy = Policy::new(
+        vec![
+            global("allow"),
+            limit(
+                "deny",
+                "global: { max: 10, per: 60s, on_unavailable: deny }",
+            ),
+            limit(
+                "fallback",
+                "global: { max: 10, per: 60s, on_unavailable: { local: { max: 2, per: 60s, max_keys: 100 } } }",
+            ),
+        ],
+        Vec::new(),
+    );
+    let state = state();
+    let mut harness = Harness::new(&state, store.clone(), &policy);
+
+    // The script call times out: `deny` rejects, `allow` and the fallback admit.
+    let timed_out = harness.rejected("a").await;
+    assert!(matches!(timed_out, RateLimitError::StoreUnavailable { .. }));
+    assert_eq!(rejected_names(&timed_out), ["deny"]);
+    assert!(
+        denial_cause(&timed_out, "deny")
+            .source()
+            .unwrap()
+            .is::<Elapsed>()
+    );
+    assert_eq!(runner.calls(), [3]);
+
+    // The timeout opened the circuit, so Redis is not called while each policy applies again.
+    let open = harness.rejected("a").await;
+    assert_eq!(rejected_names(&open), ["deny"]);
+    assert!(is_circuit_open(denial_cause(&open, "deny")));
+    let exhausted = harness.rejected("a").await;
+    assert_eq!(rejected_names(&exhausted), ["deny", "fallback"]);
+    assert_eq!(runner.calls(), [3]);
+
+    let allow_only = Policy::new(vec![global("allow")], Vec::new());
+    let mut allowed = Harness::new(&state, store, &allow_only);
+    allowed.send("a").await.unwrap();
+    assert_eq!(allowed.inner_calls(), 1);
+    assert_eq!(runner.calls(), [3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quota_rejections_never_open_the_circuit() {
+    let store = FakeStore::default().answer("shared", Answer::Reject);
+    let policy = Policy::new(
+        vec![limit(
+            "shared",
+            "global: { max: 10, per: 60s, on_unavailable: deny }",
+        )],
+        Vec::new(),
+    );
+    let mut harness = Harness::new(&state(), circuit(store.clone()), &policy);
+
+    for _ in 0..3 {
+        let error = harness.rejected("a").await;
+        assert!(matches!(
+            error,
+            RateLimitError::CallerAllowanceExceeded { .. }
+        ));
+    }
+    assert_eq!(store.batches().len(), 3);
+
+    // A failure does open it: the next request is denied without reaching the store.
+    let store = store.answer("shared", Answer::Fail);
+    harness.rejected("a").await;
+    let error = harness.rejected("a").await;
+    assert!(is_circuit_open(denial_cause(&error, "shared")));
+    assert_eq!(store.batches().len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_cluster_slot_group_applies_unavailable_policies_only_to_its_own_limits() {
+    let runner = FaultRunner::failing("products");
+    let deny = "global: { max: 10, per: 60s, on_unavailable: deny }";
+    let policy = Policy::new(
+        vec![
+            limit("per_client", deny),
+            limit("per_service", deny).keyed("products"),
+        ],
+        Vec::new(),
+    );
+    let mut harness = Harness::new(
+        &state(),
+        circuit(RedisGlobalCheck::new(
+            runner.clone(),
+            Namespace::new("test").unwrap(),
+        )),
+        &policy,
+    );
+
+    let error = harness.rejected("a").await;
+
+    // The client's budget and the service's budget are in different slots, so each had its
+    // own script call, and only the failed one's limit applied its policy.
+    assert_eq!(runner.calls(), [1, 1]);
+    assert_eq!(rejected_names(&error), ["per_service"]);
+    assert!(
+        denial_cause(&error, "per_service")
+            .source()
+            .unwrap()
+            .is::<Elapsed>()
+    );
+
+    // The partly failed call counted as one failure against the circuit, which is now open.
+    let error = harness.rejected("a").await;
+    assert_eq!(rejected_names(&error), ["per_client", "per_service"]);
+    assert_eq!(runner.calls(), [1, 1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_check_whose_outcome_is_unknown_is_never_sent_again() {
+    let runner = FaultRunner::failing("a");
+    let policy = Policy::new(
+        vec![limit(
+            "shared",
+            "global: { max: 10, per: 60s, on_unavailable: { local: { max: 5, per: 60s, max_keys: 100 } } }",
+        )],
+        Vec::new(),
+    );
+    let mut harness = Harness::new(
+        &state(),
+        RedisGlobalCheck::new(runner.clone(), Namespace::new("test").unwrap()),
+        &policy,
+    );
+
+    for _ in 0..3 {
+        harness.send("a").await.unwrap();
+    }
+
+    // Without a circuit every request reaches Redis, but each check is sent once.
+    assert_eq!(runner.calls(), [1, 1, 1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fallback_keeps_its_spend_when_only_the_global_rate_changes() {
+    let state = state();
+    let with_rates = |global: &str, fallback: &str| {
+        let yaml = indoc! {"
+            global:
+              max: ${env.GLOBAL}
+              per: 60s
+              on_unavailable:
+                local:
+                  max: ${env.FALLBACK}
+                  per: 60s
+                  max_keys: 100
+        "};
+        Policy::new(
+            vec![limit_with(
+                "shared",
+                yaml,
+                &[("GLOBAL", global), ("FALLBACK", fallback)],
+            )],
+            Vec::new(),
+        )
+    };
+    let mut before = Harness::new(&state, NoStore, &with_rates("10", "1"));
+    before.send("a").await.unwrap();
+
+    // With no store, only the fallback can reject: its one request is still spent.
+    let mut faster = Harness::new(&state, NoStore, &with_rates("20", "1"));
+    faster.rejected("a").await;
+
+    // A different fallback rate is a different budget.
+    let mut larger_fallback = Harness::new(&state, NoStore, &with_rates("20", "2"));
+    larger_fallback.send("a").await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_observed_limit_the_store_cannot_answer_never_rejects() {
+    let policy = Policy::new(
+        Vec::new(),
+        vec![
+            limit(
+                "observed_deny",
+                "global: { max: 10, per: 60s, on_unavailable: deny }",
+            ),
+            limit(
+                "observed_fallback",
+                "global: { max: 10, per: 60s, on_unavailable: { local: { max: 1, per: 60s, max_keys: 100 } } }",
+            ),
+        ],
+    );
+    let mut harness = Harness::new(&state(), NoStore, &policy);
+
+    for _ in 0..3 {
+        harness.send("a").await.unwrap();
+    }
+
+    assert_eq!(harness.inner_calls(), 3);
 }
