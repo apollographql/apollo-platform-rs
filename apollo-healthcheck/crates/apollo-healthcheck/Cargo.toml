@@ -2,6 +2,7 @@
 name = "apollo-healthcheck"
 version = "0.5.1"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 description = "Health probe service for the Apollo platform (liveness, readiness, and startup endpoints)"

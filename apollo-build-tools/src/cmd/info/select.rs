@@ -15,7 +15,9 @@ impl SelectCmd {
                 print!("{}", name);
                 Ok(())
             }
-            None => bail!("No crate selected"),
+            None => {
+                bail!("No crate selected");
+            }
         }
     }
 }
@@ -30,7 +32,9 @@ impl SelectPathCmd {
                 print!("{}", path);
                 Ok(())
             }
-            None => bail!("No crate selected"),
+            None => {
+                bail!("No crate selected");
+            }
         }
     }
 }

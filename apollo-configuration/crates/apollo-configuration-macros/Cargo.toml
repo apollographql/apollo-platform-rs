@@ -3,6 +3,7 @@ name = "apollo-configuration-macros"
 description = "Supporting macros for apollo-configuration (internal, do not use directly)"
 version = "0.2.3"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 

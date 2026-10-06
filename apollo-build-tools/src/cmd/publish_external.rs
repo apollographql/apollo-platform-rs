@@ -578,7 +578,7 @@ fn find_crate_path(repo_path: &Path, crate_name: &str, fs: &dyn FileOps) -> Resu
         }
     }
 
-    bail!("Could not find crate '{}' in repository", crate_name)
+    bail!("Could not find crate '{}' in repository", crate_name);
 }
 
 /// Update the version in a crate's Cargo.toml

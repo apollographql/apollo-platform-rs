@@ -2,6 +2,7 @@
 name = "apollo-http-sigv4"
 version = "0.4.1"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "AWS SigV4 request signing for the Apollo platform"

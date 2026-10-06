@@ -2,6 +2,7 @@
 name = "apollo-opentelemetry-stdout"
 version = "0.3.0"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 description = "Stdout exporters for OpenTelemetry with pretty and JSON output formats"

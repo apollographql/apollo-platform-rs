@@ -36,7 +36,9 @@ impl FinishCmd {
             Some(b) => b.clone(),
             None => match self.select_finishable_release(ctx)? {
                 Some(b) => b,
-                None => bail!("No branch specified. Usage: release finish <BRANCH>"),
+                None => {
+                    bail!("No branch specified. Usage: release finish <BRANCH>");
+                }
             },
         };
 
