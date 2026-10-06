@@ -186,6 +186,7 @@ pub use ext::{ErrorExt, HeapErrorExt};
 pub use metadata::{
     CodeCase, CodeMetadata, FieldCase, FieldMetadata as ErrorFieldMetadata, FormatConfig,
 };
+pub use registry::diagnostic_code;
 
 #[cfg(feature = "tower")]
 pub mod tower_http;

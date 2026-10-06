@@ -3,10 +3,12 @@
 use crate::rate_limit::config::LimitConfig;
 use crate::rate_limit::config::Mode;
 use crate::rate_limit::config::OnUnavailableConfig;
+use crate::rate_limit::layer::AllowedClasses;
 use crate::rate_limit::layer::PolicyError;
 use crate::rate_limit::layer::RateLimitError;
 use crate::rate_limit::layer::RejectionKind;
 use crate::rate_limit::layer::ResolvedLimit;
+use crate::rate_limit::layer::classes::ClassLabels;
 use crate::rate_limit::layer::state::CapacityExceeded;
 use crate::rate_limit::layer::state::Generation;
 use crate::rate_limit::layer::state::GenerationRequest;
@@ -22,6 +24,7 @@ pub(crate) struct Entry<G = Arc<Generation>> {
     pub(crate) mode: Mode,
     pub(crate) name: ScopedLimitName,
     pub(crate) kind: RejectionKind,
+    pub(crate) classes: ClassLabels,
     pub(crate) key: ClientKey,
     pub(crate) check: Check<G>,
 }
@@ -103,14 +106,15 @@ impl From<Refusal> for RateLimitError {
 /// Validate `limits` for `mode` and find or create their generations.
 ///
 /// `room` is how many more limits the request may have, and `names` holds the names already
-/// used by the request, to which this list's names are added. Either the whole list is ready to
-/// check, or no state changes.
+/// used by the request, to which this list's names are added. Each entry records with its
+/// `classes` labels. Either the whole list is ready to check, or no state changes.
 pub(crate) fn prepare(
     limits: Vec<ResolvedLimit>,
     mode: Mode,
     room: usize,
     names: &mut HashSet<ScopedLimitName>,
     state: &RateLimitState,
+    classes: &AllowedClasses,
 ) -> Result<Vec<Entry>, Refusal> {
     if limits.len() > room {
         return Err(PolicyError::TooManyLimits.into());
@@ -122,9 +126,14 @@ pub(crate) fn prepare(
         if !names.insert(limit.name.clone()) {
             return Err(PolicyError::DuplicateName.into());
         }
+        let labels = classes.labels(&limit.classes);
         let check = match limit.limit {
             LimitConfig::Local(local) => {
-                requests.push(GenerationRequest::local(&limit.name, &local)?);
+                requests.push(GenerationRequest::local(
+                    &limit.name,
+                    &local,
+                    &labels.policy_class,
+                )?);
                 Check::Local(())
             }
             LimitConfig::Global(global) => {
@@ -141,7 +150,11 @@ pub(crate) fn prepare(
                     OnUnavailableConfig::Allow => OnUnavailable::Allow,
                     OnUnavailableConfig::Deny => OnUnavailable::Deny,
                     OnUnavailableConfig::Local(fallback) => {
-                        requests.push(GenerationRequest::fallback(&limit.name, &fallback)?);
+                        requests.push(GenerationRequest::fallback(
+                            &limit.name,
+                            &fallback,
+                            &labels.policy_class,
+                        )?);
                         OnUnavailable::Local(())
                     }
                 };
@@ -156,6 +169,7 @@ pub(crate) fn prepare(
             mode,
             name: limit.name,
             kind: limit.rejection_kind,
+            classes: labels,
             key: limit.key,
             check,
         });
@@ -168,6 +182,7 @@ pub(crate) fn prepare(
             mode: entry.mode,
             name: entry.name,
             kind: entry.kind,
+            classes: entry.classes,
             key: entry.key,
             check: entry.check.attach(&mut generations),
         })

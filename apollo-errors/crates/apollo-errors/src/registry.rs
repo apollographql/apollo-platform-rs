@@ -3,8 +3,9 @@
 //! Use [`error_metadata()`] to list all registered error types in your application.
 //! This is useful for generating documentation or API specifications.
 
-use crate::metadata::{ErrorMetadata, FormatConfig};
+use crate::metadata::{ErrorMetadata, FormatConfig, VariantMetadata};
 use std::error::Error as StdError;
+use std::sync::Arc;
 
 /// Function pointer type for rendering an error to JSON
 ///
@@ -145,6 +146,46 @@ pub(crate) fn http_headers(
     error: &(dyn StdError + 'static),
 ) -> Option<Vec<(http::HeaderName, http::HeaderValue)>> {
     render_with(|entry| (entry.http_headers)(error))
+}
+
+/// The diagnostic code of `error`, as declared on its variant, when it is a derived Apollo error.
+///
+/// Accepts the error inside a `Box<dyn Error>` or `Arc<dyn Error>`, and resolves a transparent
+/// variant to the code of the error it forwards to. The code is one of the codes compiled into
+/// the application, so it is safe to use where only a bounded set of values is allowed, such as
+/// a metric attribute.
+///
+/// Returns `None` for any other error.
+///
+/// # Example
+///
+/// ```rust
+/// use apollo_errors::miette;
+///
+/// #[derive(Debug, apollo_errors::Error, miette::Diagnostic)]
+/// enum LookupError {
+///     #[error("the policy service is unavailable")]
+///     #[diagnostic(code(policy::unavailable))]
+///     Unavailable,
+/// }
+///
+/// let error: Box<dyn std::error::Error + Send + Sync> = Box::new(LookupError::Unavailable);
+/// assert_eq!(apollo_errors::diagnostic_code(error.as_ref()), Some("policy::unavailable"));
+/// assert_eq!(apollo_errors::diagnostic_code(&std::fmt::Error), None);
+/// ```
+pub fn diagnostic_code(error: &(dyn StdError + 'static)) -> Option<&'static str> {
+    if let Some(nested) = error.downcast_ref::<Arc<dyn StdError + Send + Sync>>() {
+        return diagnostic_code(nested.as_ref());
+    }
+    let json = render_json(error, FormatConfig::default())?.ok()?;
+    let code = json.get("error")?.as_str()?;
+    ERROR_REGISTRY
+        .iter()
+        .flat_map(|entry| entry.metadata.variants)
+        .find_map(|variant| match variant {
+            VariantMetadata::Regular(variant) if variant.code == code => Some(variant.code),
+            _ => None,
+        })
 }
 
 /// Get all registered error registry entries

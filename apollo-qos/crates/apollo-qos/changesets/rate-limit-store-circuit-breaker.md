@@ -11,7 +11,7 @@ are answers from a healthy store and never open the circuit.
 ```rust
 let store = CircuitBreakerLayer::new("rate-limit-store", config, classifiers::any_store_error())
     .layer(RedisGlobalCheck::new(runner, namespace));
-let layer = RateLimitLayer::new(state.clone(), store, limits);
+let layer = RateLimitLayer::new(state.clone(), store, classes, limits);
 ```
 
 While the circuit is open, `RateLimitLayer` does not call the store. Every global limit applies
