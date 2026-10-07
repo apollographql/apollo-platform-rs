@@ -29,12 +29,15 @@ use crate::providers::datadog_agent_sampler::DatadogAgentSampler;
 use opentelemetry_sdk::trace::SimpleSpanProcessor;
 
 /// Build a TracerProvider from configuration.
+///
+/// `code_processors` are the span processors added in code. They come before the configured
+/// processors and, like them, are kept from spans the configured sampler rejected.
 pub(crate) fn build_tracer_provider(
     config: &OpenTelemetryConfig,
     resource: Resource,
-    mut builder: TracerProviderBuilder,
+    code_processors: Vec<Box<dyn opentelemetry_sdk::trace::SpanProcessor>>,
 ) -> Result<SdkTracerProvider, InitError> {
-    builder = builder.with_resource(resource);
+    let mut builder = SdkTracerProvider::builder().with_resource(resource);
 
     builder = builder.with_span_limits(SpanLimits::from(&config.tracer_provider.limits));
 
@@ -42,6 +45,10 @@ pub(crate) fn build_tracer_provider(
 
     let base_sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
     builder = datadog.install_sampler(builder, base_sampler);
+
+    for processor in code_processors {
+        builder = add_non_datadog_processor(builder, CodeProcessor(processor), &datadog);
+    }
 
     for processor in &config.tracer_provider.processors {
         builder = add_span_processor(builder, processor, &datadog)?;
@@ -180,6 +187,39 @@ fn add_non_datadog_processor(
         return builder.with_span_processor(DatadogFilteringProcessor::new(processor));
     }
     builder.with_span_processor(processor)
+}
+
+/// A span processor added in code, boxed so it can be wrapped like a configured one.
+#[derive(Debug)]
+struct CodeProcessor(Box<dyn opentelemetry_sdk::trace::SpanProcessor>);
+
+impl opentelemetry_sdk::trace::SpanProcessor for CodeProcessor {
+    fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &opentelemetry::Context) {
+        self.0.on_start(span, cx);
+    }
+
+    fn on_end(&self, span: opentelemetry_sdk::trace::SpanData) {
+        self.0.on_end(span);
+    }
+
+    fn force_flush(&self) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.0.force_flush()
+    }
+
+    fn shutdown_with_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.0.shutdown_with_timeout(timeout)
+    }
+
+    fn shutdown(&self) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.0.shutdown()
+    }
+
+    fn set_resource(&mut self, resource: &Resource) {
+        self.0.set_resource(resource);
+    }
 }
 
 /// Adds a Datadog OTLP exporter's processor. The Datadog agent's OTLP receiver derives span
@@ -776,7 +816,6 @@ fn add_rate_limited_span_processor(
 #[cfg(test)]
 mod tests {
     use apollo_configuration::ConfigParser;
-    use opentelemetry_sdk::trace::SdkTracerProvider;
 
     use super::*;
 
@@ -843,8 +882,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -866,8 +905,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -888,8 +927,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -907,8 +946,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -929,8 +968,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -949,8 +988,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -972,8 +1011,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -994,8 +1033,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -1017,8 +1056,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -1040,8 +1079,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -1063,8 +1102,8 @@ mod tests {
             "})
             .unwrap();
 
-        let builder = SdkTracerProvider::builder();
-        let result = build_tracer_provider(&config, (&config.resource).into(), builder);
+        let processors = Vec::new();
+        let result = build_tracer_provider(&config, (&config.resource).into(), processors);
         assert!(result.is_ok());
     }
 
@@ -1082,12 +1121,8 @@ mod tests {
             .unwrap()
             .parse_yaml(&yaml)
             .unwrap();
-        let provider = build_tracer_provider(
-            &config,
-            (&config.resource).into(),
-            SdkTracerProvider::builder(),
-        )
-        .unwrap();
+        let provider =
+            build_tracer_provider(&config, (&config.resource).into(), Vec::new()).unwrap();
         provider.tracer("test").start("span").is_recording()
     }
 
