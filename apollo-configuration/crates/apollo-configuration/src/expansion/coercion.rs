@@ -4,7 +4,8 @@
 //! expansion's location, or inside an enclosing `anyOf` or `oneOf` alternative, names an integer,
 //! number or boolean, the text converts to that type. A converted value can change what the schema
 //! declares elsewhere, as a boolean an `if` keys on does, so the document is validated again with
-//! converted values in place until no more text converts.
+//! converted values in place until no more text converts. This can declare a type at text the
+//! schema accepted, but never undoes a conversion.
 //!
 //! Where the schema accepts the text, one more validation replaces only that value with an object.
 //! A type error there means the position declares text, so the text stays. No error means the
@@ -95,7 +96,8 @@ pub(super) fn settle(
 
     // A conditional keyed on a converted value, such as `enabled: true`, may declare a type where
     // the text was accepted. Read those positions again with the converted values in place until
-    // none converts.
+    // none converts. Converted positions are not read again, so the loop only converts more and
+    // always ends.
     let mut converted = declared
         .iter()
         .any(|declared| matches!(declared, Declared::Scalar(_)));

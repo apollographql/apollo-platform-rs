@@ -710,6 +710,40 @@ fn a_type_that_depends_on_a_converted_value_is_read_with_the_converted_value_in_
     }
 }
 
+/// `port` is declared as text when `enabled` is `true` and as an integer otherwise. The first
+/// validation sees the text `"true"`, so `else` applies and `port` converts to `42`. Reading again
+/// only types text that was accepted and never undoes a conversion, so once `enabled` is `true`
+/// the expansion is reported by schema validation, while the literal `true` keeps `"42"`.
+#[test]
+fn a_conversion_is_not_undone_when_a_converted_value_changes_the_branch() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"enabled": {"type": "boolean"}},
+        "if": {"properties": {"enabled": {"const": true}}},
+        "then": {"properties": {"port": {"type": "string"}}},
+        "else": {"properties": {"port": {"type": "integer"}}}
+    });
+    assert_eq!(
+        parse_settings(
+            schema.clone(),
+            "settings: {enabled: true, port: '${env.N}'}"
+        ),
+        json!({"enabled": true, "port": "42"})
+    );
+    for yaml in [
+        "settings: {enabled: '${env.T}', port: '${env.N}'}",
+        "settings: {port: '${env.N}', enabled: '${env.T}'}",
+    ] {
+        assert!(
+            matches!(
+                parse_settings_with(schema.clone(), &[("N", "42"), ("T", "true")], yaml),
+                Err(ConfigError::ValidationError(_))
+            ),
+            "{yaml}"
+        );
+    }
+}
+
 #[test]
 fn unconstrained_positions_are_checked_independently_of_their_order() {
     let schema = json!({"type": "object"});
