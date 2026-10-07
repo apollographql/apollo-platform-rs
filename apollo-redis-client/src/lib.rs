@@ -345,7 +345,8 @@ impl RedisClient {
     ///
     /// The Cluster client uses one retry budget for every kind of retry, so turning off resends
     /// also turns off following redirections and waiting out cluster errors. These commands fail
-    /// with the server's error, although Redis sent it before running anything:
+    /// with the server's error. Redis returns each of these errors before running the command, so
+    /// the command did not run:
     ///
     /// - While a slot migrates, commands for keys that have already moved fail with `ASK`, and
     ///   multi-key commands whose keys are split between the nodes fail with `TRYAGAIN`, until

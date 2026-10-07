@@ -81,8 +81,8 @@ pub enum Mode {
 /// requests and a sustained 100 requests per second.
 ///
 /// [`apollo_configuration::ConfigParser`] and [`RateConfig::new`] reject rates outside the bounds.
-/// A rate deserialized another way is checked where it is used: a store check with an
-/// out-of-bounds rate fails with [`RateError`] before contacting the store.
+/// A rate deserialized another way is checked where it is used: building a store check with an
+/// out-of-bounds rate fails with [`IdentityError::Rate`](crate::rate_limit::store::IdentityError::Rate).
 #[configuration(validate = validate_rate_config)]
 #[derive(PartialEq, Eq, Hash, Serialize)]
 pub struct RateConfig {
@@ -183,7 +183,8 @@ fn validate_rate_config(rate: &RateConfig, mut errors: ErrorCollector<'_>) {
 
 /// A named limit entry: its scope and rate, plus whether it is enforced or observed.
 ///
-/// In YAML, `mode` sits next to the `local` or `global` wrapper. An omitted mode enforces.
+/// In YAML, `mode` sits next to the `local` or `global` wrapper. Set exactly one of `local` or
+/// `global`. An omitted mode enforces.
 #[configuration]
 #[derive(PartialEq, Eq, Serialize)]
 pub struct LimitEntryConfig {

@@ -147,7 +147,7 @@ expression: "apollo_configuration::export_json_schema::<LimitEntryConfig>()"
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named limit entry: its scope and rate, plus whether it is enforced or observed.\n\nIn YAML, `mode` sits next to the `local` or `global` wrapper. An omitted mode enforces.",
+  "description": "A named limit entry: its scope and rate, plus whether it is enforced or observed.\n\nIn YAML, `mode` sits next to the `local` or `global` wrapper. Set exactly one of `local` or\n`global`. An omitted mode enforces.",
   "properties": {
     "global": {
       "$ref": "#/$defs/GlobalLimitConfig",
