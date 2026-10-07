@@ -31,6 +31,7 @@ bytes = "1.0"
 
 # HTTP client
 hyper = { version = "1", features = ["client", "http2"] }
+reqwest = { version = "0.13", features = ["json"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "client-pool", "tokio", "http1", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["native-tokio", "http1", "http2", "tls12", "aws-lc-rs"] }
 hickory-resolver = "0.26"
@@ -58,6 +59,8 @@ serde_path_to_error = "0.1.20"
 saphyr = "0.2"
 saphyr-parser = "0.2"
 humantime-serde = "1.1.1"
+prost = "0.14"
+tokio-stream = "0.1"
 
 # Encoding
 base64 = "0.23"

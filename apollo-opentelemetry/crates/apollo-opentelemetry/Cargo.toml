@@ -82,5 +82,11 @@ indoc = "2"
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
 tracing = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+axum = { workspace = true }
+reqwest = { workspace = true }
+opentelemetry-proto = { workspace = true, features = ["gen-tonic"] }
+prost = { workspace = true }
+tonic = { workspace = true }
+tokio-stream = { workspace = true, features = ["net"] }
 
