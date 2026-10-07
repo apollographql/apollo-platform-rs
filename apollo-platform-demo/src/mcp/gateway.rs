@@ -2,7 +2,7 @@
 //!
 //! Aggregates tools from multiple downstream MCP servers and filters based on JWT claims.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use apollo_opentelemetry::__private::opentelemetry::trace::SpanKind;
 use apollo_opentelemetry::{span_attr, traced};
@@ -11,9 +11,9 @@ use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData as McpError,
-        Implementation, InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-        ServerCapabilities,
+        CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverRequestMethod,
+        DiscoverResult, ErrorData as McpError, Implementation, InitializeResult, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
     },
     service::RequestContext,
 };
@@ -198,6 +198,23 @@ impl ServerHandler for McpGateway {
         .with_instructions(
             "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
         )
+    }
+
+    // The gateway builds each user's session during `initialize`, so it only
+    // supports protocol versions that have that handshake.
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(ProtocolVersion::known_up_to(
+            &ProtocolVersion::LATEST_WITH_INITIALIZE,
+        ))
+    }
+
+    // Declining discovery tells clients that try the sessionless protocol
+    // first to fall back to `initialize`.
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, McpError> {
+        Err(McpError::method_not_found::<DiscoverRequestMethod>())
     }
 
     async fn initialize(

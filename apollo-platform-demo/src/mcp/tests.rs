@@ -14,8 +14,11 @@ use rmcp::transport::streamable_http_server::{
 };
 use rmcp::{
     ClientHandler, RoleClient,
-    model::CallToolRequestParams,
-    service::{NotificationContext, ServiceExt},
+    model::{CallToolRequestParams, ProtocolVersion},
+    service::{
+        ClientInitializeError, ClientLifecycleMode, ClientServiceExt, NotificationContext,
+        ServiceExt,
+    },
 };
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -381,6 +384,74 @@ async fn unknown_server_rejected() {
     assert!(result.is_err(), "should fail for unknown server");
 
     let _ = mcp_client.cancel().await;
+    server.shutdown();
+}
+
+// =============================================================================
+// Protocol Version Tests
+// =============================================================================
+
+#[tokio::test]
+async fn client_preferring_sessionless_protocol_falls_back_to_initialize() {
+    let server = TestServer::start().await;
+
+    let transport = create_transport(&server.gateway_url(), None);
+    let mcp_client = ()
+        .serve_with_lifecycle(
+            transport,
+            ClientLifecycleMode::Auto {
+                preferred_versions: vec![
+                    ProtocolVersion::V_2026_07_28,
+                    ProtocolVersion::V_2025_11_25,
+                ],
+                legacy_version: None,
+            },
+        )
+        .await
+        .expect("failed to connect");
+
+    let server_info = mcp_client.peer_info().expect("missing server info");
+    assert_eq!(server_info.protocol_version, ProtocolVersion::V_2024_11_05);
+
+    let tools = mcp_client
+        .list_tools(Default::default())
+        .await
+        .expect("failed to list tools");
+    assert!(
+        tools.tools.iter().any(|t| t.name.starts_with("weather/")),
+        "should have weather tools, got: {:?}",
+        tools.tools
+    );
+
+    let _ = mcp_client.cancel().await;
+    server.shutdown();
+}
+
+#[tokio::test]
+async fn client_offering_only_sessionless_protocol_is_rejected() {
+    let server = TestServer::start().await;
+
+    let transport = create_transport(&server.gateway_url(), None);
+    let result = ()
+        .serve_with_lifecycle(
+            transport,
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await;
+
+    match result {
+        Err(ClientInitializeError::NoCompatibleProtocolVersion {
+            server_supported, ..
+        }) => assert!(
+            !server_supported.contains(&ProtocolVersion::V_2026_07_28),
+            "gateway should not offer 2026-07-28, got: {server_supported:?}"
+        ),
+        Err(other) => panic!("expected no compatible protocol version, got: {other}"),
+        Ok(_) => panic!("expected the connection to be rejected"),
+    }
+
     server.shutdown();
 }
 
