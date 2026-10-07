@@ -6,7 +6,8 @@
 //!
 //! Where the schema accepts the text, one more validation replaces only that value with an object.
 //! A type error there means the position declares text, so the text stays. No error means the
-//! position is unconstrained, so the text takes its plain YAML reading.
+//! position is unconstrained, so the text takes its plain YAML reading if the position accepts that
+//! too, and stays text otherwise.
 //!
 //! At a position that declares an integer, number or boolean, text that reads as null (empty, `~`
 //! or `null`) is null if the position also admits null, and an expansion error otherwise.
@@ -117,12 +118,17 @@ pub(super) fn settle(
         .zip(&checks)
         .map(|(candidate, check)| match check {
             Check::Nothing => false,
-            Check::Unconstrained => accepts(
-                validator,
-                instance,
-                &candidate.location,
-                Value::Object(Default::default()),
-            ),
+            // An object-typed alternative accepts the object, so the YAML reading must be
+            // accepted too.
+            Check::Unconstrained => {
+                accepts(
+                    validator,
+                    instance,
+                    &candidate.location,
+                    Value::Object(Default::default()),
+                ) && yaml_scalar(&candidate.expanded)
+                    .is_none_or(|value| accepts(validator, instance, &candidate.location, value))
+            }
             Check::Null(_) => accepts(validator, instance, &candidate.location, Value::Null),
         })
         .collect();

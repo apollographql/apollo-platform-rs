@@ -840,3 +840,40 @@ fn a_nullable_number_only_one_variant_declares_converts() {
     let yaml = "limits:\n- {kind: open, note: x}\n- {kind: capped, max: '${env.BAD}'}";
     assert_eq!(expansion_error_lines_of::<Limits>(yaml), [3]);
 }
+
+#[configuration]
+#[derive(PartialEq, Eq)]
+#[serde(untagged)]
+enum NameOrMap {
+    #[config(default)]
+    Name(String),
+    Map(HashMap<String, String>),
+}
+
+#[configuration]
+#[derive(PartialEq, Eq)]
+struct Names {
+    names: Vec<NameOrMap>,
+}
+
+/// The map alternative accepts an object in place of the text, but neither alternative accepts a
+/// number or boolean there, so the text keeps its string reading rather than its YAML one.
+#[test]
+fn a_string_or_map_union_keeps_text_that_reads_as_a_number_or_boolean() {
+    let config: Names = parse(indoc! {"
+        names:
+        - '${env.N}'
+        - '${env.T}'
+        - '${env.S}'
+        - {port: '${env.N}'}
+    "});
+    assert_eq!(
+        config.names,
+        [
+            NameOrMap::Name("42".into()),
+            NameOrMap::Name("True".into()),
+            NameOrMap::Name("hello".into()),
+            NameOrMap::Map(HashMap::from([("port".into(), "42".into())])),
+        ]
+    );
+}
