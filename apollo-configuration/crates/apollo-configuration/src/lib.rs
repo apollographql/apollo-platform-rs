@@ -170,15 +170,17 @@
 //!
 //! - An integer, number or boolean position converts the text: `8080` becomes a number, and
 //!   `true`, `True` or `TRUE` a boolean. Integer and number positions also accept text such as
-//!   `0042`, and numbers must be finite. Text that does not spell the declared type produces an
-//!   expansion error.
+//!   `0042`, and numbers must be finite. Empty or `~` text is null where the position also
+//!   admits null, as in `Option<u32>`; other text that does not spell the declared type
+//!   produces an expansion error.
 //! - A position declared as a string keeps the text, so `name: ${env.N}` with `N=42` gives `"42"`.
 //! - Where the alternatives of a union or enum declare different types, the text stays. An
 //!   alternative that cannot hold the value does not count, such as `null` in an `Option`, a
 //!   constant the text is not, or an enum variant that does not have the field.
 //! - A position the schema leaves unconstrained, such as a `serde_json::Value` field, takes the
 //!   text's plain YAML reading: `8080` becomes a number, `true` a boolean, and `~` or empty text
-//!   null.
+//!   null. Where only an object alternative leaves it unconstrained, as in a string-or-map union,
+//!   the text stays.
 //!
 //! Partial substitutions such as `count-${env.N}` stay strings.
 //!
