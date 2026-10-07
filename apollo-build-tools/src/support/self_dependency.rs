@@ -3,12 +3,8 @@
 use crate::services::MetadataOps;
 use miette::{Result, bail};
 
-/// Check that no workspace crate lists itself in any of its dependency tables.
-///
-/// `cargo publish` drops a path-only self-dependency, but once release tooling rewrites the
-/// entry to carry a version, cargo requires the version being published to already be on the
-/// registry, and the release fails part way through. Release commands call this before they
-/// change anything.
+/// Fails if any workspace crate lists itself in one of its dependency tables, naming the crate
+/// and the table.
 ///
 /// All violations are reported together.
 pub(crate) fn validate_no_self_dependencies(metadata: &dyn MetadataOps) -> Result<()> {
