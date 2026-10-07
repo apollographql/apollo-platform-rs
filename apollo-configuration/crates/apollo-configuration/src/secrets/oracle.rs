@@ -1,9 +1,10 @@
 //! A search per schema node that recomputes [`SecretSubtrees`]' facts independently, to check them.
 //!
-//! Every schema index built by this crate's tests is checked against it. It is slow: each node
-//! searches its whole subtree again. It reuses the keyword helpers and reference resolution, but
-//! not the traversal of the one-pass graph in `subtrees.rs`, so it has to keep its own search for
-//! a mistake in that traversal to show up as a mismatch.
+//! Every schema index built by this crate's unit tests, and by its integration tests when
+//! `__check-secret-facts` is on, is checked against it. It is slow: each node searches its whole
+//! subtree again. It reuses the keyword helpers and reference resolution, but not the traversal of
+//! the one-pass graph in `subtrees.rs`, so it has to keep its own search for a mistake in that
+//! traversal to show up as a mismatch.
 
 use std::collections::HashSet;
 

@@ -70,6 +70,10 @@ deps crate="":
 license-check:
     cargo run -p apollo-build-tools -- check licenses
 
+# Validate no workspace crate depends on itself
+self-dependency-check:
+    cargo run -p apollo-build-tools -- check self-dependencies
+
 # Validate PR (title, body, changesets)
 pr-check pr="" crate="":
     cargo run -p apollo-build-tools -- check pr {{ if pr != "" { pr } else { "" } }} {{ if crate != "" { "--crate-path " + crate } else { "" } }}
