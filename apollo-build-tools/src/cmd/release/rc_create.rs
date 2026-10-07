@@ -2,7 +2,8 @@
 //!
 //! This command creates the RC branch from the release branch,
 //! updates versions to -rc.N, and rolls up changelogs.
-//! It does NOT create tags - that's done by `rc-tag` after CI passes.
+//! It does NOT create tags - that's done by `rc-tag` after CI passes,
+//! on the commit this command reports as `rc_sha`.
 
 use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
@@ -183,7 +184,9 @@ impl RcCreateCmd {
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
 
+        let rc_sha = ctx.git.head_sha()?;
         write_github_output(&ctx.ci, &*ctx.fs, "rc_branch", &rc_branch)?;
+        write_github_output(&ctx.ci, &*ctx.fs, "rc_sha", &rc_sha)?;
 
         println!();
         println!(
@@ -194,6 +197,7 @@ impl RcCreateCmd {
         );
         println!();
         println!("Branch: {}", rc_branch.cyan());
+        println!("Commit: {}", rc_sha.cyan());
         println!();
         println!("CI will now run tests. Tags will be created after CI passes.");
 

@@ -16,7 +16,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::{Context, CrateMeta, PublishConfig};
+    use crate::services::{Context, CrateMeta, GitOps, PublishConfig};
     use std::path::Path;
 
     const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
@@ -179,15 +179,15 @@ mod tests {
         );
     }
 
-    /// Simulates the `push-tags` step of `release-rc.yml` after CI passes.
+    /// Simulates `release-rc.yml`: rc-create → CI → rc-tag.
     ///
-    /// The RC branch has Cargo.toml at version 1.0.0-rc.1 (as rc-create would have set
-    /// it). Verifies that rc-tag pushes the tag in the correct `crate@version` format.
+    /// The RC branch gains another commit while CI runs. rc-tag must still tag the
+    /// commit rc-create produced, since that is the commit CI tested.
     #[test]
-    fn test_rc_sequence_pushes_correct_tag() {
+    fn test_rc_sequence_tags_the_commit_rc_create_produced() {
         let git = FakeGitOps::new()
-            .with_current_branch(RC_BRANCH)
-            .with_branches([RC_BRANCH]);
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
         let git_ref = git.clone();
 
         let ctx = Context::test_with_all_fakes(
@@ -197,22 +197,33 @@ mod tests {
             workspace_files(),
             metadata_at("1.0.0-rc.1"),
             FakeSemverOps::new(),
-        );
+        )
+        .with_publish_config(registry_publish());
 
+        // create-rc-branch job
+        RcCreateCmd {
+            branch: Some(RELEASE_BRANCH.into()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .expect("rc-create step failed");
+        let rc_sha = git_ref.head_sha().unwrap();
+
+        // Someone pushes to the RC branch while CI runs
+        ctx.git.commit("untested change").unwrap();
+        assert_ne!(git_ref.head_sha().unwrap(), rc_sha);
+
+        // push-tags job
         RcTagCmd {
             branch: Some(RC_BRANCH.into()),
+            commit: rc_sha.clone(),
             dry_run: false,
         }
         .run(&ctx)
         .expect("rc-tag step failed");
 
-        assert!(
-            git_ref
-                .pushed_tags()
-                .contains(&"my-crate@1.0.0-rc.1".to_string()),
-            "expected my-crate@1.0.0-rc.1 in pushed_tags, got: {:?}",
-            git_ref.pushed_tags()
-        );
+        assert_eq!(git_ref.pushed_tags(), ["my-crate@1.0.0-rc.1"]);
+        assert_eq!(git_ref.tag_target("my-crate@1.0.0-rc.1"), Some(rc_sha));
     }
 
     /// Regression test for the RC tag format bug.
@@ -243,6 +254,8 @@ mod tests {
             .with_branches([RC_BRANCH])
             // RC.1 tag already exists from the previous run
             .with_tags(["my-crate@1.0.0-rc.1"]);
+        git.commit("release: my-crate v1.0.0-rc.2").unwrap();
+        let rc_sha = git.head_sha().unwrap();
         let git_ref = git.clone();
 
         let ctx = Context::test_with_all_fakes(
@@ -256,6 +269,7 @@ mod tests {
 
         RcTagCmd {
             branch: Some(RC_BRANCH.into()),
+            commit: rc_sha,
             dry_run: false,
         }
         .run(&ctx)

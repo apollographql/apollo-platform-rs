@@ -68,6 +68,9 @@ pub(crate) trait GitOps {
     /// Get current branch name
     fn current_branch(&self) -> Result<String>;
 
+    /// Get the full commit hash HEAD points at
+    fn head_sha(&self) -> Result<String>;
+
     /// Check if local branch exists
     fn branch_exists(&self, name: &str) -> Result<bool>;
 
@@ -85,7 +88,7 @@ pub(crate) trait GitOps {
 
     // Mutation operations (write)
 
-    /// Checkout existing branch
+    /// Checkout an existing branch or commit
     fn checkout(&self, branch: &str) -> Result<()>;
 
     /// Create and checkout new branch

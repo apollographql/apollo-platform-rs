@@ -308,6 +308,17 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
+    fn head_sha(&self) -> Result<String> {
+        let output = self.run(&["rev-parse", "HEAD"])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to resolve HEAD: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
     fn branch_exists(&self, name: &str) -> Result<bool> {
         let output = self.run(&["branch", "--list", name])?;
         Ok(!output.stdout.is_empty())
