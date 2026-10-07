@@ -2,7 +2,9 @@
 //!
 //! The document is validated once with every expansion left as text. Where a type error at an
 //! expansion's location, or inside an enclosing `anyOf` or `oneOf` alternative, names an integer,
-//! number or boolean, the text converts to that type.
+//! number or boolean, the text converts to that type. A converted value can change what the schema
+//! declares elsewhere, as a boolean an `if` keys on does, so the document is validated again with
+//! converted values in place until no more text converts.
 //!
 //! Where the schema accepts the text, one more validation replaces only that value with an object.
 //! A type error there means the position declares text, so the text stays. No error means the
@@ -85,11 +87,48 @@ pub(super) fn settle(
     // Convert declared types and keep text elsewhere, so each check below sees the document as it
     // will be validated.
     let mut errors = Vec::new();
-    let checks: Vec<Check> = candidates
+    let mut checks: Vec<Check> = candidates
         .iter()
         .zip(&declared)
         .map(|(candidate, declared)| convert(instance, candidate, *declared, injected, &mut errors))
         .collect();
+
+    // A conditional keyed on a converted value, such as `enabled: true`, may declare a type where
+    // the text was accepted. Read those positions again with the converted values in place until
+    // none converts.
+    let mut converted = declared
+        .iter()
+        .any(|declared| matches!(declared, Declared::Scalar(_)));
+    while converted
+        && checks
+            .iter()
+            .any(|check| matches!(check, Check::Unconstrained))
+    {
+        let validation: Vec<ValidationError<'_>> = validator.iter_errors(instance).collect();
+        let redeclared: Vec<(usize, Declared)> = candidates
+            .iter()
+            .zip(&checks)
+            .enumerate()
+            .filter(|(_, (_, check))| matches!(check, Check::Unconstrained))
+            .filter_map(|(index, (candidate, _))| {
+                match declared_at(&validation, &candidate.location, Some(&candidate.expanded)) {
+                    declared @ Declared::Scalar(_) => Some((index, declared)),
+                    _ => None,
+                }
+            })
+            .collect();
+        drop(validation);
+        converted = !redeclared.is_empty();
+        for (index, declared) in redeclared {
+            checks[index] = convert(
+                instance,
+                &candidates[index],
+                declared,
+                injected,
+                &mut errors,
+            );
+        }
+    }
 
     // Each check changes only its own position, so the result does not depend on their order.
     let accepted: Vec<bool> = candidates

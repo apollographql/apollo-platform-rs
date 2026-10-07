@@ -686,6 +686,30 @@ fn a_type_that_depends_on_an_expanded_value_is_read_with_that_value_in_place() {
     }
 }
 
+/// `port` is declared as an integer only when `enabled` is `true`. An expanded `enabled` converts to
+/// the boolean first, so `port` is read with it in place and converts just as with a literal `true`.
+#[test]
+fn a_type_that_depends_on_a_converted_value_is_read_with_the_converted_value_in_place() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"enabled": {"type": "boolean"}},
+        "if": {"properties": {"enabled": {"const": true}}},
+        "then": {"properties": {"port": {"type": "integer"}}}
+    });
+    for yaml in [
+        "settings: {enabled: true, port: 42}",
+        "settings: {enabled: true, port: '${env.N}'}",
+        "settings: {enabled: '${env.T}', port: '${env.N}'}",
+        "settings: {port: '${env.N}', enabled: '${env.T}'}",
+    ] {
+        assert_eq!(
+            parse_settings(schema.clone(), yaml),
+            json!({"enabled": true, "port": 42}),
+            "{yaml}"
+        );
+    }
+}
+
 #[test]
 fn unconstrained_positions_are_checked_independently_of_their_order() {
     let schema = json!({"type": "object"});
