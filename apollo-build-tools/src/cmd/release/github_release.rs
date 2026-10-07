@@ -192,6 +192,7 @@ mod tests {
                 is_proc_macro: crate_info.is_proc_macro,
                 is_publishable: crate_info.is_publishable,
                 internal_deps: Vec::new(),
+                self_dependency_tables: Vec::new(),
             });
         }
 

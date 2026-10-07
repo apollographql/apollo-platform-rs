@@ -196,7 +196,6 @@ dependencies = [
 name = "apollo-configuration"
 version = "0.7.1"
 dependencies = [
- "apollo-configuration",
  "apollo-configuration-macros",
  "apollo-errors",
  "apollo-redaction",

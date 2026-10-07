@@ -23,6 +23,10 @@ runs:
       shell: bash
       run: just license-check
 
+    - name: Check no crate depends on itself
+      shell: bash
+      run: just self-dependency-check
+
     - name: Run clippy
       shell: bash
       run: just lint
