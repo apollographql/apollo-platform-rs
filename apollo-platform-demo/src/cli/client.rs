@@ -98,12 +98,12 @@ impl ClientArgs {
             .map_err(|e| miette::miette!("Failed to connect to server: {e}"))?;
 
         // Get server info from the peer
-        if let Some(server_info) = client.peer_info() {
-            log::info!(
-                "Connected to: {} v{}",
-                server_info.server_info.name,
-                server_info.server_info.version
-            );
+        if let Some(server) = client
+            .peer_info()
+            .as_ref()
+            .and_then(|info| info.server_info.as_ref())
+        {
+            log::info!("Connected to: {} v{}", server.name, server.version);
         } else {
             log::info!("Connected to server");
         }

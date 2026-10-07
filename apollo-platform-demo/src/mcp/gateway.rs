@@ -11,8 +11,9 @@ use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResult, ErrorData as McpError, Implementation,
-        ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData as McpError,
+        Implementation, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+        ServerCapabilities, ServerInfo,
     },
     service::RequestContext,
 };
@@ -192,7 +193,7 @@ impl McpGateway {
             .ok_or_else(|| McpError::internal_error("session not initialized", None))?;
 
         session
-            .call_tool(server_name, tool_name, request.arguments, request.task)
+            .call_tool(server_name, tool_name, request.arguments)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))
     }
@@ -234,13 +235,16 @@ impl ServerHandler for McpGateway {
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    ) -> Result<CallToolResponse, McpError> {
         let cx = context
             .extensions
             .get::<Parts>()
             .and_then(|parts| parts.extensions.get::<StoredContext>())
             .map(|c| c.context().clone())
             .unwrap_or_default();
-        self.call_tool_impl(request).with_context(cx).await
+        self.call_tool_impl(request)
+            .with_context(cx)
+            .await
+            .map(CallToolResponse::from)
     }
 }
