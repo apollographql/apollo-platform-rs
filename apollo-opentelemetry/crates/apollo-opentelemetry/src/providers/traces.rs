@@ -17,7 +17,11 @@ use crate::config::traces::{
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
 use crate::exporters::instrumented::InstrumentedSpanExporter;
+#[cfg(feature = "datadog-otlp")]
+use crate::processors::trace::DatadogMeasuredProcessor;
 use crate::processors::trace::RateLimitedSpanProcessor;
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+use crate::providers::datadog_agent_sampler::DatadogAgentSampler;
 
 /// Build a TracerProvider from configuration.
 pub(crate) fn build_tracer_provider(
@@ -27,12 +31,10 @@ pub(crate) fn build_tracer_provider(
 ) -> Result<SdkTracerProvider, InitError> {
     builder = builder.with_resource(resource);
 
-    // Set sampler if configured
-    let sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
-    builder = builder.with_sampler(sampler);
-
-    // Set span limits
     builder = builder.with_span_limits(SpanLimits::from(&config.tracer_provider.limits));
+
+    let base_sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
+    builder = install_sampler(builder, base_sampler, config);
 
     // Add processors from config
     for processor in &config.tracer_provider.processors {
@@ -53,6 +55,59 @@ impl From<&SpanLimitsConfig> for SpanLimits {
             max_attributes_per_link: config.link_attribute_count_limit,
         }
     }
+}
+
+/// Installs the configured sampler, wrapped in `DatadogAgentSampler` when a Datadog exporter is
+/// configured so every span is tagged with a Datadog sampling priority.
+#[cfg_attr(
+    not(any(feature = "datadog", feature = "datadog-otlp")),
+    allow(unused_variables)
+)]
+fn install_sampler(
+    builder: TracerProviderBuilder,
+    base: opentelemetry_sdk::trace::Sampler,
+    config: &OpenTelemetryConfig,
+) -> TracerProviderBuilder {
+    #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+    if config
+        .tracer_provider
+        .processors
+        .iter()
+        .any(|processor| is_datadog(processor_exporter(processor)))
+    {
+        return builder.with_sampler(DatadogAgentSampler::new(base));
+    }
+    builder.with_sampler(base)
+}
+
+/// Returns the exporter from a span processor config.
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+fn processor_exporter(processor: &SpanProcessor) -> &SpanExporter {
+    match processor {
+        SpanProcessor::Batch(b) => &b.exporter,
+        SpanProcessor::Simple(s) => &s.exporter,
+        SpanProcessor::RateLimited(r) => &r.exporter,
+    }
+}
+
+/// Returns whether `exporter` sends spans to Datadog.
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+fn is_datadog(exporter: &SpanExporter) -> bool {
+    match exporter {
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpHttp(_) | SpanExporter::DatadogOtlpGrpc(_) => true,
+        _ => false,
+    }
+}
+
+/// Adds a Datadog OTLP exporter's processor, which marks measured spans with `_dd.measured`.
+/// Datadog's OTLP ingestion derives span naming and error tags itself, so neither is added here.
+#[cfg(feature = "datadog-otlp")]
+fn add_datadog_otlp_processor(
+    builder: TracerProviderBuilder,
+    processor: impl opentelemetry_sdk::trace::SpanProcessor + 'static,
+) -> TracerProviderBuilder {
+    builder.with_span_processor(DatadogMeasuredProcessor::new(processor))
 }
 
 fn add_span_processor(
@@ -151,7 +206,10 @@ fn add_simple_span_processor(
                 ExporterKind::DatadogOtlpHttp,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                opentelemetry_sdk::trace::SimpleSpanProcessor::new(exporter),
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(config) => {
@@ -161,7 +219,10 @@ fn add_simple_span_processor(
                 ExporterKind::DatadogOtlpGrpc,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                opentelemetry_sdk::trace::SimpleSpanProcessor::new(exporter),
+            ))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
@@ -292,7 +353,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_datadog_otlp_processor(builder, batch_processor))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -306,7 +367,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_datadog_otlp_processor(builder, batch_processor))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
@@ -497,7 +558,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::DatadogOtlpHttp,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_datadog_otlp_processor(builder, rate_limited))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -518,7 +579,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::DatadogOtlpGrpc,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_datadog_otlp_processor(builder, rate_limited))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
@@ -842,5 +903,36 @@ mod tests {
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
+    }
+
+    /// Builds a provider whose sampler rejects everything, with `exporter` as its only exporter,
+    /// and reports whether it still records the rejected span.
+    #[cfg(feature = "datadog-otlp")]
+    fn records_rejected_spans(exporter: &str) -> bool {
+        use opentelemetry::trace::{Span as _, Tracer as _, TracerProvider as _};
+
+        let yaml = format!(
+            "tracer_provider:\n  sampler: always_off\n  processors:\n    - batch:\n        exporter:\n          {exporter}\n"
+        );
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(&yaml)
+            .unwrap();
+        let provider = build_tracer_provider(
+            &config,
+            (&config.resource).into(),
+            SdkTracerProvider::builder(),
+        )
+        .unwrap();
+        provider.tracer("test").start("span").is_recording()
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[test]
+    fn cloud_intake_alone_drops_rejected_spans() {
+        assert!(!records_rejected_spans(
+            "datadog_otlp_http: { api_key: test-key, endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces }"
+        ));
     }
 }
