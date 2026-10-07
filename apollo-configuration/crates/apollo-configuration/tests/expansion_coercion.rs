@@ -736,6 +736,30 @@ fn integer_and_number_declared_together_convert_like_the_literal() {
     }
 }
 
+/// Variant `b` fails on `kind` but leaves `port` unconstrained. The text validates against `b` at
+/// `port`, which looks the same as a variant that declares `port` as text, so the variants disagree
+/// and the text stays: the literal `42` parses, while the expansion is reported by schema
+/// validation. Generated schemas avoid this, because each variant forbids the others' fields.
+#[test]
+fn a_variant_that_leaves_a_field_unconstrained_keeps_the_text_like_one_that_declares_text() {
+    let schema = json!({"oneOf": [
+        {"type": "object", "properties": {"kind": {"const": "a"}, "port": {"type": "integer"}}, "required": ["kind"]},
+        {"type": "object", "properties": {"kind": {"const": "b"}}, "required": ["kind"]}
+    ]});
+    assert_eq!(
+        parse_settings(schema.clone(), "settings: {kind: a, port: 42}"),
+        json!({"kind": "a", "port": 42})
+    );
+    assert!(matches!(
+        parse_settings_with(
+            schema,
+            &[("N", "42")],
+            "settings: {kind: a, port: '${env.N}'}"
+        ),
+        Err(ConfigError::ValidationError(_))
+    ));
+}
+
 /// Text YAML reads as null is null wherever the position admits null, just as the literal is.
 #[test]
 fn empty_text_is_null_where_null_is_admitted() {
