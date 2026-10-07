@@ -19,6 +19,11 @@ on:
         type: boolean
         default: false
 
+# One RC run per release at a time, so two runs can't rebuild the RC branch at once.
+concurrency:
+  group: release-rc-${{ inputs.branch }}
+  cancel-in-progress: false
+
 jobs:
   create-rc-branch:
     name: Create RC Branch
