@@ -282,15 +282,6 @@ impl GitOps for FakeGitOps {
         self.diff(base_ref)
     }
 
-    fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
-        Ok(self
-            .state
-            .borrow()
-            .log_commits_data
-            .iter()
-            .any(|(_, msg)| msg.contains(pattern)))
-    }
-
     fn status_porcelain(&self) -> Result<String> {
         Ok(self.state.borrow().status_output.clone())
     }

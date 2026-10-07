@@ -50,9 +50,6 @@ pub(crate) trait GitOps {
     /// Get diff for a specific path
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String>;
 
-    /// Check if a commit with message matching the pattern exists
-    fn has_commit_matching(&self, pattern: &str) -> Result<bool>;
-
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
 
