@@ -80,6 +80,9 @@ pub(crate) trait GitOps {
     /// Get changed files between base ref and HEAD
     fn changed_files(&self, base_ref: &str) -> Result<Vec<String>>;
 
+    /// Read a file's content at a ref, with `path` relative to the repository root
+    fn show_file(&self, git_ref: &str, path: &str) -> Result<String>;
+
     /// Get git config value
     fn config_get(&self, key: &str) -> Result<Option<String>>;
 

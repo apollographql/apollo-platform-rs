@@ -2,7 +2,7 @@
 
 use super::changeset;
 use crate::services::{Context, PrInfo};
-use crate::support::{ci, conventional, semver};
+use crate::support::{ci, conventional, semver, workspace_dependencies};
 use colored::Colorize;
 use miette::{Result, bail};
 use regex::Regex;
@@ -74,30 +74,37 @@ fn validate_breaking(
 
     let base_ref = pr_info.base_ref();
 
-    // Determine which crate to check
-    let crate_to_check = crate_path
-        .as_ref()
-        .and_then(|p| {
-            Path::new(p)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-        })
-        .or_else(|| parsed.scope.clone())
-        .or_else(|| {
-            let crates = semver::detect_changed_crates(ctx, &base_ref).unwrap_or_default();
-
-            if crates.len() == 1 {
-                let crate_name = crates.into_iter().next().expect("Length checked above");
-                println!("  Auto-detected crate from changed files: {}", crate_name);
-                Some(crate_name)
-            } else {
-                None
+    // Determine which crates to check. A scope that isn't a workspace crate, such as
+    // `deps`, checks every crate the PR changed, including crates that inherit a changed
+    // `[workspace.dependencies]` entry from the root manifest.
+    let named_crate = match crate_path.as_ref().and_then(|p| Path::new(p).file_name()) {
+        Some(name) => Some(name.to_string_lossy().to_string()),
+        None => scope_crate(ctx, parsed)?,
+    };
+    let crates_to_check = match named_crate {
+        Some(crate_name) => vec![crate_name],
+        None => {
+            let mut changed_crates = semver::detect_changed_crates(ctx, &base_ref)?;
+            if parsed.scope.is_some() {
+                changed_crates.extend(
+                    workspace_dependencies::crates_inheriting_changed_dependencies(ctx, &base_ref)?,
+                );
             }
-        });
+            changed_crates.sort();
+            changed_crates.dedup();
+            if !changed_crates.is_empty() {
+                println!(
+                    "  Checking crates from changed files: {}",
+                    changed_crates.join(", ")
+                );
+            }
+            changed_crates
+        }
+    };
 
     // Check for multiple crates changed without a scope
-    if crate_to_check.is_none() {
-        let changed_crates = semver::detect_changed_crates(ctx, &base_ref).unwrap_or_default();
+    if crate_path.is_none() && parsed.scope.is_none() {
+        let changed_crates = &crates_to_check;
 
         if changed_crates.len() > 1 {
             let error_msg = format!(
@@ -122,25 +129,39 @@ fn validate_breaking(
 
             bail!("{}", error_msg);
         }
+    }
 
-        println!("  Cannot verify breaking flag (no crate detected in changed files)");
-        ci::warning(
-            &ctx.ci,
-            "Cannot verify breaking flag - no crate detected in changed files",
-        );
+    if crates_to_check.is_empty() {
+        if crate_path.is_none() && parsed.scope.is_none() {
+            println!("  Cannot verify breaking flag (no crate detected in changed files)");
+            ci::warning(
+                &ctx.ci,
+                "Cannot verify breaking flag - no crate detected in changed files",
+            );
+        } else {
+            println!("  No crates changed, breaking flag not checked");
+        }
         return Ok(());
     }
 
-    let crate_name = crate_to_check.expect("Checked above");
+    let mut released_crates = Vec::new();
+    for crate_name in crates_to_check {
+        let result = semver::check_crate(ctx, &crate_name, &base_ref)?;
+        if result.is_released {
+            released_crates.push((crate_name, result));
+        }
+    }
 
-    let semver_result = semver::check_crate(ctx, &crate_name, &base_ref)?;
-
-    if !semver_result.is_released {
+    if released_crates.is_empty() {
         println!("  Crate not yet released, breaking flag not applicable");
         return Ok(());
     }
 
-    let should_be_breaking = semver_result.has_breaking_changes;
+    let breaking: Vec<_> = released_crates
+        .iter()
+        .filter(|(_, result)| result.has_breaking_changes)
+        .collect();
+    let should_be_breaking = !breaking.is_empty();
 
     if parsed.breaking && !should_be_breaking {
         // Check for the behavioral-breaking checkbox: cargo-semver-checks only diffs the API
@@ -216,8 +237,13 @@ fn validate_breaking(
             parsed.commit_type, parsed.commit_type
         ));
 
-        if let Some(ref output) = semver_result.output {
-            details.push_str("\n\n### Breaking changes detected\n\n```\n");
+        for (crate_name, result) in &breaking {
+            let Some(output) = &result.output else {
+                continue;
+            };
+            details.push_str(&format!(
+                "\n\n### Breaking changes detected in `{crate_name}`\n\n```\n"
+            ));
             details.push_str(output);
             details.push_str("\n```");
 
@@ -229,7 +255,7 @@ fn validate_breaking(
             }
 
             // Print a nice formatted report to stdout
-            print_breaking_changes_report(ctx, output, &base_ref, &crate_name);
+            print_breaking_changes_report(ctx, output, &base_ref, crate_name);
         }
 
         // Add bypass option to the help text
@@ -254,6 +280,19 @@ fn validate_breaking(
     }
 
     Ok(())
+}
+
+/// The title scope, when it names a workspace crate
+fn scope_crate(ctx: &Context, parsed: &conventional::ConventionalCommit) -> Result<Option<String>> {
+    let Some(scope) = &parsed.scope else {
+        return Ok(None);
+    };
+    let is_crate = ctx
+        .metadata
+        .crate_paths()?
+        .iter()
+        .any(|(name, _)| name == scope);
+    Ok(is_crate.then(|| scope.clone()))
 }
 
 /// Format git diffs for affected files as markdown (for GitHub Step Summary)
@@ -473,6 +512,7 @@ mod tests {
         Context, CrateMeta, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps, SemverCall,
     };
+    use crate::support::workspace_dependencies::fixture::*;
 
     fn make_pr_info(title: &str) -> PrInfo {
         PrInfo {
@@ -480,6 +520,7 @@ mod tests {
             title: title.to_string(),
             base_ref_name: "main".to_string(),
             body: String::new(),
+            ..Default::default()
         }
     }
 
@@ -646,6 +687,150 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    /// Context where `foo` and `bar` both changed and were released before
+    fn two_changed_crates_context(semver: FakeSemverOps) -> Context {
+        let git = FakeGitOps::new().with_changed_files(["foo/Cargo.toml", "bar/Cargo.toml"]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("foo", "foo"))
+            .with_crate(CrateMeta::library("bar", "bar"));
+        test_context(git, metadata, semver)
+    }
+
+    /// Context for a PR that changes only the root manifest and lockfile, bumping the `http`
+    /// workspace dependency that `inherits-http` uses and `other` doesn't
+    fn workspace_dependency_bump_context(semver: FakeSemverOps) -> Context {
+        let git = FakeGitOps::new()
+            .with_changed_files(["Cargo.toml", "Cargo.lock"])
+            .with_file_content("origin/main", "Cargo.toml", BASE_ROOT_MANIFEST);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", HTTP_BUMPED_ROOT_MANIFEST),
+            (
+                "/test/workspace/inherits-http/Cargo.toml",
+                INHERITS_HTTP_MANIFEST,
+            ),
+            ("/test/workspace/other/Cargo.toml", "[dependencies]\n"),
+        ]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("inherits-http", "inherits-http"))
+            .with_crate(CrateMeta::library("other", "other"));
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata,
+            semver,
+        )
+    }
+
+    #[test]
+    fn test_workspace_dependency_bump_checks_inheriting_crates() {
+        let semver = FakeSemverOps::new()
+            .with_breaking("inherits-http")
+            .with_released("other");
+        let recorder = semver.recorder();
+        let ctx = workspace_dependency_bump_context(semver);
+        let pr_info = make_pr_info("chore(deps)!: update rust crate http to v2");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.is_ok(), "{result:?}");
+        let checked: Vec<_> = recorder.calls().into_iter().map(|c| c.crate_name).collect();
+        assert_eq!(checked, ["inherits-http"]);
+    }
+
+    #[test]
+    fn test_workspace_dependency_bump_breaking_without_breaking_changes_errors() {
+        let semver = FakeSemverOps::new().with_released("inherits-http");
+        let ctx = workspace_dependency_bump_context(semver);
+        let pr_info = make_pr_info("chore(deps)!: update rust crate http to v2");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("NO breaking API changes")
+        );
+    }
+
+    #[test]
+    fn test_non_crate_scope_without_changed_crates_passes() {
+        let git = FakeGitOps::new().with_changed_files([".github/workflows/ci.yml"]);
+        let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
+        let semver = FakeSemverOps::new();
+        let recorder = semver.recorder();
+        let ctx = test_context(git, metadata, semver);
+        let pr_info = make_pr_info("ci(deps): update actions/checkout to v5");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert!(recorder.calls().is_empty());
+    }
+
+    #[test]
+    fn test_non_crate_scope_checks_every_changed_crate() {
+        let semver = FakeSemverOps::new()
+            .with_released("foo")
+            .with_breaking("bar");
+        let recorder = semver.recorder();
+        let ctx = two_changed_crates_context(semver);
+        let pr_info = make_pr_info("chore(deps)!: update rust crate http to v2");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.is_ok(), "{result:?}");
+        let mut checked: Vec<_> = recorder.calls().into_iter().map(|c| c.crate_name).collect();
+        checked.sort();
+        assert_eq!(checked, ["bar", "foo"]);
+    }
+
+    #[test]
+    fn test_non_crate_scope_breaking_without_breaking_changes_errors() {
+        let semver = FakeSemverOps::new()
+            .with_released("foo")
+            .with_released("bar");
+        let ctx = two_changed_crates_context(semver);
+        let pr_info = make_pr_info("chore(deps)!: update rust crate http to v2");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("NO breaking API changes")
+        );
+    }
+
+    #[test]
+    fn test_non_crate_scope_missing_breaking_flag_errors() {
+        let semver = FakeSemverOps::new()
+            .with_released("foo")
+            .with_breaking("bar");
+        let ctx = two_changed_crates_context(semver);
+        let pr_info = make_pr_info("fix(deps): update rust crate http to v2");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.unwrap_err().to_string().contains("missing `!`"));
+    }
+
+    #[test]
+    fn test_non_crate_scope_without_breaking_changes_passes() {
+        let semver = FakeSemverOps::new()
+            .with_released("foo")
+            .with_released("bar");
+        let ctx = two_changed_crates_context(semver);
+        let pr_info = make_pr_info("chore(deps): update rust crate serde to v1.0.200");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn test_crate_path_overrides_scope() {
         let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs"]);
@@ -725,6 +910,7 @@ mod tests {
             title: "feat: add feature".to_string(),
             base_ref_name: "develop".to_string(), // Non-default base branch
             body: String::new(),
+            ..Default::default()
         };
 
         let _ = validate(&None, &ctx, &pr_info);
@@ -754,6 +940,7 @@ mod tests {
             title: "feat: add feature".to_string(),
             base_ref_name: "main".to_string(),
             body: "## Change\n\n- [x] Not a breaking change\n\nSome change".to_string(),
+            ..Default::default()
         };
 
         // Title has no breaking flag but semver detects breaking changes
@@ -775,6 +962,7 @@ mod tests {
             title: "feat: add feature".to_string(),
             base_ref_name: "main".to_string(),
             body: "## Change\n\n- [ ] Not a breaking change\n\nSome change".to_string(),
+            ..Default::default()
         };
 
         // Title has no breaking flag, semver detects breaking changes,
@@ -798,6 +986,7 @@ mod tests {
             title: "feat!: add feature".to_string(),
             base_ref_name: "main".to_string(),
             body: "## Change\n\n- [x] Behavioral breaking change\n\nSome change".to_string(),
+            ..Default::default()
         };
 
         // Title has `!` but semver finds no API-breaking changes; the behavioral checkbox
@@ -822,6 +1011,7 @@ mod tests {
             title: "feat!: add feature".to_string(),
             base_ref_name: "main".to_string(),
             body: "## Change\n\n- [ ] Behavioral breaking change\n\nSome change".to_string(),
+            ..Default::default()
         };
 
         // Title has `!`, semver finds no API-breaking changes, and the checkbox is present

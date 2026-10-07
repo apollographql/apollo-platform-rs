@@ -34,7 +34,12 @@ impl GithubOps for RealGithubOps {
     }
 
     fn pr_view(&self, pr_number: Option<u32>) -> Result<PrInfo> {
-        let mut args = vec!["pr", "view", "--json", "number,title,baseRefName,body"];
+        let mut args = vec![
+            "pr",
+            "view",
+            "--json",
+            "number,title,baseRefName,body,author",
+        ];
 
         let pr_arg = pr_number.map(|n| n.to_string());
         if let Some(ref n) = pr_arg {

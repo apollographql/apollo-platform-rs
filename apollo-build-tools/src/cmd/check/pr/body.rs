@@ -149,6 +149,7 @@ mod tests {
             title: title.to_string(),
             base_ref_name: "main".to_string(),
             body: body.to_string(),
+            ..Default::default()
         }
     }
 

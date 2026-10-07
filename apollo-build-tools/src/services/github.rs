@@ -12,6 +12,15 @@ pub(crate) struct PrInfo {
     pub base_ref_name: String,
     #[serde(default)]
     pub body: String,
+    #[serde(default)]
+    pub author: PrAuthor,
+}
+
+/// Account that opened a Pull Request
+#[derive(Debug, Clone, Deserialize, Default)]
+pub(crate) struct PrAuthor {
+    /// GitHub login, such as `octocat`
+    pub login: String,
 }
 
 impl PrInfo {

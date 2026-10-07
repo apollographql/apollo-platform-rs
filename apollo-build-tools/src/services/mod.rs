@@ -30,6 +30,9 @@ pub(crate) use semver::{SemverCheckResult, SemverOps};
 pub(crate) use fake::FakeFileOps;
 
 #[cfg(test)]
+pub(crate) use github::PrAuthor;
+
+#[cfg(test)]
 pub use fake::{
     FakeCargoOps, FakeCommit, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps, SemverCall,
 };
