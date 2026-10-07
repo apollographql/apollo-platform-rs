@@ -12,8 +12,8 @@ use rmcp::{
     RoleServer, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData as McpError,
-        Implementation, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-        ServerCapabilities, ServerInfo,
+        Implementation, InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+        ServerCapabilities,
     },
     service::RequestContext,
 };
@@ -106,7 +106,7 @@ impl McpGateway {
         &self,
         request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<rmcp::model::InitializeResult, McpError> {
+    ) -> Result<InitializeResult, McpError> {
         // Store peer info
         if context.peer.peer_info().is_none() {
             context.peer.set_peer_info(request);
@@ -140,8 +140,8 @@ impl McpGateway {
         Ok(self.get_info())
     }
 
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_tool_list_changed()
@@ -204,7 +204,7 @@ impl ServerHandler for McpGateway {
         &self,
         request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<rmcp::model::InitializeResult, McpError> {
+    ) -> Result<InitializeResult, McpError> {
         // Restore trace context from HTTP Parts extensions (not rmcp's RequestContext.extensions)
         let cx = context
             .extensions

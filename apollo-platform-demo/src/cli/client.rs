@@ -8,7 +8,7 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry_sdk::Resource;
-use rmcp::model::{CallToolRequestParams, ClientInfo, Implementation, ProtocolVersion};
+use rmcp::model::{CallToolRequestParams, ClientConfig, Implementation, ProtocolVersion};
 use rmcp::service::ServiceExt;
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -84,15 +84,15 @@ impl ClientArgs {
             StreamableHttpClientTransportConfig::with_uri(url.clone()),
         );
 
-        // Create client info - this implements ClientHandler
-        let client_info = ClientInfo::new(
+        // Create client config - this implements ClientHandler
+        let client_config = ClientConfig::new(
             Default::default(),
             Implementation::new("demo-client", env!("CARGO_PKG_VERSION")),
         )
         .with_protocol_version(ProtocolVersion::V_2024_11_05);
 
         // Connect to the server (initialization happens automatically)
-        let client = client_info
+        let client = client_config
             .serve(transport)
             .await
             .map_err(|e| miette::miette!("Failed to connect to server: {e}"))?;
