@@ -1,9 +1,9 @@
 //! Fake GitHub operations for testing
 
-use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState};
-use miette::Result;
+use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+use miette::{Result, bail};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Workflow inputs as key-value pairs
@@ -17,6 +17,8 @@ struct FakeGithubState {
     created_prs: Vec<(String, String, String, String)>,
     edited_pr_bodies: Vec<(u32, String)>,
     created_releases: Vec<(String, String, String)>,
+    existing_releases: HashSet<String>,
+    failing_releases: HashSet<String>,
     triggered_workflows: Vec<(String, WorkflowInputs)>,
     pr_search_results: HashMap<String, PrSearchResult>,
     pr_authors: HashMap<u32, String>,
@@ -73,6 +75,18 @@ impl FakeGithubOps {
             .borrow_mut()
             .pr_states_by_head
             .insert(head.into(), state);
+        self
+    }
+
+    /// Report that a release for `tag` already exists.
+    pub fn with_existing_release(self, tag: impl Into<String>) -> Self {
+        self.state.borrow_mut().existing_releases.insert(tag.into());
+        self
+    }
+
+    /// Fail any attempt to create a release for `tag`.
+    pub fn with_failing_release(self, tag: impl Into<String>) -> Self {
+        self.state.borrow_mut().failing_releases.insert(tag.into());
         self
     }
 
@@ -164,12 +178,17 @@ impl GithubOps for FakeGithubOps {
         Ok(())
     }
 
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
-        self.state.borrow_mut().created_releases.push((
-            tag.to_string(),
-            title.to_string(),
-            notes.to_string(),
-        ));
-        Ok(())
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation> {
+        let mut state = self.state.borrow_mut();
+        if state.failing_releases.contains(tag) {
+            bail!("Failed to create release: HTTP 502");
+        }
+        if state.existing_releases.contains(tag) {
+            return Ok(ReleaseCreation::AlreadyExists);
+        }
+        state
+            .created_releases
+            .push((tag.to_string(), title.to_string(), notes.to_string()));
+        Ok(ReleaseCreation::Created)
     }
 }
