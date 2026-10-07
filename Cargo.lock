@@ -113,7 +113,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "apollo-blocking"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-memory"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-redis"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -194,9 +194,8 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
- "apollo-configuration",
  "apollo-configuration-macros",
  "apollo-errors",
  "apollo-redaction",
@@ -225,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration-macros"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "insta",
  "prettyplease",
@@ -237,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cors"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "apollo-configuration",
@@ -260,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "apollo-errors-derive",
  "bytes",
@@ -281,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-errors-derive"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "heck",
  "http 1.5.0",
@@ -294,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-healthcheck"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -316,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-client"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -361,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-server-telemetry"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "apollo-configuration",
  "apollo-http-shared",
@@ -382,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-shared"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -398,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-sigv4"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -435,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -474,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-macros"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -483,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-stdout"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "insta",
  "opentelemetry",
@@ -496,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-test"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "apollo-opentelemetry-stdout",
  "ctor",
@@ -556,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -584,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redaction"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -594,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redis-client"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",

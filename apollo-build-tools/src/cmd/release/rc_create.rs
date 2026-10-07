@@ -10,6 +10,7 @@ use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
     make_rc_version, normalize_internal_dependencies, update_cargo_toml_version,
     update_workspace_dependency_version,
@@ -64,6 +65,9 @@ impl RcCreateCmd {
 
         // Checkout the release branch
         ctx.git.checkout(&base_info.branch_name)?;
+
+        // Stop before any manifest is rewritten if a crate depends on itself
+        validate_no_self_dependencies(&*ctx.metadata)?;
 
         // Load workspace and manifest; manifest provides primary_crate and version.
         let workspace = Workspace::load_from_metadata(ctx)?;
@@ -199,6 +203,7 @@ impl RcCreateCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
@@ -265,6 +270,57 @@ mod tests {
         assert!(result.is_err());
         // The error should be about branch not existing (after normalization)
         assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_create_stops_before_any_change_when_a_crate_depends_on_itself() {
+        let release_branch = "release/my-crate@1.0.0";
+        let cargo_toml_path = "/test/workspace/crates/my-crate/Cargo.toml";
+        let cargo_toml = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
+        let git = FakeGitOps::new()
+            .with_current_branch(release_branch)
+            .with_branches([release_branch]);
+        let git_ref = git.clone();
+        let fs = FakeFileOps::with_files([
+            (cargo_toml_path, cargo_toml),
+            (
+                "/test/workspace/.release.json",
+                r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#,
+            ),
+        ]);
+        let fs_ref = fs.clone();
+        let metadata = FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate")
+                .with_version("0.9.0")
+                .with_self_dependency("dev-dependencies"),
+        );
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let err = RcCreateCmd {
+            branch: Some(release_branch.to_string()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(git_ref.commits().is_empty());
+        assert!(
+            !git_ref
+                .branches_snapshot()
+                .contains(&format!("{release_branch}-rc"))
+        );
+        assert_eq!(
+            fs_ref.get(std::path::Path::new(cargo_toml_path)).as_deref(),
+            Some(cargo_toml)
+        );
     }
 
     #[test]

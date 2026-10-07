@@ -66,9 +66,12 @@ url = ["schemars/url2", "dep:url"]
 __check-secret-facts = []
 
 [dev-dependencies]
-apollo-configuration = { features = ["__check-secret-facts"] , workspace = true }
 indoc = { workspace = true }
 insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
 tempfile.workspace = true
 tinystr = { workspace = true, features = ["serde"] } # Just for a docs example!
+
+[[test]]
+name = "schema_keyword_coverage"
+required-features = ["__check-secret-facts"]

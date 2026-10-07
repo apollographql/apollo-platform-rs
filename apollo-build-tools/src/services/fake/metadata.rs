@@ -82,6 +82,7 @@ impl CrateMeta {
             is_binary: false,
             is_publishable: true,
             internal_deps: Vec::new(),
+            self_dependency_tables: Vec::new(),
         }
     }
 
@@ -95,6 +96,7 @@ impl CrateMeta {
             is_binary: false,
             is_publishable: true,
             internal_deps: Vec::new(),
+            self_dependency_tables: Vec::new(),
         }
     }
 
@@ -110,6 +112,12 @@ impl CrateMeta {
             name: name.into(),
             source: None,
         });
+        self
+    }
+
+    /// List this crate as its own dependency in `table`.
+    pub fn with_self_dependency(mut self, table: impl Into<String>) -> Self {
+        self.self_dependency_tables.push(table.into());
         self
     }
 }

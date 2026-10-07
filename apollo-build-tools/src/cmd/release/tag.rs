@@ -6,6 +6,7 @@ use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -168,6 +169,10 @@ impl TagCmd {
 
     /// Create or push tags, skipping any that already exist.
     fn handle_tags(&self, ctx: &Context, tags: &[String]) -> Result<()> {
+        // A self-dependency stops publishing, so tagging first would leave tags on a commit that
+        // never publishes
+        validate_no_self_dependencies(&*ctx.metadata)?;
+
         if self.push {
             println!("{}", "Creating and pushing tags:".bold());
             let mut any_created = false;
@@ -252,10 +257,10 @@ impl TagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::{CrateMeta, GitOps};
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -469,5 +474,31 @@ mod tests {
             "expected my-crate@1.0.0 pushed, got: {:?}",
             git_ref.pushed_tags()
         );
+    }
+
+    #[test]
+    fn test_tag_creates_no_tag_when_a_crate_depends_on_itself() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let git_ref = git.clone();
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let metadata = FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate")
+                .with_version("1.0.0")
+                .with_self_dependency("dev-dependencies"),
+        );
+        let ctx = full_test_context(git, fs, metadata);
+
+        let err = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx)
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(!git_ref.tag_exists("my-crate@1.0.0").unwrap());
+        assert!(git_ref.pushed_tags().is_empty());
     }
 }
