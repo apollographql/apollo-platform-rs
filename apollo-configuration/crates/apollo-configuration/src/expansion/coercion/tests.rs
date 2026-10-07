@@ -99,6 +99,24 @@ fn optional_numeric_field_still_coerces() {
 }
 
 #[test]
+fn an_optional_numeric_field_that_does_not_parse_is_a_diagnostic() {
+    for limit in [
+        json!({ "type": ["integer", "null"] }),
+        json!({ "anyOf": [{ "type": "integer" }, { "type": "null" }] }),
+    ] {
+        let schema = json!({ "type": "object", "properties": { "limit": limit } });
+        let mut json = json!({ "limit": "${env.LIMIT}" });
+        let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "abc".to_string())]));
+        let err = expand(&mut json, &providers(vars), None, &schema, &no_injections())
+            .expect_err("should fail");
+        assert!(
+            matches!(err.errors.as_slice(), [ExpandErrorKind::NotANumber { .. }]),
+            "{schema}"
+        );
+    }
+}
+
+#[test]
 fn ref_to_a_numeric_definition_still_coerces() {
     let mut json = json!({ "count": "${env.COUNT}" });
     let schema = json!({
@@ -147,9 +165,9 @@ fn a_non_boolean_value_at_a_boolean_field_is_a_diagnostic_not_a_string_fallback(
         "type": "object",
         "properties": { "enabled": { "type": "boolean" } },
     });
-    // `parse::<bool>` accepts only `true` and `false`, so each of these is an error rather
-    // than a value an operator might expect to work.
-    for spelling in ["True", "1", "yes"] {
+    // YAML reads none of these as a boolean, so each is an error rather than a value an operator
+    // might expect to work.
+    for spelling in ["1", "yes", "on"] {
         let vars = MapVariables(HashMap::from([(
             "ENABLED".to_string(),
             spelling.to_string(),
@@ -162,6 +180,31 @@ fn a_non_boolean_value_at_a_boolean_field_is_a_diagnostic_not_a_string_fallback(
             "{spelling} should not parse as a boolean"
         );
         assert_eq!(json["enabled"], json!("${env.ENABLED}"));
+    }
+}
+
+#[test]
+fn every_yaml_boolean_spelling_coerces_at_a_boolean_field() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "enabled": { "type": "boolean" } },
+    });
+    for (spelling, expected) in [
+        ("true", true),
+        ("True", true),
+        ("TRUE", true),
+        ("false", false),
+        ("False", false),
+        ("FALSE", false),
+    ] {
+        let mut json = json!({ "enabled": "${env.ENABLED}" });
+        let vars = MapVariables(HashMap::from([(
+            "ENABLED".to_string(),
+            spelling.to_string(),
+        )]));
+        expand(&mut json, &providers(vars), None, &schema, &no_injections())
+            .expect("should succeed");
+        assert_eq!(json["enabled"], json!(expected), "{spelling}");
     }
 }
 
@@ -217,32 +260,58 @@ fn combinator_alternatives_that_agree_on_a_kind_coerce() {
 }
 
 #[test]
-fn combinator_alternatives_that_disagree_stay_a_string() {
-    for combinator in ["anyOf", "oneOf"] {
-        let mut json = json!({ "limit": "${env.LIMIT}" });
-        let schema = json!({
-            "type": "object",
-            "properties": {
-                "limit": { combinator: [{ "type": "integer" }, { "type": "boolean" }] },
-            },
-        });
-        let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-        expand(&mut json, &providers(vars), None, &schema, &no_injections())
-            .expect("should succeed");
-        assert_eq!(json["limit"], json!("9"), "{combinator}");
+fn alternatives_of_different_kinds_keep_the_text() {
+    // The alternatives disagree on the type, so the text stays.
+    for limit in [
+        json!({ "anyOf": [{ "type": "integer" }, { "type": "boolean" }] }),
+        json!({ "oneOf": [{ "type": "integer" }, { "type": "boolean" }] }),
+        json!({ "type": ["integer", "boolean"] }),
+    ] {
+        let schema = json!({ "type": "object", "properties": { "limit": limit } });
+        for text in ["9", "true"] {
+            let mut json = json!({ "limit": "${env.LIMIT}" });
+            let vars = MapVariables(HashMap::from([("LIMIT".to_string(), text.to_string())]));
+            expand(&mut json, &providers(vars), None, &schema, &no_injections())
+                .expect("should succeed");
+            assert_eq!(json["limit"], json!(text), "{schema}");
+        }
     }
 }
 
 #[test]
-fn a_type_array_with_two_disagreeing_kinds_stays_a_string() {
-    let mut json = json!({ "limit": "${env.LIMIT}" });
-    let schema = json!({
-        "type": "object",
-        "properties": { "limit": { "type": ["integer", "boolean"] } },
-    });
-    let vars = MapVariables(HashMap::from([("LIMIT".to_string(), "9".to_string())]));
-    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    assert_eq!(json["limit"], json!("9"));
+fn a_union_with_a_string_alternative_keeps_the_text() {
+    for (limit, text, expected) in [
+        (
+            json!({ "oneOf": [{ "type": "integer", "maximum": 5 }, { "type": "string" }] }),
+            "42",
+            json!("42"),
+        ),
+        // Text and a number are both declared, so the alternatives disagree and the text stays.
+        (json!({ "type": ["integer", "string"] }), "42", json!("42")),
+        (
+            json!({ "type": ["integer", "string"] }),
+            "0042",
+            json!("0042"),
+        ),
+        // An alternative that accepts anything leaves the position unconstrained: YAML reading.
+        (
+            json!({ "anyOf": [{ "type": "integer" }, {}] }),
+            "0042",
+            json!("0042"),
+        ),
+        (
+            json!({ "anyOf": [{ "type": "integer" }, {}] }),
+            "42",
+            json!(42),
+        ),
+    ] {
+        let schema = json!({ "type": "object", "properties": { "limit": limit } });
+        let mut json = json!({ "limit": "${env.LIMIT}" });
+        let vars = MapVariables(HashMap::from([("LIMIT".to_string(), text.to_string())]));
+        expand(&mut json, &providers(vars), None, &schema, &no_injections())
+            .expect("should succeed");
+        assert_eq!(json["limit"], expected, "{schema} with {text}");
+    }
 }
 
 #[test]
@@ -292,7 +361,9 @@ fn an_all_of_member_that_only_declares_a_description_is_ignored() {
 }
 
 #[test]
-fn all_of_members_that_declare_conflicting_kinds_stay_a_string() {
+fn all_of_members_that_declare_conflicting_kinds_keep_the_text() {
+    // No value satisfies both members; the declared types conflict, so the text stays for schema
+    // validation to reject.
     let mut json = json!({ "limit": "${env.LIMIT}" });
     let schema = json!({
         "type": "object",
@@ -343,7 +414,7 @@ fn all_of_wrapped_refs_nest_two_levels_deep() {
 }
 
 #[test]
-fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
+fn an_all_of_ref_that_declares_no_type_resolves_like_yaml() {
     let mut json = json!({ "value": "${env.VALUE}" });
     let schema = json!({
         "type": "object",
@@ -357,7 +428,7 @@ fn an_all_of_ref_that_resolves_to_no_declared_kind_stays_a_string() {
     });
     let vars = MapVariables(HashMap::from([("VALUE".to_string(), "9".to_string())]));
     expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    assert_eq!(json["value"], json!("9"));
+    assert_eq!(json["value"], json!(9));
 }
 
 #[test]
@@ -380,7 +451,7 @@ fn all_of_and_any_of_on_the_same_node_combine_by_agreement() {
 }
 
 #[test]
-fn all_of_and_any_of_on_the_same_node_conflict_stays_a_string() {
+fn all_of_and_any_of_on_the_same_node_conflict_keeps_the_text() {
     let mut json = json!({ "limit": "${env.LIMIT}" });
     let schema = json!({
         "type": "object",
@@ -418,61 +489,6 @@ fn an_all_of_member_that_excludes_the_value_excludes_the_whole_alternative() {
 }
 
 #[test]
-fn all_of_preserves_unsupported_and_ambiguous_members() {
-    for member in [
-        json!({ "type": "string" }),
-        json!({ "type": ["integer", "string"] }),
-        json!({ "allOf": [{ "type": "integer" }, { "type": "boolean" }] }),
-        json!({ "anyOf": [{ "type": "integer" }, {}] }),
-        json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }] }),
-    ] {
-        let mut value = json!({ "limit": "${env.LIMIT}" });
-        let schema = json!({
-            "properties": { "limit": {
-                "allOf": [{ "type": "integer" }, member],
-            } },
-        });
-        let vars = MapVariables(HashMap::from([("LIMIT".into(), "0042".into())]));
-        expand(
-            &mut value,
-            &providers(vars),
-            None,
-            &schema,
-            &no_injections(),
-        )
-        .unwrap();
-        assert_eq!(value["limit"], json!("0042"), "{schema}");
-    }
-}
-
-#[test]
-fn all_of_checks_both_sibling_disjunctions() {
-    for one_of in [
-        json!([{ "type": "boolean" }]),
-        json!([{ "type": "integer" }, { "type": "string" }]),
-    ] {
-        let mut value = json!({ "limit": "${env.LIMIT}" });
-        let schema = json!({
-            "properties": { "limit": {
-                "allOf": [{ "type": "integer" }],
-                "anyOf": [{ "minimum": 0 }],
-                "oneOf": one_of,
-            } },
-        });
-        let vars = MapVariables(HashMap::from([("LIMIT".into(), "0042".into())]));
-        expand(
-            &mut value,
-            &providers(vars),
-            None,
-            &schema,
-            &no_injections(),
-        )
-        .unwrap();
-        assert_eq!(value["limit"], json!("0042"), "{schema}");
-    }
-}
-
-#[test]
 fn a_field_below_a_combinator_still_coerces() {
     // The shape `Option<Struct>` and a `#[configuration]` enum's mode-selection variants
     // both produce: the node at `outer` declares no `properties` of its own.
@@ -497,8 +513,7 @@ fn a_field_below_a_combinator_still_coerces() {
 }
 
 #[test]
-fn a_self_referential_schema_terminates() {
-    // `outer` runs the loop through the location walk, `direct` through the kind lookup.
+fn a_self_referential_schema_terminates_and_resolves_like_yaml() {
     let mut json = json!({
         "outer": { "count": "${env.COUNT}" },
         "direct": "${env.COUNT}",
@@ -519,8 +534,8 @@ fn a_self_referential_schema_terminates() {
     });
     let vars = MapVariables(HashMap::from([("COUNT".to_string(), "4".to_string())]));
     expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
-    assert_eq!(json["outer"]["count"], json!("4"));
-    assert_eq!(json["direct"], json!("4"));
+    assert_eq!(json["outer"]["count"], json!(4));
+    assert_eq!(json["direct"], json!(4));
 }
 
 /// A chain of `$ref` hops terminates in an integer; it is long, but nothing about it is
@@ -599,7 +614,7 @@ fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableP
 }
 
 #[test]
-fn direct_and_mutual_reference_cycles_leave_expansions_as_strings() {
+fn direct_and_mutual_reference_cycles_resolve_like_yaml() {
     for definitions in [
         json!({"A": {"$ref": "#/$defs/A"}}),
         json!({"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}),
@@ -618,6 +633,18 @@ fn direct_and_mutual_reference_cycles_leave_expansions_as_strings() {
             &no_injections(),
         )
         .unwrap();
-        assert_eq!(value["count"], "4");
+        assert_eq!(value["count"], json!(4));
     }
+}
+
+#[test]
+fn a_declared_integer_converts_where_it_must_also_be_one_of_listed_numbers() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "level": { "type": "integer", "enum": [1, 2] } },
+    });
+    let mut json = json!({ "level": "${env.LEVEL}" });
+    let vars = MapVariables(HashMap::from([("LEVEL".to_string(), "1".to_string())]));
+    expand(&mut json, &providers(vars), None, &schema, &no_injections()).expect("should succeed");
+    assert_eq!(json["level"], json!(1));
 }
