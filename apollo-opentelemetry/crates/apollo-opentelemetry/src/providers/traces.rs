@@ -148,7 +148,7 @@ fn add_simple_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&config.endpoint),
             );
             Ok(builder.with_simple_exporter(exporter))
@@ -158,13 +158,13 @@ fn add_simple_span_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&config.endpoint),
             );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
@@ -286,7 +286,7 @@ fn add_batch_span_processor(
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -300,7 +300,7 @@ fn add_batch_span_processor(
                 crate::exporters::datadog_otlp::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchSpanProcessor::builder(exporter)
@@ -309,7 +309,7 @@ fn add_batch_span_processor(
             Ok(builder.with_span_processor(batch_processor))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
@@ -484,7 +484,7 @@ fn add_rate_limited_span_processor(
                 crate::exporters::datadog_otlp::build_http_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -494,7 +494,7 @@ fn add_rate_limited_span_processor(
             let rate_limited = RateLimitedSpanProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 instance_id,
             );
             Ok(builder.with_span_processor(rate_limited))
@@ -505,7 +505,7 @@ fn add_rate_limited_span_processor(
                 crate::exporters::datadog_otlp::build_grpc_span_exporter(exporter_config)?;
             let exporter = InstrumentedSpanExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -515,13 +515,13 @@ fn add_rate_limited_span_processor(
             let rate_limited = RateLimitedSpanProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 instance_id,
             );
             Ok(builder.with_span_processor(rate_limited))
         }
         #[cfg(feature = "datadog")]
-        SpanExporter::Datadog(_) => Err(InitError::Exporter {
+        SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
             exporter: ExporterKind::DatadogNative,
             reason: "Datadog native exporter is not yet implemented".to_string(),
         }),
