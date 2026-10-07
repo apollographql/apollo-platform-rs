@@ -493,16 +493,16 @@ mod tests {
 
     #[tokio::test]
     async fn only_default_cluster_clients_may_resend_commands() {
-        let single: RedisConfig =
-            parse_yaml("url: redis://localhost", &Default::default()).expect("should parse");
-        let cluster: RedisConfig = parse_yaml(
-            indoc! {r#"
+        let parser = ConfigParser::<RedisConfig>::builder().build().unwrap();
+        let single = parser
+            .parse_yaml("url: redis://localhost")
+            .expect("should parse");
+        let cluster = parser
+            .parse_yaml(indoc! {r#"
                 cluster:
                     urls: [redis://localhost:7000, redis://localhost:7001]
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
 
         let client = RedisClient::new(single.clone()).unwrap();
         assert!(!client.is_cluster());

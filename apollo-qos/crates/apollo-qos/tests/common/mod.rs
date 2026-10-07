@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 use apollo_configuration::ConfigError;
+use apollo_configuration::ConfigParser;
 use apollo_configuration::Configuration;
-use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use std::collections::HashMap;
 
@@ -34,7 +34,8 @@ pub fn parse_config_with_vars<T: Configuration>(
         .iter()
         .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
         .collect::<HashMap<_, _>>();
-    ParseYamlOptions::default()
+    ConfigParser::<T>::builder()
         .add_variables(MapVariables(vars))
-        .parse(yaml)
+        .build()?
+        .parse_yaml(yaml)
 }

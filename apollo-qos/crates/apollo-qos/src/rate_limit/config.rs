@@ -1,7 +1,7 @@
 //! Reusable configuration types for local and global rate limits.
 //!
 //! Applications embed these types in their own configuration, typically as the values of a named
-//! map, and parse them with [`apollo_configuration::parse_yaml`]:
+//! map, and parse them with [`apollo_configuration::ConfigParser`]:
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
@@ -15,7 +15,8 @@
 //!     limits: HashMap<String, LimitEntryConfig>,
 //! }
 //!
-//! let config: ProductConfig = apollo_configuration::parse_yaml(r#"
+//! let parser = apollo_configuration::ConfigParser::<ProductConfig>::builder().build()?;
+//! let config = parser.parse_yaml(r#"
 //!     limits:
 //!       burst_guard:
 //!         local:
@@ -32,10 +33,11 @@
 //!               max: 3000
 //!               per: 60s
 //!               max_keys: 100000
-//! "#, &Default::default()).expect("valid configuration");
+//! "#).expect("valid configuration");
 //!
 //! assert_eq!(config.limits["burst_guard"].mode, Mode::Enforce);
 //! assert!(matches!(config.limits["per_account"].limit, LimitConfig::Global(_)));
+//! # Ok::<(), apollo_configuration::ConfigError>(())
 //! ```
 //!
 //! Store connection settings and the deployment namespace do not belong in limit entries: the
@@ -78,7 +80,7 @@ pub enum Mode {
 /// The sustained rate is `max / per`. For example, `max: 200` and `per: 2s` admit a burst of 200
 /// requests and a sustained 100 requests per second.
 ///
-/// [`apollo_configuration::parse_yaml`] and [`RateConfig::new`] reject rates outside the bounds.
+/// [`apollo_configuration::ConfigParser`] and [`RateConfig::new`] reject rates outside the bounds.
 /// A rate deserialized another way is checked where it is used: a store check with an
 /// out-of-bounds rate fails with [`RateError`] before contacting the store.
 #[configuration(validate = validate_rate_config)]
@@ -357,12 +359,11 @@ pub(crate) struct StateLimits {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     /// The messages of every validation error for `yaml`.
-    fn state_limits_errors(yaml: &str) -> Vec<String> {
-        let error =
-            parse_yaml::<StateLimits>(yaml, &Default::default()).expect_err("should be invalid");
+    fn state_limits_errors(parser: &ConfigParser<StateLimits>, yaml: &str) -> Vec<String> {
+        let error = parser.parse_yaml(yaml).expect_err("should be invalid");
         miette::Diagnostic::related(&error)
             .into_iter()
             .flatten()
@@ -372,22 +373,24 @@ mod tests {
 
     #[test]
     fn state_limits_have_no_defaults_and_bounded_values() {
+        let parser = ConfigParser::<StateLimits>::builder().build().unwrap();
         assert_eq!(
-            state_limits_errors("{ max_generations: 1024 }"),
+            state_limits_errors(&parser, "{ max_generations: 1024 }"),
             [r#""max_total_keys" is a required property"#]
         );
         assert_eq!(
-            state_limits_errors("{ max_generations: 65537, max_total_keys: 10000001 }"),
+            state_limits_errors(
+                &parser,
+                "{ max_generations: 65537, max_total_keys: 10000001 }"
+            ),
             [
                 "65537 is greater than the maximum of 65536",
                 "10000001 is greater than the maximum of 10000000",
             ]
         );
-        let limits: StateLimits = parse_yaml(
-            "{ max_generations: 65536, max_total_keys: 10000000 }",
-            &Default::default(),
-        )
-        .unwrap();
+        let limits = parser
+            .parse_yaml("{ max_generations: 65536, max_total_keys: 10000000 }")
+            .unwrap();
         assert_eq!(limits.max_generations, 65_536);
         assert_eq!(limits.max_total_keys, 10_000_000);
     }

@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_qos::rate_limit::config::LimitConfig;
 use apollo_qos::rate_limit::config::LimitEntryConfig;
 use apollo_qos::rate_limit::config::Mode;
@@ -23,14 +23,16 @@ struct Limits {
 }
 
 fn parse_error<T: apollo_configuration::Configuration + std::fmt::Debug>(yaml: &str) -> String {
-    let error = parse_yaml::<T>(yaml, &Default::default()).expect_err("should be invalid");
+    let parser = ConfigParser::<T>::builder().build().unwrap();
+    let error = parser.parse_yaml(yaml).expect_err("should be invalid");
     print_miette(&error)
 }
 
 #[test]
 fn parses_every_scope_and_unavailable_policy() {
-    let limits: Limits = parse_yaml(
-        indoc! {r#"
+    let parser = ConfigParser::<Limits>::builder().build().unwrap();
+    let limits = parser
+        .parse_yaml(indoc! {r#"
             limits:
               burst_guard:
                 local:
@@ -58,10 +60,8 @@ fn parses_every_scope_and_unavailable_policy() {
                       max: 3000
                       per: 60s
                       max_keys: 100000
-        "#},
-        &Default::default(),
-    )
-    .expect("valid configuration");
+        "#})
+        .expect("valid configuration");
 
     assert_eq!(limits.limits["burst_guard"].mode, Mode::Enforce);
     assert_eq!(limits.limits["permit_during_outage"].mode, Mode::Observe);
@@ -94,8 +94,9 @@ fn parses_every_scope_and_unavailable_policy() {
 
 #[test]
 fn equivalent_durations_produce_equal_rates() {
-    let seconds: RateConfig = parse_yaml("{ max: 3, per: 1s }", &Default::default()).unwrap();
-    let millis: RateConfig = parse_yaml("{ max: 3, per: 1000ms }", &Default::default()).unwrap();
+    let parser = ConfigParser::<RateConfig>::builder().build().unwrap();
+    let seconds = parser.parse_yaml("{ max: 3, per: 1s }").unwrap();
+    let millis = parser.parse_yaml("{ max: 3, per: 1000ms }").unwrap();
     assert_eq!(seconds, millis);
 }
 
@@ -120,12 +121,13 @@ fn serialized_configuration_parses_back_to_the_same_value() {
               per: 1us
               max_keys: 1
     "#};
-    let limits: Limits = parse_yaml(yaml, &Default::default()).unwrap();
+    let parser = ConfigParser::<Limits>::builder().build().unwrap();
+    let limits = parser.parse_yaml(yaml).unwrap();
 
     // serde_yaml writes enum variants as YAML tags, so serialize to the JSON data model: the
     // shape the configuration schema describes.
     let serialized = serde_json::to_string(&limits).unwrap();
-    let reparsed: Limits = parse_yaml(&serialized, &Default::default()).unwrap();
+    let reparsed = parser.parse_yaml(&serialized).unwrap();
     assert_eq!(limits, reparsed);
 }
 
@@ -375,7 +377,10 @@ fn rejects_an_allowance_beyond_exact_arithmetic() {
        ╰────
     ");
     // The largest `per` for max 1000000 still fits.
-    parse_yaml::<RateConfig>("{ max: 1000000, per: 4503599627us }", &Default::default())
+    ConfigParser::<RateConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ max: 1000000, per: 4503599627us }")
         .expect("allowance at the bound is valid");
 }
 
