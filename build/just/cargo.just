@@ -31,6 +31,20 @@ check:
 lint:
     cargo clippy --all-targets --all-features --workspace -- -D warnings
 
+# Lint every feature in isolation, plus the empty feature set.
+#
+# `lint` only ever builds --all-features, which hides code whose imports are gated on a
+# narrower feature list than the code using them. Such a mistake only breaks consumers who
+# select features explicitly with default-features = false.
+#
+# apollo-configuration, apollo-opentelemetry-stdout and apollo-redaction are excluded because
+# they do not build under every feature yet; drop the exclusion as each is fixed.
+lint-features:
+    cargo hack clippy --each-feature --all-targets --workspace \
+        --exclude apollo-configuration --exclude apollo-opentelemetry-stdout \
+        --exclude apollo-redaction \
+        -- -D warnings
+
 # Format code
 fmt:
     cargo fmt --all

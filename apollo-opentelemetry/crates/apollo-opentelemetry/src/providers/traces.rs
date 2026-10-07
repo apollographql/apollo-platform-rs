@@ -16,13 +16,6 @@ use crate::config::traces::{
 };
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::trace::RateLimitedSpanProcessor;
 
