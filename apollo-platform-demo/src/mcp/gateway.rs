@@ -140,23 +140,6 @@ impl McpGateway {
         Ok(self.get_info())
     }
 
-    fn get_info(&self) -> InitializeResult {
-        InitializeResult::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_tool_list_changed()
-                .build(),
-        )
-        .with_protocol_version(ProtocolVersion::V_2024_11_05)
-        .with_server_info(
-            Implementation::new("mcp-gateway", env!("CARGO_PKG_VERSION"))
-                .with_title("MCP Gateway"),
-        )
-        .with_instructions(
-            "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
-        )
-    }
-
     #[traced("mcp.gateway.list_tools", kind: SpanKind::Server)]
     async fn list_tools_impl(&self) -> Result<ListToolsResult, McpError> {
         let mut session_guard = self.session.write().await;
@@ -200,6 +183,23 @@ impl McpGateway {
 }
 
 impl ServerHandler for McpGateway {
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .build(),
+        )
+        .with_protocol_version(ProtocolVersion::V_2024_11_05)
+        .with_server_info(
+            Implementation::new("mcp-gateway", env!("CARGO_PKG_VERSION"))
+                .with_title("MCP Gateway"),
+        )
+        .with_instructions(
+            "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
+        )
+    }
+
     async fn initialize(
         &self,
         request: rmcp::model::InitializeRequestParams,
