@@ -74,7 +74,9 @@ on:
 
 **Infinite loop prevention:**
 - Skips if the release is already complete (commit message starts with `release:`)
-- Skips if the push was from `github-actions[bot]`
+- Skips if the push was made by the release app, whose login is set in the
+  `RELEASE_BOT_LOGIN` repository variable (for example `my-app[bot]`). The job
+  fails with an error naming the variable when it is unset.
 
 ### What It Does
 
@@ -89,7 +91,7 @@ sequenceDiagram
     Dev->>GH: Push to release/foo@0.1.0
     GH->>CI: Trigger workflow
     CI->>CI: Check not already released
-    CI->>CI: Check actor != bot
+    CI->>CI: Check actor != RELEASE_BOT_LOGIN
 
     CI->>Tool: release update release/foo@0.1.0
 
@@ -133,11 +135,13 @@ on:
 
 ### What It Does
 
-1. Creates/resets the RC branch from the release branch
-2. Bumps versions to `-rc.N` (N determined from existing RC tags)
-3. Rolls up changelog entries
-4. Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`)
-5. Runs CI on the RC branch
+1. Refuses if the release's final PR has merged or a final tag exists, naming which
+2. Creates/resets the RC branch from the release branch
+3. Bumps versions to `-rc.N` (N determined from existing RC tags)
+4. Rolls up changelog entries and pushes the RC commit
+5. Runs CI on that commit
+6. Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`) on that commit,
+   even if the RC branch has moved since, then publishes it
 
 ## Publish Workflow (`release-publish.yml`)
 
@@ -188,6 +192,12 @@ flowchart TD
     end
 ```
 
+## Concurrency
+
+Each release workflow has a concurrency group keyed on the release branch, so
+only one run of a workflow works on a given release at a time. A new run
+queues behind the one in progress rather than cancelling it.
+
 ## Permissions
 
 ### Required Permissions
@@ -227,9 +237,9 @@ Both workflows use caching to speed up builds:
 
 **Symptom**: `release-branch-update.yml` runs repeatedly
 
-**Cause**: The actor check isn't working or a different bot account is being used
+**Cause**: The `RELEASE_BOT_LOGIN` repository variable doesn't match the account that pushes release commits
 
-**Fix**: Ensure the workflow has the `if: github.actor != 'github-actions[bot]'` condition and CI is using the standard `GITHUB_TOKEN`
+**Fix**: Set `RELEASE_BOT_LOGIN` to the release app's login, as shown as the pusher in the workflow run (for example `my-app[bot]`)
 
 ### RC Branch Not Updated
 

@@ -252,8 +252,8 @@ When `apollo-cache` is released, any crate with an unpinned dependency on it is 
 | `release publish-external-deps <branch>` | release-branches workflow | Publishes git-dep crates to crates.io before bumping versions |
 | `release branch-releases <branch>` | release-branches workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
 | `release update --releases=... --create-pr` | release-branches workflow | Bumps versions, rolls up changesets, creates/updates final PR |
-| `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` to `$GITHUB_OUTPUT` |
-| `release rc-tag` | release-rc workflow (after CI) | Pushes RC tags |
+| `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` and `rc_sha=...` to `$GITHUB_OUTPUT`. Refuses once the final PR has merged or a final tag exists |
+| `release rc-tag --commit <sha>` | release-rc workflow (after CI) | Pushes RC tags on the commit `rc-create` produced |
 | `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
 | `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to crates.io |
 | `release github-release` | release-publish workflow | Creates GitHub releases with changelog notes |
