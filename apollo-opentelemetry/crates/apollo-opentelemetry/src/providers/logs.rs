@@ -52,46 +52,91 @@ fn add_simple_log_processor(
         #[cfg(feature = "otlp")]
         LogExporter::OtlpHttp(config) => {
             let exporter = crate::exporters::otlp::build_otlp_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "otlp")]
         LogExporter::OtlpGrpc(config) => {
             let exporter = crate::exporters::otlp::build_otlp_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         LogExporter::HoneycombHttp(config) => {
             let exporter = crate::exporters::honeycomb::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::HoneycombHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         LogExporter::HoneycombGrpc(config) => {
             let exporter = crate::exporters::honeycomb::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::HoneycombGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         LogExporter::NewRelicHttp(config) => {
             let exporter = crate::exporters::new_relic::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::NewRelicHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         LogExporter::NewRelicGrpc(config) => {
             let exporter = crate::exporters::new_relic::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::NewRelicGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "grafana-cloud")]
         LogExporter::GrafanaCloud(config) => {
             let exporter = crate::exporters::grafana_cloud::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::GrafanaCloudHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         LogExporter::DatadogOtlpHttp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         LogExporter::DatadogOtlpGrpc(config) => {
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
 
@@ -101,6 +146,7 @@ fn add_simple_log_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
             Ok(builder.with_simple_exporter(exporter))
         }
     }
@@ -240,6 +286,7 @@ fn add_batch_log_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();

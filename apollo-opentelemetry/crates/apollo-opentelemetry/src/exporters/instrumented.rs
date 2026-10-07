@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use opentelemetry::metrics::{Counter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
 use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::error::{OTelSdkError, OTelSdkResult};
 use opentelemetry_sdk::logs::{LogBatch, LogExporter};
 use opentelemetry_sdk::trace::{SpanData, SpanExporter};
 use url::Url;
@@ -151,9 +151,40 @@ pub struct InstrumentedSpanExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
+    kind: ExporterKind,
+    endpoint: Option<Url>,
     // Track dropped spans for shutdown reporting
     total_exported: AtomicU64,
     total_failed: AtomicU64,
+}
+
+// Describes a failed export for an operator: which exporter, where it was pointed, and why it
+// failed. Metrics record that a failure happened; only the log carries the cause.
+fn export_failure_warning(
+    signal: &str,
+    kind: ExporterKind,
+    endpoint: Option<&Url>,
+    error: &OTelSdkError,
+) -> String {
+    match endpoint {
+        Some(endpoint) => format!(
+            "{} {signal} export failed (endpoint {}): {error}",
+            kind.as_str(),
+            redacted_endpoint(endpoint)
+        ),
+        None => format!("{} {signal} export failed: {error}", kind.as_str()),
+    }
+}
+
+// The endpoint without its userinfo, query or fragment, any of which can carry a credential.
+fn redacted_endpoint(endpoint: &Url) -> Url {
+    let mut endpoint = endpoint.clone();
+    // These fail only for URLs that cannot have userinfo, so there is nothing to remove.
+    let _ = endpoint.set_username("");
+    let _ = endpoint.set_password(None);
+    endpoint.set_query(None);
+    endpoint.set_fragment(None);
+    endpoint
 }
 
 impl<E: Debug> Debug for InstrumentedSpanExporter<E> {
@@ -182,6 +213,8 @@ impl<E> InstrumentedSpanExporter<E> {
                 instance_id,
             )),
             instance_id,
+            kind: exporter,
+            endpoint: endpoint.cloned(),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -208,6 +241,13 @@ impl<E: SpanExporter> SpanExporter for InstrumentedSpanExporter<E> {
             self.total_exported.fetch_add(count, Ordering::Relaxed);
         } else {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
+        }
+
+        if let Err(error) = &result {
+            log::warn!(
+                "{}",
+                export_failure_warning("span", self.kind, self.endpoint.as_ref(), error)
+            );
         }
 
         result
@@ -238,6 +278,8 @@ pub struct InstrumentedLogExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
+    kind: ExporterKind,
+    endpoint: Option<Url>,
     total_exported: AtomicU64,
     total_failed: AtomicU64,
 }
@@ -268,6 +310,8 @@ impl<E> InstrumentedLogExporter<E> {
                 instance_id,
             )),
             instance_id,
+            kind: exporter,
+            endpoint: endpoint.cloned(),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -296,6 +340,13 @@ impl<E: LogExporter> LogExporter for InstrumentedLogExporter<E> {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
         }
 
+        if let Err(error) = &result {
+            log::warn!(
+                "{}",
+                export_failure_warning("log", self.kind, self.endpoint.as_ref(), error)
+            );
+        }
+
         result
     }
 
@@ -316,6 +367,47 @@ mod tests {
     use opentelemetry::InstrumentationScope;
 
     use super::*;
+
+    #[test]
+    fn export_failure_warning_names_the_endpoint_and_the_cause() {
+        let message = export_failure_warning(
+            "span",
+            ExporterKind::DatadogNative,
+            Some(&Url::parse("http://localhost:8126/").unwrap()),
+            &OTelSdkError::InternalFailure("connection refused".to_string()),
+        );
+        assert!(message.contains("datadog_native"), "{message}");
+        assert!(message.contains("http://localhost:8126/"), "{message}");
+        assert!(message.contains("connection refused"), "{message}");
+
+        let credentialed =
+            Url::parse("https://user:s3cret@collector.example.com:4318/v1/traces?api-key=t0ken#f")
+                .unwrap();
+        let message = export_failure_warning(
+            "log",
+            ExporterKind::OtlpHttp,
+            Some(&credentialed),
+            &OTelSdkError::InternalFailure("forbidden".to_string()),
+        );
+        assert!(
+            message.contains("(endpoint https://collector.example.com:4318/v1/traces)"),
+            "{message}"
+        );
+        assert!(!message.contains("s3cret"), "{message}");
+        assert!(!message.contains("t0ken"), "{message}");
+    }
+
+    #[test]
+    fn export_failure_warning_omits_a_missing_endpoint() {
+        let message = export_failure_warning(
+            "span",
+            ExporterKind::Console,
+            None,
+            &OTelSdkError::InternalFailure("broken pipe".to_string()),
+        );
+        assert!(message.contains("console"), "{message}");
+        assert!(message.contains("broken pipe"), "{message}");
+    }
 
     /// Mock span exporter for testing.
     #[derive(Debug, Default)]
