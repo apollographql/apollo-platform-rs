@@ -53,6 +53,8 @@ jobs:
 
       - name: Create RC branch
         id: rc
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
           if [ "${{ inputs.dry_run }}" == "true" ]; then
             apollo-build-tools release rc-create --dry-run
