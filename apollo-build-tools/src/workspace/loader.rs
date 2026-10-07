@@ -421,6 +421,17 @@ fn source_repr(dep: &Dependency) -> Option<&str> {
     dep.source.as_ref().map(|source| source.repr.as_str())
 }
 
+/// Whether a `crate@version` tag marks a final release.
+///
+/// A prerelease such as `crate@1.0.0-rc.1` is not a release: a crate's last
+/// release, and the version its dependents re-pin to, must skip it. Version
+/// sorting alone doesn't, because git ranks `crate@1.0.0-rc.1` above `crate@1.0.0`.
+fn is_final_release_tag(tag: &str) -> bool {
+    tag.rsplit_once('@')
+        .and_then(|(_, version)| Version::parse(version).ok())
+        .is_some_and(|version| version.pre.is_empty())
+}
+
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory.
@@ -470,7 +481,7 @@ impl Workspace {
                     .git
                     .tags_sorted(&pattern)
                     .ok()
-                    .and_then(|tags| tags.into_iter().next());
+                    .and_then(|tags| tags.into_iter().find(|tag| is_final_release_tag(tag)));
                 let crate_path_str = meta.path.to_str().map(|s| s.to_string());
                 let commits_since_tag = loader.get_commits_for_crate(
                     &*ctx.git,
@@ -502,12 +513,77 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::RealFileOps;
+    use crate::release_plan::create_release_plan;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::services::{CrateMeta, RealFileOps};
 
     /// Runs `cargo metadata` on `tests/fixtures/workspace`, which covers each dependency source
     fn load_fixture() -> Workspace {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace");
         Workspace::load(&root, &RealFileOps).expect("fixture workspace loads")
+    }
+
+    /// Loads a workspace where `app` has an unpinned path dependency on `core`, which has `core_tags`
+    fn load_with_core_tags(core_tags: &[&str]) -> Workspace {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("core", "core"))
+            .with_crate(CrateMeta::library("app", "app").with_dep("core"));
+        let git = FakeGitOps::new().with_tags(core_tags.iter().copied().chain(["app@0.1.0"]));
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+        Workspace::load_from_metadata(&ctx).expect("workspace loads")
+    }
+
+    /// The `(dependency, version)` pins a release of `app` would apply
+    fn app_release_pins(workspace: &Workspace) -> Vec<(String, String)> {
+        create_release_plan(workspace, "app")
+            .expect("release plan")
+            .dependency_pins
+            .into_iter()
+            .map(|pin| (pin.dependency, pin.version.to_string()))
+            .collect()
+    }
+
+    fn last_tag<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a str> {
+        workspace.get_crate(name)?.last_tag.as_deref()
+    }
+
+    #[test]
+    fn test_rc_in_flight_is_not_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0-rc.2"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.1.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.1.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_final_after_rc_is_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.2.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.2.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_crate_with_only_rc_tags_has_no_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0-rc.1"]);
+
+        assert_eq!(last_tag(&workspace, "core"), None);
+        assert!(app_release_pins(&workspace).is_empty());
     }
 
     fn pinned(tag: &str) -> DependencyState {
