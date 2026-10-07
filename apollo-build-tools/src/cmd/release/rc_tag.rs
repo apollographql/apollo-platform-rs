@@ -171,11 +171,15 @@ mod tests {
                 .with_version("1.0.0-rc.1")
                 .with_self_dependency("dev-dependencies"),
         );
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/.release.json",
+            r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#,
+        )]);
         let ctx = Context::test_with_all_fakes(
             git,
             FakeCargoOps::new(),
             FakeGithubOps::new(),
-            FakeFileOps::new(),
+            fs,
             metadata,
             FakeSemverOps::new(),
         );
