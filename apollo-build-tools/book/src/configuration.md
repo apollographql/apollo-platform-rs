@@ -274,6 +274,20 @@ Resulting `Cargo.toml` dependency:
 apollo-errors = { version = "1.0.0", registry = "apollo-internal" }
 ```
 
+## PR Checks Configuration
+
+The `[pr_checks]` section of `.release.toml` configures `check pr`:
+
+```toml
+[pr_checks]
+# GitHub login of the account that opens automated dependency update PRs
+dependency_bot = "svc-secops"
+```
+
+| Key | Description |
+|-----|-------------|
+| `dependency_bot` | GitHub login whose PRs skip the changeset check when they change only `Cargo.toml`, `Cargo.lock` or workflow files and their title isn't marked breaking. When unset, every PR follows the normal changeset rules. |
+
 ## Future Configuration Options
 
 Potential future configuration via `.release.toml`:

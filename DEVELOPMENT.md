@@ -233,8 +233,9 @@ Anything that changes a crate's public API, runtime behaviour, MSRV, or
 feature flags **needs a changeset**, even if the change feels small. This
 includes a dependency update that consumers see: for example, moving a
 dependency whose types appear in the crate's public API to a new major
-version. CI skips the changeset check for PRs titled `chore(deps)` or
-`fix(deps)`, so add the changeset yourself when one is needed.
+version. CI skips the changeset check only for the dependency bot's PRs that
+change nothing but `Cargo.toml`, `Cargo.lock` or workflow files; when one of
+those needs a changeset, add it yourself.
 
 ## Pull Requests
 

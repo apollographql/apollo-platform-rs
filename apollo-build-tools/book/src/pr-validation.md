@@ -107,6 +107,17 @@ If your PR doesn't require a changeset (e.g., CI fixes, internal refactoring), a
 
 When checked, changeset validation is skipped with a note explaining why.
 
+### Dependency Bot Updates
+
+PRs opened by the dependency bot skip changeset validation when every changed file is a `Cargo.toml`, `Cargo.lock` or `.github/workflows/` file and the title isn't marked breaking. Name the bot's GitHub login in `.release.toml`:
+
+```toml
+[pr_checks]
+dependency_bot = "svc-secops"
+```
+
+Use the login GitHub shows as the PR author, not the bot's display name. Any other author, a change to source files, or a `!` in the title needs a changeset as usual.
+
 ### When It Fails
 
 **Missing changeset:**
@@ -175,7 +186,7 @@ Valid types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`
 
 ### Process
 
-1. **Find changed crates** from file paths
+1. **Choose the crates to check**: the title's scope when it names a crate. Otherwise every changed crate, and, when the scope isn't a crate (such as `deps`), every crate that inherits (`workspace = true`) a `[workspace.dependencies]` entry changed in the root `Cargo.toml`. A breaking title needs a changeset for each of those crates too.
 2. **Find baseline tag** for each crate
 3. **Run cargo-semver-checks** against baseline
 4. **Check PR title and changeset** for `!` marker if breaking
