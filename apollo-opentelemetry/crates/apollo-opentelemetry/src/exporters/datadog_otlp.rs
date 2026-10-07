@@ -7,14 +7,14 @@
 //! for details on endpoints and authentication.
 
 use crate::InitError;
-use crate::config::exporters::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
+use crate::config::exporters::{DatadogOtlpGrpcConfig, DatadogOtlpHttpConfig};
 use crate::error::ExporterKind;
 
 /// Build an HTTP span exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP trace endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_span_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithHttpConfig};
 
@@ -26,7 +26,7 @@ pub(crate) fn build_http_span_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -38,7 +38,7 @@ pub(crate) fn build_http_span_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -47,7 +47,7 @@ pub(crate) fn build_http_span_exporter(
 ///
 /// See [Datadog OTLP trace endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
 pub(crate) fn build_grpc_span_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
     use opentelemetry_otlp::{SpanExporter, WithExportConfig, WithTonicConfig};
 
@@ -60,7 +60,7 @@ pub(crate) fn build_grpc_span_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -69,7 +69,7 @@ pub(crate) fn build_grpc_span_exporter(
 ///
 /// See [Datadog OTLP logs endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_log_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithHttpConfig};
 
@@ -81,7 +81,7 @@ pub(crate) fn build_http_log_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -93,7 +93,7 @@ pub(crate) fn build_http_log_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -102,7 +102,7 @@ pub(crate) fn build_http_log_exporter(
 ///
 /// See [Datadog OTLP logs endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
 pub(crate) fn build_grpc_log_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
     use opentelemetry_otlp::{LogExporter, WithExportConfig, WithTonicConfig};
 
@@ -115,7 +115,7 @@ pub(crate) fn build_grpc_log_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -124,7 +124,7 @@ pub(crate) fn build_grpc_log_exporter(
 ///
 /// See [Datadog OTLP metrics endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
 pub(crate) fn build_http_metric_exporter(
-    config: &DatadogHttpExporterConfig,
+    config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithHttpConfig};
 
@@ -136,7 +136,7 @@ pub(crate) fn build_http_metric_exporter(
             .unredact()
             .to_str()
             .map_err(|e| InitError::Exporter {
-                exporter: ExporterKind::DatadogHttp,
+                exporter: ExporterKind::DatadogOtlpHttp,
                 reason: e.to_string(),
             })?
             .to_string(),
@@ -148,7 +148,7 @@ pub(crate) fn build_http_metric_exporter(
         .with_headers(headers)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogHttp,
+            exporter: ExporterKind::DatadogOtlpHttp,
             reason: e.to_string(),
         })
 }
@@ -157,7 +157,7 @@ pub(crate) fn build_http_metric_exporter(
 ///
 /// See [Datadog OTLP metrics endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
 pub(crate) fn build_grpc_metric_exporter(
-    config: &DatadogGrpcExporterConfig,
+    config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
     use opentelemetry_otlp::{MetricExporter, WithExportConfig, WithTonicConfig};
 
@@ -170,7 +170,7 @@ pub(crate) fn build_grpc_metric_exporter(
         .with_metadata(metadata)
         .build()
         .map_err(|e| InitError::Exporter {
-            exporter: ExporterKind::DatadogGrpc,
+            exporter: ExporterKind::DatadogOtlpGrpc,
             reason: e.to_string(),
         })
 }
@@ -184,7 +184,7 @@ mod tests {
     use crate::config::SpanExporter;
     use crate::config::traces::SpanProcessor;
 
-    fn get_datadog_otlp_http_config(config: &OpenTelemetryConfig) -> &DatadogHttpExporterConfig {
+    fn get_datadog_otlp_http_config(config: &OpenTelemetryConfig) -> &DatadogOtlpHttpConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::DatadogOtlpHttp(dd) => dd,
@@ -194,7 +194,7 @@ mod tests {
         }
     }
 
-    fn get_datadog_otlp_grpc_config(config: &OpenTelemetryConfig) -> &DatadogGrpcExporterConfig {
+    fn get_datadog_otlp_grpc_config(config: &OpenTelemetryConfig) -> &DatadogOtlpGrpcConfig {
         match &config.tracer_provider.processors[0] {
             SpanProcessor::Batch(batch) => match &batch.exporter {
                 SpanExporter::DatadogOtlpGrpc(dd) => dd,

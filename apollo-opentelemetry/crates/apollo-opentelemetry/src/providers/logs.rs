@@ -124,7 +124,7 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&config.endpoint),
             );
             Ok(builder.with_simple_exporter(exporter))
@@ -134,7 +134,7 @@ fn add_simple_log_processor(
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&config.endpoint),
             );
             Ok(builder.with_simple_exporter(exporter))
@@ -257,7 +257,7 @@ fn add_batch_log_processor(
                 crate::exporters::datadog_otlp::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -271,7 +271,7 @@ fn add_batch_log_processor(
                 crate::exporters::datadog_otlp::build_grpc_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let batch_processor = BatchLogProcessor::builder(exporter)
@@ -450,7 +450,7 @@ fn add_rate_limited_log_processor(
                 crate::exporters::datadog_otlp::build_http_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -460,7 +460,7 @@ fn add_rate_limited_log_processor(
             let rate_limited = RateLimitedLogProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogHttp,
+                ExporterKind::DatadogOtlpHttp,
                 instance_id,
             );
             Ok(builder.with_log_processor(rate_limited))
@@ -471,7 +471,7 @@ fn add_rate_limited_log_processor(
                 crate::exporters::datadog_otlp::build_grpc_log_exporter(exporter_config)?;
             let exporter = InstrumentedLogExporter::new(
                 exporter,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 Some(&exporter_config.endpoint),
             );
             let instance_id = exporter.instance_id();
@@ -481,7 +481,7 @@ fn add_rate_limited_log_processor(
             let rate_limited = RateLimitedLogProcessor::new(
                 batch_processor,
                 max_rate,
-                ExporterKind::DatadogGrpc,
+                ExporterKind::DatadogOtlpGrpc,
                 instance_id,
             );
             Ok(builder.with_log_processor(rate_limited))
@@ -895,7 +895,7 @@ mod tests {
                             api_key: test-key
                             endpoint: ${env.ENDPOINT}
             "},
-            "datadog_http_exporter",
+            "datadog_otlp_http_exporter",
         );
     }
 
@@ -912,7 +912,7 @@ mod tests {
                             api_key: test-key
                             endpoint: ${env.ENDPOINT}
             "},
-            "datadog_grpc_exporter",
+            "datadog_otlp_grpc_exporter",
         );
     }
 }
