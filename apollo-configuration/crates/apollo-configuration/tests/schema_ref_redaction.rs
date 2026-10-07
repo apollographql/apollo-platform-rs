@@ -668,6 +668,63 @@ fn two_schemas_claiming_one_anchor_name_are_refused() {
     assert!(report.contains("claim the anchor 'Shared'"), "{report}");
 }
 
+/// `custom` is not a keyword any draft recognizes as holding subschemas, so only following the
+/// `$ref` that names it reaches its anchor. Ambiguity checking must follow references too, not
+/// just structural containment, or a secret anchor placed there could silently lose to a public
+/// one of the same name.
+#[test]
+fn an_anchor_reachable_only_through_a_reference_still_collides() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "type": "object",
+            "$defs": {
+                "Public": {"$anchor": "Shared", "type": "integer"},
+                "Unused": {"$ref": "#/custom/Secret"}
+            },
+            "custom": {
+                "Secret": {"$anchor": "Shared", "type": "integer", "x-apollo-secret": true}
+            },
+            "properties": {"value": {"$ref": "#Shared"}}
+        }))
+        .build()
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(report.contains("claim the anchor 'Shared'"), "{report}");
+}
+
+/// A reference that resolves and a sibling reference on the same node that does not must not
+/// silently drop the resolved edge: the dropped edge could have been the one reaching a
+/// reference-only anchor that collides with another, so an incomplete scan is rejected outright.
+#[test]
+fn a_resolved_reference_beside_an_unresolved_one_is_not_silently_dropped() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "type": "object",
+            "$defs": {
+                "Public": {"$anchor": "Shared", "type": "integer"},
+                "Unused": {"$ref": "#/custom/Secret", "$dynamicRef": "#missing"}
+            },
+            "custom": {
+                "Secret": {"$anchor": "Shared", "type": "integer", "x-apollo-secret": true}
+            },
+            "properties": {"value": {"$ref": "#Shared"}}
+        }))
+        .build()
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(
+        report.contains("apollo::configuration::invalid_schema"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "the reference '#missing' does not resolve in the supplied schema under the selected \
+             draft"
+        ),
+        "{report}"
+    );
+}
+
 #[test]
 fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
     let config = ConfigParser::<Config>::builder()
@@ -812,4 +869,420 @@ fn a_container_mismatch_finds_a_secret_beneath_a_nested_id() {
     let report = rendered(schema, "value: [private-literal]\nport: public-port\n");
     assert!(!report.contains("private-literal"), "{report}");
     assert!(report.contains("public-port"), "{report}");
+}
+
+#[test]
+fn dynamic_ref_redacts_a_nested_secret_in_another_resource() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {
+                "Credentials": {
+                    "$id": "credentials",
+                    "$dynamicAnchor": "value",
+                    "type": "object",
+                    "properties": {
+                        "password": {
+                            "type": "integer",
+                            "x-apollo-secret": true
+                        },
+                        "port": {"type": "integer"}
+                    }
+                }
+            },
+            "type": "object",
+            "properties": {
+                "value": {"$dynamicRef": "credentials#value"}
+            }
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            value:
+              password: private-literal
+              port: public-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("public-literal"), "{report}");
+}
+
+#[test]
+fn dynamic_ref_uses_the_nearest_dynamic_scope() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {
+                "Node": {
+                    "$id": "node",
+                    "$dynamicAnchor": "node",
+                    "type": "object",
+                    "properties": {
+                        "child": {"$dynamicRef": "#node"},
+                        "port": {"type": "integer"}
+                    }
+                },
+                "SecretNode": {
+                    "$id": "secret-node",
+                    "$dynamicAnchor": "node",
+                    "$ref": "node",
+                    "properties": {
+                        "password": {
+                            "type": "integer",
+                            "x-apollo-secret": true
+                        }
+                    }
+                }
+            },
+            "type": "object",
+            "properties": {"value": {"$ref": "secret-node"}}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            value:
+              child:
+                password: private-literal
+                port: public-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("public-literal"), "{report}");
+}
+
+#[test]
+fn recursive_ref_redacts_nested_values_and_terminates() {
+    let error = ConfigParser::<Config>::builder()
+        .draft(Draft::Draft201909)
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {
+                "Node": {
+                    "$id": "node",
+                    "$recursiveAnchor": true,
+                    "type": "object",
+                    "properties": {
+                        "password": {
+                            "type": "integer",
+                            "x-apollo-secret": true
+                        },
+                        "port": {"type": "integer"},
+                        "child": {"$recursiveRef": "#"}
+                    }
+                }
+            },
+            "type": "object",
+            "properties": {"value": {"$ref": "node"}}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            value:
+              child:
+                password: private-literal
+                port: public-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("public-literal"), "{report}");
+}
+
+#[test]
+fn dynamic_ref_is_not_applied_to_draft7() {
+    let error = ConfigParser::<Config>::builder()
+        .draft(Draft::Draft7)
+        .schema(json!({
+            "definitions": {
+                "Secret": {
+                    "$id": "#Secret",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {
+                "value": {
+                    "$dynamicRef": "#Secret",
+                    "type": "integer"
+                }
+            }
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: public-literal")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(report.contains("public-literal"), "{report}");
+    assert!(!report.contains("[REDACTED]"), "{report}");
+}
+
+fn rendered_under(draft: Draft, value: Value) -> String {
+    let error = ConfigParser::<Config>::builder()
+        .draft(draft)
+        .schema(json!({
+            "$id": "https://example.test/config",
+            "$defs": {
+                "Secret": {
+                    "$id": "https://example.test/secret",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {"value": value}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: some-literal")
+        .unwrap_err();
+    print_miette(&error)
+}
+
+#[test]
+fn dynamic_ref_marks_secrets_only_in_draft_2020_12() {
+    let value = json!({"$dynamicRef": "https://example.test/secret", "type": "integer"});
+    let report = rendered_under(Draft::Draft202012, value.clone());
+    assert!(!report.contains("some-literal"), "{report}");
+
+    let report = rendered_under(Draft::Draft201909, value);
+    assert!(report.contains("some-literal"), "{report}");
+}
+
+#[test]
+fn recursive_ref_marks_secrets_only_in_draft_2019_09() {
+    let value = json!({"$recursiveRef": "https://example.test/secret", "type": "integer"});
+    let report = rendered_under(Draft::Draft201909, value.clone());
+    assert!(!report.contains("some-literal"), "{report}");
+
+    let report = rendered_under(Draft::Draft202012, value);
+    assert!(report.contains("some-literal"), "{report}");
+}
+
+/// A direct or mutual dynamic-reference cycle reaches no secret mark here, so the indexing walk
+/// must terminate rather than loop forever, and no actual secret is in reach to leak.
+#[test]
+fn dynamic_reference_cycles_terminate_without_a_secret_mark() {
+    let direct = json!({
+        "$dynamicAnchor": "loop",
+        "$dynamicRef": "#loop"
+    });
+    let mutual = json!({
+        "$id": "https://example.test/config/",
+        "$defs": {
+            "A": {
+                "$id": "a",
+                "$dynamicAnchor": "A",
+                "$dynamicRef": "b#B"
+            },
+            "B": {
+                "$id": "b",
+                "$dynamicAnchor": "B",
+                "$dynamicRef": "a#A"
+            }
+        },
+        "$dynamicRef": "a#A"
+    });
+
+    for value_schema in [direct, mutual] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "type": "object",
+                "properties": {
+                    "value": value_schema,
+                    "port": {"type": "integer"}
+                }
+            }))
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {"
+                value: private-literal
+                port: public-literal
+            "})
+            .unwrap_err();
+        let report = print_miette(&error);
+
+        assert!(report.contains("private-literal"), "{report}");
+        assert!(!report.contains("[REDACTED]"), "{report}");
+        assert!(report.contains("public-literal"), "{report}");
+    }
+}
+
+#[test]
+fn different_nodes_cannot_share_dynamic_anchor_names() {
+    for (first_keyword, second_keyword) in [
+        ("$dynamicAnchor", "$dynamicAnchor"),
+        ("$anchor", "$dynamicAnchor"),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "$id": "https://example.test/config/",
+                "$defs": {
+                    "Secret": {
+                        first_keyword: "duplicate",
+                        "x-apollo-secret": true
+                    },
+                    "Public": {second_keyword: "duplicate"}
+                },
+                "properties": {"value": {"$ref": "#duplicate"}}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
+
+        assert!(report.contains("claim the anchor 'duplicate'"), "{report}");
+        assert!(
+            report.contains("apollo::configuration::invalid_schema"),
+            "{report}"
+        );
+    }
+}
+
+fn nested_dynamic_anchor_schema() -> Value {
+    json!({
+        "$id": "https://example.test/config/",
+        "$defs": {
+            "Base": {
+                "$id": "base",
+                "$defs": {
+                    "Node": {
+                        "$dynamicAnchor": "node",
+                        "type": "object",
+                        "properties": {
+                            "child": {"$dynamicRef": "#node"},
+                            "port": {"type": "integer"}
+                        }
+                    }
+                }
+            },
+            "Extended": {
+                "$id": "extended",
+                "$defs": {
+                    "Node": {
+                        "$dynamicAnchor": "node",
+                        "$ref": "base#node",
+                        "properties": {
+                            "password": {
+                                "type": "integer",
+                                "x-apollo-secret": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "properties": {
+            "value": {"$ref": "extended#node"},
+            "public": {"type": "integer"}
+        }
+    })
+}
+
+#[test]
+fn nested_dynamic_anchors_keep_their_declaring_resource() {
+    let config = ConfigParser::<Config>::builder()
+        .schema(nested_dynamic_anchor_schema())
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            value:
+              child:
+                password: 1
+                port: 1
+        "})
+        .unwrap();
+
+    assert_eq!(config.value["child"]["password"], json!(1));
+    assert_eq!(config.value["child"]["port"], json!(1));
+}
+
+#[test]
+fn nested_dynamic_anchors_preserve_secret_and_public_diagnostics() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(nested_dynamic_anchor_schema())
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            value:
+              password: private-literal
+            public: public-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+    assert!(report.contains("public-literal"), "{report}");
+}
+
+/// `const`/`examples` hold instance data, not schemas: an object shaped like an anchor declaration
+/// there must not be indexed as one, or a value an author controls could collide with a real anchor.
+#[test]
+fn anchor_shaped_instance_data_is_not_indexed_as_a_schema() {
+    let config = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$defs": {
+                "Value": {"$anchor": "duplicate", "type": "integer"},
+                "Metadata": {
+                    "const": {"$anchor": "duplicate"},
+                    "examples": [{"$anchor": "duplicate"}]
+                }
+            },
+            "properties": {"value": {"$ref": "#duplicate"}}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: 1")
+        .unwrap();
+
+    assert_eq!(config.value, json!(1));
+}
+
+/// Secret discovery does not track which dynamic scope a `$dynamicRef` is actually evaluated in,
+/// so two resources that happen to declare the same `$dynamicAnchor` name are, conservatively,
+/// each treated as a possible target of either reference. That direction is safe: it can only
+/// redact a public field alongside a real secret, never the reverse.
+#[test]
+fn equal_dynamic_anchor_names_in_distinct_resources_are_conservatively_redacted_together() {
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$id": "https://example.test/config/",
+            "$defs": {
+                "Secret": {
+                    "$id": "secret",
+                    "$dynamicAnchor": "value",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                },
+                "Public": {
+                    "$id": "public",
+                    "$dynamicAnchor": "value",
+                    "type": "integer"
+                }
+            },
+            "type": "object",
+            "properties": {
+                "secret": {"$dynamicRef": "secret#value"},
+                "public": {"$dynamicRef": "public#value"}
+            }
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {"
+            secret: private-literal
+            public: public-literal
+        "})
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(!report.contains("public-literal"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
 }
