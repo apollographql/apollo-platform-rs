@@ -7,16 +7,16 @@ use tower::ServiceExt as _;
 use common::{body_json, default_config, req};
 
 fn custom_paths_config() -> apollo_healthcheck::config::HealthEndpointsConfig {
-    apollo_configuration::parse_yaml(
-        indoc::indoc! {"
+    apollo_configuration::ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(indoc::indoc! {"
             paths:
               liveness: /custom/live
               readiness: /custom/ready
               startup: /custom/startup
-        "},
-        &Default::default(),
-    )
-    .unwrap()
+        "})
+        .unwrap()
 }
 
 // --- into_service ---

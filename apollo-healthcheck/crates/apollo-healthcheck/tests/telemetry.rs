@@ -3,7 +3,7 @@
 //! Each test creates a `TelemetryContext` before any indicators so that
 //! instrument creation is captured by the isolated test meter provider.
 
-use apollo_configuration::parse_yaml;
+use apollo_configuration::ConfigParser;
 use apollo_healthcheck::config::HealthEndpointsConfig;
 use apollo_healthcheck::{HealthEndpoints, LivenessSignal, ReadinessSignal, StartupLatch};
 use apollo_opentelemetry_test::private::Log;
@@ -12,7 +12,11 @@ use http::Request;
 use tower::Service as _;
 
 fn default_config() -> HealthEndpointsConfig {
-    parse_yaml("{}", &Default::default()).unwrap()
+    ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
+        .unwrap()
 }
 
 fn count_logs(

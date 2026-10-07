@@ -1,7 +1,7 @@
 //! End-to-end: values injected from outside the document coexist with span-based diagnostics.
 
+use apollo_configuration::ConfigParser;
 use apollo_configuration::ErrorCollector;
-use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
 use apollo_configuration::provenance::Injection;
@@ -81,8 +81,10 @@ struct RootWithRequiredSibling {
 
 #[test]
 fn a_bad_document_value_keeps_its_span_label() {
-    let err = ParseYamlOptions::default()
-        .parse::<Root>(
+    let err = ConfigParser::<Root>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
             r#"
 telemetry:
   apollo:
@@ -104,13 +106,15 @@ telemetry:
 
 #[test]
 fn a_bad_injected_value_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!(42),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse::<Root>(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect_err("42 is not a string");
 
     let report = print_miette(&err);
@@ -130,13 +134,15 @@ fn a_bad_injected_value_names_its_source() {
 
 #[test]
 fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::cli_flag(
             &["telemetry", "apollo", "endpoint"],
             json!(42),
             "--apollo-endpoint",
         )])
-        .parse::<Root>(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect_err("42 is not a string");
 
     let report = print_miette(&err);
@@ -152,7 +158,7 @@ fn a_bad_injected_value_from_a_cli_flag_names_its_source() {
 
 #[test]
 fn an_injected_value_is_still_expanded() {
-    let config: Root = ParseYamlOptions::default()
+    let config: Root = ConfigParser::builder()
         .add_variables(MapVariables(HashMap::from([(
             "REPLACE".into(),
             "https://expanded/".into(),
@@ -162,7 +168,9 @@ fn an_injected_value_is_still_expanded() {
             json!("${env.REPLACE}"),
             "SOME_VAR",
         )])
-        .parse(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect("valid");
 
     assert_eq!(config.telemetry.apollo.endpoint, "https://expanded/");
@@ -170,13 +178,15 @@ fn an_injected_value_is_still_expanded() {
 
 #[test]
 fn an_injection_contradicting_the_document_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint", "nested"],
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
-        .parse::<Root>(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect_err("the injection conflicts with the document, so it cannot be applied");
 
     let report = print_miette(&err);
@@ -193,13 +203,15 @@ fn an_injection_contradicting_the_document_is_refused() {
 
 #[test]
 fn an_injection_with_an_empty_path_is_refused_not_silently_dropped() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &[],
             json!("https://from-the-env/"),
             "SOME_VAR",
         )])
-        .parse::<Root>(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect_err("an empty injection path has nowhere to write, so it must be refused");
 
     assert!(
@@ -240,13 +252,15 @@ fn a_custom_validation_failure_on_an_injected_value_names_its_source() {
         }
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Endpoint>::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("http://from-the-env/"),
             "SOME_ENDPOINT",
         )])
-        .parse::<Endpoint>("value: https://from-the-file/")
+        .build()
+        .unwrap()
+        .parse_yaml("value: https://from-the-file/")
         .expect_err("http:// fails the custom validator");
 
     let report = print_miette(&err);
@@ -281,13 +295,15 @@ fn report_simple_masks_a_value_the_validator_formats_into_its_own_message() {
         }
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Endpoint>::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("http://super-secret-endpoint/"),
             "SOME_ENDPOINT",
         )])
-        .parse::<Endpoint>("value: https://from-the-file/")
+        .build()
+        .unwrap()
+        .parse_yaml("value: https://from-the-file/")
         .expect_err("http:// fails the custom validator");
 
     let report = print_miette(&err);
@@ -311,13 +327,15 @@ fn a_deserialize_time_failure_on_an_injected_value_names_its_source_without_leak
         pattern: apollo_configuration::types::Regex,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<PatternConfig>::builder()
         .inject(vec![Injection::env(
             &["pattern"],
             json!("[super-secret-unclosed-class"),
             "SOME_PATTERN",
         )])
-        .parse::<PatternConfig>("pattern: '.*'")
+        .build()
+        .unwrap()
+        .parse_yaml("pattern: '.*'")
         .expect_err("an unclosed character class is not a valid regex");
 
     let report = print_miette(&err);
@@ -370,13 +388,15 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
         value: LeakyType,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<LeakyConfig>::builder()
         .inject(vec![Injection::env(
             &["value"],
             json!("super-secret-value"),
             "SOME_SECRET",
         )])
-        .parse::<LeakyConfig>("value: fine")
+        .build()
+        .unwrap()
+        .parse_yaml("value: fine")
         .expect_err("LeakyType always rejects its input");
 
     let report = print_miette(&err);
@@ -393,13 +413,15 @@ fn a_deserialize_error_that_embeds_the_raw_value_is_still_masked() {
 
 #[test]
 fn an_injected_unexpected_key_names_its_source() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "unexpected"],
             json!(1),
             "SOME_VAR",
         )])
-        .parse::<Root>(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect_err("`unexpected` is not a recognized field");
 
     let report = print_miette(&err);
@@ -411,13 +433,15 @@ fn an_injected_unexpected_key_names_its_source() {
 
 #[test]
 fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["zzz_unexpected_from_env"],
             json!("from-env"),
             "SOME_VAR",
         )])
-        .parse::<Root>(indoc! {r#"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             aaa_unexpected_from_document: 1
             telemetry:
               apollo:
@@ -435,13 +459,15 @@ fn an_injected_key_is_named_even_when_not_the_first_unexpected_key() {
 
 #[test]
 fn an_error_against_a_container_an_injection_created_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<RootWithRequiredSibling>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse::<RootWithRequiredSibling>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the sibling of the injected field is required and absent");
 
     let report = print_miette(&err);
@@ -487,13 +513,15 @@ fn a_parent_report_names_explicit_child_sources() {
         right: String,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Pair>::builder()
         .inject(vec![Injection::env(
             &["right"],
             json!("from-env"),
             "RIGHT_VAR",
         )])
-        .parse::<Pair>("left: from-the-file\nright: unused\n")
+        .build()
+        .unwrap()
+        .parse_yaml("left: from-the-file\nright: unused\n")
         .expect_err("the pair validator always rejects");
 
     let report = print_miette(&err);
@@ -529,12 +557,14 @@ fn report_sources_are_explicit_and_independent_of_span_reads() {
         right: String,
     }
 
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Pair>::builder()
         .inject([
             Injection::env(&["left"], json!("left value"), "LEFT"),
             Injection::env(&["right"], json!("right value"), "RIGHT"),
         ])
-        .parse::<Pair>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the validator rejects each field");
 
     let reports: Vec<_> = err.related().unwrap().collect();
@@ -553,7 +583,7 @@ fn report_sources_are_explicit_and_independent_of_span_reads() {
 
 #[test]
 fn two_injections_at_the_same_path_are_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo", "endpoint"],
@@ -566,7 +596,9 @@ fn two_injections_at_the_same_path_are_refused() {
                 "APOLLO_USAGE_REPORTING_INGRESS_URL",
             ),
         ])
-        .parse::<Root>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the same path was set twice");
 
     let report = print_miette(&err);
@@ -581,13 +613,15 @@ fn two_injections_at_the_same_path_are_refused() {
 
 #[test]
 fn an_injected_value_overrides_the_document() {
-    let config: Root = ParseYamlOptions::default()
+    let config: Root = ConfigParser::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse(DOCUMENT)
+        .build()
+        .unwrap()
+        .parse_yaml(DOCUMENT)
         .expect("valid configuration");
 
     assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
@@ -595,7 +629,7 @@ fn an_injected_value_overrides_the_document() {
 
 #[test]
 fn inject_accumulates_across_calls() {
-    let config: RootWithOptionalSibling = ParseYamlOptions::default()
+    let config: RootWithOptionalSibling = ConfigParser::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
@@ -606,7 +640,9 @@ fn inject_accumulates_across_calls() {
             json!("from-the-flag"),
             "--other",
         )])
-        .parse("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect("valid configuration");
 
     assert_eq!(config.telemetry.apollo.endpoint, "https://from-the-env/");
@@ -649,13 +685,15 @@ struct RootValidatedViaReport {
 
 #[test]
 fn a_custom_diagnostic_reported_via_report_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<RootValidatedViaReport>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo", "endpoint"],
             json!("https://from-the-env/"),
             "APOLLO_USAGE_REPORTING_INGRESS_URL",
         )])
-        .parse::<RootValidatedViaReport>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the validator always rejects");
 
     let report = print_miette(&err);
@@ -715,16 +753,18 @@ fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
         endpoint: String,
     }
 
-    for options in [
-        ParseYamlOptions::default(),
-        ParseYamlOptions::default().inject([Injection::env(
+    for builder in [
+        ConfigParser::<Config>::builder(),
+        ConfigParser::builder().inject([Injection::env(
             &["endpoint"],
             json!("injected"),
             "ENDPOINT",
         )]),
     ] {
-        let err = options
-            .parse::<Config>("endpoint: document\n")
+        let err = builder
+            .build()
+            .unwrap()
+            .parse_yaml("endpoint: document\n")
             .expect_err("the endpoint validator rejects the value");
         let diagnostic = err.related().unwrap().next().unwrap();
         let cause = diagnostic.diagnostic_source().expect("preserve the cause");
@@ -737,13 +777,15 @@ fn a_custom_diagnostic_preserves_its_cause_for_document_and_injected_values() {
 
 #[test]
 fn a_document_typo_beside_an_injected_key_keeps_its_own_span_and_blame() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["zzz_from_env"],
             json!("value"),
             "SOME_VAR",
         )])
-        .parse::<Root>("aaa_typo_from_document: 1\n")
+        .build()
+        .unwrap()
+        .parse_yaml("aaa_typo_from_document: 1\n")
         .expect_err("both keys are unexpected");
 
     let report = print_miette(&err);
@@ -771,14 +813,16 @@ struct EndpointRoot {
 
 #[test]
 fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<EndpointRoot>::builder()
         .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${env.MISSING_VAR}"),
             "SOME_VAR",
         )])
-        .parse::<EndpointRoot>("endpoint: https://the-operators-correct-value/\n")
+        .build()
+        .unwrap()
+        .parse_yaml("endpoint: https://the-operators-correct-value/\n")
         .expect_err("the injected value references a variable that is not set");
 
     let report = print_miette(&err);
@@ -799,14 +843,16 @@ fn an_expansion_failure_inside_an_injected_value_names_the_injection() {
 
 #[test]
 fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<EndpointRoot>::builder()
         .add_variables(MapVariables(HashMap::new()))
         .inject(vec![Injection::env(
             &["endpoint"],
             json!("${sup3rs3cret}"),
             "SOME_VAR",
         )])
-        .parse::<EndpointRoot>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("a bare expansion has no `env.` prefix");
 
     let report = print_miette(&err);
@@ -823,7 +869,7 @@ fn a_bare_expansion_inside_an_injected_value_is_not_quoted_back() {
 
 #[test]
 fn an_injection_that_swallows_an_earlier_one_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo", "endpoint"],
@@ -832,7 +878,9 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
             ),
             Injection::cli_flag(&["telemetry", "apollo"], json!("not-an-object"), "--apollo"),
         ])
-        .parse::<Root>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the second injection swallows the first");
 
     let report = print_miette(&err);
@@ -846,7 +894,7 @@ fn an_injection_that_swallows_an_earlier_one_is_refused() {
 
 #[test]
 fn an_injection_landing_inside_an_earlier_one_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![
             Injection::env(
                 &["telemetry", "apollo"],
@@ -859,7 +907,9 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
                 "--endpoint",
             ),
         ])
-        .parse::<Root>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .expect_err("the second injection lands inside the first");
 
     let report = print_miette(&err);
@@ -872,13 +922,15 @@ fn an_injection_landing_inside_an_earlier_one_is_refused() {
 
 #[test]
 fn an_injection_replacing_a_populated_object_is_refused() {
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<Root>::builder()
         .inject(vec![Injection::env(
             &["telemetry", "apollo"],
             json!({"endpoint": "https://from-the-env/"}),
             "APOLLO_BLOCK",
         )])
-        .parse::<Root>(indoc! {r#"
+        .build()
+        .unwrap()
+        .parse_yaml(indoc! {r#"
             telemetry:
               apollo:
                 endpoint: https://from-the-file/

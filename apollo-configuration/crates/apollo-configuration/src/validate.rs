@@ -9,6 +9,7 @@ use crate::errors::InjectedValueError;
 use crate::errors::ValidationError;
 use crate::provenance::Provenance;
 use crate::provenance::ProvenanceMap;
+use crate::secrets::LazyRedaction;
 use crate::secrets::Redaction;
 use crate::secrets::strip_matching_quotes;
 use jsonschema::paths::Location;
@@ -33,7 +34,8 @@ pub(crate) struct ValidationContext<'e> {
     pub(crate) injected: &'e ProvenanceMap,
     /// Configuration values after injection and expansion.
     pub(crate) json_instance: &'e Value,
-    pub(crate) redaction: &'e Redaction,
+    /// Computed only when a diagnostic needs it.
+    pub(crate) redaction: &'e LazyRedaction<'e>,
 }
 
 impl<'e> ErrorCollector<'e> {
@@ -321,14 +323,15 @@ impl<T: Validate, R> Validate for Redacted<T, R> {
 /// identify secrets. Keep sensitive values out of custom messages, especially values obtained
 /// through `Redacted::unredact()`. Formatting a `Redacted<T>` uses its redaction strategy.
 ///
-/// Use [`crate::parse_yaml`] when possible to retain source locations and schema validation.
+/// Use [`ConfigParser`](crate::ConfigParser) when possible to retain source locations and schema
+/// validation.
 pub fn validate<T: Validate>(value: T) -> Result<T, ValidationErrors> {
     let location_data = YamlLocationData::empty();
     // There is no document or schema to identify secrets in standalone validation.
     let empty = Value::Object(Default::default());
-    let draft = jsonschema::Draft::default();
-    let registry = crate::schema_ref::build_registry(&empty, draft).expect("empty schema is valid");
-    let redaction = Redaction::from_registry(&location_data, registry, draft);
+    let index = crate::schema_ref::SchemaIndex::new(&empty, jsonschema::Draft::default())
+        .expect("empty schema is valid");
+    let redaction = Redaction::lazy(&location_data, Arc::new(index));
     let injected = ProvenanceMap::default();
 
     let mut errors = vec![];

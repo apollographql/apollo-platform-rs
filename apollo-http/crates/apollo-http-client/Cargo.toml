@@ -1,7 +1,8 @@
 [package]
 name = "apollo-http-client"
-version = "0.6.0"
+version = "0.7.2"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 description = "HTTP client for Apollo platform"
@@ -59,5 +60,5 @@ rcgen = { version = "0.14", default-features = false, features = ["pem", "aws_lc
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util", "time"] }
 tower = { workspace = true }
-tower-http = { version = "0.6.8", features = ["follow-redirect"] }
+tower-http = { version = "0.7.0", features = ["follow-redirect"] }
 turmoil = "0.7"

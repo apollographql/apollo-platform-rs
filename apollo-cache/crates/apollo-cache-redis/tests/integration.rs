@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use apollo_cache_redis::{
     BuildError, RedisCacheConfig, ServiceBuilderExt as _, key_extractors, value_encoders,
 };
-use apollo_configuration::{ParseYamlOptions, expansion::MapVariables, parse_yaml};
+use apollo_configuration::{ConfigParser, expansion::MapVariables};
 use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
 use indoc::indoc;
 use testcontainers_modules::redis::{REDIS_PORT, Redis};
@@ -25,11 +25,12 @@ fn parse_config(yaml: &str, vars: &[(&str, &str)]) -> RedisCacheConfig {
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect::<HashMap<_, _>>();
-    parse_yaml(
-        yaml,
-        &ParseYamlOptions::default().add_variables(MapVariables(variables)),
-    )
-    .expect("config should parse")
+    ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .expect("config should parse")
 }
 
 /// Builds a [`ServiceBuilder`] stack backed by a real Redis cache for the given cache name and URL.

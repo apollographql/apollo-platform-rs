@@ -13,7 +13,7 @@ use crate::metrics::CircuitBreakerCounter;
 use super::error::CircuitOpen;
 use super::future::ResponseFuture;
 use super::state::{Circuit, Permit, lock};
-use super::{ClassifyFailure, STATE};
+use super::{ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
@@ -29,11 +29,20 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// duration, then allows a single probe. A successful probe closes the circuit; a failed probe
 /// resets the timer and keeps it open.
 ///
+/// # Classification
+///
+/// A tower `Err` from the inner service is always a failure. For an `Ok` response the
+/// classifier answers an [`Outcome`]: a failure, a success, or [`Outcome::Ignored`] for a
+/// response that says nothing about the dependency's health. The caller receives the
+/// response unchanged whatever the answer.
+///
 /// # Cancellation
 ///
 /// Dropping a request before the inner service responds records no outcome: a client
-/// disconnect says nothing about the dependency. Dropping a half-open probe ends that trial,
-/// so the circuit reopens and the next probe follows `open_duration` later.
+/// disconnect says nothing about the dependency. Dropping a half-open probe releases its
+/// permit: the circuit stays half-open and the next request becomes the probe, with no further
+/// wait. A probe still in flight `open_duration` after dispatch counts as failed instead, and
+/// reopens the circuit.
 ///
 /// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
 /// error, and an error is a failure. A timeout outside this layer drops the request instead.
@@ -47,10 +56,10 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// | Name | Attributes | Events |
 /// |---|---|---|
-/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.state.changed` |
+/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.transition` |
 ///
-/// The `state.changed` event fires on the span of the request that moved the circuit, carrying
-/// `apollo.qos.circuit_breaker.state.from` and `apollo.qos.circuit_breaker.state.to`.
+/// The `transition` event fires on the span of the request that moved the circuit, carrying
+/// `apollo.qos.circuit_breaker.transition.from` and `apollo.qos.circuit_breaker.transition.to`.
 ///
 /// ## Metrics
 ///
@@ -58,7 +67,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// |---|---|---|---|
 /// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`) |
 /// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `state` |
-/// | `apollo.qos.circuit_breaker.state.transitions` | counter | `{transition}` | `name`, `state.from`, `state.to` |
+/// | `apollo.qos.circuit_breaker.transitions` | counter | `{transition}` | `name`, `transition.from`, `transition.to` |
 ///
 /// Labels are suffixes of `apollo.qos.circuit_breaker.`, matching the span attributes.
 /// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
@@ -80,6 +89,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// See the [module documentation](crate::circuit_breaker) for a worked example.
 ///
 /// [`ErrorLayer`]: apollo_errors::tower_http::ErrorLayer
+/// [`Outcome`]: super::Outcome
+/// [`Outcome::Ignored`]: super::Outcome::Ignored
 /// [`TimeoutLayer`]: crate::timeout::TimeoutLayer
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
@@ -94,11 +105,11 @@ impl<C> CircuitBreakerLayer<C> {
     /// `name` tags metrics and spans — use a name that identifies the downstream service
     /// being protected, such as `"products"`, `"reviews"` or `"upstream"`.
     ///
-    /// `classifier` decides which successful responses still count as failures. A tower `Err`
-    /// from the inner service always counts. Pass
+    /// `classifier` answers an [`Outcome`](super::Outcome) for each response from the inner
+    /// service; a tower `Err` always counts as a failure. Pass
     /// [`classifiers::http_server_errors`](super::classifiers::http_server_errors) to trip on
     /// 5xx responses, [`classifiers::errors_only`](super::classifiers::errors_only) to trip
-    /// only on errors, or any `Fn(&Response) -> bool`.
+    /// only on errors, or any `Fn(&Response) -> Outcome`.
     ///
     /// All services built from this layer share the same circuit state. Every state reads `0`
     /// once every layer and service built from it has been dropped.
@@ -152,7 +163,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
 
 impl<C, S, Req> Service<Req> for CircuitBreakerService<C, S>
 where
-    C: ClassifyFailure<S::Response> + Clone,
+    C: ClassifyResponse<S::Response> + Clone,
     S: Service<Req>,
     S::Error: Into<BoxError>,
 {
@@ -224,9 +235,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::circuit_breaker::classifiers;
     use crate::circuit_breaker::is_circuit_open;
     use crate::circuit_breaker::parse_config as parse;
+    use crate::circuit_breaker::{Outcome, classifiers};
     use crate::error::QosError;
     use apollo_errors::HeapErrorExt as _;
     use apollo_errors::tower_http::ErrorLayer;
@@ -427,7 +438,11 @@ mod tests {
     #[tokio::test]
     async fn custom_closure_classifier_trips_the_circuit() {
         let (mut svc, mut handle) = make_service(TRIP_ON_TWO, |res: &Response<String>| {
-            res.status() == StatusCode::IM_A_TEAPOT
+            if res.status() == StatusCode::IM_A_TEAPOT {
+                Outcome::Failure
+            } else {
+                Outcome::Success
+            }
         });
 
         for _ in 0..2 {
@@ -856,11 +871,11 @@ mod tests {
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
-            - name: apollo.qos.circuit_breaker.state.changed
+            - name: apollo.qos.circuit_breaker.transition
               attributes:
                 apollo.qos.circuit_breaker.name: server
-                apollo.qos.circuit_breaker.state.from: closed
-                apollo.qos.circuit_breaker.state.to: open
+                apollo.qos.circuit_breaker.transition.from: closed
+                apollo.qos.circuit_breaker.transition.to: open
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
@@ -905,7 +920,7 @@ mod tests {
                 value: 1
             is_monotonic: false
             temporality: Cumulative
-        - name: apollo.qos.circuit_breaker.state.transitions
+        - name: apollo.qos.circuit_breaker.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
           data:
@@ -913,8 +928,8 @@ mod tests {
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: closed
-                  apollo.qos.circuit_breaker.state.to: open
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -959,11 +974,11 @@ mod tests {
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
-            - name: apollo.qos.circuit_breaker.state.changed
+            - name: apollo.qos.circuit_breaker.transition
               attributes:
                 apollo.qos.circuit_breaker.name: server
-                apollo.qos.circuit_breaker.state.from: closed
-                apollo.qos.circuit_breaker.state.to: open
+                apollo.qos.circuit_breaker.transition.from: closed
+                apollo.qos.circuit_breaker.transition.to: open
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
@@ -1008,7 +1023,7 @@ mod tests {
                 value: 1
             is_monotonic: false
             temporality: Cumulative
-        - name: apollo.qos.circuit_breaker.state.transitions
+        - name: apollo.qos.circuit_breaker.transitions
           description: Number of circuit breaker state transitions
           unit: "{transition}"
           data:
@@ -1016,8 +1031,8 @@ mod tests {
             data_points:
               - attributes:
                   apollo.qos.circuit_breaker.name: server
-                  apollo.qos.circuit_breaker.state.from: closed
-                  apollo.qos.circuit_breaker.state.to: open
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
                 value: 1
             is_monotonic: true
             temporality: Cumulative
@@ -1145,7 +1160,8 @@ mod tests {
     // ── Probe cancellation ────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
-    async fn cancelled_probe_reopens_the_circuit_instead_of_handing_on_the_slot() {
+    async fn cancelled_probe_hands_the_probe_to_the_next_request() {
+        let ctx = TelemetryContext::new();
         let (mut svc, mut handle) = make_service(
             indoc! {"
                 failure_rate_threshold: 1.0
@@ -1169,23 +1185,340 @@ mod tests {
             .next_request()
             .await
             .expect("the probe reaches the inner service");
-        tokio::time::timeout(Duration::from_millis(10), probe)
-            .await
-            .expect_err("the probe is dropped before it reports");
+        // Dropping the probe directly keeps the clock where it is, unlike a timeout.
+        drop(probe);
 
-        // The dropped probe ended the trial rather than passing the slot on, so a client
-        // that reconnects immediately is turned away instead of reaching the downstream.
-        let err = short_circuited_call(&mut svc, &mut handle)
-            .await
-            .expect_err("the circuit is open again");
-        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
-
-        // The next probe follows open_duration later, and its success closes the circuit.
-        tokio::time::advance(Duration::from_secs(31)).await;
+        // The dropped probe released its permit, so the next request probes with no time
+        // advanced, and its success closes the circuit.
         let res = call_with(&mut svc, &mut handle, Ok(ok_response()))
             .await
-            .expect("the replacement probe succeeds");
+            .expect("the replacement probe reaches the inner service");
         assert_eq!(res.status(), StatusCode::OK);
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_probe_leaves_the_circuit_half_open() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+            "},
+            classifiers::errors_only(),
+        );
+
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        svc.ready().await.expect("poll_ready ok");
+        let probe = svc.call(Request::new(()));
+        let (_req, _send_response) = handle
+            .next_request()
+            .await
+            .expect("the probe reaches the inner service");
+        drop(probe);
+
+        // The state stays at half_open, and the transitions stop at the one that admitted
+        // the probe: the drop records none.
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.circuit_breaker.requests
+          description: The number of requests processed by a circuit breaker
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: accepted
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: probe
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.state
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: closed
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 0
+            is_monotonic: false
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.transitions
+          description: Number of circuit breaker state transitions
+          unit: "{transition}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.transition.from: open
+                  apollo.qos.circuit_breaker.transition.to: half_open
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
+    }
+
+    // ── Ignored responses ─────────────────────────────────────────────────────
+
+    /// Marks a response the dependency did not decide, such as one cut short by the client.
+    #[derive(Clone)]
+    struct NoEvidence;
+
+    fn ignored_response() -> Response<String> {
+        let mut response = response_with(StatusCode::BAD_REQUEST);
+        response.extensions_mut().insert(NoEvidence);
+        response
+    }
+
+    /// Ignores responses marked [`NoEvidence`] and counts 5xx as failures.
+    fn evidence_aware() -> impl ClassifyResponse<Response<String>> + Clone {
+        |res: &Response<String>| {
+            if res.extensions().get::<NoEvidence>().is_some() {
+                Outcome::Ignored
+            } else if res.status().is_server_error() {
+                Outcome::Failure
+            } else {
+                Outcome::Success
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn ignored_response_reaches_the_caller_unchanged() {
+        let (mut svc, mut handle) = make_service("{}", evidence_aware());
+
+        let res = call_with(&mut svc, &mut handle, Ok(ignored_response()))
+            .await
+            .expect("inner service succeeds");
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(res.extensions().get::<NoEvidence>().is_some());
+        assert_eq!(res.body(), "body");
+    }
+
+    #[tokio::test]
+    async fn ignored_responses_leave_the_consecutive_failure_count_alone() {
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, evidence_aware());
+
+        failing_call(&mut svc, &mut handle).await;
+        // A success here would reset the count; a failure would open the circuit.
+        for _ in 0..3 {
+            call_with(&mut svc, &mut handle, Ok(ignored_response()))
+                .await
+                .expect("the circuit is still closed");
+        }
+        failing_call(&mut svc, &mut handle).await;
+
+        let err = short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("the two failures were consecutive");
+        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn ignored_responses_add_no_sample_to_the_failure_rate() {
+        // Only the rate can trip: it needs both slots of the window to hold failures.
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                failure_rate_threshold: 1.0
+                window_size: 2
+                min_requests: 2
+                consecutive_failures: 100
+            "},
+            evidence_aware(),
+        );
+
+        failing_call(&mut svc, &mut handle).await;
+        // A success in the window would keep the rate below 1.0; a failure would trip it.
+        for _ in 0..3 {
+            call_with(&mut svc, &mut handle, Ok(ignored_response()))
+                .await
+                .expect("the circuit is still closed");
+        }
+        failing_call(&mut svc, &mut handle).await;
+
+        let err = short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("the window holds only the two failures");
+        assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn errors_are_failures_even_when_the_classifier_ignores_everything() {
+        let ignore_everything = |_: &Response<String>| Outcome::Ignored;
+        let (mut svc, mut handle) = make_service(TRIP_ON_TWO, ignore_everything);
+
+        // Closed: two errors open the circuit.
+        for _ in 0..2 {
+            failing_call(&mut svc, &mut handle).await;
+        }
+        short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("two errors opened the circuit");
+
+        // HalfOpen: an error from the probe reopens it.
+        tokio::time::advance(Duration::from_secs(61)).await;
+        failing_call(&mut svc, &mut handle).await;
+        short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("the failed probe reopened the circuit");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ignored_probe_hands_the_probe_to_the_next_request() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+            "},
+            evidence_aware(),
+        );
+
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        call_with(&mut svc, &mut handle, Ok(ignored_response()))
+            .await
+            .expect("the probe reaches the inner service");
+
+        // The next request probes with no time advanced, and holds the only probe permit.
+        svc.ready().await.expect("poll_ready ok");
+        let probe = svc.call(Request::new(()));
+        let (_req, send_response) = handle
+            .next_request()
+            .await
+            .expect("the replacement probe reaches the inner service");
+        short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("only one probe is in flight at a time");
+
+        // Its success closes the circuit.
+        send_response.send_response(ok_response());
+        probe.await.expect("the replacement probe succeeds");
+        call_with(&mut svc, &mut handle, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.transition.from" = "half_open",
+            "apollo.qos.circuit_breaker.transition.to" = "closed"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ignored_probe_leaves_the_circuit_half_open() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+            "},
+            evidence_aware(),
+        );
+
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+        call_with(&mut svc, &mut handle, Ok(ignored_response()))
+            .await
+            .expect("the probe reaches the inner service");
+
+        // Exactly what a dropped probe leaves: the state stays at half_open, and the
+        // transitions stop at the one that admitted the probe.
+        apollo_opentelemetry_test::assert_metrics_snapshot!(ctx, @r#"
+        - name: apollo.qos.circuit_breaker.requests
+          description: The number of requests processed by a circuit breaker
+          unit: "{request}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: accepted
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.status: probe
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.state
+          description: Whether a circuit breaker is in the labelled state
+          unit: "1"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: closed
+                value: 0
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: half_open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.state: open
+                value: 0
+            is_monotonic: false
+            temporality: Cumulative
+        - name: apollo.qos.circuit_breaker.transitions
+          description: Number of circuit breaker state transitions
+          unit: "{transition}"
+          data:
+            type: Sum
+            data_points:
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.transition.from: closed
+                  apollo.qos.circuit_breaker.transition.to: open
+                value: 1
+              - attributes:
+                  apollo.qos.circuit_breaker.name: server
+                  apollo.qos.circuit_breaker.transition.from: open
+                  apollo.qos.circuit_breaker.transition.to: half_open
+                value: 1
+            is_monotonic: true
+            temporality: Cumulative
+        "#);
     }
 
     // ── poll_ready Tower contract ─────────────────────────────────────────────

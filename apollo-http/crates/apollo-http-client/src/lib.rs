@@ -41,7 +41,7 @@
 //! Configure trust anchors and client identity under `tls`. The example below
 //! trusts a private CA bundle in addition to the OS native store and presents
 //! a client certificate for mutual TLS. Enable `FileVariables` when parsing this configuration:
-//! `ParseYamlOptions::default().add_variables(FileVariables)`.
+//! `ConfigParser::builder().add_variables(FileVariables)`.
 //!
 //! ```yaml
 //! tls:
@@ -258,8 +258,11 @@ mod tests {
 
     #[test]
     fn config_parses_from_yaml() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            r#"
+        let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             connect_timeout: 5s
             http1:
               pool_max_idle_per_host: 20
@@ -276,9 +279,8 @@ mod tests {
             dns:
               resolution_strategy: ipv4_only
             "#,
-            &Default::default(),
-        )
-        .expect("should parse");
+            )
+            .expect("should parse");
 
         assert_eq!(*config.connect_timeout, std::time::Duration::from_secs(5));
         assert_eq!(config.http1.pool_max_idle_per_host.get(), 20);
@@ -332,8 +334,11 @@ mod tests {
             "tls:\n  certificate_authorities: |\n    {}\n",
             pem.replace('\n', "\n    "),
         );
-        let config: HttpClientConfig =
-            apollo_configuration::parse_yaml(&yaml, &Default::default()).expect("valid config");
+        let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(&yaml)
+            .expect("valid config");
 
         let debug = format!("{:?}", config.tls.certificate_authorities);
         assert!(
@@ -357,8 +362,11 @@ tls:
       CLIENTKEYSECRET
       -----END PRIVATE KEY-----
 ";
-        let config: HttpClientConfig =
-            apollo_configuration::parse_yaml(yaml, &Default::default()).expect("valid config");
+        let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
+            .expect("valid config");
 
         let auth = config
             .tls
@@ -386,15 +394,17 @@ tls:
 
     #[test]
     fn proxy_config_rejects_unknown_fields() {
-        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
-            r#"
+        let err = apollo_configuration::ConfigParser::<HttpClientConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             proxy:
               url: http://proxy.example.com:3128
               typo_field: value
             "#,
-            &Default::default(),
-        )
-        .expect_err("unknown fields under `proxy` should be rejected");
+            )
+            .expect_err("unknown fields under `proxy` should be rejected");
         let rendered = format!("{err:?}");
         assert!(
             rendered.contains("typo_field"),
@@ -404,26 +414,30 @@ tls:
 
     #[test]
     fn proxy_config_rejects_invalid_url() {
-        apollo_configuration::parse_yaml::<HttpClientConfig>(
-            r#"
+        apollo_configuration::ConfigParser::<HttpClientConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             proxy:
               url: "not-a-url"
             "#,
-            &Default::default(),
-        )
-        .expect_err("malformed URL should fail to parse");
+            )
+            .expect_err("malformed URL should fail to parse");
     }
 
     #[test]
     fn proxy_config_rejects_unsupported_scheme() {
-        let err = apollo_configuration::parse_yaml::<HttpClientConfig>(
-            r#"
+        let err = apollo_configuration::ConfigParser::<HttpClientConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             proxy:
               url: "socks5://proxy.corp.example.com:1080"
             "#,
-            &Default::default(),
-        )
-        .expect_err("non-http(s) proxy scheme should fail validation");
+            )
+            .expect_err("non-http(s) proxy scheme should fail validation");
         let rendered = format!("{err:?}");
         assert!(
             rendered.contains("socks5") || rendered.contains("http or https"),
@@ -433,14 +447,16 @@ tls:
 
     #[test]
     fn proxy_config_accepts_credentials_without_exposing_password() {
-        let config: HttpClientConfig = apollo_configuration::parse_yaml(
-            r#"
+        let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
             proxy:
               url: "http://alice:s3cr3t@proxy.corp.example.com:3128"
             "#,
-            &Default::default(),
-        )
-        .expect("valid config");
+            )
+            .expect("valid config");
 
         let proxy = config.proxy.as_ref().expect("proxy set");
         let debug = format!("{:?}", proxy.url);

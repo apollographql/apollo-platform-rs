@@ -24,7 +24,14 @@ use crate::providers::{
 /// Both bridges route through [`TestScopedLoggerProvider`], so logs from both
 /// `log::` and `tracing::` macros are captured by whichever [`TelemetryContext`]
 /// is active on the current thread.
-#[ctor::ctor]
+///
+/// # Safety
+///
+/// This runs before `main`, when the Rust runtime may not be fully set up.
+/// That is sound here because it only allocates, reads environment variables
+/// and stores values in the `opentelemetry`, `log` and `tracing` globals. It
+/// does not spawn threads, perform I/O or depend on other constructors.
+#[ctor::ctor(unsafe)]
 fn install_test_telemetry() {
     // Install W3C trace context propagator globally so tower propagation middleware works
     opentelemetry::global::set_text_map_propagator(

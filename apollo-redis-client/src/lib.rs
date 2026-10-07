@@ -468,7 +468,7 @@ impl RedisClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use indoc::indoc;
 
     struct NoopConnection;
@@ -523,14 +523,14 @@ mod tests {
 
     #[tokio::test]
     async fn pool_config_propagates() {
-        let config = parse_yaml::<PoolConfig>(
-            indoc! {r#"
+        let config = ConfigParser::<PoolConfig>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc! {r#"
                 max_size: 5
                 min_idle: 2
-            "#},
-            &Default::default(),
-        )
-        .expect("should parse");
+            "#})
+            .expect("should parse");
 
         let pool = configure_pool(config).build_unchecked(NoopManager);
 

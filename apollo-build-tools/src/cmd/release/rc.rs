@@ -42,7 +42,9 @@ impl RcCmd {
             Some(b) => b.clone(),
             None => match self.select_release_for_rc(ctx)? {
                 Some(b) => b,
-                None => bail!("No branch specified. Usage: release rc <BRANCH>"),
+                None => {
+                    bail!("No branch specified. Usage: release rc <BRANCH>");
+                }
             },
         };
 

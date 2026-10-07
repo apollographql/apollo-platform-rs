@@ -1,8 +1,8 @@
 //! Helpers shared by this crate's integration tests.
 
 use apollo_configuration::ConfigError;
+use apollo_configuration::ConfigParser;
 use apollo_configuration::Configuration;
-use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::expansion::MapVariables;
 use miette::EyreContext as _;
 
@@ -18,9 +18,10 @@ pub fn parse_config_with_vars<T: Configuration>(
         .iter()
         .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
         .collect();
-    ParseYamlOptions::default()
+    ConfigParser::builder()
         .add_variables(MapVariables(map))
-        .parse(yaml)
+        .build()?
+        .parse_yaml(yaml)
 }
 
 /// Render a diagnostic without ANSI color codes and line wrapping for assertions and snapshots.

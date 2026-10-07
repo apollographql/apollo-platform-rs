@@ -9,14 +9,14 @@
 //! use tower::ServiceBuilder;
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! let config = apollo_configuration::parse_yaml::<RedisCacheConfig>(
+//! let parser = apollo_configuration::ConfigParser::<RedisCacheConfig>::builder().build()?;
+//! let config = parser.parse_yaml(
 //!     r#"
 //!     name: my_cache
 //!     ttl: 5m
 //!     redis:
 //!       url: redis://localhost:6379
 //!     "#,
-//!     &Default::default(),
 //! )?;
 //!
 //! let cache = config.build().await?;

@@ -6,9 +6,8 @@
 //! Requires Docker. On macOS CI (GitHub Actions), Docker is unavailable so the
 //! tests are skipped via `#[cfg_attr]`.
 
-use apollo_configuration::ParseYamlOptions;
+use apollo_configuration::ConfigParser;
 use apollo_configuration::expansion::MapVariables;
-use apollo_configuration::parse_yaml;
 use apollo_http_client::{HttpClient, HttpClientConfig};
 use apollo_http_sigv4::{SigV4Config, SigV4SigningLayer};
 use bytes::Bytes;
@@ -45,11 +44,12 @@ fn sigv4_config(yaml: &str, extra_vars: &[(&str, &str)]) -> SigV4Config {
     for (k, v) in extra_vars {
         vars.insert(k.to_string(), v.to_string());
     }
-    parse_yaml(
-        yaml,
-        &ParseYamlOptions::default().add_variables(MapVariables(vars)),
-    )
-    .expect("config should parse")
+    ConfigParser::builder()
+        .add_variables(MapVariables(vars))
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .expect("config should parse")
 }
 
 fn buffered_config() -> SigV4Config {

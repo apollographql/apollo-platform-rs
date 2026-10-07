@@ -116,8 +116,9 @@ fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>
         ident: Some(parsed_field.name.clone()),
         ty: parsed_field.ty.clone(),
         vis: parsed_field.vis,
-        mutability: syn::FieldMutability::None,
+        modifiers: syn::FieldModifiers::default(),
         colon_token: None,
+        default: None,
     };
 
     field.attrs.extend(default_attribute);

@@ -9,7 +9,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use rmcp::{
     ClientHandler, Peer, RoleClient, RoleServer,
-    model::{CallToolRequestParams, CallToolResult, ListToolsResult, Tool},
+    model::{CallToolRequestParams, CallToolResult, ListToolsResult, TaskMetadata, Tool},
     service::{NotificationContext, RunningService, ServiceExt},
     transport::streamable_http_client::{
         StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -137,7 +137,7 @@ impl DownstreamConnection {
         &self,
         #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
-        task: Option<serde_json::Map<String, serde_json::Value>>,
+        task: Option<TaskMetadata>,
     ) -> Result<CallToolResult, ConnectionError> {
         let mut req = CallToolRequestParams::new(tool_name.to_string());
         if let Some(a) = arguments {

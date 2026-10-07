@@ -80,14 +80,16 @@ pub(crate) struct DatadogGrpcExporterConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn parse_datadog_otlp_http_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -95,18 +97,18 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert!(!config.tracer_provider.processors.is_empty());
     }
 
     #[test]
     fn parse_datadog_otlp_grpc_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -114,10 +116,8 @@ mod tests {
                           datadog_otlp_grpc:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert!(!config.tracer_provider.processors.is_empty());
     }

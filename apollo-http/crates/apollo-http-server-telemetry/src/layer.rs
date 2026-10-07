@@ -419,7 +419,7 @@ fn extract_host_port<B>(req: &Request<B>, scheme: &str) -> (Option<String>, Opti
 mod tests {
     use super::*;
     use crate::ServiceBuilderExt;
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_spans_snapshot};
     use bytes::Bytes;
     use http::{Request, Response, StatusCode};
@@ -665,14 +665,14 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         spans:
                           url_query: true
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });
@@ -712,15 +712,15 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         spans:
                           request_body_size: true
                           response_body_size: true
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });
@@ -770,14 +770,14 @@ mod tests {
 
         let svc = ServiceBuilder::new()
             .http_server_telemetry(
-                parse_yaml(
-                    indoc! {"
+                ConfigParser::builder()
+                    .build()
+                    .unwrap()
+                    .parse_yaml(indoc! {"
                     spans:
                       request_body_size: true
-                "},
-                    &Default::default(),
-                )
-                .unwrap(),
+                "})
+                    .unwrap(),
             )
             .service(inner);
 
@@ -814,15 +814,15 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         metrics:
                           request_body_size: true
                           response_body_size: true
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });
@@ -902,16 +902,16 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         spans:
                           network_local_address: \"0.0.0.0\"
                           network_local_port: 8080
                           network_transport: true
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });
@@ -946,16 +946,16 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         spans:
                           client_port: true
                           network_peer_address: true
                           network_peer_port: true
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });
@@ -999,17 +999,17 @@ mod tests {
         let (mut service, mut handle) = tower_test::mock::spawn_with(|inner| {
             ServiceBuilder::new()
                 .http_server_telemetry(
-                    parse_yaml(
-                        indoc! {"
+                    ConfigParser::builder()
+                        .build()
+                        .unwrap()
+                        .parse_yaml(indoc! {"
                         spans:
                           request_headers:
                             - content-type
                           response_headers:
                             - content-type
-                    "},
-                        &Default::default(),
-                    )
-                    .unwrap(),
+                    "})
+                        .unwrap(),
                 )
                 .service(inner)
         });

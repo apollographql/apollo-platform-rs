@@ -2,6 +2,7 @@
 name = "apollo-platform-demo"
 version = "0.1.0"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 description = "MCP server for Apollo platform crate discovery"
 publish = false
@@ -10,10 +11,10 @@ publish = false
 # Web framework
 axum = { version = "0.8", features = ["macros"] }
 tower = { workspace = true, features = ["util"] }
-tower-http = { version = "0.6", features = ["request-id", "util"] }
+tower-http = { version = "0.7", features = ["request-id", "util"] }
 
 # Auth
-jsonwebtoken = { version = "10", default-features = false, features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }
 
 # HTTP client for MCP proxy
 reqwest = { version = "0.13", features = ["json", "stream"] }
@@ -29,7 +30,7 @@ futures = { workspace = true }
 http = { workspace = true }
 
 # MCP
-rmcp = { version = "1", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
+rmcp = { version = "2", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
 sse-stream = "0.2"
 schemars = { workspace = true }
 
@@ -40,7 +41,7 @@ pin-project-lite = "0.2"
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yml = "0.0.12"
+serde_yml = "0.0.13"
 
 # Platform libraries
 apollo-cors = { workspace = true }

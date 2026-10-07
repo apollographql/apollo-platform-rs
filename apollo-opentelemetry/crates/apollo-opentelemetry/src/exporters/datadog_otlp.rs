@@ -177,7 +177,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -206,8 +206,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -215,10 +217,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_span_exporter(dd);
@@ -227,8 +227,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_eu_endpoint() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -236,10 +238,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_span_exporter(dd);
@@ -248,8 +248,10 @@ mod tests {
 
     #[test]
     fn build_http_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -257,10 +259,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://http-intake.logs.datadoghq.com/api/v2/otlp/v1/logs
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_log_exporter(dd);
@@ -269,8 +269,10 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -278,10 +280,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-api-key
                             endpoint: https://api.datadoghq.com/api/v2/otlp/v1/metrics
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_http_config(&config);
         let result = build_http_metric_exporter(dd);
@@ -290,8 +290,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -299,10 +301,8 @@ mod tests {
                           datadog_otlp_grpc:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_grpc_config(&config);
         let result = build_grpc_span_exporter(dd);
@@ -311,8 +311,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -320,10 +322,8 @@ mod tests {
                           datadog_otlp_grpc:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_grpc_config(&config);
         let result = build_grpc_log_exporter(dd);
@@ -332,8 +332,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -341,10 +343,8 @@ mod tests {
                           datadog_otlp_grpc:
                             api_key: test-api-key
                             endpoint: https://trace-otlp.intake.datadoghq.com:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let dd = get_datadog_otlp_grpc_config(&config);
         let result = build_grpc_metric_exporter(dd);

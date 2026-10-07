@@ -511,15 +511,17 @@ fn add_rate_limited_span_processor(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use opentelemetry_sdk::trace::SdkTracerProvider;
 
     use super::*;
 
     #[test]
     fn span_limits_conversion() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   limits:
                     attribute_count_limit: 64
@@ -527,10 +529,8 @@ mod tests {
                     link_count_limit: 32
                     event_attribute_count_limit: 16
                     link_attribute_count_limit: 8
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let limits_config = &config.tracer_provider.limits;
         let limits: SpanLimits = limits_config.into();
@@ -544,14 +544,14 @@ mod tests {
 
     #[test]
     fn span_limits_default_values() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors: []
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let limits_config = &config.tracer_provider.limits;
         let limits: SpanLimits = limits_config.into();
@@ -566,18 +566,18 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[test]
     fn build_tracer_provider_with_otlp_http() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -586,8 +586,10 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_resource() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 resource:
                   attributes:
                     - name: service.name
@@ -597,10 +599,8 @@ mod tests {
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -609,8 +609,10 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_sampler() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   sampler:
                     trace_id_ratio_based:
@@ -619,10 +621,8 @@ mod tests {
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -631,17 +631,17 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_simple_processor() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - simple:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -650,8 +650,10 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_batch_processor_custom_settings() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -660,10 +662,8 @@ mod tests {
                         max_queue_size: 1024
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -672,18 +672,18 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_rate_limited_processor() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
                         max_rate: 100
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -692,8 +692,10 @@ mod tests {
 
     #[test]
     fn build_tracer_provider_with_rate_limited_processor_custom_batch_settings() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
@@ -703,10 +705,8 @@ mod tests {
                         max_queue_size: 1024
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -716,8 +716,10 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[tokio::test]
     async fn build_tracer_provider_with_rate_limited_otlp_grpc() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
@@ -725,10 +727,8 @@ mod tests {
                         exporter:
                           otlp_grpc:
                             endpoint: http://localhost:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -738,8 +738,10 @@ mod tests {
     #[cfg(feature = "honeycomb")]
     #[tokio::test]
     async fn build_tracer_provider_with_rate_limited_honeycomb() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
@@ -748,10 +750,8 @@ mod tests {
                           honeycomb_http:
                             api_key: test-key
                             endpoint: https://api.honeycomb.io
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -761,8 +761,10 @@ mod tests {
     #[cfg(feature = "new-relic")]
     #[tokio::test]
     async fn build_tracer_provider_with_rate_limited_new_relic() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
@@ -771,10 +773,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-key
                             endpoint: https://otlp.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);
@@ -784,8 +784,10 @@ mod tests {
     #[cfg(feature = "datadog-otlp")]
     #[tokio::test]
     async fn build_tracer_provider_with_rate_limited_datadog() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - rate_limited:
@@ -794,10 +796,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-key
                             endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkTracerProvider::builder();
         let result = build_tracer_provider(&config, (&config.resource).into(), builder);

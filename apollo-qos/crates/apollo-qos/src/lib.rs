@@ -39,7 +39,8 @@
 //!     },
 //! );
 //!
-//! let config: QosConfig = apollo_configuration::parse_yaml(r#"
+//! let parser = apollo_configuration::ConfigParser::<QosConfig>::builder().build().unwrap();
+//! let config = parser.parse_yaml(r#"
 //!     body_size_limit: 1048576 # 1 MiB
 //!     request_read_timeout:
 //!       per_chunk: 5s
@@ -49,7 +50,7 @@
 //!     rate_limit:
 //!       limit: 50 # size of the bucket
 //!       period: 200ms # refill the bucket by 5 requests per second
-//! "#, &Default::default()).expect("it's valid yaml");
+//! "#).expect("it's valid yaml");
 //!
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()

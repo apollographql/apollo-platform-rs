@@ -5,6 +5,108 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2]
+
+### 🐛 Bug Fixes
+
+#### keep integers above i64::MAX exact ([#655](https://github.com/apollographql/apollo-platform-rs/pull/655)) by @BrynCooke
+
+A YAML integer between `9223372036854775808` and `18446744073709551615` became a rounded
+floating-point number, so a `u64` field could not receive it. Such integers now keep their exact
+value.
+
+#### redact secrets behind every schema keyword and under non-string keys ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Diagnostics for an invalid document printed a secret in full when a supplied schema reached its
+`x-apollo-secret` mark through `if`/`then`/`else`, `dependentSchemas`, `dependencies`, a keyword
+beside a `$ref`, or `$dynamicRef`/`$recursiveRef`. Such secrets are now redacted from both the
+source snippet and the error message. If a supplied schema can reach a secret through a keyword
+such as `not` or `propertyNames`, diagnostics hide the whole value that keyword applies to, or the
+whole document when that is the root.
+
+A value under a mapping key that is not a string, such as `1` or `~`, is now redacted when the
+schema marks a value there secret. This also applies to generated schemas. Generated schemas
+otherwise keep their public values visible in diagnostics.
+
+
+### ⚡ Performance
+
+#### build parsers for large schemas faster, and parse valid documents faster ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Building a `ConfigParser` now takes time in proportion to the size of its schema. In release
+builds, a parser for a schema of around 400 KB builds in about 5 ms instead of 17 ms. Parsing a
+document that has no errors also skips finding its secret values, which only diagnostics need.
+
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
+## [0.7.1]
+
+### ✨ Features
+
+#### implement `Configuration` for `()` ([#596](https://github.com/apollographql/apollo-platform-rs/pull/596)) by @BrynCooke
+
+Code that is generic over `Configuration` can now use `()` for a component that takes no settings.
+A `()` field accepts an absent or `null` value and rejects any other value, such as `{}`.
+
+
+
+## [0.7.0]
+
+### 💥 Breaking Changes
+
+#### parse through a reusable `ConfigParser` that compiles the schema once ([#590](https://github.com/apollographql/apollo-platform-rs/pull/590)) by @BrynCooke
+
+`parse_yaml(text, &options)` compiled the validation schema on every call. It is replaced by
+`ConfigParser`: build a parser once, then parse as many documents as you like with it. Building
+compiles the schema; each parse only processes the document. A parser is `Send + Sync`, so it
+can be kept for the life of the process and shared between threads.
+
+**Migration.** The settings on `ParseYamlOptions` move to `ConfigParser::builder()` under the
+same names (`add_variables`, `inject`, `schema`, `draft`), and `parse_yaml` becomes a method on
+the built parser:
+
+```rust
+// Before
+let options = ParseYamlOptions::default().add_variables(EnvVariables);
+let config: Config = parse_yaml(text, &options)?;
+
+// After
+let parser = ConfigParser::<Config>::builder()
+    .add_variables(EnvVariables)
+    .build()?;
+let config = parser.parse_yaml(text)?;
+```
+
+`parse_yaml(text, &Default::default())` becomes
+`ConfigParser::<Config>::builder().build()?.parse_yaml(text)`. Keep the parser rather than
+building one per document when you parse more than once.
+
+An invalid schema, or a schema that is invalid under the selected draft, is now reported as
+`ConfigError::InvalidSchema` by `build()` rather than by each parse. `parse_yaml` reports only
+problems with the document.
+
+`VariableProvider` now requires `Send + Sync`, so that a parser holding providers can be shared
+between threads.
+
+
+### 🐛 Bug Fixes
+
+#### report validation errors in flattened fields at the parent's location ([#587](https://github.com/apollographql/apollo-platform-rs/pull/587)) by @BrynCooke
+
+A field marked `#[serde(flatten)]` merges its properties into the parent object. Validation
+errors from such a field now point at the property in the parent, as written in the YAML
+document, instead of at a nonexistent nested key named after the Rust field.
+
+
+
 ## [0.6.3]
 
 ### 🐛 Bug Fixes

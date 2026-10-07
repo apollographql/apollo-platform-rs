@@ -10,10 +10,12 @@ pub fn lower(args: TracedArgs, func: ItemFn) -> syn::Result<TracedFn> {
     let ItemFn {
         attrs,
         vis,
+        modifiers,
         sig,
         block,
     } = func;
 
+    modifiers.require_empty()?;
     let (inputs, param_attributes) = extract_param_attributes(sig.inputs)?;
     let manual_attributes = args
         .attributes

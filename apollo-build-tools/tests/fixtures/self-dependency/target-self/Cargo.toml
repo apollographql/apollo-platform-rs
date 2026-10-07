@@ -1,0 +1,7 @@
+[package]
+name = "fixture-target-self"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(unix)'.dev-dependencies]
+fixture-target-self = { path = "." }

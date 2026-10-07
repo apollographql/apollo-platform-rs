@@ -33,10 +33,11 @@ here.
   variable expansion. **Reach for it whenever** a crate needs to read user-supplied config.
 
   **Parsing YAML — always go through apollo-configuration.** Do not hand-roll `serde_yaml::from_str` or
-  similar; `apollo_configuration::parse_yaml` is the only supported entry point for parsing and gives you
-  validation, defaults, and the `${...}` expansion that users hit in real configs.
+  similar; `apollo_configuration::ConfigParser` is the only supported entry point for parsing and gives you
+  validation, defaults, and the `${...}` expansion that users hit in real configs. Build the parser once
+  (`ConfigParser::builder()...build()?`) and reuse it for every document: building compiles the schema.
 
-  **Layering an env-var or CLI-flag override onto a config path — use `ParseYamlOptions::inject`.**
+  **Layering an env-var or CLI-flag override onto a config path — use `ConfigParserBuilder::inject`.**
   It writes a value at a path before parsing, as if the document had set it there, and records
   where the value came from so a later validation error names that source. Do not hand-roll a
   post-parse override or a second pass over the deserialized struct.
@@ -46,7 +47,7 @@ here.
   actually use. Instead:
 
   - Write the YAML as a single `indoc!` block so indentation and structure are visible.
-  - Use `${env.VAR_NAME}` placeholders for dynamic values and substitute them via a `ParseYamlOptions` with
+  - Use `${env.VAR_NAME}` placeholders for dynamic values and substitute them via a `ConfigParserBuilder` with
     `MapVariables`. Crates typically expose a `parse_config_with_vars(yaml, &[(name, value), ...])` helper in
     `tests/common/mod.rs` — use it (and add it if it isn't there yet). The substitution path is exactly the
     one users exercise via `${env.…}` in their configs.

@@ -68,14 +68,16 @@ impl From<ConsoleTarget> for apollo_opentelemetry_stdout::__private::SharedWrite
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn parse_console_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - simple:
@@ -83,10 +85,8 @@ mod tests {
                           console:
                             format: auto
                             target: stderr
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert!(!config.tracer_provider.processors.is_empty());
     }

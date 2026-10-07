@@ -74,32 +74,38 @@ pub(crate) enum LogLevel {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
 
     #[test]
     fn parse_minimal_config() {
-        let config: OpenTelemetryConfig = parse_yaml("{}", &Default::default()).unwrap();
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("{}")
+            .unwrap();
         assert!(config.disabled.is_none());
     }
 
     #[test]
     fn parse_disabled_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 disabled: true
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
         assert_eq!(config.disabled, Some(true));
     }
 
     #[test]
     fn parse_full_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 file_format: '1.0-rc.1'
                 disabled: false
                 log_level: info
@@ -138,10 +144,8 @@ mod tests {
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert_eq!(config.file_format, Some("1.0-rc.1".to_string()));
         assert_eq!(config.disabled, Some(false));

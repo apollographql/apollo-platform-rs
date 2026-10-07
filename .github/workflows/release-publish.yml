@@ -39,7 +39,7 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ steps.app_token.outputs.token }}
           ref: ${{ env.RELEASE_BRANCH }}
@@ -68,7 +68,7 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ steps.app_token.outputs.token }}
           ref: ${{ env.RELEASE_BRANCH }}
@@ -95,7 +95,7 @@ jobs:
     runs-on: rust-8c
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
@@ -126,7 +126,7 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ steps.app_token.outputs.token }}
           ref: ${{ env.RELEASE_BRANCH }}
@@ -162,7 +162,7 @@ jobs:
     runs-on: rust-8c
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0

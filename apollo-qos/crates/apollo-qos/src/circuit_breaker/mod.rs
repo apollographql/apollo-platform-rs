@@ -18,13 +18,16 @@
 //! use std::time::Duration;
 //! use tower::ServiceBuilder;
 //!
-//! let config: CircuitBreakerConfig = apollo_configuration::parse_yaml(r#"
+//! let parser = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
+//!     .build()
+//!     .unwrap();
+//! let config = parser.parse_yaml(r#"
 //!     failure_rate_threshold: 0.5 # open once half of the window fails
 //!     window_size: 100
 //!     min_requests: 10
 //!     open_duration: 30s
 //!     consecutive_failures: 5
-//! "#, &Default::default()).expect("it's valid yaml");
+//! "#).expect("it's valid yaml");
 //!
 //! // Stands in for the HTTP client that talks to the dependency.
 //! let http_client = tower::service_fn(async |_req: Request<()>| {
@@ -56,7 +59,7 @@ mod future;
 mod layer;
 pub(crate) mod state;
 
-pub use classify::{ClassifyFailure, classifiers};
+pub use classify::{ClassifyResponse, Outcome, classifiers};
 pub use error::CircuitOpen;
 pub use future::ResponseFuture;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
@@ -74,9 +77,12 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 ///
 /// # let rt = tokio::runtime::Runtime::new().expect("runtime");
 /// # rt.block_on(async {
-/// let config: CircuitBreakerConfig =
-///     apollo_configuration::parse_yaml("consecutive_failures: 1", &Default::default())
-///         .expect("it's valid yaml");
+/// let parser = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
+///     .build()
+///     .expect("the generated schema is valid");
+/// let config = parser
+///     .parse_yaml("consecutive_failures: 1")
+///     .expect("it's valid yaml");
 ///
 /// // Stands in for a dependency that is down.
 /// let dependency = tower::service_fn(async |_req: ()| {
@@ -160,9 +166,10 @@ pub struct CircuitBreakerConfig {
 
     /// How long the circuit stays open before allowing a single probe request through.
     ///
-    /// Also bounds the probe: one dropped before it reports, or still in flight this long
-    /// after dispatch, reopens the circuit, so the next probe follows one `open_duration`
-    /// later. Must be greater than zero. Defaults to `30s`.
+    /// Also bounds the probe: one still in flight this long after dispatch reopens the
+    /// circuit, so the next probe follows one `open_duration` later. A probe dropped before
+    /// it reports hands the probe to the next request instead. Must be greater than zero.
+    /// Defaults to `30s`.
     #[config(
         default = Duration::from(std::time::Duration::from_secs(30)),
         validate = validate_open_duration
@@ -221,7 +228,10 @@ fn validate_window_bounds(config: &CircuitBreakerConfig, mut errors: ErrorCollec
 pub(crate) fn parse_config(
     yaml: &str,
 ) -> Result<CircuitBreakerConfig, apollo_configuration::ConfigError> {
-    apollo_configuration::parse_yaml(yaml, &apollo_configuration::ParseYamlOptions::default())
+    apollo_configuration::ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
 }
 
 #[cfg(test)]

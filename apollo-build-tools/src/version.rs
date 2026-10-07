@@ -251,6 +251,21 @@ pub(crate) fn bump_version(current: &Version, level: BumpLevel) -> Version {
     }
 }
 
+/// Returns whether `new` is caret-compatible with `current` (i.e. a default
+/// `^current` dependency requirement resolves `new`).
+///
+/// For pre-1.0.0 crates this means the minor component must be unchanged
+/// (only the patch component may move); at 1.0.0 and above the major
+/// component must be unchanged. This is Cargo's own compatibility rule, not
+/// the plain SemVer spec's "anything may change" stance on 0.x versions.
+pub(crate) fn is_semver_compatible(current: &Version, new: &Version) -> bool {
+    if current.major == 0 {
+        new.major == 0 && new.minor == current.minor
+    } else {
+        new.major == current.major
+    }
+}
+
 /// Generate a tag name for a crate version
 pub(crate) fn tag_name(crate_name: &str, version: &Version) -> String {
     format!("{crate_name}@{version}")
@@ -272,6 +287,46 @@ mod tests {
 
     fn cargo_toml_path() -> PathBuf {
         PathBuf::from("/workspace/Cargo.toml")
+    }
+
+    #[test]
+    fn test_is_semver_compatible_pre1_patch_is_compatible() {
+        assert!(is_semver_compatible(
+            &Version::new(0, 3, 0),
+            &Version::new(0, 3, 1)
+        ));
+    }
+
+    #[test]
+    fn test_is_semver_compatible_pre1_minor_is_incompatible() {
+        assert!(!is_semver_compatible(
+            &Version::new(0, 3, 0),
+            &Version::new(0, 4, 0)
+        ));
+    }
+
+    #[test]
+    fn test_is_semver_compatible_pre1_to_1_0_is_incompatible() {
+        assert!(!is_semver_compatible(
+            &Version::new(0, 9, 0),
+            &Version::new(1, 0, 0)
+        ));
+    }
+
+    #[test]
+    fn test_is_semver_compatible_post1_minor_is_compatible() {
+        assert!(is_semver_compatible(
+            &Version::new(1, 2, 0),
+            &Version::new(1, 3, 0)
+        ));
+    }
+
+    #[test]
+    fn test_is_semver_compatible_post1_major_is_incompatible() {
+        assert!(!is_semver_compatible(
+            &Version::new(1, 2, 0),
+            &Version::new(2, 0, 0)
+        ));
     }
 
     #[test]

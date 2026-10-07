@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Duration;
 use apollo_configuration::types::Url;
 
@@ -19,15 +19,17 @@ struct HashMapConfig {
 
 #[test]
 fn hashmap_parses() {
-    let config: HashMapConfig = parse_yaml(
-        r#"
+    let config: HashMapConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         endpoints:
           api: "https://api.example.com"
           auth: "https://auth.example.com"
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(config.endpoints.len(), 2);
     assert_eq!(
@@ -38,20 +40,26 @@ fn hashmap_parses() {
 
 #[test]
 fn hashmap_empty_parses() {
-    let config: HashMapConfig = parse_yaml("endpoints: {}", &Default::default()).unwrap();
+    let config: HashMapConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("endpoints: {}")
+        .unwrap();
     assert!(config.endpoints.is_empty());
 }
 
 #[test]
 fn hashmap_value_error_message() {
-    let result = parse_yaml::<HashMapConfig>(
-        r#"
+    let result = ConfigParser::<HashMapConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         endpoints:
           good: "https://example.com"
           bad: "://invalid"
         "#,
-        &Default::default(),
-    );
+        );
     let err = result.expect_err("should fail to parse invalid URL");
     assert_eq!(
         format!("{err}"),
@@ -67,17 +75,19 @@ struct NestedHashMapConfig {
 
 #[test]
 fn hashmap_with_nested_config_parses() {
-    let config: NestedHashMapConfig = parse_yaml(
-        r#"
+    let config: NestedHashMapConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         configs:
           fast:
             timeout: 1s
           slow:
             timeout: 30s
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(config.configs.len(), 2);
     assert_eq!(

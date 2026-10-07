@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 
 #[test]
 fn enum_tuple_variant_with_config_struct() {
@@ -29,8 +29,11 @@ fn enum_tuple_variant_with_config_struct() {
         })
     );
 
-    let parsed: Wrapper =
-        parse_yaml(r#"wrapped: { name: "custom" }"#, &Default::default()).expect("should parse");
+    let parsed: Wrapper = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"wrapped: { name: "custom" }"#)
+        .expect("should parse");
     assert_eq!(
         parsed,
         Wrapper::Wrapped(Inner {
@@ -73,15 +76,25 @@ fn enum_unit_variant_parses_from_yaml() {
         log_level: LogLevel,
     }
 
-    let config: Config =
-        parse_yaml(r#"log_level: debug"#, &Default::default()).expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"log_level: debug"#)
+        .expect("should parse");
     assert_eq!(config.log_level, LogLevel::Debug);
 
-    let config: Config =
-        parse_yaml(r#"log_level: warn"#, &Default::default()).expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"log_level: warn"#)
+        .expect("should parse");
     assert_eq!(config.log_level, LogLevel::Warn);
 
-    let config: Config = parse_yaml(r#"{}"#, &Default::default()).expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"{}"#)
+        .expect("should parse");
     assert_eq!(config.log_level, LogLevel::Info);
 }
 
@@ -140,11 +153,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         endpoint: Endpoint,
     }
 
-    let config: Config = parse_yaml(
-        r#"endpoint: { http: { url: "http://example.com" } }"#,
-        &Default::default(),
-    )
-    .expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"endpoint: { http: { url: "http://example.com" } }"#)
+        .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Http {
@@ -153,11 +166,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         }
     );
 
-    let config: Config = parse_yaml(
-        r#"endpoint: { grpc: { host: "localhost" } }"#,
-        &Default::default(),
-    )
-    .expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"endpoint: { grpc: { host: "localhost" } }"#)
+        .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Grpc {
@@ -166,11 +179,11 @@ fn enum_struct_variant_field_defaults_in_yaml() {
         }
     );
 
-    let config: Config = parse_yaml(
-        r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#,
-        &Default::default(),
-    )
-    .expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"endpoint: { grpc: { host: "localhost", port: 8080 } }"#)
+        .expect("should parse");
     assert_eq!(
         config.endpoint,
         Endpoint::Grpc {
@@ -193,11 +206,17 @@ fn enum_struct_variant_required_field_error() {
         },
     }
 
-    let result: Result<Auth, _> = parse_yaml(r#"api_key: {}"#, &Default::default());
+    let result: Result<Auth, _> = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"api_key: {}"#);
     assert!(result.is_err(), "missing required field `key` should fail");
 
-    let auth: Auth =
-        parse_yaml(r#"api_key: { key: "secret" }"#, &Default::default()).expect("should parse");
+    let auth: Auth = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"api_key: { key: "secret" }"#)
+        .expect("should parse");
     match auth {
         Auth::ApiKey { key } => assert_eq!(key, "secret"),
         _ => panic!("expected ApiKey variant"),
@@ -215,7 +234,10 @@ fn enum_struct_variant_validation() {
         },
     }
 
-    let auth: Auth = parse_yaml(r#"api_key: { key: "valid-key_123" }"#, &Default::default())
+    let auth: Auth = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"api_key: { key: "valid-key_123" }"#)
         .expect("should parse");
     assert_eq!(
         auth,
@@ -224,8 +246,10 @@ fn enum_struct_variant_validation() {
         }
     );
 
-    let result: Result<Auth, _> =
-        parse_yaml(r#"api_key: { key: "invalid key" }"#, &Default::default());
+    let result: Result<Auth, _> = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"api_key: { key: "invalid key" }"#);
     assert!(
         result.is_err(),
         "key with spaces should fail pattern validation"
@@ -250,11 +274,11 @@ fn enum_with_cfg_gated_variants() {
     assert_eq!(Exporter::default(), Exporter::Stdout);
 
     // Enabled variant is available
-    let exporter: Exporter = parse_yaml(
-        r#"enabled: { endpoint: "http://localhost:4317" }"#,
-        &Default::default(),
-    )
-    .expect("should parse cfg-enabled variant");
+    let exporter: Exporter = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"enabled: { endpoint: "http://localhost:4317" }"#)
+        .expect("should parse cfg-enabled variant");
     assert_eq!(
         exporter,
         Exporter::Enabled {
@@ -263,10 +287,10 @@ fn enum_with_cfg_gated_variants() {
     );
 
     // Disabled variant should fail (unknown variant)
-    let result: Result<Exporter, _> = parse_yaml(
-        r#"disabled: { endpoint: "http://localhost" }"#,
-        &Default::default(),
-    );
+    let result: Result<Exporter, _> = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"disabled: { endpoint: "http://localhost" }"#);
     assert!(
         result.is_err(),
         "cfg-disabled variant should not be accepted"
@@ -304,11 +328,11 @@ fn enum_struct_variant_with_cfg_gated_fields() {
     );
 
     // Parsing works with enabled field
-    let endpoint: Endpoint = parse_yaml(
-        r#"http: { url: "http://example.com", enabled_timeout: 60 }"#,
-        &Default::default(),
-    )
-    .expect("should parse");
+    let endpoint: Endpoint = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"http: { url: "http://example.com", enabled_timeout: 60 }"#)
+        .expect("should parse");
     assert_eq!(
         endpoint,
         Endpoint::Http {
@@ -318,10 +342,10 @@ fn enum_struct_variant_with_cfg_gated_fields() {
     );
 
     // Disabled field should fail (unknown field)
-    let result: Result<Endpoint, _> = parse_yaml(
-        r#"http: { url: "http://example.com", disabled_timeout: 60 }"#,
-        &Default::default(),
-    );
+    let result: Result<Endpoint, _> = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"http: { url: "http://example.com", disabled_timeout: 60 }"#);
     assert!(result.is_err(), "cfg-disabled field should not be accepted");
 }
 
@@ -362,7 +386,11 @@ fn enum_of_structs_gives_helpful_error() {
     }
 
     assert_eq!(
-        parse_yaml::<Config>(r#"enum: { left: s }"#, &Default::default()).expect("should succeed"),
+        ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(r#"enum: { left: s }"#)
+            .expect("should succeed"),
         Config {
             r#enum: LeftOrRight::Left(Left {
                 left: "s".to_string()
@@ -370,12 +398,19 @@ fn enum_of_structs_gives_helpful_error() {
         },
     );
     assert_eq!(
-        parse_yaml::<Config>(r#"enum: { right: 1 }"#, &Default::default()).expect("should succeed"),
+        ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(r#"enum: { right: 1 }"#)
+            .expect("should succeed"),
         Config {
             r#enum: LeftOrRight::Right(Right { right: 1 },)
         },
     );
-    let err = parse_yaml::<Config>(r#"enum: { right: s }"#, &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"enum: { right: s }"#)
         .expect_err("should not succeed");
 
     // TODO(@goto-bus-stop): The current error is _not good_:

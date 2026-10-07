@@ -7,6 +7,7 @@ use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
@@ -59,6 +60,9 @@ impl RcTagCmd {
         // Checkout the RC branch to read versions
         ctx.git.checkout(&rc_branch)?;
 
+        // Stop before tagging a commit that cannot publish because a crate depends on itself
+        validate_no_self_dependencies(&*ctx.metadata)?;
+
         // Load workspace from RC branch (has RC versions in Cargo.toml)
         let workspace = Workspace::load_from_metadata(ctx)?;
 
@@ -103,6 +107,7 @@ impl RcTagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
@@ -152,6 +157,42 @@ mod tests {
         let result = cmd.run(&ctx);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn test_rc_tag_pushes_no_tag_when_a_crate_depends_on_itself() {
+        let rc_branch = "release/my-crate@1.0.0-rc";
+        let git = FakeGitOps::new()
+            .with_current_branch(rc_branch)
+            .with_branches([rc_branch]);
+        let git_ref = git.clone();
+        let metadata = FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate")
+                .with_version("1.0.0-rc.1")
+                .with_self_dependency("dev-dependencies"),
+        );
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/.release.json",
+            r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#,
+        )]);
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        );
+
+        let err = RcTagCmd {
+            branch: Some(rc_branch.to_string()),
+            dry_run: false,
+        }
+        .run(&ctx)
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(git_ref.pushed_tags().is_empty());
     }
 
     #[test]

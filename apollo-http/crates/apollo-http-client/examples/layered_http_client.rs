@@ -47,7 +47,9 @@ const CONFIG: &str = r#"
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
-    let config: Config = apollo_configuration::parse_yaml(CONFIG, &Default::default())?;
+    let config: Config = apollo_configuration::ConfigParser::builder()
+        .build()?
+        .parse_yaml(CONFIG)?;
 
     let _telemetry = Telemetry::new(config.telemetry)?;
 

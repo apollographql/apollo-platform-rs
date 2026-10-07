@@ -9,4 +9,5 @@ pub(crate) mod conventional;
 pub(crate) mod git;
 pub(crate) mod interactive;
 pub(crate) mod license;
+pub(crate) mod self_dependency;
 pub(crate) mod semver;

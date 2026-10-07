@@ -81,7 +81,7 @@ pub(crate) fn build_http_metric_exporter(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -100,8 +100,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -110,10 +112,8 @@ mod tests {
                             instance_id: '123456'
                             api_key: glc_test_key
                             endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
         let result = build_http_span_exporter(gc);
@@ -122,8 +122,10 @@ mod tests {
 
     #[test]
     fn build_http_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -132,10 +134,8 @@ mod tests {
                             instance_id: '123456'
                             api_key: glc_test_key
                             endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
         let result = build_http_log_exporter(gc);
@@ -144,8 +144,10 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -154,10 +156,8 @@ mod tests {
                             instance_id: '123456'
                             api_key: glc_test_key
                             endpoint: https://otlp-gateway-prod-us-central-0.grafana.net/otlp
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let gc = get_grafana_cloud_config(&config);
         let result = build_http_metric_exporter(gc);

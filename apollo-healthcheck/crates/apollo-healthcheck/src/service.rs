@@ -235,8 +235,11 @@ mod tests {
     async fn builder_applies_config_recovery_ttl_to_readiness_indicators() {
         let (clock, mock) = quanta::Clock::mock();
 
-        let config: HealthEndpointsConfig =
-            apollo_configuration::parse_yaml("recovery_ttl: 60s", &Default::default()).unwrap();
+        let config: HealthEndpointsConfig = apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml("recovery_ttl: 60s")
+            .unwrap();
 
         // Create the pair with a very short TTL (1 s); the builder must override it to 60 s.
         let (signal, indicator) =
