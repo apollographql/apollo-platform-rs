@@ -17,11 +17,16 @@ use crate::config::traces::{
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
 use crate::exporters::instrumented::InstrumentedSpanExporter;
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+use crate::processors::trace::DatadogFilteringProcessor;
+#[cfg(feature = "datadog-otlp")]
+use crate::processors::trace::DatadogFullStreamProcessor;
 #[cfg(feature = "datadog-otlp")]
 use crate::processors::trace::DatadogMeasuredProcessor;
 use crate::processors::trace::RateLimitedSpanProcessor;
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 use crate::providers::datadog_agent_sampler::DatadogAgentSampler;
+use opentelemetry_sdk::trace::SimpleSpanProcessor;
 
 /// Build a TracerProvider from configuration.
 pub(crate) fn build_tracer_provider(
@@ -33,12 +38,13 @@ pub(crate) fn build_tracer_provider(
 
     builder = builder.with_span_limits(SpanLimits::from(&config.tracer_provider.limits));
 
-    let base_sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
-    builder = install_sampler(builder, base_sampler, config);
+    let datadog = DatadogSetup::new(config);
 
-    // Add processors from config
+    let base_sampler = opentelemetry_sdk::trace::Sampler::from(&config.tracer_provider.sampler);
+    builder = datadog.install_sampler(builder, base_sampler);
+
     for processor in &config.tracer_provider.processors {
-        builder = add_span_processor(builder, processor)?;
+        builder = add_span_processor(builder, processor, &datadog)?;
     }
 
     Ok(builder.build())
@@ -57,31 +63,61 @@ impl From<&SpanLimitsConfig> for SpanLimits {
     }
 }
 
-/// Installs the configured sampler, wrapped in `DatadogAgentSampler` when a Datadog exporter is
-/// configured so every span is tagged with a Datadog sampling priority.
-#[cfg_attr(
-    not(any(feature = "datadog", feature = "datadog-otlp")),
-    allow(unused_variables)
-)]
-fn install_sampler(
-    builder: TracerProviderBuilder,
-    base: opentelemetry_sdk::trace::Sampler,
-    config: &OpenTelemetryConfig,
-) -> TracerProviderBuilder {
+/// How the span processors connect to Datadog.
+#[derive(Default)]
+struct DatadogSetup {
+    /// Whether any Datadog exporter is configured, so `DatadogAgentSampler` tags every span with
+    /// a Datadog sampling priority.
     #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
-    if config
-        .tracer_provider
-        .processors
-        .iter()
-        .any(|processor| is_datadog(processor_exporter(processor)))
-    {
-        return builder.with_sampler(DatadogAgentSampler::new(base));
+    priority_sampling: bool,
+    /// Whether a local Datadog agent is configured (an OTLP exporter without an API key). The
+    /// agent computes APM metrics from every span, so spans the configured sampler rejects are
+    /// recorded for it, and every other processor filters them out. Without one nothing consumes
+    /// those spans, so they are dropped.
+    #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+    full_stream: bool,
+}
+
+impl DatadogSetup {
+    #[cfg(not(any(feature = "datadog", feature = "datadog-otlp")))]
+    fn new(_config: &OpenTelemetryConfig) -> Self {
+        Self::default()
     }
-    builder.with_sampler(base)
+
+    #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+    fn new(config: &OpenTelemetryConfig) -> Self {
+        let targets: Vec<_> = config
+            .tracer_provider
+            .processors
+            .iter()
+            .filter_map(|processor| datadog_target(processor_exporter(processor)))
+            .collect();
+        Self {
+            priority_sampling: !targets.is_empty(),
+            full_stream: targets.contains(&DatadogTarget::LocalAgent),
+        }
+    }
+
+    /// Installs the configured sampler, wrapped in `DatadogAgentSampler` when a Datadog exporter
+    /// is configured.
+    fn install_sampler(
+        &self,
+        builder: TracerProviderBuilder,
+        base: opentelemetry_sdk::trace::Sampler,
+    ) -> TracerProviderBuilder {
+        #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+        if self.priority_sampling {
+            let mut sampler = DatadogAgentSampler::new(base);
+            if !self.full_stream {
+                sampler = sampler.dropping_unsampled();
+            }
+            return builder.with_sampler(sampler);
+        }
+        builder.with_sampler(base)
+    }
 }
 
 /// Returns the exporter from a span processor config.
-#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 fn processor_exporter(processor: &SpanProcessor) -> &SpanExporter {
     match processor {
         SpanProcessor::Batch(b) => &b.exporter,
@@ -90,42 +126,111 @@ fn processor_exporter(processor: &SpanProcessor) -> &SpanExporter {
     }
 }
 
-/// Returns whether `exporter` sends spans to Datadog.
+/// Where a Datadog exporter sends spans.
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
-fn is_datadog(exporter: &SpanExporter) -> bool {
-    match exporter {
-        #[cfg(feature = "datadog-otlp")]
-        SpanExporter::DatadogOtlpHttp(_) | SpanExporter::DatadogOtlpGrpc(_) => true,
-        _ => false,
+#[derive(Debug, PartialEq)]
+enum DatadogTarget {
+    /// A local Datadog agent, which receives every span to compute APM metrics.
+    LocalAgent,
+    /// Datadog's cloud intake, which bills per span and receives only sampled spans.
+    CloudIntake,
+}
+
+#[cfg(feature = "datadog-otlp")]
+impl DatadogTarget {
+    /// The API key tells the two OTLP targets apart: only the cloud intake needs one.
+    fn otlp(has_api_key: bool) -> Self {
+        if has_api_key {
+            Self::CloudIntake
+        } else {
+            Self::LocalAgent
+        }
     }
 }
 
-/// Adds a Datadog OTLP exporter's processor, which marks measured spans with `_dd.measured`.
-/// Datadog's OTLP ingestion derives span naming and error tags itself, so neither is added here.
+/// Returns where `exporter` sends spans, or `None` when it is not a Datadog exporter.
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+fn datadog_target(exporter: &SpanExporter) -> Option<DatadogTarget> {
+    match exporter {
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpHttp(config) => {
+            Some(DatadogTarget::otlp(config.api_key.is_some()))
+        }
+        #[cfg(feature = "datadog-otlp")]
+        SpanExporter::DatadogOtlpGrpc(config) => {
+            Some(DatadogTarget::otlp(config.api_key.is_some()))
+        }
+        _ => None,
+    }
+}
+
+/// Adds a non-Datadog span processor, wrapping it in `DatadogFilteringProcessor` when a local
+/// Datadog agent receives the full stream, so it only receives spans the configured sampler kept.
+#[cfg_attr(
+    not(any(feature = "datadog", feature = "datadog-otlp")),
+    allow(unused_variables)
+)]
+fn add_non_datadog_processor(
+    builder: TracerProviderBuilder,
+    processor: impl opentelemetry_sdk::trace::SpanProcessor + 'static,
+    datadog: &DatadogSetup,
+) -> TracerProviderBuilder {
+    #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+    if datadog.full_stream {
+        return builder.with_span_processor(DatadogFilteringProcessor::new(processor));
+    }
+    builder.with_span_processor(processor)
+}
+
+/// Adds a Datadog OTLP exporter's processor. The Datadog agent's OTLP receiver derives span
+/// naming and error tags itself, so neither is added here.
+///
+/// The API key tells the two OTLP targets apart. Without one the target is a local agent, which
+/// receives every span to compute APM metrics from the full stream. With one it is Datadog's
+/// cloud intake, which bills for every span it ingests, so it receives only the spans the
+/// configured sampler keeps.
 #[cfg(feature = "datadog-otlp")]
 fn add_datadog_otlp_processor(
     builder: TracerProviderBuilder,
     processor: impl opentelemetry_sdk::trace::SpanProcessor + 'static,
+    cloud_intake: bool,
+    datadog: &DatadogSetup,
 ) -> TracerProviderBuilder {
+    if !cloud_intake {
+        return builder.with_span_processor(DatadogMeasuredProcessor::new(
+            DatadogFullStreamProcessor::new(processor),
+        ));
+    }
+    if datadog.full_stream {
+        return builder.with_span_processor(DatadogMeasuredProcessor::new(
+            DatadogFilteringProcessor::new(processor),
+        ));
+    }
     builder.with_span_processor(DatadogMeasuredProcessor::new(processor))
 }
 
 fn add_span_processor(
     builder: TracerProviderBuilder,
     config: &SpanProcessor,
+    datadog: &DatadogSetup,
 ) -> Result<TracerProviderBuilder, InitError> {
     match config {
-        SpanProcessor::Batch(batch_config) => add_batch_span_processor(builder, batch_config),
-        SpanProcessor::Simple(simple_config) => {
-            add_simple_span_processor(builder, &simple_config.exporter)
+        SpanProcessor::Batch(batch_config) => {
+            add_batch_span_processor(builder, batch_config, datadog)
         }
-        SpanProcessor::RateLimited(config) => add_rate_limited_span_processor(builder, config),
+        SpanProcessor::Simple(simple_config) => {
+            add_simple_span_processor(builder, &simple_config.exporter, datadog)
+        }
+        SpanProcessor::RateLimited(config) => {
+            add_rate_limited_span_processor(builder, config, datadog)
+        }
     }
 }
 
 fn add_simple_span_processor(
     #[allow(unused_variables)] builder: TracerProviderBuilder,
     exporter_config: &SpanExporter,
+    datadog: &DatadogSetup,
 ) -> Result<TracerProviderBuilder, InitError> {
     match exporter_config {
         #[cfg(feature = "otlp")]
@@ -136,7 +241,11 @@ fn add_simple_span_processor(
                 ExporterKind::OtlpHttp,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(config) => {
@@ -146,7 +255,11 @@ fn add_simple_span_processor(
                 ExporterKind::OtlpGrpc,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(config) => {
@@ -156,7 +269,11 @@ fn add_simple_span_processor(
                 ExporterKind::HoneycombHttp,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(config) => {
@@ -166,7 +283,11 @@ fn add_simple_span_processor(
                 ExporterKind::HoneycombGrpc,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(config) => {
@@ -176,7 +297,11 @@ fn add_simple_span_processor(
                 ExporterKind::NewRelicHttp,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(config) => {
@@ -186,7 +311,11 @@ fn add_simple_span_processor(
                 ExporterKind::NewRelicGrpc,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(config) => {
@@ -196,7 +325,11 @@ fn add_simple_span_processor(
                 ExporterKind::GrafanaCloudHttp,
                 Some(&config.endpoint),
             );
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpHttp(config) => {
@@ -208,7 +341,9 @@ fn add_simple_span_processor(
             );
             Ok(add_datadog_otlp_processor(
                 builder,
-                opentelemetry_sdk::trace::SimpleSpanProcessor::new(exporter),
+                SimpleSpanProcessor::new(exporter),
+                config.api_key.is_some(),
+                datadog,
             ))
         }
         #[cfg(feature = "datadog-otlp")]
@@ -221,7 +356,9 @@ fn add_simple_span_processor(
             );
             Ok(add_datadog_otlp_processor(
                 builder,
-                opentelemetry_sdk::trace::SimpleSpanProcessor::new(exporter),
+                SimpleSpanProcessor::new(exporter),
+                config.api_key.is_some(),
+                datadog,
             ))
         }
         #[cfg(feature = "datadog")]
@@ -237,7 +374,11 @@ fn add_simple_span_processor(
                 config.use_color(),
             );
             let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::Console, None);
-            Ok(builder.with_simple_exporter(exporter))
+            Ok(add_non_datadog_processor(
+                builder,
+                SimpleSpanProcessor::new(exporter),
+                datadog,
+            ))
         }
     }
 }
@@ -245,6 +386,7 @@ fn add_simple_span_processor(
 fn add_batch_span_processor(
     #[allow(unused_variables)] builder: TracerProviderBuilder,
     config: &BatchSpanProcessorConfig,
+    datadog: &DatadogSetup,
 ) -> Result<TracerProviderBuilder, InitError> {
     #[allow(unused_variables)]
     let batch_config = config.to_trace_batch_config();
@@ -260,7 +402,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(exporter_config) => {
@@ -273,7 +415,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(exporter_config) => {
@@ -286,7 +428,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(exporter_config) => {
@@ -299,7 +441,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(exporter_config) => {
@@ -312,7 +454,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(exporter_config) => {
@@ -325,7 +467,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(exporter_config) => {
@@ -339,7 +481,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpHttp(exporter_config) => {
@@ -353,7 +495,12 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_datadog_otlp_processor(builder, batch_processor))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                batch_processor,
+                exporter_config.api_key.is_some(),
+                datadog,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -367,7 +514,12 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(add_datadog_otlp_processor(builder, batch_processor))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                batch_processor,
+                exporter_config.api_key.is_some(),
+                datadog,
+            ))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
@@ -385,7 +537,7 @@ fn add_batch_span_processor(
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
-            Ok(builder.with_span_processor(batch_processor))
+            Ok(add_non_datadog_processor(builder, batch_processor, datadog))
         }
     }
 }
@@ -394,6 +546,7 @@ fn add_batch_span_processor(
 fn add_rate_limited_span_processor(
     builder: TracerProviderBuilder,
     config: &RateLimitedSpanProcessorConfig,
+    datadog: &DatadogSetup,
 ) -> Result<TracerProviderBuilder, InitError> {
     let batch_config = config.to_trace_batch_config();
     let max_rate = config.max_rate();
@@ -416,7 +569,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::OtlpHttp,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(exporter_config) => {
@@ -436,7 +589,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::OtlpGrpc,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(exporter_config) => {
@@ -456,7 +609,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::HoneycombHttp,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(exporter_config) => {
@@ -476,7 +629,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::HoneycombGrpc,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(exporter_config) => {
@@ -496,7 +649,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::NewRelicHttp,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(exporter_config) => {
@@ -516,7 +669,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::NewRelicGrpc,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(exporter_config) => {
@@ -537,7 +690,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::GrafanaCloudHttp,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpHttp(exporter_config) => {
@@ -558,7 +711,12 @@ fn add_rate_limited_span_processor(
                 ExporterKind::DatadogOtlpHttp,
                 instance_id,
             );
-            Ok(add_datadog_otlp_processor(builder, rate_limited))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                rate_limited,
+                exporter_config.api_key.is_some(),
+                datadog,
+            ))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(exporter_config) => {
@@ -579,7 +737,12 @@ fn add_rate_limited_span_processor(
                 ExporterKind::DatadogOtlpGrpc,
                 instance_id,
             );
-            Ok(add_datadog_otlp_processor(builder, rate_limited))
+            Ok(add_datadog_otlp_processor(
+                builder,
+                rate_limited,
+                exporter_config.api_key.is_some(),
+                datadog,
+            ))
         }
         #[cfg(feature = "datadog")]
         SpanExporter::DatadogNative(_) => Err(InitError::Exporter {
@@ -605,7 +768,7 @@ fn add_rate_limited_span_processor(
                 ExporterKind::Console,
                 instance_id,
             );
-            Ok(builder.with_span_processor(rate_limited))
+            Ok(add_non_datadog_processor(builder, rate_limited, datadog))
         }
     }
 }
@@ -933,6 +1096,14 @@ mod tests {
     fn cloud_intake_alone_drops_rejected_spans() {
         assert!(!records_rejected_spans(
             "datadog_otlp_http: { api_key: test-key, endpoint: https://trace-otlp.intake.datadoghq.com/api/v0.2/traces }"
+        ));
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[test]
+    fn local_otlp_agent_records_rejected_spans() {
+        assert!(records_rejected_spans(
+            "datadog_otlp_http: { endpoint: http://localhost:4318 }"
         ));
     }
 }

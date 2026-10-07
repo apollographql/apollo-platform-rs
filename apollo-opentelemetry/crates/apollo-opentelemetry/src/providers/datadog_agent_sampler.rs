@@ -22,20 +22,36 @@ const AUTO_REJECT: i64 = 0;
 /// The two decisions are kept apart so each kind of exporter sees the stream it should:
 ///
 /// - The **sampled flag** always comes from the configured sampler. Spans it keeps are
-///   `RecordAndSample` and spans it drops are dropped, so every exporter receives exactly the
-///   configured rate. Dropped spans still carry their Datadog priority in the trace state, so
-///   downstream services see the decision.
-/// - The **Datadog priority** (`_sampling_priority_v1` and the `psr` trace-state entry) tells
-///   Datadog which traces to keep. An inbound priority from the parent is preserved unchanged.
+///   `RecordAndSample`. Spans it drops are `RecordOnly`, so they still reach a local Datadog
+///   agent's processor, which needs every span to compute APM metrics.
+///   [`DatadogFilteringProcessor`] removes them before they reach other exporters, which therefore
+///   receive exactly the configured rate. Without a local agent nothing consumes them, so
+///   [`dropping_unsampled`](Self::dropping_unsampled) drops them instead.
+/// - The **Datadog priority** (`_sampling_priority_v1` and the `psr` trace-state entry) tells the
+///   agent which traces to keep. An inbound priority from the parent is preserved unchanged.
 ///   Otherwise it follows the configured sampler's decision.
+///
+/// [`DatadogFilteringProcessor`]: crate::processors::trace::DatadogFilteringProcessor
 #[derive(Debug, Clone)]
 pub(crate) struct DatadogAgentSampler {
     inner: Sampler,
+    record_unsampled: bool,
 }
 
 impl DatadogAgentSampler {
     pub(crate) fn new(inner: Sampler) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            record_unsampled: true,
+        }
+    }
+
+    /// Drops the spans the configured sampler rejects instead of recording them, for when no
+    /// local Datadog agent needs the full stream. They still carry their Datadog priority in the
+    /// trace state, so downstream services see the decision.
+    pub(crate) fn dropping_unsampled(mut self) -> Self {
+        self.record_unsampled = false;
+        self
     }
 }
 
@@ -92,6 +108,8 @@ impl ShouldSample for DatadogAgentSampler {
         SamplingResult {
             decision: if sampled {
                 SamplingDecision::RecordAndSample
+            } else if self.record_unsampled {
+                SamplingDecision::RecordOnly
             } else {
                 SamplingDecision::Drop
             },
@@ -169,15 +187,33 @@ mod tests {
     }
 
     #[test]
-    fn dropped_trace_is_dropped_with_auto_reject_priority() {
+    fn dropped_trace_is_recorded_with_auto_reject_priority() {
         let result = sample(&DatadogAgentSampler::new(Sampler::AlwaysOff), None);
-        assert_eq!(result.decision, SamplingDecision::Drop);
+        assert_eq!(
+            result.decision,
+            SamplingDecision::RecordOnly,
+            "dropped spans must still reach the Datadog processors"
+        );
         assert_eq!(priority_attribute(&result), Some(AUTO_REJECT));
+        assert_eq!(sampling_priority(&result.trace_state), Some(AUTO_REJECT));
+    }
+
+    #[test]
+    fn dropping_unsampled_drops_with_auto_reject_priority() {
+        let sampler = DatadogAgentSampler::new(Sampler::AlwaysOff).dropping_unsampled();
+        let result = sample(&sampler, None);
+        assert_eq!(result.decision, SamplingDecision::Drop);
         assert_eq!(
             sampling_priority(&result.trace_state),
             Some(AUTO_REJECT),
-            "downstream services still need the priority"
+            "the propagator still needs the priority for downstream services"
         );
+        let kept = sample(
+            &DatadogAgentSampler::new(Sampler::AlwaysOn).dropping_unsampled(),
+            None,
+        );
+        assert_eq!(kept.decision, SamplingDecision::RecordAndSample);
+        assert_eq!(priority_attribute(&kept), Some(AUTO_KEEP));
     }
 
     #[test]
@@ -195,13 +231,13 @@ mod tests {
 
     // ── Inbound priority: Datadog priority only ───────────────────────────────
 
-    /// An upstream service asked Datadog to keep the trace, but the configured sampler drops it:
-    /// the priority travels on while the sampled flag still follows the configured rate.
+    /// An upstream Datadog service asked to keep the trace, but the configured sampler drops it:
+    /// Datadog keeps the trace while every other exporter still sees the configured rate.
     #[test]
     fn inbound_keep_sets_the_priority_but_not_the_sampled_flag() {
         let parent = parent_with_priority(2);
         let result = sample(&DatadogAgentSampler::new(Sampler::AlwaysOff), Some(&parent));
-        assert_eq!(result.decision, SamplingDecision::Drop);
+        assert_eq!(result.decision, SamplingDecision::RecordOnly);
         assert_eq!(priority_attribute(&result), Some(2));
         assert_eq!(sampling_priority(&result.trace_state), Some(2));
     }
