@@ -85,32 +85,11 @@ pub(super) fn settle(
     // Convert declared types and keep text elsewhere, so each check below sees the document as it
     // will be validated.
     let mut errors = Vec::new();
-    let mut checks = Vec::with_capacity(candidates.len());
-    for (candidate, declared) in candidates.iter().zip(&declared) {
-        let Some(slot) = instance.pointer_mut(candidate.location.as_str()) else {
-            checks.push(Check::Nothing);
-            continue;
-        };
-        checks.push(match typed(*declared, candidate) {
-            Ok(value) => {
-                *slot = value;
-                if *declared == Declared::Unconstrained {
-                    Check::Unconstrained
-                } else {
-                    Check::Nothing
-                }
-            }
-            // Text YAML reads as null, such as an empty value, is null where null is admitted.
-            Err(cause) if yaml_scalar(&candidate.expanded) == Some(Value::Null) => {
-                Check::Null(cause)
-            }
-            Err(cause) => {
-                *slot = Value::String(candidate.original.clone());
-                errors.push(attributed(cause, candidate, injected));
-                Check::Nothing
-            }
-        });
-    }
+    let checks: Vec<Check> = candidates
+        .iter()
+        .zip(&declared)
+        .map(|(candidate, declared)| convert(instance, candidate, *declared, injected, &mut errors))
+        .collect();
 
     // Each check changes only its own position, so the result does not depend on their order.
     let accepted: Vec<bool> = candidates
@@ -160,6 +139,38 @@ enum Check {
     Unconstrained,
     /// The text reads as null but does not spell the declared type: null may be admitted.
     Null(ExpandErrorKind),
+}
+
+/// Put the value `candidate` takes where the schema declares `declared` into `instance`, and say
+/// what remains to check there. Text that does not spell the declared type is reported in `errors`
+/// unless it reads as null.
+fn convert(
+    instance: &mut Value,
+    candidate: &Candidate,
+    declared: Declared,
+    injected: &ProvenanceMap,
+    errors: &mut Vec<ExpandErrorKind>,
+) -> Check {
+    let Some(slot) = instance.pointer_mut(candidate.location.as_str()) else {
+        return Check::Nothing;
+    };
+    match typed(declared, candidate) {
+        Ok(value) => {
+            *slot = value;
+            if declared == Declared::Unconstrained {
+                Check::Unconstrained
+            } else {
+                Check::Nothing
+            }
+        }
+        // Text YAML reads as null, such as an empty value, is null where null is admitted.
+        Err(cause) if yaml_scalar(&candidate.expanded) == Some(Value::Null) => Check::Null(cause),
+        Err(cause) => {
+            *slot = Value::String(candidate.original.clone());
+            errors.push(attributed(cause, candidate, injected));
+            Check::Nothing
+        }
+    }
 }
 
 /// `cause`, naming the injected source when `candidate` came from one.
