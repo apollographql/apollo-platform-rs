@@ -475,11 +475,9 @@ type ReferenceTarget<'a> = (Resolver<'a>, &'a Value);
 /// A target, or the reference as written when it does not resolve.
 type ReferenceTargetResult<'a> = Result<ReferenceTarget<'a>, String>;
 
-/// Resolves `$ref` and, from 2020-12, `$dynamicRef`, reporting a reference that fails to resolve
-/// in place of its target rather than discarding every other reference the same node names. A
-/// caller that must tell "every reference failed" from "one reference failed, but a sibling
-/// resolved" -- rejecting a schema as ambiguous only reads sibling references independently --
-/// needs that distinction.
+/// Resolves `$ref` and, from 2020-12, `$dynamicRef`, returning one result per reference. A
+/// failed lookup is reported as the reference as written, so the caller can tell a node whose
+/// references all failed from one where a sibling still resolved.
 ///
 /// 2019-09's `$recursiveRef` is deliberately not resolved here: it re-anchors to the outermost
 /// `$recursiveAnchor` in the *actual* dynamic scope, which this function has no evaluation path
