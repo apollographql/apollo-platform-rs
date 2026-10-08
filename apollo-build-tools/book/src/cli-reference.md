@@ -327,7 +327,8 @@ Add `- [x] No changeset required` to PR description to skip changeset validation
 
 Compare the repository's live GitHub rules with `build/build-tools/repository.toml`
 and list every difference. It reads the merge settings, the repository rulesets and
-who may bypass them, and the `RELEASE_BOT_LOGIN` variable. It changes nothing.
+who may bypass them, classic branch protection, the `RELEASE_BOT_LOGIN` variable,
+and the check runs on recent PRs. It changes nothing.
 
 ```bash
 apollo-build-tools policy check [--json] [--partial-ok]
@@ -343,7 +344,9 @@ apollo-build-tools policy check [--json] [--partial-ok]
 2. A declared ruleset that is missing or differs, including a bypass entry that is missing, extra, or has a different mode
 3. A rule or rule option in a live ruleset that the file has no key for, such as required signatures
 4. A repository ruleset the file doesn't declare, listed with everything it turns on and everyone who may bypass it
-5. `RELEASE_BOT_LOGIN` differing from the release app's `login`
+5. Classic branch protection on a branch a declared ruleset covers
+6. `RELEASE_BOT_LOGIN` differing from the release app's `login`
+7. A required check that hasn't reported, from its app, on any of the last 10 PR heads into a branch pattern that requires it
 
 Items marked critical are the ones the release commands depend on: the merge-commit,
 rebase and squash-title settings, and the merge methods a ruleset allows.
@@ -351,12 +354,13 @@ rebase and squash-title settings, and the merge methods a ruleset allows.
 **Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
 read without `--partial-ok`, and 2 on drift.
 
-**Permissions:** Administration: read (rulesets, bypass lists and some merge
-settings), Variables: read, Metadata: read, and the organization permission
-Members: read to look up teams. A private app, such as the release app, can be
-looked up only with a token that can see it. `GITHUB_TOKEN` can't be granted
-Administration: read, so CI needs an app token. An actor the token can't look up
-is listed as unverified, along with every bypass list and check group that names it.
+**Permissions:** Administration: read (rulesets, bypass lists, classic protection and
+some merge settings), Variables: read, Checks: read, Pull requests: read,
+Metadata: read, and the organization permission Members: read to look up teams.
+A private app, such as the release app, can be looked up only with a token that
+can see it. `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an
+app token. An actor the token can't look up is listed as unverified, along with
+every bypass list and check group that names it.
 
 ---
 

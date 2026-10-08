@@ -3,6 +3,7 @@
 mod api;
 mod check;
 mod file;
+mod pattern;
 mod report;
 mod ruleset;
 

@@ -27,7 +27,9 @@ pub(crate) struct Drift {
 pub(crate) enum DriftKind {
     Setting,
     Ruleset,
+    ClassicProtection,
     Variable,
+    RequiredCheck,
 }
 
 /// Something the token couldn't read, so it was neither confirmed nor reported.
