@@ -217,13 +217,40 @@ The workflow:
 
 ## Step 8: Reconciliation
 
-The **Reconciliation PR** merges the release branch back into `main`:
+The **Reconciliation PR** merges the release branch back into `main`. It is opened from
+`reconcile/<name>`, which is the release branch with `main` merged in and the release's
+changesets removed, so a fix cherry-picked into the release doesn't leave its changeset on
+`main`.
 
-**Always review and merge the Reconciliation PR** to complete the release. This ensures:
+**Always review and squash-merge the Reconciliation PR** to complete the release. This ensures:
 - Version bumps are on main
 - Curated changelog updates are on main
 - Re-pinned dependencies are on main
 - Any cherry-picked fixes are on main
+
+The next release plan skips `main` commits the release cherry-picked, so a fix that already
+shipped doesn't trigger another release.
+
+### If the merge-back conflicts
+
+The reconciliation PR is opened by the publish workflow's **Merge Back** job, after the GitHub
+releases are created. If `main` has changed the same lines as the release branch, merging it
+into the reconcile branch conflicts. The Merge Back job then fails, but the release itself is
+already published and the docs still publish. The job's error lists the conflicting files.
+Finish the merge-back from any checkout:
+
+```bash
+git fetch origin
+git switch -c reconcile/<name> origin/release/<name>
+git merge origin/main        # resolve the conflicts, then commit
+git push -u origin reconcile/<name>
+```
+
+Start from `origin/release/<name>`, not a local `release/<name>`: a local copy may predate the
+prep PR and miss its version bumps and changelogs.
+
+Then re-run the Merge Back job, or run `apollo-build-tools release reconcile release/<name>`.
+It picks up the pushed `reconcile/<name>`, removes the release's changesets and opens the PR.
 
 ## Release Plan Algorithm
 

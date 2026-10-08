@@ -257,5 +257,5 @@ When `apollo-cache` is released, any crate with an unpinned dependency on it is 
 | `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
 | `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to crates.io |
 | `release github-release` | release-publish workflow | Creates GitHub releases with changelog notes |
-| `release reconcile` | release-publish workflow | Opens PR merging release branch → main |
+| `release reconcile` | release-publish workflow (Merge Back job) | Opens PR from `reconcile/<name>` merging the release back → main |
 | `release slack-message` | release-publish workflow | Sends Slack notification |

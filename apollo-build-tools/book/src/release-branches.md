@@ -139,7 +139,9 @@ The workflow:
 
 ## Step 5: Reconciliation
 
-Review and merge the reconciliation PR to complete the release. This brings:
+Review and squash-merge the reconciliation PR to complete the release. It comes from
+`reconcile/<name>`, with `main` already merged in and the release's changesets removed. This
+brings:
 - Version bumps to main
 - Curated changelog updates
 - Re-pinned dependencies
