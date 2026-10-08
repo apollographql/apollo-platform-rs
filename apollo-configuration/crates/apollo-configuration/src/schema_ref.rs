@@ -14,7 +14,6 @@ pub(crate) enum BuildError {
     Registry(referencing::Error),
     DuplicateResourceId(String),
     DuplicateAnchor { uri: String, name: String },
-    UnresolvedReference(String),
 }
 
 impl std::fmt::Display for BuildError {
@@ -29,11 +28,6 @@ impl std::fmt::Display for BuildError {
                 f,
                 "two schemas in '{uri}' claim the anchor '{name}': each anchor must name a \
                  distinct location"
-            ),
-            Self::UnresolvedReference(reference) => write!(
-                f,
-                "the reference '{reference}' does not resolve in the supplied schema under the \
-                 selected draft"
             ),
         }
     }
@@ -299,25 +293,9 @@ fn reject_ambiguous_references(
         // A reference can name a schema no keyword this draft recognizes as a subresource
         // structurally contains, such as one nested under a custom keyword. Discovering it only
         // when something resolves a reference to it would let its anchor collide unnoticed.
-        let Ok(results) = reference_target_results(&resolver, node) else {
+        let Ok(targets) = reference_targets(&resolver, node) else {
             continue;
         };
-        let mut targets = Vec::with_capacity(results.len());
-        let mut unresolved = None;
-        for result in results {
-            match result {
-                Ok(target) => targets.push(target),
-                Err(reference) => unresolved = unresolved.or(Some(reference)),
-            }
-        }
-        // Preserve the established fail-open behavior for a lone unresolved reference. A mixed
-        // result is different: dropping the successful edge would make the ambiguity scan
-        // incomplete, so reject it before instance diagnostics can expose a secret.
-        if let Some(reference) = unresolved
-            && !targets.is_empty()
-        {
-            return Err(BuildError::UnresolvedReference(reference));
-        }
         for (target_resolver, target) in targets {
             declare(
                 &target_resolver,
@@ -478,13 +456,8 @@ pub(crate) fn follow_ref_once<'a>(
     Ok(Some(node))
 }
 
-type ReferenceTarget<'a> = (Resolver<'a>, &'a Value);
-/// A target, or the reference as written when it does not resolve.
-type ReferenceTargetResult<'a> = Result<ReferenceTarget<'a>, String>;
-
-/// Resolves `$ref` and, from 2020-12, `$dynamicRef`, returning one result per reference. A
-/// failed lookup is reported as the reference as written, so the caller can tell a node whose
-/// references all failed from one where a sibling still resolved.
+/// The schemas `schema`'s `$ref` and, from 2020-12, `$dynamicRef` resolve to. A reference that
+/// does not resolve reaches no schema and is skipped.
 ///
 /// 2019-09's `$recursiveRef` is deliberately not resolved here: it re-anchors to the outermost
 /// `$recursiveAnchor` in the *actual* dynamic scope, which this function has no evaluation path
@@ -492,14 +465,14 @@ type ReferenceTargetResult<'a> = Result<ReferenceTarget<'a>, String>;
 /// copy of a resource this scan has already declared under the same URI. A declaration reachable
 /// only behind a `$recursiveRef` keeps the established fail-open behavior for an unresolved
 /// reference; actual secret discovery still follows it, through [`dynamic_targets`].
-fn reference_target_results<'a>(
+fn reference_targets<'a>(
     resolver: &Resolver<'a>,
     schema: &'a Value,
-) -> Result<Vec<ReferenceTargetResult<'a>>, ResolveError> {
+) -> Result<Vec<(Resolver<'a>, &'a Value)>, ResolveError> {
     let resolver = resolver.at(schema)?;
-    let lookup = |reference: &'a Value| -> ReferenceTargetResult<'a> {
-        let text = reference.as_str().ok_or_else(|| reference.to_string())?;
-        let resolve = |text| resolver.inner.lookup(text).map_err(|_| text.to_owned());
+    let lookup = |reference: &'a Value| {
+        let text = reference.as_str()?;
+        let resolve = |text| resolver.inner.lookup(text).ok();
         let (node, inner, draft) = resolve(text)?.into_inner();
         // A JSON Pointer through a keyword the draft doesn't treat as holding schemas, such as a
         // custom one, reaches its target without entering the target's own `$id`. Entering it
@@ -510,7 +483,7 @@ fn reference_target_results<'a>(
             let (_, parent, _) = resolve(parent)?.into_inner();
             parent
                 .in_subresource(draft.create_resource_ref(node))
-                .map_err(|_| text.to_owned())?
+                .ok()?
         } else {
             inner
         };
@@ -520,19 +493,16 @@ fn reference_target_results<'a>(
             draft,
             node,
         };
-        Ok((target, node))
+        Some((target, node))
     };
 
-    let mut targets = Vec::with_capacity(2);
-    if let Some(reference) = schema.get("$ref") {
-        targets.push(lookup(reference));
-    }
-    if matches!(resolver.draft, Draft::Draft202012 | Draft::Unknown)
-        && let Some(reference) = schema.get("$dynamicRef")
-    {
-        targets.push(lookup(reference));
-    }
-    Ok(targets)
+    let dynamic = matches!(resolver.draft, Draft::Draft202012 | Draft::Unknown);
+    Ok(schema
+        .get("$ref")
+        .into_iter()
+        .chain(schema.get("$dynamicRef").filter(|_| dynamic))
+        .filter_map(lookup)
+        .collect())
 }
 
 #[cfg(test)]

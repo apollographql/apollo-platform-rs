@@ -740,11 +740,10 @@ fn a_reference_target_under_a_custom_keyword_owns_its_own_id() {
     assert_eq!(config.value, json!(1));
 }
 
-/// A reference that resolves and a sibling reference on the same node that does not must not
-/// silently drop the resolved edge: the dropped edge could have been the one reaching a
-/// reference-only anchor that collides with another, so an incomplete scan is rejected outright.
+/// A sibling reference that does not resolve must not stop the check following the one that does,
+/// which here is the only edge reaching the colliding anchor.
 #[test]
-fn a_resolved_reference_beside_an_unresolved_one_is_not_silently_dropped() {
+fn a_resolved_reference_beside_an_unresolved_one_is_still_followed() {
     let error = ConfigParser::<Config>::builder()
         .schema(json!({
             "type": "object",
@@ -760,17 +759,20 @@ fn a_resolved_reference_beside_an_unresolved_one_is_not_silently_dropped() {
         .build()
         .unwrap_err();
     let report = print_miette(&error);
-    assert!(
-        report.contains("apollo::configuration::invalid_schema"),
-        "{report}"
-    );
-    assert!(
-        report.contains(
-            "the reference '#missing' does not resolve in the supplied schema under the selected \
-             draft"
-        ),
-        "{report}"
-    );
+    assert!(report.contains("claim the anchor 'Shared'"), "{report}");
+}
+
+#[test]
+fn an_unresolved_reference_beside_a_resolved_one_builds() {
+    ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$defs": {
+                "Unused": {"$ref": "#/$defs/Ok", "$dynamicRef": "#missing"},
+                "Ok": {}
+            }
+        }))
+        .build()
+        .unwrap();
 }
 
 #[test]
