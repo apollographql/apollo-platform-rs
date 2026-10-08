@@ -668,6 +668,33 @@ fn two_schemas_claiming_one_anchor_name_are_refused() {
     assert!(report.contains("claim the anchor 'Shared'"), "{report}");
 }
 
+/// Drafts 4, 6 and 7 name an anchor with a fragment-only id rather than `$anchor`.
+#[test]
+fn two_schemas_claiming_one_fragment_id_are_refused() {
+    for (dialect, id) in [
+        ("http://json-schema.org/draft-04/schema#", "id"),
+        ("http://json-schema.org/draft-06/schema#", "$id"),
+        ("http://json-schema.org/draft-07/schema#", "$id"),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "$schema": dialect,
+                "definitions": {
+                    "A": {id: "#Same", "type": "string", "x-apollo-secret": true},
+                    "B": {id: "#Same", "type": "integer"}
+                },
+                "properties": {"value": {"$ref": "#Same"}}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
+        assert!(
+            report.contains("claim the anchor 'Same'"),
+            "{dialect}: {report}"
+        );
+    }
+}
+
 /// `custom` is not a keyword any draft recognizes as holding subschemas, so only following the
 /// `$ref` that names it reaches its anchor. Ambiguity checking must follow references too, not
 /// just structural containment, or a secret anchor placed there could silently lose to a public

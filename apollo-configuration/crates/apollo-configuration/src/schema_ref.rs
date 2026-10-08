@@ -143,17 +143,24 @@ fn prepare_registry(schema: &Value, draft: Draft) -> Result<Registry<'static>, B
 }
 
 /// The anchor names `node` declares, in the spelling the draft recognizes. Drafts before 2019-09
-/// write an anchor as a fragment-only `$id`, which makes the node a resource too and so is already
-/// covered by the id check.
+/// write an anchor as a fragment-only `$id` (draft 4: `id`), such as `"$id": "#Name"`.
 fn anchor_names(draft: Draft, node: &Value) -> impl Iterator<Item = &str> {
-    let keywords: &[&str] = match draft {
-        Draft::Draft4 | Draft::Draft6 | Draft::Draft7 => &[],
-        Draft::Draft201909 => &["$anchor"],
-        _ => &["$anchor", "$dynamicAnchor"],
+    let (keywords, fragment_only): (&[&str], bool) = match draft {
+        Draft::Draft4 => (&["id"], true),
+        Draft::Draft6 | Draft::Draft7 => (&["$id"], true),
+        Draft::Draft201909 => (&["$anchor"], false),
+        _ => (&["$anchor", "$dynamicAnchor"], false),
     };
     keywords
         .iter()
         .filter_map(|keyword| node.get(*keyword).and_then(Value::as_str))
+        .filter_map(move |name| {
+            if fragment_only {
+                name.strip_prefix('#').filter(|name| !name.is_empty())
+            } else {
+                Some(name)
+            }
+        })
 }
 
 #[derive(Default)]
