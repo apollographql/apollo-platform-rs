@@ -719,6 +719,27 @@ fn an_anchor_reachable_only_through_a_reference_still_collides() {
     assert!(report.contains("claim the anchor 'Shared'"), "{report}");
 }
 
+/// A pointer through `custom` reaches `Thing` without entering its `$id`, so the check must enter
+/// it: `Thing`'s id and anchor belong to `only`, not to the enclosing `root`.
+#[test]
+fn a_reference_target_under_a_custom_keyword_owns_its_own_id() {
+    let config = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$id": "https://example.test/root",
+            "$defs": {
+                "Unused": {"$ref": "#/custom/Thing"},
+                "Value": {"$anchor": "Value", "type": "integer"}
+            },
+            "custom": {"Thing": {"$id": "only", "$anchor": "Value", "type": "integer"}},
+            "properties": {"value": {"$ref": "#Value"}}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: 1")
+        .unwrap();
+    assert_eq!(config.value, json!(1));
+}
+
 /// A reference that resolves and a sibling reference on the same node that does not must not
 /// silently drop the resolved edge: the dropped edge could have been the one reaching a
 /// reference-only anchor that collides with another, so an incomplete scan is rejected outright.

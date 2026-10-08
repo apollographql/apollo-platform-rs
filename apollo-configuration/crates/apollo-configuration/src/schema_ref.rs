@@ -499,11 +499,21 @@ fn reference_target_results<'a>(
     let resolver = resolver.at(schema)?;
     let lookup = |reference: &'a Value| -> ReferenceTargetResult<'a> {
         let text = reference.as_str().ok_or_else(|| reference.to_string())?;
-        let (node, inner, draft) = resolver
-            .inner
-            .lookup(text)
-            .map_err(|_| text.to_owned())?
-            .into_inner();
+        let resolve = |text| resolver.inner.lookup(text).map_err(|_| text.to_owned());
+        let (node, inner, draft) = resolve(text)?.into_inner();
+        // A JSON Pointer through a keyword the draft doesn't treat as holding schemas, such as a
+        // custom one, reaches its target without entering the target's own `$id`. Entering it
+        // from the parent instead gives the target its own scope whichever keywords led there.
+        let inner = if text.contains("#/")
+            && let Some((parent, _)) = text.rsplit_once('/')
+        {
+            let (_, parent, _) = resolve(parent)?.into_inner();
+            parent
+                .in_subresource(draft.create_resource_ref(node))
+                .map_err(|_| text.to_owned())?
+        } else {
+            inner
+        };
         let target = Resolver {
             inner,
             registry: resolver.registry,
