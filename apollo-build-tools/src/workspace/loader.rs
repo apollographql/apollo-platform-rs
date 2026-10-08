@@ -1,6 +1,7 @@
 //! Workspace loader - loads workspace state from disk
 
 use super::{Commit, CrateInfo, DependencyState, ExternalGitDep, Workspace};
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::commits::ConventionalCommit;
 use crate::services::{Context, FileOps, GitOps};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
@@ -372,7 +373,10 @@ impl<'a> WorkspaceLoader<'a> {
         DependencyState::Unpinned
     }
 
-    /// Get commits for a crate since its last tag
+    /// Get commits for a crate since its last tag.
+    ///
+    /// Skips commits the last release picked onto its release branch: they
+    /// already shipped, even though the tag is not an ancestor of them.
     fn get_commits_for_crate(
         &self,
         git: &dyn GitOps,
@@ -383,11 +387,18 @@ impl<'a> WorkspaceLoader<'a> {
         use crate::commits::CommitParser;
 
         let base = last_tag.as_deref().unwrap_or("HEAD~100");
+        let picked = match last_tag {
+            Some(tag) => ReleaseManifest::picked_at(git, tag)?,
+            None => HashSet::new(),
+        };
         let commit_data = git.log_commits_with_files(base, 100)?;
         let parser = CommitParser::new();
 
         let mut commits = Vec::new();
         for (hash, message, files) in commit_data {
+            if picked.contains(&hash) {
+                continue;
+            }
             if let Ok(commit) = parser.parse_with_files(&hash, &message, files)
                 && commit.affects_crate(crate_name, crate_path)
             {

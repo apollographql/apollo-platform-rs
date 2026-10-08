@@ -6,7 +6,9 @@ run-name: "Publish ${{ inputs.branch }}"
 # 1. Create release tags locally and run CI with git redirected to local workspace
 # 2. If CI passes, push tags to public repo
 # 3. Publish crates to cargo registry (if configured)
-# 4. Create GitHub releases and reconciliation PR
+# 4. Create GitHub releases
+# 5. Open the reconciliation PR back to main (its own job, so a merge-back
+#    conflict doesn't fail the release or block the docs publish)
 on:
   workflow_dispatch:
     inputs:
@@ -146,12 +148,47 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Create GitHub releases and reconciliation PR
+      - name: Create GitHub releases
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: |
-          apollo-build-tools release github-release
-          apollo-build-tools release reconcile
+        run: apollo-build-tools release github-release
+
+  # Open the reconciliation PR that brings the release back to main
+  merge-back:
+    name: Merge Back
+    needs: [create-releases]
+    runs-on: rust-8c
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Open reconciliation PR
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: apollo-build-tools release reconcile "${{ env.RELEASE_BRANCH }}"
 
   # Publish documentation after release
   publish-docs:

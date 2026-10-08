@@ -1,6 +1,8 @@
 //! Release management commands
 
 #[cfg(test)]
+mod merge_back_tests;
+#[cfg(test)]
 mod workflow_tests;
 
 mod abort;

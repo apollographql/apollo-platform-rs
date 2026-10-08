@@ -347,6 +347,29 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        let object = format!("{rev}:{path}");
+        if !self.run(&["cat-file", "-e", &object])?.status.success() {
+            let commit = format!("{rev}^{{commit}}");
+            if !self
+                .run(&["rev-parse", "--verify", "--quiet", &commit])?
+                .status
+                .success()
+            {
+                bail!("Unknown revision '{rev}'");
+            }
+            return Ok(None);
+        }
+        let output = self.run(&["show", &object])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read '{object}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+    }
+
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         let output = self.run(&["config", key])?;
         if output.stdout.is_empty() {
@@ -405,6 +428,40 @@ impl GitOps for RealGitOps {
             &["merge", "--no-ff", "-m", message, source],
             &format!("Failed to merge '{}'", source),
         )
+    }
+
+    fn equivalent_commits(&self, upstream: &str, head: &str) -> Result<Vec<String>> {
+        // `git cherry` marks commits whose patch upstream already has with `-`.
+        let output = self.run(&["cherry", upstream, head])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to compare '{head}' with '{upstream}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.strip_prefix("- "))
+            .map(String::from)
+            .collect())
+    }
+
+    fn merge_abort(&self) -> Result<()> {
+        self.run_check(&["merge", "--abort"], "Failed to abort merge")
+    }
+
+    fn conflicted_paths(&self) -> Result<Vec<String>> {
+        let output = self.run(&["diff", "--name-only", "--diff-filter=U"])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to list conflicted paths: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(String::from)
+            .collect())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
