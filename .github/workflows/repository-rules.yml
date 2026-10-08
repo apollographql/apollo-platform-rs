@@ -1,0 +1,63 @@
+name: Repository rules
+
+# Reports where the live GitHub settings and rulesets differ from
+# build/build-tools/repository.toml. Read-only: an admin fixes drift.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch:
+  # pull_request_target runs this file and the setup action as they are on main,
+  # so a PR can't change what runs with the app token. The PR supplies only
+  # repository.toml, which the tool reads as data.
+  pull_request_target:
+    branches: [main]
+    paths:
+      - 'build/build-tools/repository.toml'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  policy-check:
+    name: Policy check
+    runs-on: ubuntu-latest
+    # Fork PRs are skipped rather than handed the token.
+    if: >-
+      github.event_name != 'pull_request_target'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    # Holds the app's secret. Its deployment branches are limited to main, so a
+    # workflow on any other branch can't read it.
+    environment: repository-rules
+    steps:
+      # The default ref: main for every event the environment allows.
+      - name: Checkout main
+        uses: actions/checkout@v7
+
+      - name: Checkout the rules to check
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: rules
+          sparse-checkout: build/build-tools/repository.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      # Minted after every checkout and build step, and passed only to the check.
+      # GITHUB_TOKEN can't be granted Administration: read, which rulesets'
+      # bypass lists need, so this uses a read-only app.
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.REPOSITORY_RULES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPOSITORY_RULES_APP_PRIVATE_KEY }}
+
+      - name: Check repository rules
+        run: apollo-build-tools policy check --workspace rules
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
