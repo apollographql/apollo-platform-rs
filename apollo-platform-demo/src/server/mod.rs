@@ -22,7 +22,7 @@ use std::{
 use crate::{
     auth::AuthLayer,
     config::Config,
-    mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
+    mcp::{CalculatorServer, DownstreamServerConfig, GatewayConfig, McpGateway, WeatherServer},
 };
 use apollo_errors::{
     CodeCase, FieldCase, FormatConfig,
@@ -144,13 +144,13 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
     );
 
     // Create gateway configuration
-    let servers: HashMap<String, ServerConfig> = config
+    let servers: HashMap<String, DownstreamServerConfig> = config
         .mcp_servers
         .iter()
         .map(|(name, cfg)| {
             (
                 name.clone(),
-                ServerConfig {
+                DownstreamServerConfig {
                     url: cfg.url.to_string(),
                     required_claims: cfg.required_claims.clone(),
                 },

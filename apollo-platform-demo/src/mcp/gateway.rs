@@ -13,7 +13,7 @@ use rmcp::{
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverRequestMethod,
         DiscoverResult, ErrorData as McpError, Implementation, InitializeResult, ListToolsResult,
-        PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
 };
@@ -26,7 +26,7 @@ use super::session::GatewaySession;
 
 /// Configuration for a downstream MCP server.
 #[derive(Clone)]
-pub(crate) struct ServerConfig {
+pub(crate) struct DownstreamServerConfig {
     /// URL of the downstream MCP server.
     pub url: String,
     /// Claims required to access this server's tools.
@@ -37,7 +37,7 @@ pub(crate) struct ServerConfig {
 #[derive(Clone)]
 pub(crate) struct GatewayConfig {
     /// Configuration for downstream MCP servers.
-    pub servers: Arc<HashMap<String, ServerConfig>>,
+    pub servers: Arc<HashMap<String, DownstreamServerConfig>>,
     /// JWT signing secret.
     pub jwt_secret: Arc<str>,
 }
@@ -183,8 +183,8 @@ impl McpGateway {
 }
 
 impl ServerHandler for McpGateway {
-    fn get_info(&self) -> InitializeResult {
-        InitializeResult::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_tool_list_changed()

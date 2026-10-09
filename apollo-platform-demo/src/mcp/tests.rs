@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
-use super::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer};
+use super::{CalculatorServer, DownstreamServerConfig, GatewayConfig, McpGateway, WeatherServer};
 
 const JWT_SECRET: &str = "test-secret-key";
 
@@ -102,14 +102,14 @@ impl TestServer {
         let mut servers = HashMap::new();
         servers.insert(
             "calculator".to_string(),
-            ServerConfig {
+            DownstreamServerConfig {
                 url: format!("http://{}/mock/calculator", addr),
                 required_claims: vec!["calc:use".to_string()],
             },
         );
         servers.insert(
             "weather".to_string(),
-            ServerConfig {
+            DownstreamServerConfig {
                 url: format!("http://{}/mock/weather", addr),
                 required_claims: vec![],
             },
