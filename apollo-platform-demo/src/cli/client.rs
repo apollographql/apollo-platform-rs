@@ -84,7 +84,6 @@ impl ClientArgs {
             StreamableHttpClientTransportConfig::with_uri(url.clone()),
         );
 
-        // Create client config - this implements ClientHandler
         let client_config = ClientConfig::new(
             Default::default(),
             Implementation::new("demo-client", env!("CARGO_PKG_VERSION")),
