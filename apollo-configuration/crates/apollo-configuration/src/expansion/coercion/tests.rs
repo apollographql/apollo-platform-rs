@@ -789,33 +789,6 @@ fn conflicting_reference_constraints_leave_the_expansion_as_a_string() {
 }
 
 #[test]
-fn a_cyclic_dynamic_reference_that_declares_no_type_coerces_like_yaml() {
-    // The reference only ever re-enters its own cycle, so no node anywhere on it declares a
-    // type: the position is unconstrained, the same as any other position nothing declares.
-    let mut value = json!({"value": "${env.VALUE}"});
-    let schema = json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$defs": {"Loop": {
-            "$dynamicAnchor": "loop",
-            "$dynamicRef": "#loop"
-        }},
-        "properties": {"value": {"$dynamicRef": "#loop"}}
-    });
-    let vars = MapVariables(HashMap::from([("VALUE".into(), "42".into())]));
-
-    expand(
-        &mut value,
-        &providers(vars),
-        None,
-        &schema,
-        &no_injections(),
-    )
-    .unwrap();
-
-    assert_eq!(value["value"], json!(42));
-}
-
-#[test]
 fn recursive_document_paths_are_not_reference_cycles() {
     let schemas = [
         (
@@ -912,14 +885,21 @@ fn providers(provider: impl VariableProvider + 'static) -> Vec<Box<dyn VariableP
 
 #[test]
 fn direct_and_mutual_reference_cycles_resolve_like_yaml() {
-    for definitions in [
-        json!({"A": {"$ref": "#/$defs/A"}}),
-        json!({"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}),
-    ] {
-        let schema = json!({
-            "$defs": definitions,
+    for schema in [
+        json!({
+            "$defs": {"A": {"$ref": "#/$defs/A"}},
             "properties": {"count": {"$ref": "#/$defs/A"}}
-        });
+        }),
+        json!({
+            "$defs": {"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}},
+            "properties": {"count": {"$ref": "#/$defs/A"}}
+        }),
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {"Loop": {"$dynamicAnchor": "loop", "$dynamicRef": "#loop"}},
+            "properties": {"count": {"$dynamicRef": "#loop"}}
+        }),
+    ] {
         let mut value = json!({"count": "${env.COUNT}"});
         let vars = MapVariables(HashMap::from([("COUNT".into(), "4".into())]));
         expand(
@@ -930,7 +910,7 @@ fn direct_and_mutual_reference_cycles_resolve_like_yaml() {
             &no_injections(),
         )
         .unwrap();
-        assert_eq!(value["count"], json!(4));
+        assert_eq!(value["count"], json!(4), "{schema}");
     }
 }
 
