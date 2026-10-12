@@ -721,8 +721,8 @@ fn dynamic_and_recursive_references_take_the_type_the_dynamic_scope_selects() {
                 }
             }
         });
-        // `tree` alone allows text or the kind, which keeps the text; the root it extends, which
-        // `$recursiveRef` selects for `child`, narrows `count` to the kind.
+        // `tree` alone allows the kind or text, so it keeps the text. The root extends `tree`, and
+        // `$recursiveRef` selects it for `child`, so the root's `count` narrows the value to the kind.
         let recursive = json!({
             "$schema": "https://json-schema.org/draft/2019-09/schema",
             "$id": "https://example.test/root",
