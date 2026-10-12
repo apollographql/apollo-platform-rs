@@ -1,5 +1,5 @@
 ---
-type: fix
+type: fix!
 description: reject a schema whose anchor name is reused at a location reached only through a reference
 ---
 
