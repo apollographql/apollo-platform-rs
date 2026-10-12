@@ -744,7 +744,11 @@ fn dynamic_and_recursive_references_take_the_type_the_dynamic_scope_selects() {
 
         for (schema, mut value, pointer) in [
             (dynamic, json!({"value": "${env.V}"}), "/value"),
-            (recursive, json!({"child": {"count": "${env.V}"}}), "/child/count"),
+            (
+                recursive,
+                json!({"child": {"count": "${env.V}"}}),
+                "/child/count",
+            ),
         ] {
             let vars = MapVariables(HashMap::from([("V".into(), text.into())]));
             expand(

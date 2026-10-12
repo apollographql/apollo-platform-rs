@@ -983,7 +983,10 @@ fn the_selected_draft_decides_whether_a_dynamic_reference_types_the_value() {
         "$defs": { "Text": { "$dynamicAnchor": "text", "type": "string" } },
         "properties": { "value": { "$dynamicRef": "#text" } }
     });
-    for (draft, expected) in [(Draft::Draft202012, json!("50")), (Draft::Draft7, json!(50))] {
+    for (draft, expected) in [
+        (Draft::Draft202012, json!("50")),
+        (Draft::Draft7, json!(50)),
+    ] {
         let config = builder::<SchemaConfig>(&[("V", "50")])
             .draft(draft)
             .schema(schema.clone())
