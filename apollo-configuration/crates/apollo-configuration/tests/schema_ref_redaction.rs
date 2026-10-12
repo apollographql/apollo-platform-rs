@@ -1122,8 +1122,10 @@ fn explicit_draft_selection_gates_dynamic_reference_coercion() {
     assert_eq!(draft7.value, json!(42));
 }
 
+/// The expanded text converts to an integer and then fails `maximum`. A schema error prints the
+/// value unless the secret mark reached through `$dynamicRef` redacts it.
 #[test]
-fn failed_dynamic_reference_coercion_does_not_expose_a_secret() {
+fn a_secret_reached_through_a_dynamic_reference_stays_hidden_after_conversion() {
     use apollo_configuration::expansion::MapVariables;
     use std::collections::HashMap;
 
@@ -1133,6 +1135,7 @@ fn failed_dynamic_reference_coercion_does_not_expose_a_secret() {
                 "Secret": {
                     "$dynamicAnchor": "secret",
                     "type": "integer",
+                    "maximum": 10,
                     "x-apollo-secret": true
                 }
             },
@@ -1140,7 +1143,7 @@ fn failed_dynamic_reference_coercion_does_not_expose_a_secret() {
         }))
         .add_variables(MapVariables(HashMap::from([(
             "SECRET".to_owned(),
-            "not-a-number-secret".to_owned(),
+            "987654".to_owned(),
         )])))
         .build()
         .unwrap()
@@ -1148,6 +1151,6 @@ fn failed_dynamic_reference_coercion_does_not_expose_a_secret() {
         .unwrap_err();
     let report = print_miette(&error);
 
-    assert!(!report.contains("not-a-number-secret"), "{report}");
-    assert!(report.contains("${env.SECRET}"), "{report}");
+    assert!(!report.contains("987654"), "{report}");
+    assert!(report.contains("maximum"), "{report}");
 }
