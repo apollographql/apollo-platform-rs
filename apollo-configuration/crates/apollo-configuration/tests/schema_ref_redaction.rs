@@ -363,18 +363,23 @@ fn diagnostics_redact_through_reference_chains_and_escaped_pointer_segments() {
 
 #[test]
 fn missing_reference_returns_an_invalid_schema_diagnostic() {
-    let error = ConfigParser::<Config>::builder()
-        .schema(json!({
-            "properties": {"value": {"$ref": "#/definitions/Missing"}}
-        }))
-        .build()
-        .unwrap_err();
-    let report = print_miette(&error);
+    for reference in [
+        json!({"$ref": "#/definitions/Missing"}),
+        json!({"$dynamicRef": "#missing"}),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "properties": {"value": reference}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
 
-    assert!(
-        report.contains("apollo::configuration::invalid_schema"),
-        "{report}"
-    );
+        assert!(
+            report.contains("apollo::configuration::invalid_schema"),
+            "{reference}: {report}"
+        );
+    }
 }
 
 // `hops` includes the reference on `value` and those in definitions.

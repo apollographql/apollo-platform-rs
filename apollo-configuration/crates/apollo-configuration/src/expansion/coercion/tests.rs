@@ -816,19 +816,6 @@ fn conflicting_reference_constraints_leave_the_expansion_as_a_string() {
 }
 
 #[test]
-fn an_unresolvable_dynamic_reference_is_an_invalid_schema() {
-    // A `$dynamicRef` with no matching dynamic anchor anywhere in scope cannot resolve, so the
-    // schema itself is invalid -- the same way an unresolvable `$ref` is -- rather than silently
-    // leaving the position unconstrained.
-    let schema = json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {"value": {"$dynamicRef": "#missing"}}
-    });
-
-    jsonschema::validator_for(&schema).expect_err("an unresolvable $dynamicRef is invalid");
-}
-
-#[test]
 fn a_cyclic_dynamic_reference_that_declares_no_type_coerces_like_yaml() {
     // The reference only ever re-enters its own cycle, so no node anywhere on it declares a
     // type: the position is unconstrained, the same as any other position nothing declares.
