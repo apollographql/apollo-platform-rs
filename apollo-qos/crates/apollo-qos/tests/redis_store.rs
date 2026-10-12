@@ -271,6 +271,33 @@ async fn single_server() {
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
     conformance::run_all(|| runner(&config), &admin, &namespace, false).await;
 
+    let service = RedisGlobalCheck::new(runner(&config), namespace.clone());
+    let check = check(3, Duration::from_secs(3600), "script-recovery");
+    let results = service.clone().oneshot(vec![check.clone()]).await.unwrap();
+    let decision = results[0].as_ref().unwrap();
+    assert!(decision.is_admitted());
+    assert_eq!(decision.quota().remaining, 2);
+
+    for remaining in [1, 0] {
+        let mut connection = redis::Client::open(url.as_str())
+            .unwrap()
+            .get_multiplexed_async_connection()
+            .await
+            .unwrap();
+        redis::cmd("SCRIPT")
+            .arg("FLUSH")
+            .arg("SYNC")
+            .exec_async(&mut connection)
+            .await
+            .unwrap();
+        let results = service.clone().oneshot(vec![check.clone()]).await.unwrap();
+        let decision = results[0].as_ref().unwrap();
+        assert!(decision.is_admitted());
+        assert_eq!(decision.quota().remaining, remaining);
+    }
+    let results = service.oneshot(vec![check]).await.unwrap();
+    assert!(!results[0].as_ref().unwrap().is_admitted());
+
     a_key_holding_another_type_fails_only_its_own_check(&config, &admin, &namespace).await;
     timed_out_scripts_are_not_resent(&config, std::slice::from_ref(&url), &namespace).await;
     cancelled_scripts_are_not_resent(&config, &[url], &namespace).await;
@@ -283,6 +310,36 @@ async fn cluster() {
     let namespace = Namespace::new("conformance").unwrap();
     let admin = Admin(RedisClient::new(config.clone()).unwrap());
     conformance::run_all(|| runner(&config), &admin, &namespace, true).await;
+
+    let service = RedisGlobalCheck::new(runner(&config), namespace.clone());
+    let check = check(3, Duration::from_secs(3600), "script-recovery");
+    let results = service.clone().oneshot(vec![check.clone()]).await.unwrap();
+    let decision = results[0].as_ref().unwrap();
+    assert!(decision.is_admitted());
+    assert_eq!(decision.quota().remaining, 2);
+
+    for remaining in [1, 0] {
+        for port in CLUSTER_PRIMARIES {
+            let url = format!("redis://127.0.0.1:{port}");
+            let mut connection = redis::Client::open(url.as_str())
+                .unwrap()
+                .get_multiplexed_async_connection()
+                .await
+                .unwrap();
+            redis::cmd("SCRIPT")
+                .arg("FLUSH")
+                .arg("SYNC")
+                .exec_async(&mut connection)
+                .await
+                .unwrap();
+        }
+        let results = service.clone().oneshot(vec![check.clone()]).await.unwrap();
+        let decision = results[0].as_ref().unwrap();
+        assert!(decision.is_admitted());
+        assert_eq!(decision.quota().remaining, remaining);
+    }
+    let results = service.oneshot(vec![check]).await.unwrap();
+    assert!(!results[0].as_ref().unwrap().is_admitted());
 
     a_key_holding_another_type_fails_only_its_own_check(&config, &admin, &namespace).await;
 
