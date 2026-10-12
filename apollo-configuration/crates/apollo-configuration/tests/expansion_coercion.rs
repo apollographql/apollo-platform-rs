@@ -2,6 +2,7 @@ use apollo_configuration::ConfigError;
 use apollo_configuration::ConfigParser;
 use apollo_configuration::ConfigParserBuilder;
 use apollo_configuration::Configuration;
+use apollo_configuration::Draft;
 use apollo_configuration::configuration;
 use apollo_configuration::expansion::MapVariables;
 use apollo_redaction::Redacted;
@@ -972,6 +973,26 @@ fn a_dynamic_reference_to_text_keeps_the_expanded_text() {
         }),
     );
     assert_eq!(field, json!({ "label": "50" }));
+}
+
+/// `$dynamicRef` is a draft 2020-12 keyword. Under draft 7 the same schema declares nothing at
+/// the value, so the text takes its plain YAML reading instead of the string type behind it.
+#[test]
+fn the_selected_draft_decides_whether_a_dynamic_reference_types_the_value() {
+    let schema = json!({
+        "$defs": { "Text": { "$dynamicAnchor": "text", "type": "string" } },
+        "properties": { "value": { "$dynamicRef": "#text" } }
+    });
+    for (draft, expected) in [(Draft::Draft202012, json!("50")), (Draft::Draft7, json!(50))] {
+        let config = builder::<SchemaConfig>(&[("V", "50")])
+            .draft(draft)
+            .schema(schema.clone())
+            .build()
+            .unwrap()
+            .parse_yaml("value: ${env.V}")
+            .expect("valid");
+        assert_eq!(config.value, expected, "{draft:?}");
+    }
 }
 
 #[test]

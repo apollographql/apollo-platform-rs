@@ -761,33 +761,6 @@ fn dynamic_and_recursive_references_take_the_type_the_dynamic_scope_selects() {
 }
 
 #[test]
-fn dynamic_reference_declares_no_type_when_the_effective_draft_does_not_support_it() {
-    // `$dynamicRef` is not a draft 7 keyword, so a draft 7 schema that uses it declares nothing
-    // at that position: the text takes its plain YAML reading rather than the string type the
-    // reference would reach under draft 2020-12.
-    let mut value = json!({"count": "${env.COUNT}"});
-    let schema = json!({
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "$defs": {
-            "Count": {"$dynamicAnchor": "count", "type": "string"}
-        },
-        "properties": {"count": {"$dynamicRef": "#count"}}
-    });
-    let vars = MapVariables(HashMap::from([("COUNT".into(), "42".into())]));
-
-    expand(
-        &mut value,
-        &providers(vars),
-        None,
-        &schema,
-        &no_injections(),
-    )
-    .unwrap();
-
-    assert_eq!(value["count"], json!(42));
-}
-
-#[test]
 fn conflicting_reference_constraints_leave_the_expansion_as_a_string() {
     let mut value = json!({"value": "${env.VALUE}"});
     let schema = json!({

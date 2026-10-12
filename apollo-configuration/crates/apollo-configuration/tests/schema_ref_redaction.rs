@@ -1090,43 +1090,6 @@ fn nested_dynamic_anchors_keep_their_declaring_resource() {
     assert_eq!(config.value["child"]["port"], json!(1));
 }
 
-#[test]
-fn explicit_draft_selection_gates_dynamic_reference_coercion() {
-    use apollo_configuration::expansion::MapVariables;
-    use std::collections::HashMap;
-
-    let schema = json!({
-        "$defs": {
-            "Count": {
-                "$dynamicAnchor": "count",
-                "type": "string"
-            }
-        },
-        "properties": {"value": {"$dynamicRef": "#count"}}
-    });
-    let variables = || MapVariables(HashMap::from([("COUNT".to_owned(), "42".to_owned())]));
-
-    let modern_parser = ConfigParser::<Config>::builder()
-        .draft(Draft::Draft202012)
-        .schema(schema.clone())
-        .add_variables(variables())
-        .build()
-        .unwrap();
-    let modern = modern_parser.parse_yaml("value: ${env.COUNT}").unwrap();
-    assert_eq!(modern.value, json!("42"));
-
-    // `$dynamicRef` is not a draft 7 keyword, so under draft 7 the position declares nothing and
-    // the text takes its plain YAML reading instead of the string type behind the reference.
-    let draft7_parser = ConfigParser::<Config>::builder()
-        .draft(Draft::Draft7)
-        .schema(schema)
-        .add_variables(variables())
-        .build()
-        .unwrap();
-    let draft7 = draft7_parser.parse_yaml("value: ${env.COUNT}").unwrap();
-    assert_eq!(draft7.value, json!(42));
-}
-
 /// The expanded text converts to an integer and then fails `maximum`. A schema error prints the
 /// value unless the secret mark reached through `$dynamicRef` redacts it.
 #[test]
