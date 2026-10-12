@@ -697,6 +697,69 @@ fn recursive_reference_coerces_a_scalar_in_its_resource_root() {
     assert_eq!(value["count"], json!(42));
 }
 
+/// Each reference's static target keeps the text, so only the outer schema the dynamic scope
+/// selects can give the value its type. `0042` and `true` both stay text unless it does.
+#[test]
+fn dynamic_and_recursive_references_take_the_type_the_dynamic_scope_selects() {
+    for (kind, text, expected) in [
+        ("integer", "0042", json!(42)),
+        ("number", "0042", json!(42)),
+        ("boolean", "true", json!(true)),
+    ] {
+        // A generic list: its own `item` default is a string, overridden by the root's `item`.
+        let dynamic = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://example.test/root",
+            "$ref": "list",
+            "$defs": {
+                "Item": {"$dynamicAnchor": "item", "type": kind},
+                "List": {
+                    "$id": "list",
+                    "$defs": {"Default": {"$dynamicAnchor": "item", "type": "string"}},
+                    "type": "object",
+                    "properties": {"value": {"$dynamicRef": "#item"}}
+                }
+            }
+        });
+        // `tree` alone allows text or the kind, which keeps the text; the root it extends, which
+        // `$recursiveRef` selects for `child`, narrows `count` to the kind.
+        let recursive = json!({
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "$id": "https://example.test/root",
+            "$recursiveAnchor": true,
+            "$ref": "tree",
+            "properties": {"count": {"type": kind}},
+            "$defs": {
+                "Tree": {
+                    "$id": "tree",
+                    "$recursiveAnchor": true,
+                    "type": "object",
+                    "properties": {
+                        "child": {"$recursiveRef": "#"},
+                        "count": {"type": [kind, "string"]}
+                    }
+                }
+            }
+        });
+
+        for (schema, mut value, pointer) in [
+            (dynamic, json!({"value": "${env.V}"}), "/value"),
+            (recursive, json!({"child": {"count": "${env.V}"}}), "/child/count"),
+        ] {
+            let vars = MapVariables(HashMap::from([("V".into(), text.into())]));
+            expand(
+                &mut value,
+                &providers(vars),
+                None,
+                &schema,
+                &no_injections(),
+            )
+            .unwrap();
+            assert_eq!(value.pointer(pointer), Some(&expected), "{kind}: {schema}");
+        }
+    }
+}
+
 #[test]
 fn dynamic_reference_declares_no_type_when_the_effective_draft_does_not_support_it() {
     // `$dynamicRef` is not a draft 7 keyword, so a draft 7 schema that uses it declares nothing
