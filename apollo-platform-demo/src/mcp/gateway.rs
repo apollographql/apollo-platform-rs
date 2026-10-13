@@ -2,7 +2,7 @@
 //!
 //! Aggregates tools from multiple downstream MCP servers and filters based on JWT claims.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 use apollo_opentelemetry::__private::opentelemetry::trace::SpanKind;
 use apollo_opentelemetry::{span_attr, traced};
@@ -11,8 +11,9 @@ use opentelemetry::trace::FutureExt as _;
 use rmcp::{
     RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResult, ErrorData as McpError, Implementation,
-        ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
+        CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverRequestMethod,
+        DiscoverResult, ErrorData as McpError, Implementation, InitializeResult, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
 };
@@ -25,7 +26,7 @@ use super::session::GatewaySession;
 
 /// Configuration for a downstream MCP server.
 #[derive(Clone)]
-pub(crate) struct ServerConfig {
+pub(crate) struct DownstreamServerConfig {
     /// URL of the downstream MCP server.
     pub url: String,
     /// Claims required to access this server's tools.
@@ -36,7 +37,7 @@ pub(crate) struct ServerConfig {
 #[derive(Clone)]
 pub(crate) struct GatewayConfig {
     /// Configuration for downstream MCP servers.
-    pub servers: Arc<HashMap<String, ServerConfig>>,
+    pub servers: Arc<HashMap<String, DownstreamServerConfig>>,
     /// JWT signing secret.
     pub jwt_secret: Arc<str>,
 }
@@ -105,7 +106,7 @@ impl McpGateway {
         &self,
         request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<rmcp::model::InitializeResult, McpError> {
+    ) -> Result<InitializeResult, McpError> {
         // Store peer info
         if context.peer.peer_info().is_none() {
             context.peer.set_peer_info(request);
@@ -137,23 +138,6 @@ impl McpGateway {
         *self.session.write().await = Some(gateway_session);
 
         Ok(self.get_info())
-    }
-
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_tool_list_changed()
-                .build(),
-        )
-        .with_protocol_version(ProtocolVersion::V_2024_11_05)
-        .with_server_info(
-            Implementation::new("mcp-gateway", env!("CARGO_PKG_VERSION"))
-                .with_title("MCP Gateway"),
-        )
-        .with_instructions(
-            "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
-        )
     }
 
     #[traced("mcp.gateway.list_tools", kind: SpanKind::Server)]
@@ -192,18 +176,52 @@ impl McpGateway {
             .ok_or_else(|| McpError::internal_error("session not initialized", None))?;
 
         session
-            .call_tool(server_name, tool_name, request.arguments, request.task)
+            .call_tool(server_name, tool_name, request.arguments)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))
     }
 }
 
 impl ServerHandler for McpGateway {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .build(),
+        )
+        .with_protocol_version(ProtocolVersion::V_2024_11_05)
+        .with_server_info(
+            Implementation::new("mcp-gateway", env!("CARGO_PKG_VERSION"))
+                .with_title("MCP Gateway"),
+        )
+        .with_instructions(
+            "MCP Gateway that aggregates tools from multiple downstream servers based on your permissions.",
+        )
+    }
+
+    // The gateway builds each user's session during `initialize`, so it only
+    // supports protocol versions that have that handshake.
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(ProtocolVersion::known_up_to(
+            &ProtocolVersion::LATEST_WITH_INITIALIZE,
+        ))
+    }
+
+    // Declining discovery tells clients that try the sessionless protocol
+    // first to fall back to `initialize`.
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, McpError> {
+        Err(McpError::method_not_found::<DiscoverRequestMethod>())
+    }
+
     async fn initialize(
         &self,
         request: rmcp::model::InitializeRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<rmcp::model::InitializeResult, McpError> {
+    ) -> Result<InitializeResult, McpError> {
         // Restore trace context from HTTP Parts extensions (not rmcp's RequestContext.extensions)
         let cx = context
             .extensions
@@ -234,13 +252,16 @@ impl ServerHandler for McpGateway {
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    ) -> Result<CallToolResponse, McpError> {
         let cx = context
             .extensions
             .get::<Parts>()
             .and_then(|parts| parts.extensions.get::<StoredContext>())
             .map(|c| c.context().clone())
             .unwrap_or_default();
-        self.call_tool_impl(request).with_context(cx).await
+        self.call_tool_impl(request)
+            .with_context(cx)
+            .await
+            .map(CallToolResponse::from)
     }
 }
