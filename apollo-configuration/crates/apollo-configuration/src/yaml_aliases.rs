@@ -240,4 +240,26 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn the_repetition_limit_is_exact() {
+        // `s` holds 10 aliases to `u`, which holds 9 aliases to `t`, so reading `s` costs 100
+        // expansions. Each alias to `s` adds 101 expansions but raises the limit by only 100, so
+        // it moves the total one step closer to the limit, and at the last accepted count the
+        // total equals the limit exactly.
+        let anchors = format!("t: &t x\nu: &u [{}]\n", ["*t"; 9].join(", "));
+        let sequence = format!("{anchors}s: &s [{}]\n", ["*u"; 10].join(", "));
+        let keys: Vec<_> = (0..10).map(|key| format!("k{key}: *u")).collect();
+        let mapping = format!("{anchors}s: &s {{{}}}\n", keys.join(", "));
+
+        for (anchor, last_accepted) in [(sequence, 3_091), (mapping, 4_091)] {
+            let uses = |n: usize| format!("{anchor}uses: [{}]\n", vec!["*s"; n].join(", "));
+            for (n, accepted) in [(last_accepted, true), (last_accepted + 1, false)] {
+                let source = uses(n);
+                let serde_yaml_accepts = serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok();
+                assert_eq!(serde_yaml_accepts, accepted, "serde_yaml with {n} aliases");
+                assert_eq!(load(&source).is_ok(), accepted, "{n} aliases");
+            }
+        }
+    }
 }
