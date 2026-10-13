@@ -137,17 +137,24 @@ fn prepare_registry(schema: &Value, draft: Draft) -> Result<Registry<'static>, B
 }
 
 /// The anchor names `node` declares, in the spelling the draft recognizes. Drafts before 2019-09
-/// write an anchor as a fragment-only `$id`, which makes the node a resource too and so is already
-/// covered by the id check.
+/// write an anchor as a fragment-only `$id` (draft 4: `id`), such as `"$id": "#Name"`.
 fn anchor_names(draft: Draft, node: &Value) -> impl Iterator<Item = &str> {
-    let keywords: &[&str] = match draft {
-        Draft::Draft4 | Draft::Draft6 | Draft::Draft7 => &[],
-        Draft::Draft201909 => &["$anchor"],
-        _ => &["$anchor", "$dynamicAnchor"],
+    let (keywords, fragment_only): (&[&str], bool) = match draft {
+        Draft::Draft4 => (&["id"], true),
+        Draft::Draft6 | Draft::Draft7 => (&["$id"], true),
+        Draft::Draft201909 => (&["$anchor"], false),
+        _ => (&["$anchor", "$dynamicAnchor"], false),
     };
     keywords
         .iter()
         .filter_map(|keyword| node.get(*keyword).and_then(Value::as_str))
+        .filter_map(move |name| {
+            if fragment_only {
+                name.strip_prefix('#').filter(|name| !name.is_empty())
+            } else {
+                Some(name)
+            }
+        })
 }
 
 #[derive(Default)]
@@ -416,21 +423,27 @@ pub(crate) fn dynamic_targets<'a>(
             .map(String::as_str)
     };
     let mut uris = Vec::new();
-    if let Some(reference) = schema.get("$dynamicRef") {
-        let reference = reference.as_str().ok_or(ResolveError::Unresolved)?;
-        uris.push(reference);
-        uris.extend(anchor_name(reference).into_iter().flat_map(named));
+    // `$dynamicRef`/`$dynamicAnchor` apply only from 2020-12, and `$recursiveRef` only in
+    // 2019-09; a sibling of that name in another draft is unrecognized data, not a reference.
+    if matches!(resolver.draft, Draft::Draft202012 | Draft::Unknown) {
+        if let Some(reference) = schema.get("$dynamicRef") {
+            let reference = reference.as_str().ok_or(ResolveError::Unresolved)?;
+            uris.push(reference);
+            uris.extend(anchor_name(reference).into_iter().flat_map(named));
+        }
+        // The validator's lookup re-anchors a `$ref` to a dynamic anchor through the dynamic
+        // scope too, so every anchor of that name is a target.
+        if let Some(name) = schema
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(anchor_name)
+        {
+            uris.extend(named(name));
+        }
     }
-    // The validator's lookup re-anchors a `$ref` to a dynamic anchor through the dynamic scope
-    // too, so every anchor of that name is a target.
-    if let Some(name) = schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(anchor_name)
+    if resolver.draft == Draft::Draft201909
+        && let Some(reference) = schema.get("$recursiveRef")
     {
-        uris.extend(named(name));
-    }
-    if let Some(reference) = schema.get("$recursiveRef") {
         uris.push(reference.as_str().ok_or(ResolveError::Unresolved)?);
         uris.extend(anchors.recursive.iter().map(String::as_str));
     }
