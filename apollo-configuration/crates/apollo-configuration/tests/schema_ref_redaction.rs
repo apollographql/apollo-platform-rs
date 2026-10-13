@@ -940,6 +940,7 @@ fn recursive_ref_marks_secrets_only_in_draft_2019_09() {
     let report = rendered_under(Draft::Draft202012, value);
     assert!(report.contains("some-literal"), "{report}");
 }
+
 /// The expanded text converts to an integer and then fails `maximum`. A schema error prints the
 /// value unless the secret mark reached through `$dynamicRef` redacts it.
 #[test]
