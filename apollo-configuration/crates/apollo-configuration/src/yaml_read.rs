@@ -80,7 +80,7 @@ impl From<ScanError> for YamlReadError {
 /// reads as an empty object.
 #[allow(dead_code)]
 pub(crate) fn read(source: &str) -> Result<Value, ReadError> {
-    let mut builder = ValueBuilder::new();
+    let mut builder = ValueBuilder::new(source);
     Parser::new_from_str(source)
         .load(&mut builder, true)
         .map_err(|error| ReadError::Yaml(error.into()))?;

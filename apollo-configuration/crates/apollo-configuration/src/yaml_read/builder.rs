@@ -1,5 +1,5 @@
 //! Builds the configuration value from `saphyr`'s parse events, applying `serde_yaml`'s rules for
-//! keys and documents.
+//! keys, documents and limits.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -22,6 +22,11 @@ use super::scalar::NonFinite;
 use super::scalar::Scalar;
 use super::scalar::TagKind;
 
+/// Collections may nest this deep, counting nesting reached through aliases.
+const RECURSION_LIMIT: usize = 128;
+/// Expanding aliases may cost this many times the first document's node events.
+const REPETITION_FACTOR: usize = 100;
+
 /// Builds the first document's value from parse events.
 ///
 /// Feed it every event of the stream, then call [`ValueBuilder::finish`]. It borrows each event,
@@ -31,8 +36,17 @@ pub(crate) struct ValueBuilder {
     anchors: HashMap<usize, Node>,
     root: Option<Node>,
     documents: usize,
+    first_document: Span,
     second_document: Option<Span>,
-    error: Option<YamlReadError>,
+    /// Node events in the first document, which the repetition limit is relative to.
+    events: usize,
+    /// Alias expansions so far. The aliases inside an expanded node count again each time.
+    expansions: usize,
+    /// Expansions past this exceed the repetition limit however long the document turns out to
+    /// be, so building stops there instead of copying an exponential number of nodes.
+    expansion_ceiling: usize,
+    /// The first error, with the expansions made before it.
+    error: Option<(YamlReadError, usize)>,
     conversion_error: Option<ReadError>,
 }
 
@@ -45,6 +59,9 @@ struct Frame {
     /// Whether the collection is part of a mapping key. A key that is not a string is reported
     /// for the mapping, so values JSON cannot hold inside it are not reported.
     in_key: bool,
+    /// How deep the collections inside it nest.
+    height: usize,
+    expansions: usize,
 }
 
 enum Collection {
@@ -71,6 +88,10 @@ struct Node {
     value: Value,
     non_finite: Option<NonFinite>,
     local_tag: Option<String>,
+    /// How deep the collections in the node nest, itself included.
+    height: usize,
+    /// The alias expansions reading the node costs.
+    expansions: usize,
     span: Span,
 }
 
@@ -132,13 +153,20 @@ impl fmt::Display for Key {
 }
 
 impl ValueBuilder {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(source: &str) -> Self {
+        // A document has fewer than four node events per byte, so this bound is never below the
+        // repetition limit.
+        let most_events = source.len() * 4 + 4;
         Self {
             stack: Vec::new(),
             anchors: HashMap::new(),
             root: None,
             documents: 0,
+            first_document: Span::default(),
             second_document: None,
+            events: 0,
+            expansions: 0,
+            expansion_ceiling: most_events * REPETITION_FACTOR,
             error: None,
             conversion_error: None,
         }
@@ -152,8 +180,18 @@ impl ValueBuilder {
     /// Problems `serde_yaml` found while reading come first, then a second document, then values
     /// JSON cannot hold.
     pub(crate) fn finish(self) -> Result<Value, ReadError> {
-        if let Some(error) = self.error {
-            return Err(ReadError::Yaml(error));
+        let limit = self.events * REPETITION_FACTOR;
+        let repetition =
+            || YamlReadError::unlocated("repetition limit exceeded", self.first_document);
+        if let Some((error, expansions)) = &self.error {
+            return Err(ReadError::Yaml(if *expansions > limit {
+                repetition()
+            } else {
+                error.clone()
+            }));
+        }
+        if self.expansions > limit {
+            return Err(ReadError::Yaml(repetition()));
         }
         if let Some(span) = self.second_document {
             return Err(ReadError::Yaml(YamlReadError::unlocated(
@@ -181,14 +219,20 @@ impl ValueBuilder {
         match event {
             Event::DocumentStart(_) => {
                 self.documents += 1;
-                if self.documents == 2 {
-                    self.second_document = Some(span);
+                match self.documents {
+                    1 => self.first_document.start = span.start,
+                    2 => self.second_document = Some(span),
+                    _ => {}
                 }
+                return;
+            }
+            Event::DocumentEnd if self.documents == 1 => {
+                self.first_document.end = span.end;
                 return;
             }
             Event::Nothing | Event::StreamStart | Event::StreamEnd | Event::DocumentEnd => return,
             _ if self.documents > 1 => return,
-            _ => {}
+            _ => self.events += 1,
         }
         // The first error is final, and later events could be expensive to build.
         if self.error.is_some() {
@@ -253,6 +297,8 @@ impl ValueBuilder {
             value,
             non_finite,
             local_tag: local_tag(tag),
+            height: 0,
+            expansions: 0,
             span,
         };
         self.add(node, anchor, Some(text));
@@ -261,14 +307,26 @@ impl ValueBuilder {
     fn alias(&mut self, id: usize, span: Span) {
         let Some(anchored) = self.anchors.get(&id) else {
             // `saphyr` refuses undefined aliases, so this one is inside the node it refers to.
-            self.error_once(YamlReadError::located(
+            return self.error_once(YamlReadError::located(
                 "recursion limit exceeded",
                 span.start,
                 span,
             ));
-            return;
         };
+        let expansions = anchored.expansions + 1;
+        self.expansions += expansions;
+        if self.expansions > self.expansion_ceiling {
+            return self.error_once(YamlReadError::unlocated("repetition limit exceeded", span));
+        }
+        if self.stack.len() + anchored.height > RECURSION_LIMIT {
+            return self.error_once(YamlReadError::located(
+                "recursion limit exceeded",
+                span.start,
+                span,
+            ));
+        }
         let node = Node {
+            expansions,
             span,
             ..anchored.clone()
         };
@@ -276,12 +334,21 @@ impl ValueBuilder {
     }
 
     fn open(&mut self, collection: Collection, anchor: usize, tag: Option<&Tag>, span: Span) {
+        if self.stack.len() >= RECURSION_LIMIT {
+            return self.error_once(YamlReadError::located(
+                "recursion limit exceeded",
+                span.start,
+                span,
+            ));
+        }
         let frame = Frame {
             collection,
             start: span.start,
             anchor,
             local_tag: local_tag(tag.map(TagKind::of)),
             in_key: self.in_key(),
+            height: 0,
+            expansions: 0,
         };
         self.stack.push(frame);
     }
@@ -298,6 +365,8 @@ impl ValueBuilder {
             value,
             non_finite: None,
             local_tag: frame.local_tag,
+            height: frame.height + 1,
+            expansions: frame.expansions,
             span: Span::new(frame.start, span.end),
         };
         self.add(node, frame.anchor, None);
@@ -312,6 +381,8 @@ impl ValueBuilder {
             self.root = Some(node);
             return;
         };
+        parent.height = parent.height.max(node.height);
+        parent.expansions += node.expansions;
         match &mut parent.collection {
             Collection::Sequence(items) => items.push(node.value),
             Collection::Mapping { entries, entry, .. } => match entry.take() {
@@ -397,7 +468,9 @@ impl ValueBuilder {
     }
 
     fn error_once(&mut self, error: YamlReadError) {
-        self.error.get_or_insert(error);
+        if self.error.is_none() {
+            self.error = Some((error, self.expansions));
+        }
     }
 
     /// Records a value JSON cannot hold at the location of the next node, unless an earlier one

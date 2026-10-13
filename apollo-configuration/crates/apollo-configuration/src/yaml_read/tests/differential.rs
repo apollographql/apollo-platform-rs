@@ -53,6 +53,7 @@ const MOVED: &[(&str, &str)] = &[
         "alias recursive",
         "the error names the alias rather than the collection it repeats",
     ),
+    ("nesting via alias 129", "as above"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,7 +241,7 @@ fn escape(text: &str) -> String {
 
 /// Named documents, covering each rule the reader implements.
 fn documents() -> Vec<(&'static str, String)> {
-    [values(), duplicates()].concat()
+    [values(), duplicates(), limits()].concat()
 }
 
 fn named(cases: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
@@ -500,6 +501,65 @@ fn duplicates() -> Vec<(&'static str, String)> {
             "é: ü\nouter:\n  a: 1\n  a: 2\n",
         ),
     ])
+}
+
+/// Nesting and alias expansion near and past the limits.
+fn limits() -> Vec<(&'static str, String)> {
+    vec![
+        ("nesting 128", nested_flow(127)),
+        ("nesting 129", nested_flow(128)),
+        ("nesting block 129", nested_block(129)),
+        ("nesting via alias 128", nested_via_alias(97)),
+        ("nesting via alias 129", nested_via_alias(98)),
+        ("repetition small", laughs(3, 3)),
+        ("repetition limit", laughs(4, 10)),
+        ("repetition past the limit", laughs(5, 10)),
+        (
+            "repetition then duplicate",
+            format!("{}l0: again\n", laughs(4, 10)),
+        ),
+        (
+            "duplicate then repetition",
+            format!("a: 1\na: 2\n{}", laughs(4, 10)),
+        ),
+    ]
+}
+
+/// `depth` sequences around a value, plus the root mapping.
+fn nested_flow(depth: usize) -> String {
+    format!("v: {}1{}\n", "[".repeat(depth), "]".repeat(depth))
+}
+
+fn nested_block(depth: usize) -> String {
+    let mut text = String::new();
+    for level in 0..depth {
+        text.push_str(&"  ".repeat(level));
+        text.push_str("k:\n");
+    }
+    text.push_str(&"  ".repeat(depth));
+    text.push_str("v: 1\n");
+    text
+}
+
+/// 30 sequences nested in an anchor, aliased under `depth` more.
+fn nested_via_alias(depth: usize) -> String {
+    format!(
+        "a: &deep {}1{}\nb: {}*deep{}\n",
+        "[".repeat(30),
+        "]".repeat(30),
+        "[".repeat(depth),
+        "]".repeat(depth)
+    )
+}
+
+/// Each level is a list of `width` aliases to the previous level.
+fn laughs(levels: usize, width: usize) -> String {
+    let mut text = String::from("l0: &l0 [lol]\n");
+    for level in 1..=levels {
+        let aliases = vec![format!("*l{}", level - 1); width].join(", ");
+        text.push_str(&format!("l{level}: &l{level} [{aliases}]\n"));
+    }
+    text
 }
 
 /// Text a whole-value expansion such as `${env.PORT}` could produce.
