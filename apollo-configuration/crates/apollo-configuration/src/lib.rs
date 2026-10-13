@@ -431,6 +431,7 @@ mod secrets;
 pub mod types;
 mod validate;
 mod yaml_aliases;
+mod yaml_read;
 
 use secrets::Redaction;
 
