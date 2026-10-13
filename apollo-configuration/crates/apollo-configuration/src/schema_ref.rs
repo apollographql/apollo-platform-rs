@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::hash::Hash;
 use std::sync::Arc;
 
 use referencing::{Draft, Registry, Uri};
@@ -159,18 +158,10 @@ fn anchor_names(draft: Draft, node: &Value) -> impl Iterator<Item = &str> {
 }
 
 #[derive(Default)]
-struct Claimed<'a> {
-    // The claiming schema too, so a second claim with equal content is not a collision: a bundled
-    // meta-schema reached through `$ref`/`$dynamicRef` can be registered twice, once under its own
-    // id and once as this scan's starting document.
-    ids: HashMap<String, &'a Value>,
-    anchors: HashMap<(String, String), &'a Value>,
+struct Claimed {
+    ids: HashSet<String>,
+    anchors: HashSet<(String, String)>,
     dynamic: DynamicAnchors,
-}
-
-/// Records `node` under `key`; false when a schema with different content already claimed it.
-fn claim_once<'a, K: Eq + Hash>(map: &mut HashMap<K, &'a Value>, key: K, node: &'a Value) -> bool {
-    *map.entry(key).or_insert(node) == node
 }
 
 /// Every schema a `$dynamicRef` or `$recursiveRef` could resolve to, whatever path the evaluation
@@ -186,21 +177,23 @@ pub(crate) struct DynamicAnchors {
 // Two resources can resolve to the same URI, and two anchors in one resource can share a name.
 // Either way the reference selects one of them arbitrarily, and keywords on the loser -- including
 // the annotation that marks a field secret -- are ignored. Refuse the schema rather than apply
-// only the winner's keywords. A custom keyword's schema can be reachable only through a reference,
-// not through any keyword this draft recognizes as a subresource, so references are followed too.
-// The same walk records every dynamic anchor.
+// only the winner's keywords. The same walk records every dynamic anchor.
 fn reject_ambiguous_references(
     registry: &Registry<'_>,
     draft: Draft,
 ) -> Result<DynamicAnchors, BuildError> {
-    fn claim<'a>(
+    fn walk<'a>(
         resolver: &Resolver<'a>,
         node: &'a Value,
-        claimed: &mut Claimed<'a>,
+        claimed: &mut Claimed,
     ) -> Result<(), BuildError> {
+        // A subresource that cannot be entered is reported by the path that reads it.
+        let Ok(resolver) = resolver.at(node) else {
+            return Ok(());
+        };
         let base_uri = || resolver.inner.base_uri().as_str().to_owned();
         if resolver.draft.create_resource_ref(node).id().is_some()
-            && !claim_once(&mut claimed.ids, base_uri(), node)
+            && !claimed.ids.insert(base_uri())
         {
             return Err(BuildError::DuplicateResourceId(base_uri()));
         }
@@ -209,7 +202,7 @@ fn reject_ambiguous_references(
         let mut names: Vec<&str> = anchor_names(resolver.draft, node).collect();
         names.dedup();
         for name in names {
-            if !claim_once(&mut claimed.anchors, (base_uri(), name.to_owned()), node) {
+            if !claimed.anchors.insert((base_uri(), name.to_owned())) {
                 return Err(BuildError::DuplicateAnchor {
                     uri: base_uri(),
                     name: name.to_owned(),
@@ -232,74 +225,15 @@ fn reject_ambiguous_references(
         if node.get("$recursiveAnchor") == Some(&Value::Bool(true)) {
             claimed.dynamic.recursive.push(base_uri());
         }
-        Ok(())
-    }
-
-    /// Claims `node` and every subresource beneath it, queueing each for its references.
-    fn walk<'a>(
-        resolver: &Resolver<'a>,
-        node: &'a Value,
-        walked: &mut HashSet<usize>,
-        claimed: &mut Claimed<'a>,
-        references: &mut Vec<(Resolver<'a>, &'a Value)>,
-    ) -> Result<(), BuildError> {
-        // A subresource that cannot be entered is reported by the path that reads it.
-        let Ok(resolver) = resolver.at(node) else {
-            return Ok(());
-        };
-        // A node reached by more than one path is claimed only the first time.
-        if !walked.insert(std::ptr::from_ref(node) as usize) {
-            return Ok(());
-        }
-        claim(&resolver, node, claimed)?;
-        references.push((resolver.clone(), node));
         for subresource in resolver.draft.subresources_of(node) {
-            walk(&resolver, subresource, walked, claimed, references)?;
+            walk(&resolver, subresource, claimed)?;
         }
         Ok(())
     }
 
     let resolver = root_resolver(registry, draft);
-    let mut walked = HashSet::new();
     let mut claimed = Claimed::default();
-    let mut references = Vec::new();
-    // Claim every structurally reachable declaration first, under the resource that contains it.
-    // A `$dynamicRef` can later reach the same node with another resource's base URI, and that
-    // must not change which resource owns its anchors.
-    walk(
-        &resolver,
-        root(&resolver),
-        &mut walked,
-        &mut claimed,
-        &mut references,
-    )?;
-
-    let mut evaluated = HashSet::new();
-    while let Some((resolver, node)) = references.pop() {
-        if !evaluated.insert(
-            resolver
-                .state_key(node)
-                .expect("resolver already entered node"),
-        ) {
-            continue;
-        }
-        let Ok(targets) = reference_targets(&resolver, node) else {
-            continue;
-        };
-        for (target_resolver, target) in targets {
-            walk(
-                &target_resolver,
-                target,
-                &mut walked,
-                &mut claimed,
-                &mut references,
-            )?;
-            // Even an already walked node must be evaluated in this dynamic scope: the same
-            // reference keyword can resolve to a different target depending on which dynamic
-            // anchors are in scope when it is reached.
-            references.push((target_resolver, target));
-        }
-    }
+    walk(&resolver, root(&resolver), &mut claimed)?;
     Ok(claimed.dynamic)
 }
 
@@ -375,32 +309,6 @@ impl<'a> Resolver<'a> {
             node,
         ))
     }
-
-    /// Distinguishes a reference-bearing node that must be re-evaluated because it was reached
-    /// through a different dynamic scope -- where the same `$dynamicRef` can resolve to a
-    /// different target -- from one already evaluated in an equivalent scope.
-    fn state_key(&self, schema: &'a Value) -> Result<ReferenceState, ResolveError> {
-        let resolver = self.at(schema)?;
-        let mut seen_scopes = HashSet::new();
-        Ok(ReferenceState {
-            node: std::ptr::from_ref(schema) as usize,
-            base_uri: resolver.inner.base_uri().as_str().to_owned(),
-            dynamic_scope: resolver
-                .inner
-                .dynamic_scope()
-                .iter()
-                .map(|uri| uri.as_str().to_owned())
-                .filter(|uri| seen_scopes.insert(uri.clone()))
-                .collect(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ReferenceState {
-    node: usize,
-    base_uri: String,
-    dynamic_scope: Vec<String>,
 }
 
 pub(crate) fn root_resolver<'a>(registry: &'a Registry<'a>, draft: Draft) -> Resolver<'a> {
@@ -444,54 +352,6 @@ pub(crate) fn follow_ref_once<'a>(
         ..*resolver
     };
     Ok(Some(node))
-}
-
-/// The schemas `schema`'s `$ref` and, from 2020-12, `$dynamicRef` resolve to. A reference that
-/// does not resolve reaches no schema and is skipped.
-///
-/// `$recursiveRef` is not followed: its target depends on the dynamic scope at evaluation time.
-/// It resolves only to the resource containing it or to one evaluation passed through to reach
-/// it. Every such resource in the supplied schema is registered from the schema's structure, so
-/// the structural walk has already claimed it. Secret marking follows `$recursiveRef` separately
-/// through [`dynamic_targets`].
-fn reference_targets<'a>(
-    resolver: &Resolver<'a>,
-    schema: &'a Value,
-) -> Result<Vec<(Resolver<'a>, &'a Value)>, ResolveError> {
-    let resolver = resolver.at(schema)?;
-    let lookup = |reference: &'a Value| {
-        let text = reference.as_str()?;
-        let resolve = |text| resolver.inner.lookup(text).ok();
-        let (node, inner, draft) = resolve(text)?.into_inner();
-        // A JSON Pointer through a keyword the draft doesn't treat as holding schemas, such as a
-        // custom one, reaches its target without entering the target's own `$id`. Entering it
-        // from the parent instead gives the target its own scope whichever keywords led there.
-        let inner = if text.contains("#/")
-            && let Some((parent, _)) = text.rsplit_once('/')
-        {
-            let (_, parent, _) = resolve(parent)?.into_inner();
-            parent
-                .in_subresource(draft.create_resource_ref(node))
-                .ok()?
-        } else {
-            inner
-        };
-        let target = Resolver {
-            inner,
-            registry: resolver.registry,
-            draft,
-            node,
-        };
-        Some((target, node))
-    };
-
-    let dynamic = matches!(resolver.draft, Draft::Draft202012 | Draft::Unknown);
-    Ok(schema
-        .get("$ref")
-        .into_iter()
-        .chain(schema.get("$dynamicRef").filter(|_| dynamic))
-        .filter_map(lookup)
-        .collect())
 }
 
 #[cfg(test)]

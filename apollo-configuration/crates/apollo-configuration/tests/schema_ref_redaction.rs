@@ -695,13 +695,14 @@ fn two_schemas_claiming_one_fragment_id_are_refused() {
     }
 }
 
-/// `custom` is not a keyword any draft recognizes as holding subschemas, so only following the
-/// `$ref` that names it reaches its anchor. Ambiguity checking must follow references too, not
-/// just structural containment, or a secret anchor placed there could silently lose to a public
-/// one of the same name.
+/// `referencing` indexes an anchor only where it walks the keywords a draft defines as holding
+/// schemas, and following a reference doesn't add to that index. So `#Shared` resolves to
+/// `$defs.Public`, never to the copy under `custom` that only `$defs.Unused` reaches, and the
+/// secret there can't be applied to `value`. If this starts failing, an anchor reached only through
+/// a reference has become resolvable, and two such anchors can collide.
 #[test]
-fn an_anchor_reachable_only_through_a_reference_still_collides() {
-    let error = ConfigParser::<Config>::builder()
+fn an_anchor_reached_only_through_a_reference_is_never_resolved() {
+    let parser = ConfigParser::<Config>::builder()
         .schema(json!({
             "type": "object",
             "$defs": {
@@ -709,106 +710,14 @@ fn an_anchor_reachable_only_through_a_reference_still_collides() {
                 "Unused": {"$ref": "#/custom/Secret"}
             },
             "custom": {
-                "Secret": {"$anchor": "Shared", "type": "integer", "x-apollo-secret": true}
+                "Secret": {"$anchor": "Shared", "type": "string", "x-apollo-secret": true}
             },
             "properties": {"value": {"$ref": "#Shared"}}
         }))
         .build()
-        .unwrap_err();
-    let report = print_miette(&error);
-    assert!(report.contains("claim the anchor 'Shared'"), "{report}");
-}
-
-/// The secret anchor is reached only through references, under keywords no draft recognizes: in
-/// 2019-09, through a chain of two pointers, and through a `$dynamicRef` alone.
-#[test]
-fn an_anchor_reached_only_through_references_collides_in_each_form() {
-    let secret = json!({"$anchor": "Shared", "type": "integer", "x-apollo-secret": true});
-    let cases = [
-        json!({
-            "$schema": "https://json-schema.org/draft/2019-09/schema",
-            "$defs": {"Unused": {"$ref": "#/custom/Secret"}},
-            "custom": {"Secret": secret}
-        }),
-        json!({
-            "$defs": {"Unused": {"$ref": "#/custom/Hop"}},
-            "custom": {"Hop": {"$ref": "#/other/Secret"}},
-            "other": {"Secret": secret}
-        }),
-        json!({
-            "$defs": {"Unused": {"$dynamicRef": "#/custom/Secret"}},
-            "custom": {"Secret": secret}
-        }),
-    ];
-    for mut schema in cases {
-        schema["$defs"]["Public"] = json!({"$anchor": "Shared", "type": "integer"});
-        schema["properties"] = json!({"value": {"$ref": "#Shared"}});
-        let error = ConfigParser::<Config>::builder()
-            .schema(schema.clone())
-            .build()
-            .unwrap_err();
-        let report = print_miette(&error);
-        assert!(
-            report.contains("claim the anchor 'Shared'"),
-            "{schema}: {report}"
-        );
-    }
-}
-
-/// A pointer through `custom` reaches `Thing` without entering its `$id`, so the check must enter
-/// it: `Thing`'s id and anchor belong to `only`, not to the enclosing `root`.
-#[test]
-fn a_reference_target_under_a_custom_keyword_owns_its_own_id() {
-    let config = ConfigParser::<Config>::builder()
-        .schema(json!({
-            "$id": "https://example.test/root",
-            "$defs": {
-                "Unused": {"$ref": "#/custom/Thing"},
-                "Value": {"$anchor": "Value", "type": "integer"}
-            },
-            "custom": {"Thing": {"$id": "only", "$anchor": "Value", "type": "integer"}},
-            "properties": {"value": {"$ref": "#Value"}}
-        }))
-        .build()
-        .unwrap()
-        .parse_yaml("value: 1")
         .unwrap();
-    assert_eq!(config.value, json!(1));
-}
-
-/// A sibling reference that does not resolve must not stop the check following the one that does,
-/// which here is the only edge reaching the colliding anchor.
-#[test]
-fn a_resolved_reference_beside_an_unresolved_one_is_still_followed() {
-    let error = ConfigParser::<Config>::builder()
-        .schema(json!({
-            "type": "object",
-            "$defs": {
-                "Public": {"$anchor": "Shared", "type": "integer"},
-                "Unused": {"$ref": "#/custom/Secret", "$dynamicRef": "#missing"}
-            },
-            "custom": {
-                "Secret": {"$anchor": "Shared", "type": "integer", "x-apollo-secret": true}
-            },
-            "properties": {"value": {"$ref": "#Shared"}}
-        }))
-        .build()
-        .unwrap_err();
-    let report = print_miette(&error);
-    assert!(report.contains("claim the anchor 'Shared'"), "{report}");
-}
-
-#[test]
-fn an_unresolved_reference_beside_a_resolved_one_builds() {
-    ConfigParser::<Config>::builder()
-        .schema(json!({
-            "$defs": {
-                "Unused": {"$ref": "#/$defs/Ok", "$dynamicRef": "#missing"},
-                "Ok": {}
-            }
-        }))
-        .build()
-        .unwrap();
+    assert_eq!(parser.parse_yaml("value: 1").unwrap().value, json!(1));
+    parser.parse_yaml("value: text").unwrap_err();
 }
 
 #[test]
@@ -1025,62 +934,4 @@ fn recursive_ref_marks_secrets_only_in_draft_2019_09() {
 
     let report = rendered_under(Draft::Draft202012, value);
     assert!(report.contains("some-literal"), "{report}");
-}
-
-fn nested_dynamic_anchor_schema() -> Value {
-    json!({
-        "$id": "https://example.test/config/",
-        "$defs": {
-            "Base": {
-                "$id": "base",
-                "$defs": {
-                    "Node": {
-                        "$dynamicAnchor": "node",
-                        "type": "object",
-                        "properties": {
-                            "child": {"$dynamicRef": "#node"},
-                            "port": {"type": "integer"}
-                        }
-                    }
-                }
-            },
-            "Extended": {
-                "$id": "extended",
-                "$defs": {
-                    "Node": {
-                        "$dynamicAnchor": "node",
-                        "$ref": "base#node",
-                        "properties": {
-                            "password": {
-                                "type": "integer",
-                                "x-apollo-secret": true
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "properties": {
-            "value": {"$ref": "extended#node"},
-            "public": {"type": "integer"}
-        }
-    })
-}
-
-#[test]
-fn nested_dynamic_anchors_keep_their_declaring_resource() {
-    let config = ConfigParser::<Config>::builder()
-        .schema(nested_dynamic_anchor_schema())
-        .build()
-        .unwrap()
-        .parse_yaml(indoc! {"
-            value:
-              child:
-                password: 1
-                port: 1
-        "})
-        .unwrap();
-
-    assert_eq!(config.value["child"]["password"], json!(1));
-    assert_eq!(config.value["child"]["port"], json!(1));
 }
