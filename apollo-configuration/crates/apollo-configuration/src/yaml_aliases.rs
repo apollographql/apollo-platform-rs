@@ -9,15 +9,26 @@ pub(super) struct Alias {
     pub(super) anchor: Span,
 }
 
+/// `serde_yaml` refuses a document whose aliases expand more than this many times its own events.
+const REPETITION_LIMIT: usize = 100;
+
 pub(super) fn load(source: &str) -> Result<(Vec<MarkedYamlOwned>, Vec<Alias>), ScanError> {
     let mut receiver = AliasReceiver::default();
     Parser::new_from_str(source).load(&mut receiver, true)?;
-    Ok((receiver.loader.into_documents(), receiver.aliases))
+    // The loader copies the anchored node at every alias, so a document only reaches it once its
+    // expansion is known to be within the limit.
+    receiver.repetitions.check()?;
+    let mut loader = YamlLoader::<MarkedYamlOwned>::default();
+    for (event, span) in receiver.events {
+        loader.on_event(event, span);
+    }
+    Ok((loader.into_documents(), receiver.aliases))
 }
 
 #[derive(Default)]
 struct AliasReceiver<'input> {
-    loader: YamlLoader<'input, MarkedYamlOwned>,
+    events: Vec<(Event<'input>, Span)>,
+    repetitions: Repetitions,
     anchors: HashMap<usize, Span>,
     collections: Vec<(usize, Marker)>,
     aliases: Vec<Alias>,
@@ -55,7 +66,58 @@ impl<'input> SpannedEventReceiver<'input> for AliasReceiver<'input> {
                 _ => {}
             }
         }
-        self.loader.on_event(event, span);
+        self.repetitions.record(&event, span);
+        self.events.push((event, span));
+    }
+}
+
+/// Counts alias expansions as `serde_yaml` does: reading an alias costs one expansion plus every
+/// expansion inside the node it refers to.
+#[derive(Default)]
+struct Repetitions {
+    /// Every event except stream and document boundaries, which `serde_yaml` does not count.
+    events: usize,
+    /// Expansions so far. It saturates, because a count that large is past any document's limit.
+    total: usize,
+    /// Expansions inside each finished anchored collection.
+    anchored: HashMap<usize, usize>,
+    /// Each open collection's anchor id, with [`Self::total`] when it started.
+    open: Vec<(usize, usize)>,
+    /// [`Self::total`] after each alias, with where that alias starts.
+    after_alias: Vec<(usize, Marker)>,
+}
+
+impl Repetitions {
+    fn record(&mut self, event: &Event, span: Span) {
+        match event {
+            Event::Scalar(..) => {}
+            Event::MappingStart(id, _) | Event::SequenceStart(id, _) => {
+                self.open.push((*id, self.total));
+            }
+            Event::MappingEnd | Event::SequenceEnd => {
+                if let Some((id, started)) = self.open.pop()
+                    && id != 0
+                {
+                    self.anchored.insert(id, self.total - started);
+                }
+            }
+            Event::Alias(id) => {
+                let inside = self.anchored.get(id).copied().unwrap_or_default();
+                self.total = self.total.saturating_add(inside).saturating_add(1);
+                self.after_alias.push((self.total, span.start));
+            }
+            _ => return,
+        }
+        self.events += 1;
+    }
+
+    /// Refuses the document at the first alias that takes its expansions past the limit.
+    fn check(&self) -> Result<(), ScanError> {
+        let limit = self.events.saturating_mul(REPETITION_LIMIT);
+        match self.after_alias.iter().find(|(total, _)| *total > limit) {
+            Some((_, marker)) => Err(ScanError::new_str(*marker, "repetition limit exceeded")),
+            None => Ok(()),
+        }
     }
 }
 
@@ -63,6 +125,7 @@ impl<'input> SpannedEventReceiver<'input> for AliasReceiver<'input> {
 mod tests {
     use super::*;
     use crate::YamlLocationData;
+    use crate::errors::ConfigError;
     use indoc::indoc;
 
     fn references(source: &str) -> Vec<(String, String)> {
@@ -129,5 +192,52 @@ mod tests {
     #[test]
     fn later_documents_still_validate_yaml_syntax() {
         assert!(load("first: &value original\nsecond: *value\n---\nbroken: [").is_err());
+    }
+
+    /// `levels` entries, each a sequence that aliases the previous entry `width` times.
+    fn laughs(levels: usize, width: usize) -> String {
+        let mut text = String::from("l0: &l0 [lol]\n");
+        for level in 1..=levels {
+            let aliases = vec![format!("*l{}", level - 1); width].join(", ");
+            text.push_str(&format!("l{level}: &l{level} [{aliases}]\n"));
+        }
+        text
+    }
+
+    #[test]
+    fn exponential_aliases_are_refused_at_the_alias_that_crosses_the_limit() {
+        // Fully expanded, the last entry holds a billion copies of `lol`.
+        let source = indoc! {"
+        l0: &l0 [lol]
+        l1: &l1 [*l0, *l0, *l0, *l0, *l0, *l0, *l0, *l0, *l0, *l0]
+        l2: &l2 [*l1, *l1, *l1, *l1, *l1, *l1, *l1, *l1, *l1, *l1]
+        l3: &l3 [*l2, *l2, *l2, *l2, *l2, *l2, *l2, *l2, *l2, *l2]
+        l4: &l4 [*l3, *l3, *l3, *l3, *l3, *l3, *l3, *l3, *l3, *l3]
+        l5: &l5 [*l4, *l4, *l4, *l4, *l4, *l4, *l4, *l4, *l4, *l4]
+        l6: &l6 [*l5, *l5, *l5, *l5, *l5, *l5, *l5, *l5, *l5, *l5]
+        l7: &l7 [*l6, *l6, *l6, *l6, *l6, *l6, *l6, *l6, *l6, *l6]
+        l8: &l8 [*l7, *l7, *l7, *l7, *l7, *l7, *l7, *l7, *l7, *l7]
+        l9: &l9 [*l8, *l8, *l8, *l8, *l8, *l8, *l8, *l8, *l8, *l8]
+        "};
+
+        let error = YamlLocationData::parse(source).unwrap_err();
+
+        assert!(matches!(error, ConfigError::ParseError2 { .. }));
+        // The last alias on `l4` crosses the limit; nothing is expanded before the refusal.
+        assert_eq!(
+            error.to_string(),
+            "repetition limit exceeded at byte 245 line 5 column 55"
+        );
+    }
+
+    #[test]
+    fn the_repetition_limit_matches_serde_yaml() {
+        for levels in 1..=6 {
+            for width in 1..=12 {
+                let source = laughs(levels, width);
+                let serde_yaml_accepts = serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok();
+                assert_eq!(load(&source).is_ok(), serde_yaml_accepts, "{source}");
+            }
+        }
     }
 }
