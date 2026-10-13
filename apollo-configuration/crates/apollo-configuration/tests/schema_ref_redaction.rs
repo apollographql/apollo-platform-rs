@@ -363,18 +363,23 @@ fn diagnostics_redact_through_reference_chains_and_escaped_pointer_segments() {
 
 #[test]
 fn missing_reference_returns_an_invalid_schema_diagnostic() {
-    let error = ConfigParser::<Config>::builder()
-        .schema(json!({
-            "properties": {"value": {"$ref": "#/definitions/Missing"}}
-        }))
-        .build()
-        .unwrap_err();
-    let report = print_miette(&error);
+    for reference in [
+        json!({"$ref": "#/definitions/Missing"}),
+        json!({"$dynamicRef": "#missing"}),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "properties": {"value": reference}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
 
-    assert!(
-        report.contains("apollo::configuration::invalid_schema"),
-        "{report}"
-    );
+        assert!(
+            report.contains("apollo::configuration::invalid_schema"),
+            "{reference}: {report}"
+        );
+    }
 }
 
 // `hops` includes the reference on `value` and those in definitions.
@@ -934,4 +939,37 @@ fn recursive_ref_marks_secrets_only_in_draft_2019_09() {
 
     let report = rendered_under(Draft::Draft202012, value);
     assert!(report.contains("some-literal"), "{report}");
+}
+
+/// The expanded text converts to an integer and then fails `maximum`. A schema error prints the
+/// value unless the secret mark reached through `$dynamicRef` redacts it.
+#[test]
+fn a_secret_reached_through_a_dynamic_reference_stays_hidden_after_conversion() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$defs": {
+                "Secret": {
+                    "$dynamicAnchor": "secret",
+                    "type": "integer",
+                    "maximum": 10,
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {"value": {"$dynamicRef": "#secret"}}
+        }))
+        .add_variables(MapVariables(HashMap::from([(
+            "SECRET".to_owned(),
+            "987654".to_owned(),
+        )])))
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.SECRET}")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("987654"), "{report}");
+    assert!(report.contains("maximum"), "{report}");
 }
