@@ -975,26 +975,67 @@ fn a_dynamic_reference_to_text_keeps_the_expanded_text() {
     assert_eq!(field, json!({ "label": "50" }));
 }
 
-/// `$dynamicRef` is a draft 2020-12 keyword. Under draft 7 the same schema declares nothing at
-/// the value, so the text takes its plain YAML reading instead of the string type behind it.
+const DRAFTS: [Draft; 5] = [
+    Draft::Draft4,
+    Draft::Draft6,
+    Draft::Draft7,
+    Draft::Draft201909,
+    Draft::Draft202012,
+];
+
+/// Each reference keyword and the drafts that define it.
+const REFERENCE_KEYWORDS: [(&str, &[Draft]); 3] = [
+    ("$ref", &DRAFTS),
+    ("$recursiveRef", &[Draft::Draft201909]),
+    ("$dynamicRef", &[Draft::Draft202012]),
+];
+
+/// Every reference keyword under every draft selected through the builder. `Alias` names the root
+/// of its resource, `secret`, through the keyword under test. That target is a secret string of at
+/// most one character, so `987654` fails it only once typed as text, and the error must not print
+/// the value. Where the draft doesn't define the keyword, `Alias` declares nothing and the value
+/// takes its plain YAML reading.
+///
+/// `secret` carries both `id` (draft 4) and `$id` (later drafts) under `definitions`, which every
+/// draft searches for ids, so one schema builds under all five.
 #[test]
-fn the_selected_draft_decides_whether_a_dynamic_reference_types_the_value() {
-    let schema = json!({
-        "$defs": { "Text": { "$dynamicAnchor": "text", "type": "string" } },
-        "properties": { "value": { "$dynamicRef": "#text" } }
-    });
-    for (draft, expected) in [
-        (Draft::Draft202012, json!("50")),
-        (Draft::Draft7, json!(50)),
-    ] {
-        let config = builder::<SchemaConfig>(&[("V", "50")])
-            .draft(draft)
-            .schema(schema.clone())
-            .build()
-            .unwrap()
-            .parse_yaml("value: ${env.V}")
-            .expect("valid");
-        assert_eq!(config.value, expected, "{draft:?}");
+fn each_reference_keyword_types_and_redacts_only_in_the_drafts_that_define_it() {
+    for (keyword, defined_in) in REFERENCE_KEYWORDS {
+        let schema = json!({
+            "id": "https://example.test/root",
+            "$id": "https://example.test/root",
+            "definitions": {
+                "Secret": {
+                    "id": "secret",
+                    "$id": "secret",
+                    "type": "string",
+                    "maxLength": 1,
+                    "x-apollo-secret": true,
+                    "definitions": { "Alias": { keyword: "#" } }
+                }
+            },
+            "properties": { "value": { "$ref": "secret#/definitions/Alias" } }
+        });
+        for draft in DRAFTS {
+            let cell = format!("{keyword} under {draft:?}");
+            let parsed = builder::<SchemaConfig>(&[("V", "987654")])
+                .draft(draft)
+                .schema(schema.clone())
+                .build()
+                .unwrap()
+                .parse_yaml("value: ${env.V}");
+
+            if defined_in.contains(&draft) {
+                let report = print_miette(&parsed.expect_err(&cell));
+                assert!(
+                    report.contains("value failed schema validation (maxLength)"),
+                    "{cell}: {report}"
+                );
+                assert!(!report.contains("987654"), "{cell}: {report}");
+            } else {
+                assert_eq!(parsed.expect(&cell).value, json!(987654), "{cell}");
+            }
+        }
     }
 }
 
