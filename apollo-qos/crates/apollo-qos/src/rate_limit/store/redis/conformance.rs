@@ -5,6 +5,13 @@
 //! [`RedisAdmin`] supplied by the test. They panic on failure.
 //!
 //! Each check uses fresh client keys, so the suite can share a Redis with other tests.
+//!
+//! [`run_all`] never empties Redis's script cache, so it can't show that a runner reloads the
+//! script after a restart or `SCRIPT FLUSH`. Add that to your runner's own integration tests:
+//! flush the script cache (on every primary for a Cluster), then repeat a check with the same
+//! runner and budget, and confirm it still gets a decision and keeps counting from that budget.
+//! The `single_server` and `cluster` tests in `tests/redis_store.rs` do this for the redis-rs
+//! runner.
 
 use crate::rate_limit::Decision;
 use crate::rate_limit::config::Mode;
