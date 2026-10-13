@@ -240,7 +240,7 @@ fn escape(text: &str) -> String {
 
 /// Named documents, covering each rule the reader implements.
 fn documents() -> Vec<(&'static str, String)> {
-    values()
+    [values(), duplicates()].concat()
 }
 
 fn named(cases: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
@@ -448,6 +448,58 @@ fn values() -> Vec<(&'static str, String)> {
         ("bad indentation", "a: 1\n  b: 2\n"),
     ]));
     cases
+}
+
+/// Keys that collide or look as if they might, tags that set nodes apart, and second
+/// documents.
+fn duplicates() -> Vec<(&'static str, String)> {
+    named(&[
+        ("tagged null document", "!x ~\n"),
+        ("two documents", "a: 1\n---\nb: 2\n"),
+        ("two empty documents", "---\n---\n"),
+        ("three documents", "---\na: 1\n---\nb: 2\n---\nc: 3\n"),
+        ("second document invalid int key", "a: 1\n---\n1: b\n"),
+        ("second document invalid tag", "a: 1\n---\nb: !!int x\n"),
+        ("duplicate key", "a: 1\na: 2\n"),
+        ("duplicate nested key", "outer:\n  a: 1\n  a: 2\n"),
+        ("duplicate key in seq", "list:\n  - a: 1\n    a: 2\n"),
+        ("duplicate key in root seq", "- {a: 1, a: 2}\n"),
+        ("duplicate key in flow map", "outer: {a: 1, a: 2}\n"),
+        ("duplicate key quoted vs plain", "a: 1\n\"a\": 2\n"),
+        ("duplicate key !!str", "a: 1\n!!str a: 2\n"),
+        ("duplicate !!str int key", "!!str 1: a\n\"1\": b\n"),
+        ("duplicate int key", "1: a\n1: b\n"),
+        ("duplicate int key 0x1/1", "1: a\n0x1: b\n"),
+        ("duplicate zero key -0/0", "-0: a\n0: b\n"),
+        ("duplicate float key 0.0/-0.0", "0.0: a\n-0.0: b\n"),
+        ("float and int keys", "1.0: a\n1: b\n"),
+        ("duplicate null key", "~: a\nnull: b\n"),
+        ("duplicate bool key", "true: a\nTrue: b\n"),
+        ("duplicate nan key", ".nan: a\n.NaN: b\n"),
+        ("duplicate seq key", "? [a]\n: 1\n? [a]\n: 2\n"),
+        (
+            "duplicate map key reordered",
+            "? {a: 1, b: 2}\n: 1\n? {b: 2, a: 1}\n: 2\n",
+        ),
+        (
+            "duplicate key before invalid value",
+            "a: 1\na: {b: 1, b: 2}\n",
+        ),
+        ("duplicate key after nan", "x: .nan\na: 1\na: 2\n"),
+        ("local tag key vs plain", "{!x a: 1, a: 2}\n"),
+        ("local tag key same tag", "{!x a: 1, !x a: 2}\n"),
+        ("local tag key other tag", "{!x a: 1, !y a: 2}\n"),
+        ("tagged first block key", "!custom a: 1\na: 2\n"),
+        ("error under hex key", "0x10: {a: 1, a: 2}\n"),
+        ("error under complex key", "? [x]\n: {a: 1, a: 2}\n"),
+        ("error under alias key", "a: &k x\n*k : {a: 1, a: 2}\n"),
+        ("duplicate then second document", "a: 1\na: 2\n---\nb: 2\n"),
+        ("alias duplicate key", "a: &k a\n*k : value\n"),
+        (
+            "non-ascii before duplicate",
+            "é: ü\nouter:\n  a: 1\n  a: 2\n",
+        ),
+    ])
 }
 
 /// Text a whole-value expansion such as `${env.PORT}` could produce.
