@@ -8,19 +8,19 @@ use std::{collections::HashMap, sync::Arc};
 use apollo_opentelemetry::{span_attr, traced};
 use rmcp::{
     Peer, RoleServer,
-    model::{CallToolResult, TaskMetadata, Tool},
+    model::{CallToolResult, Tool},
 };
 
 use crate::auth::Claims;
 
-use super::{downstream::DownstreamConnection, gateway::ServerConfig};
+use super::{downstream::DownstreamConnection, gateway::DownstreamServerConfig};
 
 /// Per-user session managing downstream MCP connections.
 pub(crate) struct GatewaySession {
     auth_header: Option<String>,
     claims: Claims,
     downstream: HashMap<String, DownstreamConnection>,
-    config: Arc<HashMap<String, ServerConfig>>,
+    config: Arc<HashMap<String, DownstreamServerConfig>>,
     upstream_peer: Peer<RoleServer>,
 }
 
@@ -29,7 +29,7 @@ impl GatewaySession {
     pub fn new(
         auth_header: Option<String>,
         claims: Claims,
-        config: Arc<HashMap<String, ServerConfig>>,
+        config: Arc<HashMap<String, DownstreamServerConfig>>,
         upstream_peer: Peer<RoleServer>,
     ) -> Self {
         Self {
@@ -42,7 +42,7 @@ impl GatewaySession {
     }
 
     /// Returns servers accessible by this session's claims.
-    fn accessible_servers(&self) -> impl Iterator<Item = (&String, &ServerConfig)> {
+    fn accessible_servers(&self) -> impl Iterator<Item = (&String, &DownstreamServerConfig)> {
         self.config
             .iter()
             .filter(|(_, config)| self.claims.has_all_claims(&config.required_claims))
@@ -143,12 +143,11 @@ impl GatewaySession {
         #[attr("mcp.server")] server_name: &str,
         #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
-        task: Option<TaskMetadata>,
     ) -> Result<CallToolResult, SessionError> {
         // Use persistent connection - this ensures notifications are forwarded
         let conn = self.ensure_connected(server_name).await?;
 
-        conn.call_tool(tool_name, arguments, task)
+        conn.call_tool(tool_name, arguments)
             .await
             .map_err(|e| SessionError::ToolCall {
                 server: server_name.to_string(),

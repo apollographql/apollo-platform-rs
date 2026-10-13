@@ -108,7 +108,7 @@ where
     async fn get_stream(
         &self,
         uri: Arc<str>,
-        session_id: Arc<str>,
+        session_id: Option<Arc<str>>,
         last_event_id: Option<String>,
         auth_token: Option<String>,
         extra_headers: HashMap<http::HeaderName, http::HeaderValue>,
@@ -116,9 +116,11 @@ where
         let mut request_builder = Request::builder()
             .method(http::Method::GET)
             .uri(uri.as_ref())
-            .header(ACCEPT, EVENT_STREAM_MIME_TYPE)
-            .header(HEADER_SESSION_ID, session_id.as_ref());
+            .header(ACCEPT, EVENT_STREAM_MIME_TYPE);
 
+        if let Some(session_id) = session_id {
+            request_builder = request_builder.header(HEADER_SESSION_ID, session_id.as_ref());
+        }
         if let Some(last_event_id) = last_event_id {
             request_builder = request_builder.header(HEADER_LAST_EVENT_ID, last_event_id);
         }
