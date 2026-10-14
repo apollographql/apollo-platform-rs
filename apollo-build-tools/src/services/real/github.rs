@@ -1,9 +1,12 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+use super::super::{
+    ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation, WriteMethod,
+};
 use miette::{IntoDiagnostic, Result, bail};
+use serde_json::Value;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Real GitHub CLI operations using subprocess calls
 pub(crate) struct RealGithubOps {
@@ -299,13 +302,49 @@ impl GithubOps for RealGithubOps {
     }
 
     fn api_get(&self, path: &str) -> Result<ApiResponse> {
-        let output = Command::new("gh")
-            .args(["api", "-H", "X-GitHub-Api-Version: 2022-11-28", path])
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
+        self.api(&[], path, None)
+    }
+
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<ApiResponse> {
+        self.api(&["--method", method.as_str()], path, body)
+    }
+}
+
+impl RealGithubOps {
+    /// Run `gh api` on `path` with `args`, sending `body` as the request body.
+    fn api(&self, args: &[&str], path: &str, body: Option<&Value>) -> Result<ApiResponse> {
+        let mut command = Command::new("gh");
+        command
+            .args(["api", "-H", "X-GitHub-Api-Version: 2022-11-28"])
+            .args(args)
+            .arg(path)
+            .current_dir(&self.workspace_root);
+        let output = match body {
+            None => command.output().into_diagnostic()?,
+            Some(body) => {
+                let mut child = command
+                    .args(["--input", "-"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .into_diagnostic()?;
+                let stdin = child.stdin.take().expect("stdin is piped");
+                // gh may exit before reading the body; its exit status and stderr explain why.
+                let _ = serde_json::to_writer(stdin, body);
+                child.wait_with_output().into_diagnostic()?
+            }
+        };
 
         if output.status.success() {
+            if output.stdout.iter().all(u8::is_ascii_whitespace) {
+                return Ok(ApiResponse::Found(Value::Null));
+            }
             return serde_json::from_slice(&output.stdout)
                 .map(ApiResponse::Found)
                 .into_diagnostic();
@@ -315,7 +354,7 @@ impl GithubOps for RealGithubOps {
         match http_error(&stderr) {
             Some((status, message)) => Ok(ApiResponse::Status { status, message }),
             None => Err(miette::miette!(
-                "Failed to read GitHub API {path}: {stderr}"
+                "Failed to call GitHub API {path}: {stderr}"
             )),
         }
     }
