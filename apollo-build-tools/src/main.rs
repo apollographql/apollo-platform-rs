@@ -96,6 +96,10 @@ enum Commands {
     #[command(subcommand)]
     Info(cmd::info::InfoCommands),
 
+    /// Repository rules declared in build/build-tools/repository.toml
+    #[command(subcommand)]
+    Policy(cmd::policy::PolicyCommands),
+
     /// Publish external git dependencies to private registry
     PublishExternal(cmd::publish_external::PublishExternalCmd),
 
@@ -128,6 +132,7 @@ fn main() -> Result<()> {
         Commands::Changeset(cmd) => cmd.run(&ctx),
         Commands::Check(cmd) => cmd.run(&ctx),
         Commands::Info(cmd) => cmd.run(&ctx),
+        Commands::Policy(cmd) => std::process::exit(cmd.run(&ctx)?),
         Commands::PublishExternal(cmd) => cmd.run(&ctx),
         Commands::Release(cmd) => cmd.run(&ctx),
     }

@@ -1,6 +1,6 @@
 //! Fake GitHub operations for testing
 
-use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+use crate::services::{ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
 use miette::{Result, bail};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -22,6 +22,7 @@ struct FakeGithubState {
     triggered_workflows: Vec<(String, WorkflowInputs)>,
     pr_search_results: HashMap<String, PrSearchResult>,
     pr_authors: HashMap<u32, String>,
+    api_responses: HashMap<String, ApiResponse>,
 }
 
 /// In-memory GitHub operations for testing
@@ -87,6 +88,35 @@ impl FakeGithubOps {
     /// Fail any attempt to create a release for `tag`.
     pub fn with_failing_release(self, tag: impl Into<String>) -> Self {
         self.state.borrow_mut().failing_releases.insert(tag.into());
+        self
+    }
+
+    /// Answer `api_get(path)` with this JSON body.
+    pub fn with_api_response(self, path: impl Into<String>, body: serde_json::Value) -> Self {
+        self.with_api(path, ApiResponse::Found(body))
+    }
+
+    /// Answer `api_get(path)` with this HTTP error status and no message.
+    pub fn with_api_status(self, path: impl Into<String>, status: u16) -> Self {
+        self.with_api_error(path, status, "")
+    }
+
+    /// Answer `api_get(path)` with this HTTP error status and message.
+    pub fn with_api_error(
+        self,
+        path: impl Into<String>,
+        status: u16,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        self.with_api(path, ApiResponse::Status { status, message })
+    }
+
+    fn with_api(self, path: impl Into<String>, response: ApiResponse) -> Self {
+        self.state
+            .borrow_mut()
+            .api_responses
+            .insert(path.into(), response);
         self
     }
 
@@ -190,5 +220,14 @@ impl GithubOps for FakeGithubOps {
             .created_releases
             .push((tag.to_string(), title.to_string(), notes.to_string()));
         Ok(ReleaseCreation::Created)
+    }
+
+    fn api_get(&self, path: &str) -> Result<ApiResponse> {
+        self.state
+            .borrow()
+            .api_responses
+            .get(path)
+            .cloned()
+            .ok_or_else(|| miette::miette!("unexpected GitHub API read: {path}"))
     }
 }

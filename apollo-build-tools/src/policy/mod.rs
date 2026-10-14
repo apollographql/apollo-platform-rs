@@ -1,5 +1,14 @@
 //! Repository rules as code: `build/build-tools/repository.toml` and the live comparison
 
-// `policy check` reads the file in the next change.
-#[allow(dead_code)]
+mod api;
+mod check;
 mod file;
+mod report;
+
+pub(crate) use api::Api;
+pub(crate) use check::check;
+pub(crate) use file::RepositoryFile;
+pub(crate) use report::{Outcome, Report};
+
+#[cfg(test)]
+mod tests;
