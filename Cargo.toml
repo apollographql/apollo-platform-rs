@@ -14,6 +14,7 @@ members = [
     "apollo-build-tools",
     "apollo-platform-demo",
     "apollo-redis-client",
+    "apollo-redis-test",
 ]
 
 [workspace.package]
@@ -166,6 +167,7 @@ apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version 
 apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.4.3"}
 
 apollo-redis-client = { path = "apollo-redis-client" , version = "0.6.3"}
+apollo-redis-test = { path = "apollo-redis-test", version = "0.1.0"}
 
 # Internal crates - apollo-errors
 apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.8.1"}
