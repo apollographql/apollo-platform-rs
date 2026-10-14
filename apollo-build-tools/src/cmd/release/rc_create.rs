@@ -2,7 +2,8 @@
 //!
 //! This command creates the RC branch from the release branch,
 //! updates versions to -rc.N, and rolls up changelogs.
-//! It does NOT create tags - that's done by `rc-tag` after CI passes.
+//! It does NOT create tags - that's done by `rc-tag` after CI passes,
+//! on the commit this command reports as `rc_sha`.
 
 use super::github_output::write_github_output;
 use crate::changelog_rollup::ChangelogRollup;
@@ -12,7 +13,7 @@ use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
-    make_rc_version, normalize_internal_dependencies, update_cargo_toml_version,
+    make_rc_version, normalize_internal_dependencies, tag_name, update_cargo_toml_version,
     update_workspace_dependency_version,
 };
 use crate::workspace::Workspace;
@@ -79,6 +80,7 @@ impl RcCreateCmd {
         })?;
         let version = Version::parse(&manifest.version)
             .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
+        ensure_not_finalised(ctx, &base_info, &manifest.releases)?;
         let rc_number = next_rc_number(&manifest.primary_crate, &version, &*ctx.git)?;
         let releases: Vec<ManifestEntry> = manifest.releases;
         let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
@@ -182,7 +184,9 @@ impl RcCreateCmd {
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
 
+        let rc_sha = ctx.git.head_sha()?;
         write_github_output(&ctx.ci, &*ctx.fs, "rc_branch", &rc_branch)?;
+        write_github_output(&ctx.ci, &*ctx.fs, "rc_sha", &rc_sha)?;
 
         println!();
         println!(
@@ -193,6 +197,7 @@ impl RcCreateCmd {
         );
         println!();
         println!("Branch: {}", rc_branch.cyan());
+        println!("Commit: {}", rc_sha.cyan());
         println!();
         println!("CI will now run tests. Tags will be created after CI passes.");
 
@@ -200,13 +205,41 @@ impl RcCreateCmd {
     }
 }
 
+/// An RC previews a final release, so refuse once that release has been tagged or its
+/// final PR merged: another RC would publish a prerelease of a version that already shipped.
+fn ensure_not_finalised(
+    ctx: &Context,
+    info: &ReleaseBranchInfo,
+    releases: &[ManifestEntry],
+) -> Result<()> {
+    for entry in releases {
+        let version = Version::parse(&entry.version)
+            .map_err(|e| miette::miette!("Invalid version for {} in manifest: {e}", entry.name))?;
+        let tag = tag_name(&entry.name, &version);
+        if ctx.git.tag_exists(&tag)? {
+            bail!("Refusing to create an RC: final tag '{tag}' already exists.");
+        }
+    }
+
+    let final_branch = info.final_branch_name();
+    if let Some(pr) = ctx.github.pr_list_by_head(&final_branch, "all")?
+        && pr.merged_at.is_some()
+    {
+        bail!(
+            "Refusing to create an RC: final PR #{} ({final_branch}) has been merged.",
+            pr.number
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::{CrateMeta, PrState};
     use crate::version::make_rc_version;
 
     fn test_context(git: FakeGitOps) -> Context {
@@ -321,6 +354,110 @@ mod tests {
             fs_ref.get(std::path::Path::new(cargo_toml_path)).as_deref(),
             Some(cargo_toml)
         );
+    }
+
+    const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
+
+    /// A release branch carrying a manifest for `my-crate@1.0.0`.
+    fn release_branch_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
+        let git = git
+            .with_current_branch(RELEASE_BRANCH)
+            .with_branches([RELEASE_BRANCH]);
+        let fs = FakeFileOps::with_files([
+            (
+                "/test/workspace/.release.toml",
+                "[strategy]\npublish = \"crates-io\"\n",
+            ),
+            ("/test/workspace/Cargo.toml", "[workspace]\n"),
+            (
+                "/test/workspace/crates/my-crate/Cargo.toml",
+                "[package]\nname = \"my-crate\"\nversion = \"1.0.0\"\n",
+            ),
+            (
+                "/test/workspace/.release.json",
+                r#"{"primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#,
+            ),
+        ]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
+        Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            github,
+            fs,
+            metadata,
+            FakeSemverOps::new(),
+        )
+    }
+
+    fn run_rc_create(ctx: &Context) -> Result<()> {
+        RcCreateCmd {
+            branch: Some(RELEASE_BRANCH.to_string()),
+            dry_run: false,
+        }
+        .run(ctx)
+    }
+
+    #[test]
+    fn test_rc_create_refuses_when_final_tag_exists() {
+        let git = FakeGitOps::new().with_tags(["my-crate@1.0.0-rc.1", "my-crate@1.0.0"]);
+        let git_ref = git.clone();
+        let ctx = release_branch_context(git, FakeGithubOps::new());
+
+        let err = run_rc_create(&ctx).unwrap_err().to_string();
+
+        assert!(
+            err.contains("final tag 'my-crate@1.0.0' already exists"),
+            "got: {err}"
+        );
+        assert!(git_ref.commits().is_empty());
+        assert!(
+            !git_ref
+                .branches_snapshot()
+                .contains(&format!("{RELEASE_BRANCH}-rc"))
+        );
+    }
+
+    #[test]
+    fn test_rc_create_refuses_when_final_pr_merged() {
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            format!("{RELEASE_BRANCH}-final"),
+            PrState {
+                number: 42,
+                state: "MERGED".to_string(),
+                merged_at: Some("2026-01-15T10:00:00Z".to_string()),
+            },
+        );
+        let git = FakeGitOps::new();
+        let git_ref = git.clone();
+        let ctx = release_branch_context(git, github);
+
+        let err = run_rc_create(&ctx).unwrap_err().to_string();
+
+        assert!(
+            err.contains("final PR #42 (release/my-crate@1.0.0-final) has been merged"),
+            "got: {err}"
+        );
+        assert!(git_ref.commits().is_empty());
+    }
+
+    #[test]
+    fn test_rc_create_proceeds_while_final_pr_open() {
+        let github = FakeGithubOps::new().with_pr_state_for_head(
+            format!("{RELEASE_BRANCH}-final"),
+            PrState {
+                number: 42,
+                state: "OPEN".to_string(),
+                merged_at: None,
+            },
+        );
+        let git = FakeGitOps::new().with_tags(["my-crate@1.0.0-rc.1"]);
+        let git_ref = git.clone();
+        let ctx = release_branch_context(git, github);
+
+        run_rc_create(&ctx).expect("an RC can be cut while the final PR is open");
+
+        assert_eq!(git_ref.commits(), ["release: my-crate v1.0.0-rc.2"]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Create RC tags (CI only)
 //!
 //! This command creates and pushes RC tags after CI has passed.
-//! It reads the RC version from the RC branch's Cargo.toml files.
+//! It tags the commit `rc-create` produced and reads the RC versions from it.
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
@@ -12,16 +12,20 @@ use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
-use miette::{Result, bail};
+use miette::Result;
 
 /// Create and push RC tags (CI only)
 ///
-/// This is called by CI after tests pass on the RC branch.
-/// It creates tags based on the versions in the RC branch's Cargo.toml files.
+/// This is called by CI after tests pass on the RC commit.
+/// It tags that commit with the versions in its Cargo.toml files.
 #[derive(Args)]
 pub(crate) struct RcTagCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
+
+    /// Commit to tag: the `rc_sha` reported by `rc-create`, which CI has tested
+    #[arg(long, value_name = "SHA")]
+    pub commit: String,
 
     /// Dry-run mode: show what would happen without making changes
     #[arg(long)]
@@ -39,8 +43,6 @@ impl RcTagCmd {
         let base_info = ReleaseBranchInfo::from_any_branch(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        let rc_branch = base_info.rc_branch_name();
-
         if self.dry_run {
             println!(
                 "{}",
@@ -49,16 +51,8 @@ impl RcTagCmd {
             println!();
         }
 
-        // Ensure RC branch exists
-        if !ctx.git.branch_exists(&rc_branch)? && !ctx.git.remote_branch_exists(&rc_branch)? {
-            bail!(
-                "RC branch '{}' does not exist. Run rc-create first.",
-                rc_branch
-            );
-        }
-
-        // Checkout the RC branch to read versions
-        ctx.git.checkout(&rc_branch)?;
+        // Check out the tested commit rather than the RC branch, which may have moved since
+        ctx.git.checkout(&self.commit)?;
 
         // Stop before tagging a commit that cannot publish because a crate depends on itself
         validate_no_self_dependencies(&*ctx.metadata)?;
@@ -74,7 +68,11 @@ impl RcTagCmd {
         })?;
         let crate_names: Vec<String> = manifest.releases.into_iter().map(|e| e.name).collect();
 
-        println!("Creating RC tags for: {}", base_info.branch_name.cyan());
+        println!(
+            "Creating RC tags for: {} at {}",
+            base_info.branch_name.cyan(),
+            self.commit.cyan()
+        );
         println!();
 
         if self.dry_run {
@@ -108,10 +106,13 @@ impl RcTagCmd {
 mod tests {
     use super::*;
     use crate::services::CrateMeta;
+    use crate::services::GitOps;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::version::tag_name;
+
+    const FAKE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -131,6 +132,7 @@ mod tests {
 
         let cmd = RcTagCmd {
             branch: None,
+            commit: FAKE_SHA.to_string(),
             dry_run: false,
         };
 
@@ -145,12 +147,13 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_tag_branch_not_exists() {
+    fn test_rc_tag_commit_not_exists() {
         let git = FakeGitOps::new().with_current_branch("main");
         let ctx = test_context(git);
 
         let cmd = RcTagCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
+            commit: FAKE_SHA.to_string(),
             dry_run: false,
         };
 
@@ -165,6 +168,8 @@ mod tests {
         let git = FakeGitOps::new()
             .with_current_branch(rc_branch)
             .with_branches([rc_branch]);
+        git.commit("release: my-crate v1.0.0-rc.1").unwrap();
+        let rc_sha = git.head_sha().unwrap();
         let git_ref = git.clone();
         let metadata = FakeMetadataOps::new().with_crate(
             CrateMeta::library("my-crate", "crates/my-crate")
@@ -186,6 +191,7 @@ mod tests {
 
         let err = RcTagCmd {
             branch: Some(rc_branch.to_string()),
+            commit: rc_sha,
             dry_run: false,
         }
         .run(&ctx)
@@ -199,6 +205,7 @@ mod tests {
     fn test_rc_tag_cmd_parses_branch() {
         let cmd = RcTagCmd {
             branch: Some("release/apollo-errors@0.2.0".to_string()),
+            commit: FAKE_SHA.to_string(),
             dry_run: false,
         };
 

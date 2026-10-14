@@ -26,6 +26,7 @@ struct FakeGitState {
     config: HashMap<String, String>,
     diffs: HashMap<String, String>,
     commits: Vec<String>,
+    commit_shas: HashSet<String>,
     log_commits_data: Vec<(String, String)>,
     file_commits: HashMap<PathBuf, String>,
     commit_metadata: HashMap<String, FakeCommit>,
@@ -34,8 +35,21 @@ struct FakeGitState {
     file_contents: HashMap<String, String>,
     merge_fails: bool,
     pushed_tags: Vec<String>,
+    tag_targets: HashMap<String, String>,
     protected_remote_branches: HashSet<String>,
     protected_local_branches: HashSet<String>,
+}
+
+impl FakeGitState {
+    /// Deterministic hash for the `n`th recorded commit (0 before any commit).
+    fn sha(n: usize) -> String {
+        format!("{n:040x}")
+    }
+
+    fn record_commit(&mut self, message: &str) {
+        self.commits.push(message.to_string());
+        self.commit_shas.insert(Self::sha(self.commits.len()));
+    }
 }
 
 /// In-memory git operations for testing
@@ -194,6 +208,11 @@ impl FakeGitOps {
         self.state.borrow().commits.clone()
     }
 
+    /// The branch or commit that was checked out when `tag` was created.
+    pub fn tag_target(&self, tag: &str) -> Option<String> {
+        self.state.borrow().tag_targets.get(tag).cloned()
+    }
+
     /// Branches that currently exist locally.
     pub fn branches_snapshot(&self) -> Vec<String> {
         self.state.borrow().branches.iter().cloned().collect()
@@ -323,6 +342,10 @@ impl GitOps for FakeGitOps {
         Ok(self.state.borrow().current_branch.clone())
     }
 
+    fn head_sha(&self) -> Result<String> {
+        Ok(FakeGitState::sha(self.state.borrow().commits.len()))
+    }
+
     fn branch_exists(&self, name: &str) -> Result<bool> {
         Ok(self.state.borrow().branches.contains(name))
     }
@@ -353,10 +376,11 @@ impl GitOps for FakeGitOps {
     }
 
     fn checkout(&self, branch: &str) -> Result<()> {
-        if !self.state.borrow().branches.contains(branch) {
+        let mut state = self.state.borrow_mut();
+        if !state.branches.contains(branch) && !state.commit_shas.contains(branch) {
             return Err(miette!("Branch {} does not exist", branch));
         }
-        self.state.borrow_mut().current_branch = branch.to_string();
+        state.current_branch = branch.to_string();
         Ok(())
     }
 
@@ -383,7 +407,7 @@ impl GitOps for FakeGitOps {
     }
 
     fn commit(&self, message: &str) -> Result<()> {
-        self.state.borrow_mut().commits.push(message.to_string());
+        self.state.borrow_mut().record_commit(message);
         Ok(())
     }
 
@@ -392,7 +416,10 @@ impl GitOps for FakeGitOps {
     }
 
     fn create_tag(&self, tag: &str) -> Result<()> {
-        self.state.borrow_mut().tags.insert(tag.to_string());
+        let mut state = self.state.borrow_mut();
+        let target = state.current_branch.clone();
+        state.tags.insert(tag.to_string());
+        state.tag_targets.insert(tag.to_string(), target);
         Ok(())
     }
 
@@ -400,7 +427,7 @@ impl GitOps for FakeGitOps {
         if self.state.borrow().merge_fails {
             miette::bail!("Simulated merge conflict when merging {}", source);
         }
-        self.state.borrow_mut().commits.push(message.to_string());
+        self.state.borrow_mut().record_commit(message);
         Ok(())
     }
 

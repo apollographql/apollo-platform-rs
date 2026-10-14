@@ -15,6 +15,11 @@ on:
         required: true
         type: string
 
+# One publish run per release at a time, so tags and crates are pushed once.
+concurrency:
+  group: release-publish-${{ inputs.branch }}
+  cancel-in-progress: false
+
 env:
   RELEASE_BRANCH: ${{ inputs.branch }}
 

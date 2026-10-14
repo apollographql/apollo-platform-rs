@@ -32,6 +32,12 @@ on:
       - '!release/**-final'
       - '!main'
 
+# One run per release at a time, so two pushes can't update the final branch at once.
+# Queued runs wait rather than cancelling the one in progress.
+concurrency:
+  group: release-branches-${{ inputs.branch_name || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   create-release-branch:
     name: Create Release Branch
@@ -78,8 +84,9 @@ jobs:
   update-final-branch:
     name: Update Final Branch
     runs-on: ubuntu-latest
-    # Only runs on push events; skip pushes from the bot to avoid loops
-    if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
+    # Only runs on push events; skip pushes from the release app to avoid loops.
+    # RELEASE_BOT_LOGIN is a repository variable holding the app's login, e.g. `my-app[bot]`.
+    if: github.event_name == 'push' && github.actor != vars.RELEASE_BOT_LOGIN
 
     permissions:
       actions: write
@@ -87,6 +94,12 @@ jobs:
       pull-requests: write
 
     steps:
+      - name: Require release bot login
+        if: vars.RELEASE_BOT_LOGIN == ''
+        run: |
+          echo "::error::Set the RELEASE_BOT_LOGIN repository variable to the release app's login so its own pushes don't trigger this job."
+          exit 1
+
       - name: Generate app token
         id: app_token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
