@@ -4,11 +4,12 @@
 //! CI calls this command to merge the release branch into the final branch
 //! (preserving changelog curation).
 
-use crate::changelog_rollup::ChangelogRollup;
+use crate::changelog_rollup::{ChangelogCollector, ChangelogRollup};
 use crate::cmd::publish_external::build_version;
-use crate::cmd::release::manifest::ReleaseManifest;
+use crate::cmd::release::manifest::{Pick, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::release_plan::create_release_plan_with_additions;
+use crate::commits::CommitParser;
+use crate::release_plan::{ReleasePlan, create_release_plan_with_additions};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
@@ -23,6 +24,7 @@ use colored::Colorize;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Update final branch from current release branch state
@@ -424,6 +426,7 @@ The Release Publish workflow will:
 
             // Create final branch from release branch
             ctx.git.create_branch(&final_branch)?;
+            let pending = pending_changesets(ctx, workspace, plan)?;
 
             // Load publish config for dependency updates
             let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
@@ -526,6 +529,8 @@ The Release Publish workflow will:
                 }
             }
 
+            record_release_contents(ctx, info, manifest, pending)?;
+
             // Commit and push
             let final_msg = format!("release: {} v{}", crate_list, manifest.version);
             ctx.git.add_all()?;
@@ -557,6 +562,7 @@ The Release Publish workflow will:
             match ctx.git.merge(&info.branch_name, &merge_msg) {
                 Ok(_) => {
                     // After merge, smart-merge any new changesets into changelog
+                    let pending = pending_changesets(ctx, workspace, plan)?;
                     let rollup = ChangelogRollup::new(ctx);
                     for release in &plan.releases {
                         let crate_info = workspace.get_crate(&release.name).unwrap();
@@ -569,6 +575,8 @@ The Release Publish workflow will:
                             &*ctx.fs,
                         )?;
                     }
+
+                    record_release_contents(ctx, info, manifest, pending)?;
 
                     // Commit and push
                     if git::has_uncommitted_changes(&*ctx.git)? {
@@ -601,6 +609,69 @@ The Release Publish workflow will:
 
         Ok(())
     }
+}
+
+/// Changeset files in the released crates' changesets directories.
+fn pending_changesets(
+    ctx: &Context,
+    workspace: &Workspace,
+    plan: &ReleasePlan,
+) -> Result<Vec<PathBuf>> {
+    let collector = ChangelogCollector::with_context(ctx);
+    let mut pending = Vec::new();
+    for release in &plan.releases {
+        let crate_info = workspace.get_crate(&release.name).unwrap();
+        let dir = collector.changesets_dir(&crate_info.path);
+        if ctx.fs.exists(&dir) {
+            pending.extend(ctx.fs.read_dir(&dir)?);
+        }
+    }
+    Ok(pending)
+}
+
+/// Update the final branch's manifest with what the release now contains: the
+/// `pending` changesets the rollup consumed, and the main commits whose change
+/// the release branch carries, however they were cherry-picked.
+fn record_release_contents(
+    ctx: &Context,
+    info: &ReleaseBranchInfo,
+    fallback: &ReleaseManifest,
+    pending: Vec<PathBuf>,
+) -> Result<()> {
+    let mut manifest = ReleaseManifest::read(ctx)?.unwrap_or_else(|| fallback.clone());
+
+    let root = ctx.workspace_root();
+    manifest.record_consumed(
+        pending
+            .into_iter()
+            .filter(|path| !ctx.fs.exists(path))
+            .filter_map(|path| {
+                path.strip_prefix(root)
+                    .ok()
+                    .map(|relative| relative.to_string_lossy().into_owned())
+            }),
+    );
+
+    let parser = CommitParser::new();
+    let picks = ctx
+        .git
+        .equivalent_commits(&info.branch_name, "origin/main")?
+        .into_iter()
+        .map(|source_sha| {
+            let subject = ctx.git.log_commit_subject(&source_sha)?;
+            let source_pr = parser
+                .parse_with_files(&source_sha, &subject, Vec::new())
+                .ok()
+                .and_then(|commit| commit.pr_number);
+            Ok(Pick {
+                source_sha,
+                source_pr,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    manifest.record_picks(picks);
+
+    manifest.write(ctx)
 }
 
 #[cfg(test)]

@@ -72,6 +72,7 @@ mod tests {
             .with_branches([RELEASE_BRANCH])
             .with_changed_files(["crates/my-crate/Cargo.toml"])
             .with_file_content("origin/main", "crates/my-crate/Cargo.toml", OLD_TOML)
+            .with_file_content(RELEASE_BRANCH, ".release.json", MANIFEST_JSON)
     }
 
     fn registry_publish() -> PublishConfig {
@@ -367,7 +368,8 @@ mod tests {
         // No git diff info — would fail if commands tried to use create_release_plan_from_git.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH]);
+            .with_branches([RELEASE_BRANCH])
+            .with_file_content(RELEASE_BRANCH, ".release.json", MANIFEST_JSON);
         let git_ref = git.clone();
 
         let cargo = FakeCargoOps::new();
@@ -461,7 +463,8 @@ mod tests {
 
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH]);
+            .with_branches([RELEASE_BRANCH])
+            .with_file_content(RELEASE_BRANCH, ".release.json", manifest_json);
 
         let ctx = Context::test_with_all_fakes(
             git,

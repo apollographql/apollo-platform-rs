@@ -33,6 +33,7 @@ struct FakeGitState {
     file_dates: HashMap<PathBuf, String>,
     status_output: String,
     file_contents: HashMap<String, String>,
+    equivalent_commits: Vec<String>,
     merge_fails: bool,
     pushed_tags: Vec<String>,
     tag_targets: HashMap<String, String>,
@@ -195,6 +196,15 @@ impl FakeGitOps {
             .borrow_mut()
             .file_contents
             .insert(key, content.into());
+        self
+    }
+
+    /// Commits `equivalent_commits()` reports, whatever refs it is asked about.
+    pub fn with_equivalent_commits(
+        self,
+        commits: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().equivalent_commits = commits.into_iter().map(Into::into).collect();
         self
     }
 
@@ -371,6 +381,15 @@ impl GitOps for FakeGitOps {
             .ok_or_else(|| miette!("no content for {path} at {git_ref}"))
     }
 
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        Ok(self
+            .state
+            .borrow()
+            .file_contents
+            .get(&format!("{rev}:{path}"))
+            .cloned())
+    }
+
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.state.borrow().config.get(key).cloned())
     }
@@ -429,6 +448,18 @@ impl GitOps for FakeGitOps {
         }
         self.state.borrow_mut().record_commit(message);
         Ok(())
+    }
+
+    fn equivalent_commits(&self, _upstream: &str, _head: &str) -> Result<Vec<String>> {
+        Ok(self.state.borrow().equivalent_commits.clone())
+    }
+
+    fn merge_abort(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn conflicted_paths(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {

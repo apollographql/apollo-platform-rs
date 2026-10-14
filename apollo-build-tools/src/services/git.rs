@@ -50,6 +50,13 @@ pub(crate) trait GitOps {
     /// Get diff for a specific path
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String>;
 
+    /// Read a file as it exists at `rev`, or `None` if `rev` has no such file
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>>;
+
+    /// Commits on `head` but not `upstream` whose change `upstream` already contains,
+    /// compared by patch ID (the change itself, not the commit message)
+    fn equivalent_commits(&self, upstream: &str, head: &str) -> Result<Vec<String>>;
+
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
 
@@ -111,6 +118,12 @@ pub(crate) trait GitOps {
 
     /// Merge branch into current (no-ff)
     fn merge(&self, source: &str, message: &str) -> Result<()>;
+
+    /// Abandon an in-progress merge, restoring the pre-merge state
+    fn merge_abort(&self) -> Result<()>;
+
+    /// Paths with unresolved merge conflicts; empty when no merge is in conflict
+    fn conflicted_paths(&self) -> Result<Vec<String>>;
 
     /// Set git config value
     fn config_set(&self, key: &str, value: &str) -> Result<()>;

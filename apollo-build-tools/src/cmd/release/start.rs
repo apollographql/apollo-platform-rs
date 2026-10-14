@@ -61,6 +61,11 @@ impl ReleaseBranchInfo {
     pub(crate) fn final_branch_name(&self) -> String {
         format!("{}-final", self.branch_name)
     }
+
+    /// The branch the merge-back PR into main is opened from (e.g. `reconcile/jolly-farmer`).
+    pub(crate) fn reconcile_branch_name(&self) -> String {
+        self.branch_name.replacen("release/", "reconcile/", 1)
+    }
 }
 
 /// Find the next RC number by scanning existing RC tags for `{primary_crate}@{version}-rc.*`.
