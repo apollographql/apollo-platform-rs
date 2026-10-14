@@ -114,8 +114,7 @@ mod tests {
 
     /// Run `policy check` against `github` and return its exit code.
     fn exit_code(github: FakeGithubOps, json: bool, partial_ok: bool) -> i32 {
-        let fs =
-            FakeFileOps::with_files([("/test/workspace/build/build-tools/repository.toml", FILE)]);
+        let fs = FakeFileOps::with_files([("/test/workspace/.build-tools/config.toml", FILE)]);
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
             FakeCargoOps::new(),

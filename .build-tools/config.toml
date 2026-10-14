@@ -2,17 +2,6 @@
 # where the live settings and rulesets differ from this file.
 version = 1
 
-[settings]
-allow_squash_merge = true
-allow_merge_commit = false
-allow_rebase_merge = false
-allow_auto_merge = true
-delete_branch_on_merge = true
-allow_update_branch = true
-# Release planning reads squash commit titles, and CI validates PR titles.
-squash_merge_commit_title = "PR_TITLE"
-squash_merge_commit_message = "COMMIT_MESSAGES"
-
 # Pushes release branches and tags, and merges merge-back PRs once CI passes.
 # The app is private, so its ID is given here rather than looked up.
 [actors.release-app]
@@ -23,6 +12,17 @@ bypass = { app = "apollo-marvin", id = 2990044 }
 [actors.dependency-bot]
 login = "svc-secops"
 bypass = { user = "svc-secops" }
+
+[settings]
+allow_squash_merge = true
+allow_merge_commit = false
+allow_rebase_merge = false
+allow_auto_merge = true
+delete_branch_on_merge = true
+allow_update_branch = true
+# Release planning reads squash commit titles, and CI validates PR titles.
+squash_merge_commit_title = "PR_TITLE"
+squash_merge_commit_message = "COMMIT_MESSAGES"
 
 [checks.actions]
 app = "github-actions"

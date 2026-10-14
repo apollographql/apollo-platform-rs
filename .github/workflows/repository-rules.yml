@@ -13,7 +13,7 @@ on:
   pull_request_target:
     branches: [main]
     paths:
-      - 'build/build-tools/repository.toml'
+      - '.build-tools/config.toml'
       - '.github/workflows/**'
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: rules
-          sparse-checkout: build/build-tools/repository.toml
+          sparse-checkout: .build-tools/config.toml
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

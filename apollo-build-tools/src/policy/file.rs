@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Location of the rules file, relative to the workspace root.
-pub(crate) const REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
+pub(crate) const REPOSITORY_FILE: &str = ".build-tools/config.toml";
 
 /// The actor that pushes release branches and tags and merges merge-back PRs.
 pub(crate) const RELEASE_APP: &str = "release-app";
@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn loads_the_committed_file() {
-        let text = include_str!("../../../build/build-tools/repository.toml");
+        let text = include_str!("../../../.build-tools/config.toml");
         let file = load(&[(REPOSITORY_FILE, text)]).unwrap();
 
         assert_eq!(file.release_app_login(), "apollo-marvin[bot]");
@@ -516,14 +516,14 @@ mod tests {
     #[test]
     fn load_says_how_to_create_a_missing_file() {
         let error = load(&[]).unwrap_err().to_string();
-        assert!(error.starts_with("build/build-tools/repository.toml not found. Create it"));
+        assert!(error.starts_with(".build-tools/config.toml not found. Create it"));
     }
 
     #[test]
     fn load_names_the_file_it_refused() {
         let error = load(&[(REPOSITORY_FILE, "version = 2\n")]).unwrap_err();
         let report = format!("{error:?}");
-        assert!(report.contains("Invalid build/build-tools/repository.toml"));
+        assert!(report.contains("Invalid .build-tools/config.toml"));
         assert!(report.contains("version 2 is not supported"));
     }
 
