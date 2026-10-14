@@ -26,6 +26,7 @@ pub(crate) struct Drift {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DriftKind {
     Setting,
+    Ruleset,
     Variable,
 }
 

@@ -4,6 +4,7 @@ mod api;
 mod check;
 mod file;
 mod report;
+mod ruleset;
 
 pub(crate) use api::Api;
 pub(crate) use check::check;
