@@ -14,9 +14,10 @@ squash_merge_commit_title = "PR_TITLE"
 squash_merge_commit_message = "COMMIT_MESSAGES"
 
 # Pushes release branches and tags, and merges merge-back PRs once CI passes.
+# The app is private, so its ID is given here rather than looked up.
 [actors.release-app]
 login = "apollo-marvin[bot]"
-bypass = { app = "apollo-marvin" }
+bypass = { app = "apollo-marvin", id = 2990044 }
 
 # The account Renovate opens dependency PRs as.
 [actors.dependency-bot]

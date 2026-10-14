@@ -94,7 +94,10 @@ impl Resolved {
             let Some(slug) = &check_group.app else {
                 continue;
             };
-            let app = BypassActor::App(slug.clone());
+            let app = BypassActor::App {
+                slug: slug.clone(),
+                id: None,
+            };
             if !resolved.apps.contains_key(slug) && !resolved.unread_apps.contains_key(slug) {
                 match api.resolve(&app)?.and_then(|app| app.id) {
                     Some(id) => {

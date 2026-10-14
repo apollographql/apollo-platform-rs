@@ -596,6 +596,19 @@ fn app_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
 }
 
 #[test]
+fn app_with_an_id_in_the_file_is_not_looked_up() {
+    let file = FILE.replace(
+        r#"bypass = { app = "apollo-marvin" }"#,
+        &format!(r#"bypass = {{ app = "apollo-marvin", id = {RELEASE_APP_ID} }}"#),
+    );
+    let file = RepositoryFile::parse(&file).unwrap();
+    let github =
+        matching_repository().with_api_error("apps/apollo-marvin", 500, "the app was looked up");
+    let report = check(&file, &Api::new(&github, "acme/widgets")).unwrap();
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
 fn user_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
     let report = run(matching_repository().with_api_status("users/svc-secops", 404));
     assert_eq!(report.outcome(), Outcome::Partial, "{report}");
