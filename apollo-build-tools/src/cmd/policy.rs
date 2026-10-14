@@ -1,7 +1,10 @@
 //! Repository rules commands
 
+mod apply;
+
 use crate::policy::{self, Api, Outcome, Report, RepositoryFile};
 use crate::services::Context;
+use apply::ApplyCmd;
 use clap::{Args, Subcommand};
 use miette::Result;
 
@@ -12,6 +15,13 @@ pub(crate) enum PolicyCommands {
     /// Exits 0 when they match, 1 on an error or an item the token can't read,
     /// and 2 on drift.
     Check(CheckCmd),
+    /// Change the repository's live GitHub rules to match .build-tools/config.toml
+    ///
+    /// Prints the changes, asks for confirmation, then makes them with your gh
+    /// login, which needs Administration: write. Exits 0 when the changes were
+    /// made, there was nothing to change, or after --dry-run; 1 on an error, an
+    /// item that can't be read, a refusal, or when you decline.
+    Apply(ApplyCmd),
 }
 
 impl PolicyCommands {
@@ -19,6 +29,7 @@ impl PolicyCommands {
     pub(crate) fn run(&self, ctx: &Context) -> Result<i32> {
         match self {
             Self::Check(cmd) => cmd.run(ctx),
+            Self::Apply(cmd) => cmd.run(ctx),
         }
     }
 }
@@ -34,12 +45,16 @@ pub(crate) struct CheckCmd {
     partial_ok: bool,
 }
 
+/// The repository `policy` commands act on.
+fn repo(ctx: &Context) -> &str {
+    // gh fills in {owner}/{repo} from the checkout's remote.
+    ctx.github_repo.as_deref().unwrap_or("{owner}/{repo}")
+}
+
 impl CheckCmd {
     fn run(&self, ctx: &Context) -> Result<i32> {
         let file = RepositoryFile::load(ctx.workspace_root(), ctx.fs.as_ref())?;
-        // gh fills in {owner}/{repo} from the checkout's remote.
-        let repo = ctx.github_repo.as_deref().unwrap_or("{owner}/{repo}");
-        let report = policy::check(&file, &Api::new(ctx.github.as_ref(), repo))?;
+        let report = policy::check(&file, &Api::new(ctx.github.as_ref(), repo(ctx)))?;
 
         if self.json {
             println!("{:#}", report.to_json());

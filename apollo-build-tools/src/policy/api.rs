@@ -1,11 +1,12 @@
-//! Reads from the GitHub REST API, and the actor IDs rulesets refer to
+//! The GitHub REST API calls `policy` makes, and the actor IDs rulesets refer to
 
 use super::file::BypassActor;
-use crate::services::{ApiResponse, GithubOps};
+use crate::services::{ApiResponse, GithubOps, WriteMethod};
 use miette::{Result, bail, miette};
 use serde_json::Value;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
+const ADMINISTRATION_WRITE: &str = "Administration: write";
 pub(crate) const CHECKS_READ: &str = "Checks: read";
 pub(crate) const PULL_REQUESTS_READ: &str = "Pull requests: read";
 pub(crate) const STATUSES_READ: &str = "Commit statuses: read";
@@ -62,6 +63,37 @@ impl<'a> Api<'a> {
             } if !is_rate_limit(&message) => Ok(Read::Forbidden),
             ApiResponse::Status { status, message } => Err(miette!(
                 "GitHub answered HTTP {status} reading {path}: {message}"
+            )),
+        }
+    }
+
+    /// Send `body` with `method` to a path under `repos/<repo>`, such as `/rulesets`.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub can't be reached or answers with an HTTP error. A 401, 403
+    /// or 404 comes with help naming the permission writes need.
+    pub(crate) fn write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<()> {
+        let path = format!("repos/{}{path}", self.repo);
+        match self.github.api_write(method, &path, body)? {
+            ApiResponse::Found(_) => Ok(()),
+            // GitHub answers some writes a token isn't allowed to make with 404, not 403.
+            ApiResponse::Status {
+                status: status @ (401 | 403 | 404),
+                message,
+            } => Err(miette!(
+                help = format!("Applying the rules needs {ADMINISTRATION_WRITE}."),
+                "GitHub answered HTTP {status} to {} {path}: {message}",
+                method.as_str()
+            )),
+            ApiResponse::Status { status, message } => Err(miette!(
+                "GitHub answered HTTP {status} to {} {path}: {message}",
+                method.as_str()
             )),
         }
     }

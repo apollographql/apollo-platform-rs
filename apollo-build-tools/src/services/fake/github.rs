@@ -14,6 +14,9 @@ type WorkflowInputs = Vec<(String, String)>;
 /// A REST API write: its method, path and body
 pub type ApiWrite = (WriteMethod, String, Option<serde_json::Value>);
 
+/// Called with each successful write, so a test can change what later reads return
+type WriteHook = Rc<dyn Fn(&FakeGithubOps, WriteMethod, &str, Option<&serde_json::Value>)>;
+
 #[derive(Default)]
 struct FakeGithubState {
     pr_info: Option<PrInfo>,
@@ -30,6 +33,7 @@ struct FakeGithubState {
     api_responses: HashMap<String, ApiResponse>,
     api_writes: Vec<ApiWrite>,
     api_write_errors: HashMap<(WriteMethod, String), ApiResponse>,
+    api_write_hook: Option<WriteHook>,
 }
 
 /// In-memory GitHub operations for testing
@@ -141,6 +145,16 @@ impl FakeGithubOps {
             (method, path.into()),
             ApiResponse::Status { status, message },
         );
+        self
+    }
+
+    /// Call `hook` with the fake and each write that succeeds, after recording
+    /// the write, so the hook can change what later reads return.
+    pub fn on_api_write(
+        self,
+        hook: impl Fn(&FakeGithubOps, WriteMethod, &str, Option<&serde_json::Value>) + 'static,
+    ) -> Self {
+        self.state.borrow_mut().api_write_hook = Some(Rc::new(hook));
         self
     }
 
@@ -266,14 +280,23 @@ impl GithubOps for FakeGithubOps {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<ApiResponse> {
-        let mut state = self.state.borrow_mut();
-        state
-            .api_writes
-            .push((method, path.to_string(), body.cloned()));
-        Ok(state
-            .api_write_errors
-            .get(&(method, path.to_string()))
-            .cloned()
-            .unwrap_or(ApiResponse::Found(serde_json::Value::Null)))
+        let (response, hook) = {
+            let mut state = self.state.borrow_mut();
+            state
+                .api_writes
+                .push((method, path.to_string(), body.cloned()));
+            let response = state
+                .api_write_errors
+                .get(&(method, path.to_string()))
+                .cloned();
+            (response, state.api_write_hook.clone())
+        };
+        if let Some(response) = response {
+            return Ok(response);
+        }
+        if let Some(hook) = hook {
+            hook(self, method, path, body);
+        }
+        Ok(ApiResponse::Found(serde_json::Value::Null))
     }
 }
