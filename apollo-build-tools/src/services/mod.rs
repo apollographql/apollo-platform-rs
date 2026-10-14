@@ -19,7 +19,9 @@ pub(crate) use cargo::CargoOps;
 pub(crate) use context::{CiConfig, Context, PublishConfig};
 pub(crate) use file::FileOps;
 pub(crate) use git::GitOps;
-pub(crate) use github::{ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+pub(crate) use github::{
+    ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation, WriteMethod,
+};
 pub(crate) use metadata::{CrateMeta, InternalDep, MetadataOps};
 pub(crate) use real::{
     RealCargoOps, RealFileOps, RealGitOps, RealGithubOps, RealMetadataOps, RealSemverOps,

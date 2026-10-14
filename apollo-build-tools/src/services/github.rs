@@ -54,13 +54,36 @@ pub(crate) enum ReleaseCreation {
     AlreadyExists,
 }
 
-/// Outcome of a GitHub REST API read
+/// Outcome of a GitHub REST API request
 #[derive(Debug, Clone)]
 pub(crate) enum ApiResponse {
-    /// The request succeeded with this JSON body.
+    /// The request succeeded with this JSON body, or `Value::Null` when the response had no body.
     Found(serde_json::Value),
     /// GitHub answered with an HTTP error status, such as 403 or 404, and this message.
     Status { status: u16, message: String },
+}
+
+/// A REST API method that changes something
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+pub(crate) enum WriteMethod {
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl WriteMethod {
+    /// The HTTP method's name, such as `PATCH`
+    #[allow(dead_code)]
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+        }
+    }
 }
 
 /// GitHub CLI operations abstraction
@@ -106,4 +129,17 @@ pub(crate) trait GithubOps {
     /// HTTP error statuses are returned as [`ApiResponse::Status`]; only a
     /// failure to reach GitHub at all is an error.
     fn api_get(&self, path: &str) -> Result<ApiResponse>;
+
+    /// Send `body` to a REST API path with `method`, such as a `PATCH` to `repos/{owner}/{repo}`
+    ///
+    /// HTTP error statuses are returned as [`ApiResponse::Status`], and a
+    /// response with no body, such as a `DELETE`'s, as `Found(Value::Null)`.
+    /// Only a failure to reach GitHub at all is an error.
+    #[allow(dead_code)]
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<ApiResponse>;
 }

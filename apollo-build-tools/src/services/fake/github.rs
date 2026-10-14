@@ -1,6 +1,8 @@
 //! Fake GitHub operations for testing
 
-use crate::services::{ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+use crate::services::{
+    ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation, WriteMethod,
+};
 use miette::{Result, bail};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -8,6 +10,9 @@ use std::rc::Rc;
 
 /// Workflow inputs as key-value pairs
 type WorkflowInputs = Vec<(String, String)>;
+
+/// A REST API write: its method, path and body
+pub type ApiWrite = (WriteMethod, String, Option<serde_json::Value>);
 
 #[derive(Default)]
 struct FakeGithubState {
@@ -23,6 +28,8 @@ struct FakeGithubState {
     pr_search_results: HashMap<String, PrSearchResult>,
     pr_authors: HashMap<u32, String>,
     api_responses: HashMap<String, ApiResponse>,
+    api_writes: Vec<ApiWrite>,
+    api_write_errors: HashMap<(WriteMethod, String), ApiResponse>,
 }
 
 /// In-memory GitHub operations for testing
@@ -118,6 +125,28 @@ impl FakeGithubOps {
             .api_responses
             .insert(path.into(), response);
         self
+    }
+
+    /// Answer `api_write(method, path, _)` with this HTTP error status and message,
+    /// rather than success with no body.
+    pub fn with_api_write_error(
+        self,
+        method: WriteMethod,
+        path: impl Into<String>,
+        status: u16,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        self.state.borrow_mut().api_write_errors.insert(
+            (method, path.into()),
+            ApiResponse::Status { status, message },
+        );
+        self
+    }
+
+    /// Writes sent via `api_write()`, in order.
+    pub fn api_writes(&self) -> Vec<ApiWrite> {
+        self.state.borrow().api_writes.clone()
     }
 
     /// PRs created via `pr_create()`: (base, head, title, body).
@@ -229,5 +258,22 @@ impl GithubOps for FakeGithubOps {
             .get(path)
             .cloned()
             .ok_or_else(|| miette::miette!("unexpected GitHub API read: {path}"))
+    }
+
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<ApiResponse> {
+        let mut state = self.state.borrow_mut();
+        state
+            .api_writes
+            .push((method, path.to_string(), body.cloned()));
+        Ok(state
+            .api_write_errors
+            .get(&(method, path.to_string()))
+            .cloned()
+            .unwrap_or(ApiResponse::Found(serde_json::Value::Null)))
     }
 }
