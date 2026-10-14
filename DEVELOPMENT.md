@@ -409,9 +409,9 @@ just pr-check
 
 ## Redis Test Servers
 
-Provision pinned Redis, Valkey and Toxiproxy binaries for the planned
-native-process test harness. Existing integration tests still use Docker.
-Install the binaries and check that they run with:
+Provision pinned Redis, Valkey and Toxiproxy binaries for `apollo-redis-test`,
+the harness that runs real servers as local processes. Existing integration
+tests still use Docker. Install the binaries and check that they run with:
 
 ```sh
 just redis-test-servers
@@ -433,19 +433,18 @@ Each version is pinned in one place:
   checksum from [valkey-hashes](https://github.com/valkey-io/valkey-hashes);
   a download that does not match fails with an error naming the tarball.
 
-The planned harness will choose binaries from these environment variables,
-falling back to the named binary on `PATH`. Existing tests do not read these
-variables.
+The harness chooses binaries from these environment variables, falling back
+to `PATH`. Toxiproxy is provisioned for the harness's planned network faults.
 
-| Variable                      | Path to                           | Fallback           |
-|-------------------------------|-----------------------------------|--------------------|
-| `APOLLO_REDIS_TEST_SERVER`    | `redis-server` or `valkey-server` | `redis-server`     |
-| `APOLLO_REDIS_TEST_TOXIPROXY` | `toxiproxy-server`                | `toxiproxy-server` |
+| Variable                      | Path to                           | Fallback                                |
+|-------------------------------|-----------------------------------|-----------------------------------------|
+| `APOLLO_REDIS_TEST_SERVER`    | `redis-server` or `valkey-server` | `redis-server`, then `valkey-server`    |
+| `APOLLO_REDIS_TEST_TOXIPROXY` | `toxiproxy-server`                | `toxiproxy-server`                      |
 
-Once tests adopt the harness, select Valkey instead of Redis with:
+Run the harness tests against Valkey instead of Redis with:
 
 ```sh
-APOLLO_REDIS_TEST_SERVER="$(just valkey-server)" cargo test -p <crate>
+APOLLO_REDIS_TEST_SERVER="$(just valkey-server)" cargo test -p apollo-redis-test
 ```
 
 ## Further Reading
