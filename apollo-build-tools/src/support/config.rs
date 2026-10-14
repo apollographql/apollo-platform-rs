@@ -25,11 +25,18 @@ struct CratesIoConfig {
     mit_crates: Option<Vec<String>>,
 }
 
+/// `[pr_checks]` section of `.release.toml`
+#[derive(Debug, Deserialize)]
+struct PrChecksConfig {
+    dependency_bot: Option<String>,
+}
+
 /// Release configuration from `.release.toml`
 #[derive(Debug, Deserialize)]
 struct ReleaseConfigFile {
     strategy: Option<StrategyConfig>,
     crates_io: Option<CratesIoConfig>,
+    pr_checks: Option<PrChecksConfig>,
 }
 
 /// Resolved release configuration
@@ -142,6 +149,19 @@ pub(crate) fn read_crates_io_mit_crates(
         .and_then(|f| f.crates_io)
         .and_then(|c| c.mit_crates)
         .unwrap_or_default())
+}
+
+/// Read `[pr_checks] dependency_bot` from `.release.toml`.
+///
+/// This is the GitHub login of the account that opens automated dependency
+/// update PRs. Returns `None` if the file is absent or the field is not set.
+pub(crate) fn read_dependency_bot(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<Option<String>> {
+    Ok(read_release_toml(workspace_root, fs)?
+        .and_then(|f| f.pr_checks)
+        .and_then(|c| c.dependency_bot))
 }
 
 #[cfg(test)]
@@ -298,6 +318,26 @@ publish = "crates-io"
     fn test_read_crates_io_mit_crates_empty_when_no_file() {
         let mit_crates = read_crates_io_mit_crates(&workspace(), &FakeFileOps::new()).unwrap();
         assert_eq!(mit_crates, Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_read_dependency_bot_from_file() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[pr_checks]\ndependency_bot = \"svc-secops\"\n",
+        )]);
+        let bot = read_dependency_bot(&workspace(), &fs).unwrap();
+        assert_eq!(bot, Some("svc-secops".to_string()));
+    }
+
+    #[test]
+    fn test_read_dependency_bot_absent_when_not_set() {
+        let fs = FakeFileOps::with_files([(
+            "/workspace/.release.toml",
+            "[strategy]\npublish = \"crates-io\"\n",
+        )]);
+        let bot = read_dependency_bot(&workspace(), &fs).unwrap();
+        assert_eq!(bot, None);
     }
 
     #[test]

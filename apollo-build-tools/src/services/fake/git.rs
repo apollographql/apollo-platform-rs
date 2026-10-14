@@ -339,6 +339,15 @@ impl GitOps for FakeGitOps {
         Ok(self.state.borrow().changed_files.clone())
     }
 
+    fn show_file(&self, git_ref: &str, path: &str) -> Result<String> {
+        self.state
+            .borrow()
+            .file_contents
+            .get(&format!("{git_ref}:{path}"))
+            .cloned()
+            .ok_or_else(|| miette!("no content for {path} at {git_ref}"))
+    }
+
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.state.borrow().config.get(key).cloned())
     }

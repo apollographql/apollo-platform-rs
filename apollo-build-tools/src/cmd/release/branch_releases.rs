@@ -107,6 +107,7 @@ mod tests {
             title: "Final release".to_string(),
             base_ref_name: "release/my-crate@1.0.0".to_string(),
             body: body.to_string(),
+            ..Default::default()
         }
     }
 
