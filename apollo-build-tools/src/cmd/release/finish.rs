@@ -148,8 +148,12 @@ impl FinishCmd {
                         println!("Release publish workflow triggered!");
                     }
                 } else {
-                    println!("Final PR #{} is {} (not merged yet)", pr.number, pr.state);
-                    println!("Please merge the PR first, then run this command again.");
+                    bail!(
+                        "Final PR #{} is {} (not merged yet). \
+                         Merge it first, then run this command again.",
+                        pr.number,
+                        pr.state
+                    );
                 }
             }
             None => {
@@ -290,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_pr_not_merged() {
+    fn test_finish_fails_when_final_pr_not_merged() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(
             "release/my-crate@1.0.0-final",
@@ -300,6 +304,7 @@ mod tests {
                 merged_at: None,
             },
         );
+        let github_ref = github.clone();
         let ctx = test_context(git, github);
 
         let cmd = FinishCmd {
@@ -307,8 +312,12 @@ mod tests {
             dry_run: false,
         };
 
-        let result = cmd.run_non_interactive(&ctx);
-        assert!(result.is_ok());
+        let err = cmd.run_non_interactive(&ctx).unwrap_err().to_string();
+        assert!(
+            err.contains("Final PR #42 is open (not merged yet)"),
+            "got: {err}"
+        );
+        assert!(github_ref.triggered_workflows().is_empty());
     }
 
     #[test]

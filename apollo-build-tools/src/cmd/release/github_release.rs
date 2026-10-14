@@ -10,7 +10,7 @@
 use crate::cmd::info::extract_version_section;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
-use crate::services::Context;
+use crate::services::{Context, ReleaseCreation};
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -85,6 +85,7 @@ impl GithubReleaseCmd {
         println!();
 
         println!("{}", "Creating releases:".bold());
+        let mut failed = Vec::new();
         for entry in &releases_for_github {
             let tag = format!("{}@{}", entry.name, entry.version);
             let changelog = self.get_changelog(ctx, &entry.name, &entry.version);
@@ -107,9 +108,19 @@ impl GithubReleaseCmd {
 
             let title = format!("{} v{}", entry.name, entry.version);
             match ctx.github.release_create(&tag, &title, &release_notes) {
-                Ok(()) => println!("{}", "created".green()),
-                Err(e) => println!("{} ({})", "skipped".yellow(), e),
+                Ok(ReleaseCreation::Created) => println!("{}", "created".green()),
+                Ok(ReleaseCreation::AlreadyExists) => {
+                    println!("{}", "already exists".yellow())
+                }
+                Err(e) => {
+                    println!("{} ({})", "failed".red(), e);
+                    failed.push(tag);
+                }
             }
+        }
+
+        if !failed.is_empty() {
+            bail!("Failed to create GitHub releases: {}", failed.join(", "));
         }
 
         println!();
@@ -230,6 +241,58 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok(), "Should succeed: {:?}", result);
+    }
+
+    fn two_crate_context(github: FakeGithubOps) -> Context {
+        let workspace = Workspace::from_crates(
+            "https://github.com/test/repo",
+            vec![
+                CrateBuilder::new("crate-a").version("0.2.0").build(),
+                CrateBuilder::new("crate-b").version("0.3.0").build(),
+            ],
+        );
+        let manifest = r#"{"branch":"release/crate-a@0.2.0","primary_crate":"crate-a","version":"0.2.0","releases":[{"name":"crate-a","version":"0.2.0"},{"name":"crate-b","version":"0.3.0"}]}"#;
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest)]);
+        test_context_with_workspace(FakeGitOps::new(), github, &workspace, fs)
+    }
+
+    fn release_cmd() -> GithubReleaseCmd {
+        GithubReleaseCmd {
+            branch: Some("release/crate-a@0.2.0".to_string()),
+            dry_run: false,
+        }
+    }
+
+    #[test]
+    fn test_run_fails_naming_the_release_github_rejected() {
+        let github = FakeGithubOps::new().with_failing_release("crate-a@0.2.0");
+        let github_ref = github.clone();
+        let ctx = two_crate_context(github);
+
+        let err = release_cmd().run(&ctx).unwrap_err().to_string();
+
+        assert!(err.contains("crate-a@0.2.0"), "got: {err}");
+        assert!(!err.contains("crate-b"), "got: {err}");
+        let created: Vec<_> = github_ref
+            .created_releases()
+            .into_iter()
+            .map(|(tag, _, _)| tag)
+            .collect();
+        assert_eq!(
+            created,
+            vec!["crate-b@0.3.0"],
+            "later releases are still attempted after a failure"
+        );
+    }
+
+    #[test]
+    fn test_run_succeeds_when_releases_already_exist() {
+        let github = FakeGithubOps::new()
+            .with_existing_release("crate-a@0.2.0")
+            .with_existing_release("crate-b@0.3.0");
+        let ctx = two_crate_context(github);
+
+        assert!(release_cmd().run(&ctx).is_ok());
     }
 
     #[test]

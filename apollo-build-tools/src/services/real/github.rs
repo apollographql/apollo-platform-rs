@@ -1,6 +1,6 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{GithubOps, PrInfo, PrSearchResult, PrState};
+use super::super::{GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
 use miette::{IntoDiagnostic, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -266,7 +266,7 @@ impl GithubOps for RealGithubOps {
         Ok(())
     }
 
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation> {
         let output = Command::new("gh")
             .args([
                 "release",
@@ -285,11 +285,11 @@ impl GithubOps for RealGithubOps {
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             if stderr.contains("already exists") {
-                bail!("Release already exists");
+                return Ok(ReleaseCreation::AlreadyExists);
             }
             bail!("Failed to create release: {}", stderr);
         }
 
-        Ok(())
+        Ok(ReleaseCreation::Created)
     }
 }

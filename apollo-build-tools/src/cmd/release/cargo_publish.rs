@@ -52,10 +52,10 @@ impl CargoPublishCmd {
 
         let manifest = ReleaseManifest::read(ctx)?
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", branch_name))?;
-        let releases = manifest.releases;
         let primary_crate = manifest.primary_crate;
         validate_no_self_dependencies(&*ctx.metadata)?;
         let workspace = Workspace::load_from_metadata(ctx)?;
+        let releases = checked_out_versions(&manifest.releases, &workspace)?;
 
         print_plan(&primary_crate, &releases, &workspace);
 
@@ -103,6 +103,31 @@ impl CargoPublishCmd {
 
         Ok(())
     }
+}
+
+/// The manifest's crates at the versions `cargo publish` will upload.
+///
+/// The manifest records final versions, but an RC branch's Cargo.toml carries
+/// `X.Y.Z-rc.N`, which is what actually gets published.
+fn checked_out_versions(
+    releases: &[ManifestEntry],
+    workspace: &Workspace,
+) -> Result<Vec<ManifestEntry>> {
+    releases
+        .iter()
+        .map(|entry| {
+            let crate_info = workspace.get_crate(&entry.name).ok_or_else(|| {
+                miette::miette!(
+                    "Crate '{}' from .release.json is not in the workspace",
+                    entry.name
+                )
+            })?;
+            Ok(ManifestEntry {
+                name: entry.name.clone(),
+                version: crate_info.version.to_string(),
+            })
+        })
+        .collect()
 }
 
 fn print_plan(primary_crate: &str, releases: &[ManifestEntry], workspace: &Workspace) {
@@ -527,6 +552,44 @@ mod tests {
             cargo_ref.published_crates_io().is_empty(),
             "licenses are validated before the first crate is published"
         );
+    }
+
+    /// Context for publishing `my-crate` from an RC branch, whose Cargo.toml
+    /// carries `0.2.0-rc.1` while `.release.json` records `0.2.0`.
+    fn rc_context(cargo: FakeCargoOps) -> Context {
+        let mut ctx = crates_io_context(
+            cargo,
+            vec![(
+                "/test/workspace/crates/my-crate/LICENSE",
+                "Elastic License 2.0 text",
+            )],
+        );
+        ctx.metadata = Box::new(FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0-rc.1"),
+        ));
+        ctx
+    }
+
+    #[test]
+    fn test_run_publishes_rc_when_only_its_final_version_exists() {
+        let cargo =
+            FakeCargoOps::new().with_crates_io_search_results("my-crate", vec!["0.2.0".into()]);
+        let cargo_ref = cargo.clone();
+
+        publish_cmd().run(&rc_context(cargo)).unwrap();
+
+        assert_eq!(cargo_ref.published_crates_io(), vec!["my-crate"]);
+    }
+
+    #[test]
+    fn test_run_skips_rc_already_on_crates_io() {
+        let cargo = FakeCargoOps::new()
+            .with_crates_io_search_results("my-crate", vec!["0.2.0-rc.1".into()]);
+        let cargo_ref = cargo.clone();
+
+        publish_cmd().run(&rc_context(cargo)).unwrap();
+
+        assert!(cargo_ref.published_crates_io().is_empty());
     }
 
     #[test]

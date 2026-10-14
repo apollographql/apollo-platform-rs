@@ -37,6 +37,14 @@ pub(crate) struct PrState {
     pub merged_at: Option<String>,
 }
 
+/// Outcome of creating a GitHub release
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReleaseCreation {
+    Created,
+    /// A release for the tag already exists, e.g. when a release workflow is re-run
+    AlreadyExists,
+}
+
 /// GitHub CLI operations abstraction
 ///
 /// This trait abstracts gh CLI subprocess calls, enabling testing without
@@ -73,5 +81,5 @@ pub(crate) trait GithubOps {
     fn user_search_by_email(&self, email: &str) -> Result<Option<String>>;
 
     /// Create a GitHub release for a tag
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()>;
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation>;
 }
