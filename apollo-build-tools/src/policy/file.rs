@@ -102,7 +102,8 @@ impl fmt::Display for BypassActor {
     }
 }
 
-/// Check-run names that must be reported, optionally only by one app.
+/// Check names that must be reported, as check runs or commit statuses,
+/// optionally only by one app.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CheckGroup {
@@ -123,7 +124,9 @@ pub(crate) struct RulesetDecl {
     pub required_approvals: Option<u8>,
     #[serde(default)]
     pub dismiss_stale_reviews: bool,
-    pub required_checks: Option<String>,
+    /// Check group names. The file may write one name as a plain string.
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub required_checks: Vec<String>,
     #[serde(default)]
     pub linear_history: bool,
     #[serde(default)]
@@ -187,6 +190,19 @@ impl RulesetDecl {
         self.branch_patterns()
             .any(|pattern| pattern.starts_with("release/") || matches_every_branch(pattern))
     }
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(name) => vec![name],
+        OneOrMany::Many(names) => names,
+    })
 }
 
 /// `~ALL`, or a pattern of only wildcards such as `*` or `**`.
@@ -316,10 +332,10 @@ impl RepositoryFile {
         if ruleset.required_approvals.is_some() && ruleset.merge_methods.is_none() {
             problem("merge_methods is required when required_approvals is set");
         }
-        if let Some(group) = &ruleset.required_checks
-            && !self.checks.contains_key(group)
-        {
-            problem(&format!("required_checks names no check group \"{group}\""));
+        for group in &ruleset.required_checks {
+            if !self.checks.contains_key(group) {
+                problem(&format!("required_checks names no check group \"{group}\""));
+            }
         }
         for entry in &ruleset.bypass {
             match self.actors.get(&entry.actor) {
@@ -346,7 +362,7 @@ impl RepositoryFile {
         }
 
         if ruleset.targets_trunk() {
-            if ruleset.required_checks.is_some() && !ruleset.bypass.is_empty() {
+            if !ruleset.required_checks.is_empty() && !ruleset.bypass.is_empty() {
                 problem("a trunk ruleset with required_checks can't have a bypass entry");
             }
             let release_app_merges = ruleset
@@ -409,6 +425,44 @@ mod tests {
             .find(|ruleset| ruleset.name == "release tags")
             .unwrap();
         assert_eq!(tags.patterns(), ["*@*"]);
+        let merge_gate = file
+            .rulesets
+            .iter()
+            .find(|ruleset| ruleset.name == "trunk: merge gate")
+            .unwrap();
+        assert_eq!(merge_gate.required_checks, ["actions", "codecov"]);
+    }
+
+    #[test]
+    fn required_checks_takes_one_group_or_a_list() {
+        let parse = |required_checks: &str| {
+            let text = format!(
+                "{ACTORS}\n[checks.codecov]\nnames = [\"codecov/patch\"]\n[[ruleset]]\nname = \"gate\"\nbranches = [\"lts/**\"]\nrequired_checks = {required_checks}\n"
+            );
+            RepositoryFile::parse(&text)
+                .unwrap()
+                .rulesets
+                .remove(0)
+                .required_checks
+        };
+        assert_eq!(parse(r#""actions""#), ["actions"]);
+        assert_eq!(parse(r#"["actions", "codecov"]"#), ["actions", "codecov"]);
+    }
+
+    #[test]
+    fn every_listed_check_group_must_exist_and_the_trunk_list_has_no_bypass() {
+        let error = errors(indoc! {r#"
+            [[ruleset]]
+            name = "trunk: merge gate"
+            branches = ["~DEFAULT_BRANCH"]
+            required_checks = ["actions", "coverage"]
+            bypass = [{ actor = "dependency-bot", mode = "exempt" }]
+        "#});
+        assert!(error.contains("no check group \"coverage\""), "{error}");
+        assert!(
+            error.contains("with required_checks can't have a bypass entry"),
+            "{error}"
+        );
     }
 
     #[test]

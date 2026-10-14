@@ -143,7 +143,7 @@ fn rulesets_list(rulesets: &[(u64, &str)]) -> Value {
 
 /// A repository that matches `FILE`. One PR into main carries both required
 /// checks; the other carries only `Test (linux)`, so a check counts when it
-/// reported on any recent PR head.
+/// reported on any recent PR head. Neither has commit statuses.
 fn matching_repository() -> FakeGithubOps {
     FakeGithubOps::new()
         .with_api_response(
@@ -200,6 +200,14 @@ fn matching_repository() -> FakeGithubOps {
                 { "name": "Test (linux)", "app": { "id": GITHUB_ACTIONS_ID } },
                 { "name": "Validate PR", "app": { "id": GITHUB_ACTIONS_ID } },
             ] }),
+        )
+        .with_api_response(
+            path("/commits/renovate-head/statuses?per_page=100"),
+            json!([]),
+        )
+        .with_api_response(
+            path("/commits/feature-head/statuses?per_page=100"),
+            json!([]),
         )
 }
 
@@ -974,7 +982,8 @@ fn required_check_missing_on_a_named_branch_names_the_pattern() {
         .with_api_response(
             path("/commits/abc/check-runs?per_page=100"),
             json!({ "check_runs": [] }),
-        );
+        )
+        .with_api_response(path("/commits/abc/statuses?per_page=100"), json!([]));
     let report = check(&parsed, &Api::new(&github, "acme/widgets")).unwrap();
     let required: Vec<&str> = report
         .items
@@ -1080,6 +1089,161 @@ fn forbidden_check_runs_are_unverified() {
     assert_eq!(
         unverified(&report),
         [("check runs on recent PRs", "Checks: read")]
+    );
+}
+
+const CODECOV_ID: u64 = 254;
+
+const CODECOV_FILE: &str = indoc! {r#"
+    version = 1
+
+    [settings]
+    allow_merge_commit = false
+
+    [actors.release-app]
+    login = "apollo-marvin[bot]"
+
+    [checks.actions]
+    app = "github-actions"
+    names = ["Test (linux)"]
+
+    [checks.codecov]
+    app = "codecov"
+    names = ["codecov/patch"]
+
+    [[ruleset]]
+    name = "trunk: merge gate"
+    branches = ["~DEFAULT_BRANCH"]
+    required_checks = ["actions", "codecov"]
+"#};
+
+/// A repository matching `CODECOV_FILE`, whose one PR head carries both checks
+/// as check runs, as Codecov reports them on pull requests.
+fn codecov_repository() -> FakeGithubOps {
+    FakeGithubOps::new()
+        .with_api_response(
+            REPO,
+            json!({ "default_branch": "main", "allow_merge_commit": false }),
+        )
+        .with_api_response(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
+            json!({ "value": "apollo-marvin[bot]" }),
+        )
+        .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
+        .with_api_response("apps/codecov", json!({ "id": CODECOV_ID }))
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[(1, "trunk: merge gate")]),
+        )
+        .with_api_response(
+            path("/rulesets/1"),
+            json!({
+                "id": 1,
+                "name": "trunk: merge gate",
+                "target": "branch",
+                "enforcement": "active",
+                "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+                "rules": [
+                    { "type": "required_status_checks", "parameters": { "required_status_checks": [
+                        { "context": "codecov/patch", "integration_id": CODECOV_ID },
+                        { "context": "Test (linux)", "integration_id": GITHUB_ACTIONS_ID },
+                    ] } },
+                ],
+                "bypass_actors": [],
+            }),
+        )
+        .with_api_response(path("/branches?protected=true&per_page=100"), json!([]))
+        .with_api_response(
+            path("/pulls?state=all&per_page=100"),
+            json!([{ "base": { "ref": "main" }, "head": { "sha": "pr-head" } }]),
+        )
+        .with_api_response(
+            path("/commits/pr-head/check-runs?per_page=100"),
+            json!({ "check_runs": [
+                { "name": "Test (linux)", "app": { "id": GITHUB_ACTIONS_ID } },
+                { "name": "codecov/patch", "app": { "id": CODECOV_ID } },
+            ] }),
+        )
+}
+
+/// `codecov_repository`, with Codecov reporting only commit statuses: `statuses` on the PR head.
+fn codecov_statuses(statuses: Value) -> FakeGithubOps {
+    codecov_repository()
+        .with_api_response(
+            path("/commits/pr-head/check-runs?per_page=100"),
+            json!({ "check_runs": [
+                { "name": "Test (linux)", "app": { "id": GITHUB_ACTIONS_ID } },
+            ] }),
+        )
+        .with_api_response(path("/commits/pr-head/statuses?per_page=100"), statuses)
+}
+
+fn run_codecov(github: FakeGithubOps) -> Report {
+    let file = RepositoryFile::parse(CODECOV_FILE).unwrap();
+    check(&file, &Api::new(&github, "acme/widgets")).unwrap()
+}
+
+#[test]
+fn ruleset_with_two_check_groups_matches_a_live_ruleset_with_both_apps_checks() {
+    let report = run_codecov(codecov_repository());
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
+fn codecov_status_satisfies_its_check_group() {
+    let report = run_codecov(codecov_statuses(json!([
+        { "context": "codecov/patch", "state": "success", "creator": { "login": "codecov[bot]" } },
+    ])));
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
+fn missing_codecov_status_is_drift() {
+    let report = run_codecov(codecov_statuses(json!([])));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: required_check codecov/patch from codecov on PRs into main
+              expected: "reported on one of the last 10 PR heads"
+              actual:   "not reported"
+        "#}
+    );
+}
+
+#[test]
+fn status_from_another_creator_does_not_count() {
+    let report = run_codecov(codecov_statuses(json!([
+        { "context": "codecov/patch", "state": "success", "creator": { "login": "someone" } },
+    ])));
+    let names: Vec<&str> = report
+        .items
+        .iter()
+        .map(|drift| drift.name.as_str())
+        .collect();
+    assert_eq!(names, ["codecov/patch from codecov on PRs into main"]);
+}
+
+#[test]
+fn status_without_a_creator_counts_from_any_source() {
+    let report = run_codecov(codecov_statuses(json!([
+        { "context": "codecov/patch", "state": "success", "creator": null },
+    ])));
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
+fn forbidden_commit_statuses_are_unverified() {
+    let report = run_codecov(
+        codecov_repository()
+            .with_api_response(
+                path("/commits/pr-head/check-runs?per_page=100"),
+                json!({ "check_runs": [] }),
+            )
+            .with_api_status(path("/commits/pr-head/statuses?per_page=100"), 403),
+    );
+    assert_eq!(
+        unverified(&report),
+        [("commit statuses on recent PRs", "Commit statuses: read")]
     );
 }
 

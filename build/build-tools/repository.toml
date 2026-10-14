@@ -27,12 +27,18 @@ bypass = { user = "svc-secops" }
 app = "github-actions"
 names = ["Test (linux)", "Test (macos)", "Validate PR"]
 
+# Coverage. Codecov reports these as check runs on PRs and as commit statuses
+# on pushed commits; either counts.
+[checks.codecov]
+app = "codecov"
+names = ["codecov/patch", "codecov/project"]
+
 # Nobody skips CI on the trunk, the release app and dependency bot included.
 [[ruleset]]
 name = "trunk: merge gate"
 branches = ["~DEFAULT_BRANCH"]
 merge_methods = ["squash"]
-required_checks = "actions"
+required_checks = ["actions", "codecov"]
 linear_history = true
 block_force_push = true
 block_deletion = true

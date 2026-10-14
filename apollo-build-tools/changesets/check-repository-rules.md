@@ -12,5 +12,8 @@ the result for scripts.
 
 It also checks that each required check runs: a required check is drift unless it reported,
 from the declared app, on at least one of the last 10 pull request heads into a branch the
-ruleset covers. It reports classic branch protection as drift on any branch a declared
-ruleset covers, since the two together make merges fail with no visible cause.
+ruleset covers. A check counts whether it reported as a check run or as a commit status,
+so checks from apps such as Codecov work too, and a ruleset's `required_checks` can list
+several check groups, one per app. It reports classic branch protection as drift on any
+branch a declared ruleset covers, since the two together make merges fail with no visible
+cause.

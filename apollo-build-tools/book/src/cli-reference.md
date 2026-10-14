@@ -328,7 +328,7 @@ Add `- [x] No changeset required` to PR description to skip changeset validation
 Compare the repository's live GitHub rules with `build/build-tools/repository.toml`
 and list every difference. It reads the merge settings, the repository rulesets and
 who may bypass them, classic branch protection, the `RELEASE_BOT_LOGIN` variable,
-and the check runs on recent PRs. It changes nothing.
+and the check runs and commit statuses on recent PRs. It changes nothing.
 
 ```bash
 apollo-build-tools policy check [--json] [--partial-ok]
@@ -348,6 +348,32 @@ apollo-build-tools policy check [--json] [--partial-ok]
 6. `RELEASE_BOT_LOGIN` differing from the release app's `login`
 7. A required check that hasn't reported, from its app, on any of the last 10 PR heads into a branch pattern that requires it
 
+**Required checks:** a ruleset's `required_checks` names one check group, or a
+list of them when its checks come from more than one app:
+
+```toml
+[checks.actions]
+app = "github-actions"
+names = ["Test (linux)", "Test (macos)", "Validate PR"]
+
+[checks.codecov]
+app = "codecov"
+names = ["codecov/patch", "codecov/project"]
+
+[[ruleset]]
+name = "trunk: merge gate"
+branches = ["~DEFAULT_BRANCH"]
+required_checks = ["actions", "codecov"]
+```
+
+The ruleset must require every name in those groups, each from its group's
+`app`. A required check has run when one of the PR heads shows it as a check run
+from that app, or as a commit status with that context. A commit status carries
+no app ID, so a status counts for an app when its creator is the app's bot
+account (`codecov[bot]` for `codecov`). A status with no creator counts whoever
+posted it, since there's nothing to match. Commit statuses are read only for
+checks that no PR head shows as a check run.
+
 Items marked critical are the ones the release commands depend on: the merge-commit,
 rebase and squash-title settings, and the merge methods a ruleset allows.
 
@@ -355,8 +381,8 @@ rebase and squash-title settings, and the merge methods a ruleset allows.
 read without `--partial-ok`, and 2 on drift.
 
 **Permissions:** Administration: read (rulesets, bypass lists, classic protection and
-some merge settings), Variables: read, Checks: read, Pull requests: read,
-Metadata: read, and the organization permission Members: read to look up teams.
+some merge settings), Variables: read, Checks: read, Commit statuses: read,
+Pull requests: read, Metadata: read, and the organization permission Members: read to look up teams.
 A private app, such as the release app, can be looked up only with a token that
 can see it. `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an
 app token. An actor the token can't look up is listed as unverified, along with

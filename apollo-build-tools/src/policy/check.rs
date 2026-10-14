@@ -2,7 +2,7 @@
 
 use super::api::{
     ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
-    VARIABLES_READ, lookup_needs,
+    STATUSES_READ, VARIABLES_READ, lookup_needs,
 };
 use super::file::{BypassActor, RepositoryFile, RulesetDecl};
 use super::pattern::matches;
@@ -60,6 +60,8 @@ struct RequiredCheck {
     name: String,
     /// The ID of the app that must report it.
     app: Option<u64>,
+    /// The slug of the app that must report it, which identifies a commit status's creator.
+    slug: Option<String>,
     /// How the report names it, with the app's slug.
     label: String,
 }
@@ -127,16 +129,17 @@ impl Resolved {
             }
         }
         let mut checks = BTreeSet::new();
-        if let Some(group) = decl.required_checks.as_ref().map(|name| &file.checks[name]) {
+        for group in decl.required_checks.iter().map(|name| &file.checks[name]) {
             let app = group.app.as_deref();
             if let Some(needs) = app.and_then(|slug| self.unread_apps.get(slug)) {
                 unread.insert(REQUIRED_CHECKS, *needs);
             }
-            checks = group
-                .names
-                .iter()
-                .map(|name| ruleset::check_label(name, app))
-                .collect();
+            checks.extend(
+                group
+                    .names
+                    .iter()
+                    .map(|name| ruleset::check_label(name, app)),
+            );
         }
         Ruleset {
             fields: ruleset::declared_fields(decl, &checks),
@@ -148,18 +151,18 @@ impl Resolved {
     /// The checks `decl` requires. A check's app is `None` when the file sets
     /// none or it couldn't be resolved.
     fn checks(&self, file: &RepositoryFile, decl: &RulesetDecl) -> Vec<RequiredCheck> {
-        let Some(group) = decl.required_checks.as_ref().map(|name| &file.checks[name]) else {
-            return Vec::new();
-        };
-        let slug = group.app.as_deref();
-        let app = slug.and_then(|slug| self.apps.get(slug).copied());
-        group
-            .names
+        decl.required_checks
             .iter()
-            .map(|name| RequiredCheck {
-                name: name.clone(),
-                app,
-                label: ruleset::check_label(name, slug),
+            .map(|name| &file.checks[name])
+            .flat_map(|group| {
+                let slug = group.app.as_deref();
+                let app = slug.and_then(|slug| self.apps.get(slug).copied());
+                group.names.iter().map(move |name| RequiredCheck {
+                    name: name.clone(),
+                    app,
+                    slug: slug.map(str::to_string),
+                    label: ruleset::check_label(name, slug),
+                })
             })
             .collect()
     }
@@ -359,9 +362,10 @@ fn release_bot_variable(file: &RepositoryFile, api: &Api, report: &mut Report) -
 }
 
 /// Each required check must have reported, from its app, on the head of one of
-/// the recent PRs into each branch pattern that requires it. PR heads rather than
-/// trunk commits, because checks such as `Validate PR` run only on pull requests.
-/// A pattern with no PRs among the most recent 100 has nothing to verify.
+/// the recent PRs into each branch pattern that requires it, as a check run or a
+/// commit status. PR heads rather than trunk commits, because checks such as
+/// `Validate PR` run only on pull requests. A pattern with no PRs among the most
+/// recent 100 has nothing to verify.
 fn required_checks_run(
     file: &RepositoryFile,
     api: &Api,
@@ -380,6 +384,7 @@ fn required_checks_run(
         .filter_map(|pr| Some((pr["base"]["ref"].as_str()?, pr["head"]["sha"].as_str()?)))
         .collect();
     let mut runs: HashMap<&str, BTreeSet<(String, Option<u64>)>> = HashMap::new();
+    let mut statuses: HashMap<&str, BTreeSet<(String, Option<String>)>> = HashMap::new();
 
     for decl in &file.rulesets {
         let checks = resolved.checks(file, decl);
@@ -387,7 +392,7 @@ fn required_checks_run(
             continue;
         }
         for pattern in decl.branches.iter().flatten() {
-            let mut heads = pulls
+            let heads: Vec<&str> = pulls
                 .iter()
                 .filter(|(base, _)| {
                     branch_matches(pattern, base, default_branch)
@@ -395,13 +400,15 @@ fn required_checks_run(
                 })
                 .map(|(_, head)| *head)
                 .take(RECENT_PRS)
-                .peekable();
-            if heads.peek().is_none() {
+                .collect();
+            if heads.is_empty() {
                 continue;
             }
 
+            // Check runs first, on every head, so statuses are read only for
+            // checks no head reported as a check run.
             let mut missing: Vec<&RequiredCheck> = checks.iter().collect();
-            for head in heads {
+            for &head in &heads {
                 if missing.is_empty() {
                     break;
                 }
@@ -417,6 +424,25 @@ fn required_checks_run(
                 missing.retain(|check| {
                     !runs[head].iter().any(|(run, run_app)| {
                         *run == check.name && (check.app.is_none() || *run_app == check.app)
+                    })
+                });
+            }
+            for &head in &heads {
+                if missing.is_empty() {
+                    break;
+                }
+                if !statuses.contains_key(head) {
+                    let Read::Found(body) =
+                        api.repo(&format!("/commits/{head}/statuses?per_page=100"))?
+                    else {
+                        report.unverified("commit statuses on recent PRs", STATUSES_READ);
+                        return Ok(());
+                    };
+                    statuses.insert(head, commit_statuses(&body));
+                }
+                missing.retain(|check| {
+                    !statuses[head].iter().any(|(context, creator)| {
+                        *context == check.name && posted_by(check, creator.as_deref())
                     })
                 });
             }
@@ -444,4 +470,29 @@ fn check_runs(body: &Value) -> BTreeSet<(String, Option<u64>)> {
         .flatten()
         .filter_map(|run| Some((run["name"].as_str()?.to_string(), run["app"]["id"].as_u64())))
         .collect()
+}
+
+/// Each status's context and creator login.
+fn commit_statuses(body: &Value) -> BTreeSet<(String, Option<String>)> {
+    body.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|status| {
+            Some((
+                status["context"].as_str()?.to_string(),
+                status["creator"]["login"].as_str().map(str::to_string),
+            ))
+        })
+        .collect()
+}
+
+/// Whether a status with this creator can satisfy `check`. A status carries no
+/// app ID, but one an app posts names the app's bot account as its creator, for
+/// example `codecov[bot]` for the `codecov` app. A status with no creator counts
+/// whoever posted it, since there is nothing to match.
+fn posted_by(check: &RequiredCheck, creator: Option<&str>) -> bool {
+    match (check.slug.as_deref(), creator) {
+        (Some(slug), Some(creator)) => creator.strip_suffix("[bot]") == Some(slug),
+        _ => true,
+    }
 }
