@@ -335,13 +335,13 @@ apollo-build-tools policy check [--json] [--partial-ok]
 ```
 
 **Options:**
-- `--json` - Print `{ "result", "items", "unverified" }`, where `result` is `clean`, `drift` or `partial`
+- `--json` - Print `{ "result", "items", "unverified" }`, where `result` is `clean`, `drift` or `partial` (see below)
 - `--partial-ok` - Report drift in what the token can read, and list the rest as unverified instead of failing
 
 **What counts as drift:**
 
 1. A managed setting with a different value
-2. A declared ruleset that is missing or differs, including a bypass entry that is missing, extra, or has a different mode
+2. A declared ruleset that is missing (one item, expected `"declared"`, actual `"missing"`) or differs, including a bypass entry that is missing, extra, or has a different mode
 3. A rule or rule option in a live ruleset that the file has no key for, such as required signatures
 4. A repository ruleset the file doesn't declare, listed with everything it turns on and everyone who may bypass it
 5. Classic branch protection on a branch a declared ruleset covers
@@ -375,7 +375,45 @@ posted it, since there's nothing to match. Commit statuses are read only for
 checks that no PR head shows as a check run.
 
 Items marked critical are the ones the release commands depend on: the merge-commit,
-rebase and squash-title settings, and the merge methods a ruleset allows.
+rebase and squash-title settings, and the merge methods a ruleset allows, including a
+missing ruleset that declares merge methods.
+
+**JSON output:** each item in `items` names what differs in `name` (a setting,
+ruleset, branch, variable or required check) and, for a part of a ruleset, the
+part in `field`. `field` is `null` when the whole item differs, such as a missing
+ruleset:
+
+```json
+{
+  "result": "drift",
+  "items": [
+    { "kind": "ruleset", "name": "trunk: merge gate", "field": null,
+      "expected": "declared", "actual": "missing", "critical": true },
+    { "kind": "ruleset", "name": "release branches", "field": "bypass deploy keys",
+      "expected": null, "actual": "always", "critical": false }
+  ],
+  "unverified": [
+    { "item": "variable RELEASE_BOT_LOGIN", "permission": "Variables: read" }
+  ]
+}
+```
+
+**Bypass actors:** `policy check` looks up each actor in `[actors.*]` to find the ID
+GitHub's bypass lists use. A private app, such as the release app, can be looked up
+only with a token that can see it, so give its app ID in the file and no lookup is
+made:
+
+```toml
+[actors.release-app]
+login = "apollo-marvin[bot]"
+bypass = { app = "apollo-marvin", id = 2990044 }
+```
+
+When an actor can't be looked up, the rest of each bypass list naming it is still
+compared. The actor can only be a live entry of its own kind (app, team or user)
+that no other declared actor matches, so only those entries, and the actor, are
+listed as unverified. If no such entry is left, the actor is reported as missing.
+Deploy keys, roles and every other entry are compared as usual.
 
 **Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
 read without `--partial-ok`, and 2 on drift.
@@ -383,10 +421,9 @@ read without `--partial-ok`, and 2 on drift.
 **Permissions:** Administration: read (rulesets, bypass lists, classic protection and
 some merge settings), Variables: read, Checks: read, Commit statuses: read,
 Pull requests: read, Metadata: read, and the organization permission Members: read to look up teams.
-A private app, such as the release app, can be looked up only with a token that
-can see it. `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an
-app token. An actor the token can't look up is listed as unverified, along with
-every bypass list and check group that names it.
+`GITHUB_TOKEN` can't be granted Administration: read, so CI needs an app token. A
+check group app the token can't look up is listed as unverified, along with the
+required checks of every ruleset that uses it.
 
 ---
 

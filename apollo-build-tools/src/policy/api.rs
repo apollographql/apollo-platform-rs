@@ -68,35 +68,40 @@ impl<'a> Api<'a> {
 
     /// The ID a ruleset's bypass list uses for `actor`, or `None` when GitHub
     /// answers 403 or 404: the token can't see it, or it doesn't exist.
-    /// [`lookup_needs`] says what a token needs to see it.
+    /// [`lookup_needs`] says what a token needs to see it. An app with an `id`
+    /// and a role resolve without a request.
     ///
     /// # Errors
     ///
     /// When GitHub answers with another error, or `actor` is a role other than
     /// admin, maintain or write.
     pub(crate) fn resolve(&self, actor: &BypassActor) -> Result<Option<ActorRef>> {
-        let (actor_type, path) = match actor {
-            BypassActor::App(slug) => ("Integration", format!("apps/{slug}")),
+        let known = |id: u64| {
+            Ok(Some(ActorRef {
+                actor_type: actor_type(actor).into(),
+                id: Some(id),
+            }))
+        };
+        let path = match actor {
+            BypassActor::App { id: Some(id), .. } => return known(*id),
+            BypassActor::App { slug, id: None } => format!("apps/{slug}"),
             BypassActor::Team(team) => {
                 let (org, slug) = team.split_once('/').unwrap_or_default();
-                ("Team", format!("orgs/{org}/teams/{slug}"))
+                format!("orgs/{org}/teams/{slug}")
             }
-            BypassActor::User(login) => ("User", format!("users/{login}")),
+            BypassActor::User(login) => format!("users/{login}"),
             BypassActor::Role(role) => {
                 let Some((_, id)) = REPOSITORY_ROLES.iter().find(|(name, _)| name == role) else {
                     bail!(
                         "role \"{role}\" isn't one of the built-in roles admin, maintain or write"
                     );
                 };
-                return Ok(Some(ActorRef {
-                    actor_type: "RepositoryRole".into(),
-                    id: Some(*id),
-                }));
+                return known(*id);
             }
         };
         Ok(match self.get(&path)? {
             Read::Found(body) => Some(ActorRef {
-                actor_type: actor_type.into(),
+                actor_type: actor_type(actor).into(),
                 id: body["id"].as_u64(),
             }),
             Read::NotFound | Read::Forbidden => None,
@@ -104,11 +109,21 @@ impl<'a> Api<'a> {
     }
 }
 
+/// The `actor_type` a ruleset's bypass list gives `actor`.
+pub(crate) fn actor_type(actor: &BypassActor) -> &'static str {
+    match actor {
+        BypassActor::App { .. } => "Integration",
+        BypassActor::Team(_) => "Team",
+        BypassActor::Role(_) => "RepositoryRole",
+        BypassActor::User(_) => "User",
+    }
+}
+
 /// What a token needs for [`Api::resolve`] to find `actor`.
 pub(crate) fn lookup_needs(actor: &BypassActor) -> &'static str {
     match actor {
         // Only the app's owner and the accounts it's installed on can see a private app.
-        BypassActor::App(_) => "a token that can see the app",
+        BypassActor::App { .. } => "a token that can see the app",
         BypassActor::Team(_) => "Members: read",
         BypassActor::User(_) => "a GitHub account with that login",
         BypassActor::Role(_) => unreachable!("roles don't need a lookup"),

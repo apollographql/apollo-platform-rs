@@ -80,20 +80,61 @@ pub(crate) struct Actor {
 
 /// How a ruleset's bypass list names an actor.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "BypassTable")]
 pub(crate) enum BypassActor {
-    App(String),
+    /// An app by slug. With `id`, its app ID is taken as given and never looked
+    /// up, which a private app needs.
+    App {
+        slug: String,
+        id: Option<u64>,
+    },
     /// `<org>/<team slug>`
     Team(String),
     Role(String),
     User(String),
 }
 
+/// A `bypass` table as written: one of `app`, `team`, `role` or `user`, and
+/// `id` with `app`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BypassTable {
+    app: Option<String>,
+    team: Option<String>,
+    role: Option<String>,
+    user: Option<String>,
+    id: Option<u64>,
+}
+
+impl TryFrom<BypassTable> for BypassActor {
+    type Error = &'static str;
+
+    fn try_from(table: BypassTable) -> Result<Self, Self::Error> {
+        let BypassTable {
+            app,
+            team,
+            role,
+            user,
+            id,
+        } = table;
+        if id.is_some() && app.is_none() {
+            return Err("bypass.id applies to an app only");
+        }
+        match (app, team, role, user) {
+            (Some(slug), None, None, None) => Ok(Self::App { slug, id }),
+            (None, Some(team), None, None) => Ok(Self::Team(team)),
+            (None, None, Some(role), None) => Ok(Self::Role(role)),
+            (None, None, None, Some(user)) => Ok(Self::User(user)),
+            _ => Err("bypass sets exactly one of app, team, role or user"),
+        }
+    }
+}
+
 impl fmt::Display for BypassActor {
     /// As the file writes it, for example `team "apollographql/runtime-readiness"`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (kind, name) = match self {
-            Self::App(name) => ("app", name),
+            Self::App { slug, .. } => ("app", slug),
             Self::Team(name) => ("team", name),
             Self::Role(name) => ("role", name),
             Self::User(name) => ("user", name),
@@ -419,6 +460,13 @@ mod tests {
         let file = load(&[(REPOSITORY_FILE, text)]).unwrap();
 
         assert_eq!(file.release_app_login(), "apollo-marvin[bot]");
+        assert_eq!(
+            file.actors[RELEASE_APP].bypass,
+            Some(BypassActor::App {
+                slug: "apollo-marvin".into(),
+                id: Some(2990044)
+            })
+        );
         let tags = file
             .rulesets
             .iter()
@@ -638,9 +686,45 @@ mod tests {
     }
 
     #[test]
+    fn bypass_takes_an_app_id_and_exactly_one_kind() {
+        let actor = |bypass: &str| {
+            let text = format!(
+                "version = 1\n[actors.release-app]\nlogin = \"r[bot]\"\nbypass = {bypass}\n"
+            );
+            RepositoryFile::parse(&text)
+                .map(|mut file| file.actors.remove(RELEASE_APP).unwrap().bypass)
+        };
+        assert_eq!(
+            actor(r#"{ app = "apollo-marvin", id = 2990044 }"#).unwrap(),
+            Some(BypassActor::App {
+                slug: "apollo-marvin".into(),
+                id: Some(2990044)
+            })
+        );
+        for (bypass, error) in [
+            (
+                r#"{ user = "svc-secops", id = 1 }"#,
+                "bypass.id applies to an app only",
+            ),
+            (
+                r#"{ app = "apollo-marvin", user = "svc-secops" }"#,
+                "bypass sets exactly one of app, team, role or user",
+            ),
+            ("{}", "bypass sets exactly one of app, team, role or user"),
+        ] {
+            let report = format!("{:?}", actor(bypass).unwrap_err());
+            assert!(report.contains(error), "{bypass}: {report}");
+        }
+    }
+
+    #[test]
     fn bypass_actor_display_formats_by_kind() {
         assert_eq!(
-            BypassActor::App("apollo-marvin".into()).to_string(),
+            BypassActor::App {
+                slug: "apollo-marvin".into(),
+                id: None
+            }
+            .to_string(),
             r#"app "apollo-marvin""#
         );
         assert_eq!(

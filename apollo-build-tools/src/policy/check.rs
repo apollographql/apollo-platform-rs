@@ -2,12 +2,12 @@
 
 use super::api::{
     ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
-    STATUSES_READ, VARIABLES_READ, lookup_needs,
+    STATUSES_READ, VARIABLES_READ, actor_type, lookup_needs,
 };
 use super::file::{BypassActor, RepositoryFile, RulesetDecl};
 use super::pattern::matches;
 use super::report::{DriftKind, Report};
-use super::ruleset::{self, BYPASS_LIST, Bypass, REQUIRED_CHECKS, Ruleset};
+use super::ruleset::{self, Bypass, REQUIRED_CHECKS, Ruleset, UnresolvedBypass};
 use miette::{Result, bail};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -50,7 +50,6 @@ pub(crate) fn check(file: &RepositoryFile, api: &Api) -> Result<Report> {
 /// needs to look up the ones it couldn't.
 struct Resolved {
     actors: BTreeMap<String, ActorRef>,
-    unread_actors: BTreeMap<String, &'static str>,
     apps: BTreeMap<String, u64>,
     unread_apps: BTreeMap<String, &'static str>,
 }
@@ -71,7 +70,6 @@ impl Resolved {
     fn new(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<Self> {
         let mut resolved = Self {
             actors: BTreeMap::new(),
-            unread_actors: BTreeMap::new(),
             apps: BTreeMap::new(),
             unread_apps: BTreeMap::new(),
         };
@@ -84,9 +82,7 @@ impl Resolved {
                     resolved.actors.insert(name.clone(), actor);
                 }
                 None => {
-                    let needs = lookup_needs(bypass);
-                    report.unverified(format!("actors.{name}: {bypass}"), needs);
-                    resolved.unread_actors.insert(name.clone(), needs);
+                    report.unverified(format!("actors.{name}: {bypass}"), lookup_needs(bypass));
                 }
             }
         }
@@ -94,7 +90,10 @@ impl Resolved {
             let Some(slug) = &check_group.app else {
                 continue;
             };
-            let app = BypassActor::App(slug.clone());
+            let app = BypassActor::App {
+                slug: slug.clone(),
+                id: None,
+            };
             if !resolved.apps.contains_key(slug) && !resolved.unread_apps.contains_key(slug) {
                 match api.resolve(&app)?.and_then(|app| app.id) {
                     Some(id) => {
@@ -118,13 +117,23 @@ impl Resolved {
     fn declared(&self, file: &RepositoryFile, decl: &RulesetDecl) -> Ruleset {
         let mut unread = BTreeMap::new();
         let mut bypass = Bypass::new();
+        let mut unresolved = Vec::new();
         for entry in &decl.bypass {
             match self.actors.get(&entry.actor) {
                 Some(actor) => {
                     bypass.insert(actor.clone(), entry.mode);
                 }
                 None => {
-                    unread.insert(BYPASS_LIST, self.unread_actors[&entry.actor]);
+                    let actor = file.actors[&entry.actor]
+                        .bypass
+                        .as_ref()
+                        .expect("validated on load");
+                    unresolved.push(UnresolvedBypass {
+                        actor: entry.actor.clone(),
+                        actor_type: actor_type(actor),
+                        mode: entry.mode,
+                        needs: lookup_needs(actor),
+                    });
                 }
             }
         }
@@ -144,6 +153,7 @@ impl Resolved {
         Ruleset {
             fields: ruleset::declared_fields(decl, &checks),
             bypass,
+            unresolved,
             unread,
         }
     }
@@ -257,25 +267,18 @@ fn rulesets(
     let actor_name = |actor: &ActorRef| resolved.actor_name(actor);
 
     for decl in &file.rulesets {
-        let actual = match live.remove(decl.name.as_str()) {
-            Some(id) => match resolved.live(api, &decl.name, id, report)? {
-                Some(actual) => Some(actual),
-                None => continue,
-            },
-            None => None,
+        let Some(id) = live.remove(decl.name.as_str()) else {
+            ruleset::missing(decl, report);
+            continue;
         };
-        let expected = resolved.declared(file, decl);
-        ruleset::diff(
-            &decl.name,
-            Some(&expected),
-            actual.as_ref(),
-            actor_name,
-            report,
-        );
+        if let Some(actual) = resolved.live(api, &decl.name, id, report)? {
+            let expected = resolved.declared(file, decl);
+            ruleset::diff(&decl.name, Some(&expected), &actual, actor_name, report);
+        }
     }
     for (name, id) in live {
         if let Some(actual) = resolved.live(api, name, id, report)? {
-            ruleset::diff(name, None, Some(&actual), actor_name, report);
+            ruleset::diff(name, None, &actual, actor_name, report);
         }
     }
     Ok(())
