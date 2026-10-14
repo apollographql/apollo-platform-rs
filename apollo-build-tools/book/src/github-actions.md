@@ -301,7 +301,6 @@ on:
 ### Required Status Checks
 
 Configure branch protection to require these checks:
-- `lint-commits`
-- `check-breaking`
-- `build`
-- `doc`
+- `Validate PR`
+- `Test (linux)`
+- `Test (macos)`
