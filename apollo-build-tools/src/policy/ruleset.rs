@@ -1,6 +1,6 @@
 //! Comparing a declared ruleset with the live one
 //!
-//! Both sides are reduced to the same named fields, with `repository.toml`'s
+//! Both sides are reduced to the same named fields, with `config.toml`'s
 //! names where it has one, so each difference can be reported by name.
 
 use super::api::{ADMINISTRATION_READ, ActorRef};
@@ -30,7 +30,7 @@ pub(crate) struct Ruleset {
 /// A declared bypass entry whose actor couldn't be looked up, so only its kind is known.
 #[derive(Debug)]
 pub(crate) struct UnresolvedBypass {
-    /// The actor's `repository.toml` name.
+    /// The actor's `config.toml` name.
     pub actor: String,
     /// The `actor_type` a live bypass entry for it would have.
     pub actor_type: &'static str,
@@ -44,7 +44,7 @@ pub(crate) const REQUIRED_CHECKS: &str = "required_checks";
 const ENFORCEMENT: &str = "enforcement";
 const MERGE_METHODS: &str = "merge_methods";
 
-/// `repository.toml` flags and the GitHub rule type each one enables.
+/// `config.toml` flags and the GitHub rule type each one enables.
 const FLAG_RULES: [(&str, &str); 5] = [
     ("linear_history", "required_linear_history"),
     ("block_force_push", "non_fast_forward"),
@@ -53,7 +53,7 @@ const FLAG_RULES: [(&str, &str); 5] = [
     ("restrict_updates", "update"),
 ];
 
-/// The `pull_request` rule parameters `repository.toml` has keys for.
+/// The `pull_request` rule parameters `config.toml` has keys for.
 const PULL_REQUEST_PARAMETERS: [&str; 3] = [
     "required_approving_review_count",
     "dismiss_stale_reviews_on_push",
@@ -219,7 +219,7 @@ pub(crate) fn live(live: &Value, app_name: impl Fn(u64) -> String) -> Ruleset {
     ruleset
 }
 
-/// Add a field for each live rule and rule parameter that `repository.toml` has
+/// Add a field for each live rule and rule parameter that `config.toml` has
 /// no key for and that turns something on, so nothing a ruleset enforces goes unseen.
 fn unmanaged_rules(rules: &BTreeMap<&str, &Value>, fields: &mut Fields) {
     for (&rule, &parameters) in rules {
@@ -267,9 +267,9 @@ fn field_drift<'a>(
 }
 
 /// Report how ruleset `name` differs from `actual`, the live one. `expected` is
-/// `None` when `repository.toml` doesn't declare it.
+/// `None` when `config.toml` doesn't declare it.
 ///
-/// `actor_name` names a live bypass actor, by its `repository.toml` name where it has one.
+/// `actor_name` names a live bypass actor, by its `config.toml` name where it has one.
 pub(crate) fn diff(
     name: &str,
     expected: Option<&Ruleset>,

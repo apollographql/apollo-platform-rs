@@ -7,7 +7,7 @@ use miette::Result;
 
 #[derive(Subcommand)]
 pub(crate) enum PolicyCommands {
-    /// Compare build/build-tools/repository.toml with the repository's live GitHub rules
+    /// Compare the rules in .build-tools/config.toml with the repository's live GitHub rules
     ///
     /// Exits 0 when they match, 1 on an error or an item the token can't read,
     /// and 2 on drift.
@@ -80,7 +80,7 @@ mod tests {
     const FILE: &str = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
         squash_merge_commit_title = "PR_TITLE"
 

@@ -1,14 +1,17 @@
-//! The `repository.toml` schema and the checks on the file as a whole
+//! The repository rules in `config.toml` and the checks on them as a whole
 
 use crate::services::FileOps;
-use miette::{IntoDiagnostic, Result, WrapErr, bail};
+use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// Location of the rules file, relative to the workspace root.
-pub(crate) const REPOSITORY_FILE: &str = ".build-tools/config.toml";
+/// Location of the build tools' configuration, relative to the workspace root.
+pub(crate) const CONFIG_FILE: &str = ".build-tools/config.toml";
+
+/// Where the rules used to live. Its contents moved into [`CONFIG_FILE`].
+const OLD_REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
 
 /// The actor that pushes release branches and tags and merges merge-back PRs.
 pub(crate) const RELEASE_APP: &str = "release-app";
@@ -18,19 +21,58 @@ const TRUNK: &str = "~DEFAULT_BRANCH";
 /// The trunk's name, which rulesets must spell [`TRUNK`] so the trunk checks apply.
 const TRUNK_NAME: &str = "main";
 
-/// The declared repository rules.
+/// The declared repository rules: the top-level actors and the `[policy]` table.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "ConfigFile")]
 pub(crate) struct RepositoryFile {
     version: u32,
-    #[serde(default)]
+    /// Whether the file has a `[policy]` table at all.
+    has_policy: bool,
     pub settings: Settings,
-    #[serde(default)]
     pub actors: BTreeMap<String, Actor>,
-    #[serde(default)]
     pub checks: BTreeMap<String, CheckGroup>,
-    #[serde(default, rename = "ruleset")]
     pub rulesets: Vec<RulesetDecl>,
+}
+
+/// `config.toml` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfigFile {
+    version: u32,
+    #[serde(default)]
+    actors: BTreeMap<String, Actor>,
+    policy: Option<Policy>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy {
+    #[serde(default)]
+    settings: Settings,
+    #[serde(default)]
+    checks: BTreeMap<String, CheckGroup>,
+    #[serde(default, rename = "ruleset")]
+    rulesets: Vec<RulesetDecl>,
+}
+
+impl From<ConfigFile> for RepositoryFile {
+    fn from(file: ConfigFile) -> Self {
+        let ConfigFile {
+            version,
+            actors,
+            policy,
+        } = file;
+        let has_policy = policy.is_some();
+        let policy = policy.unwrap_or_default();
+        Self {
+            version,
+            has_policy,
+            settings: policy.settings,
+            actors,
+            checks: policy.checks,
+            rulesets: policy.rulesets,
+        }
+    }
 }
 
 /// Repository merge settings, with GitHub's names. Omitted keys are unmanaged.
@@ -252,24 +294,47 @@ fn matches_every_branch(pattern: &str) -> bool {
 }
 
 impl RepositoryFile {
-    /// Read and validate `build/build-tools/repository.toml`.
+    /// Read and validate the rules in `.build-tools/config.toml`.
     ///
     /// # Errors
     ///
-    /// When the file is missing, isn't valid TOML for the schema, or breaks a
-    /// rule on the file as a whole.
+    /// When `build/build-tools/repository.toml` still exists, or the file is
+    /// missing, has no `[policy]` table, isn't valid TOML for the schema, or
+    /// breaks a rule on the file as a whole.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
-        let path: PathBuf = workspace_root.join(REPOSITORY_FILE);
-        if !fs.exists(&path) {
+        if fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
             bail!(
-                "{REPOSITORY_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
+                "{OLD_REPOSITORY_FILE} is no longer read. Move its contents into {CONFIG_FILE}: keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]]. Then delete {OLD_REPOSITORY_FILE}."
             );
         }
-        Self::parse(&fs.read(&path)?).wrap_err_with(|| format!("Invalid {REPOSITORY_FILE}"))
+        let path = workspace_root.join(CONFIG_FILE);
+        if !fs.exists(&path) {
+            bail!(
+                "{CONFIG_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
+            );
+        }
+        let file =
+            Self::parse(&fs.read(&path)?).wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
+        if !file.has_policy {
+            bail!(
+                "{CONFIG_FILE} has no [policy] section. Add one to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
+            );
+        }
+        Ok(file)
     }
 
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        let file: Self = toml::from_str(text).into_diagnostic()?;
+        let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
+        let file: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
+            let path = error.path().to_string();
+            let error = error.into_inner();
+            // The top level's path is ".", which tells the reader nothing.
+            if path == "." {
+                miette!("{error}")
+            } else {
+                miette!("{path}: {error}")
+            }
+        })?;
         let problems = file.problems();
         if !problems.is_empty() {
             bail!("{}", problems.join("\n"));
@@ -299,16 +364,16 @@ impl RepositoryFile {
         // setting is refused.
         let settings = &self.settings;
         if settings.allow_merge_commit == Some(true) {
-            problem("settings.allow_merge_commit must be false".into());
+            problem("policy.settings.allow_merge_commit must be false".into());
         }
         if settings.allow_rebase_merge == Some(true) {
-            problem("settings.allow_rebase_merge must be false".into());
+            problem("policy.settings.allow_rebase_merge must be false".into());
         }
         if settings
             .squash_merge_commit_title
             .is_some_and(|title| title != SquashTitle::PrTitle)
         {
-            problem("settings.squash_merge_commit_title must be \"PR_TITLE\"".into());
+            problem("policy.settings.squash_merge_commit_title must be \"PR_TITLE\"".into());
         }
 
         for (name, actor) in &self.actors {
@@ -338,7 +403,7 @@ impl RepositoryFile {
 
         for (name, group) in &self.checks {
             if group.names.is_empty() {
-                problem(format!("checks.{name}.names must not be empty"));
+                problem(format!("policy.checks.{name}.names must not be empty"));
             }
         }
 
@@ -436,7 +501,7 @@ mod tests {
         login = "svc-secops"
         bypass = { user = "svc-secops" }
 
-        [checks.actions]
+        [policy.checks.actions]
         app = "github-actions"
         names = ["Test (linux)"]
     "#};
@@ -457,7 +522,7 @@ mod tests {
     #[test]
     fn loads_the_committed_file() {
         let text = include_str!("../../../.build-tools/config.toml");
-        let file = load(&[(REPOSITORY_FILE, text)]).unwrap();
+        let file = load(&[(CONFIG_FILE, text)]).unwrap();
 
         assert_eq!(file.release_app_login(), "apollo-marvin[bot]");
         assert_eq!(
@@ -485,7 +550,7 @@ mod tests {
     fn required_checks_takes_one_group_or_a_list() {
         let parse = |required_checks: &str| {
             let text = format!(
-                "{ACTORS}\n[checks.codecov]\nnames = [\"codecov/patch\"]\n[[ruleset]]\nname = \"gate\"\nbranches = [\"lts/**\"]\nrequired_checks = {required_checks}\n"
+                "{ACTORS}\n[policy.checks.codecov]\nnames = [\"codecov/patch\"]\n[[policy.ruleset]]\nname = \"gate\"\nbranches = [\"lts/**\"]\nrequired_checks = {required_checks}\n"
             );
             RepositoryFile::parse(&text)
                 .unwrap()
@@ -500,7 +565,7 @@ mod tests {
     #[test]
     fn every_listed_check_group_must_exist_and_the_trunk_list_has_no_bypass() {
         let error = errors(indoc! {r#"
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "trunk: merge gate"
             branches = ["~DEFAULT_BRANCH"]
             required_checks = ["actions", "coverage"]
@@ -520,8 +585,34 @@ mod tests {
     }
 
     #[test]
+    fn load_requires_a_policy_section() {
+        let actors_only = ACTORS.split("[policy.checks.actions]").next().unwrap();
+        let error = load(&[(CONFIG_FILE, actors_only)]).unwrap_err().to_string();
+        assert!(
+            error.starts_with(".build-tools/config.toml has no [policy] section."),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn load_refuses_a_leftover_repository_toml() {
+        let error = load(&[
+            (OLD_REPOSITORY_FILE, "version = 1\n"),
+            (CONFIG_FILE, "version = 1\n"),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.starts_with(
+                "build/build-tools/repository.toml is no longer read. Move its contents into .build-tools/config.toml"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn load_names_the_file_it_refused() {
-        let error = load(&[(REPOSITORY_FILE, "version = 2\n")]).unwrap_err();
+        let error = load(&[(CONFIG_FILE, "version = 2\n")]).unwrap_err();
         let report = format!("{error:?}");
         assert!(report.contains("Invalid .build-tools/config.toml"));
         assert!(report.contains("version 2 is not supported"));
@@ -532,7 +623,7 @@ mod tests {
         let error = RepositoryFile::parse(indoc! {r#"
             version = 1
 
-            [settings]
+            [policy.settings]
             allow_rebase_merge = true
 
             [actors.release-app]
@@ -541,17 +632,17 @@ mod tests {
             [actors.Release_Bot]
             bypass = { team = "release-bots" }
 
-            [checks.none]
+            [policy.checks.none]
             names = []
 
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "both"
             branches = ["lts/**"]
             tags = ["*@*"]
             required_approvals = 11
             bypass = [{ actor = "release-app", mode = "always" }]
 
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "both"
             branches = ["lts/**"]
         "#})
@@ -559,10 +650,10 @@ mod tests {
         .to_string();
 
         for expected in [
-            "settings.allow_rebase_merge must be false",
+            "policy.settings.allow_rebase_merge must be false",
             "actors.Release_Bot: names use lowercase letters, digits and hyphens",
             "actors.Release_Bot.bypass.team must be \"<org>/<team slug>\"",
-            "checks.none.names must not be empty",
+            "policy.checks.none.names must not be empty",
             "ruleset \"both\": set exactly one of branches or tags",
             "ruleset \"both\": required_approvals must be between 0 and 10",
             "ruleset \"both\": merge_methods is required when required_approvals is set",
@@ -577,16 +668,33 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_keys() {
-        let error =
-            RepositoryFile::parse("version = 1\n[settings]\nallow_squash = true\n").unwrap_err();
-        assert!(format!("{error:?}").contains("unknown field `allow_squash`"));
+    fn rejects_unknown_keys_and_names_their_path() {
+        let error = RepositoryFile::parse("version = 1\n[policy.settings]\nallow_squash = true\n")
+            .unwrap_err();
+        let error = error.to_string();
+        assert!(
+            error.starts_with("policy.settings.allow_squash: "),
+            "{error}"
+        );
+        assert!(error.contains("unknown field `allow_squash`"), "{error}");
+
+        let error = errors(indoc! {r#"
+            [[policy.ruleset]]
+            name = "long-lived lines"
+            branches = ["lts/**"]
+
+            [[policy.ruleset]]
+            name = "release tags"
+            tags = ["*@*"]
+            foo = true
+        "#});
+        assert!(error.starts_with("policy.ruleset[1].foo: "), "{error}");
     }
 
     #[test]
     fn rejects_settings_the_release_tooling_depends_on() {
         let error = RepositoryFile::parse(&format!(
-            "{ACTORS}\n[settings]\nallow_merge_commit = true\nsquash_merge_commit_title = \"COMMIT_OR_PR_TITLE\"\n"
+            "{ACTORS}\n[policy.settings]\nallow_merge_commit = true\nsquash_merge_commit_title = \"COMMIT_OR_PR_TITLE\"\n"
         ))
         .unwrap_err()
         .to_string();
@@ -605,7 +713,7 @@ mod tests {
     #[test]
     fn trunk_review_must_let_the_release_app_merge() {
         let error = errors(indoc! {r#"
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "trunk: review"
             branches = ["~DEFAULT_BRANCH"]
             merge_methods = ["squash"]
@@ -618,7 +726,7 @@ mod tests {
     #[test]
     fn trunk_checks_have_no_bypass() {
         let error = errors(indoc! {r#"
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "trunk: merge gate"
             branches = ["~DEFAULT_BRANCH"]
             merge_methods = ["squash", "merge"]
@@ -632,7 +740,7 @@ mod tests {
     #[test]
     fn rejects_the_trunk_by_name() {
         let error = errors(indoc! {r#"
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "trunk: merge gate"
             branches = ["main"]
             merge_methods = ["squash"]
@@ -646,7 +754,7 @@ mod tests {
         for pattern in ["~ALL", "**", "refs/heads/*"] {
             let error = errors(&format!(
                 indoc! {r#"
-                    [[ruleset]]
+                    [[policy.ruleset]]
                     name = "everything"
                     branches = ["{}"]
                     merge_methods = ["squash", "merge"]
@@ -674,7 +782,7 @@ mod tests {
     #[test]
     fn rejects_references_to_undeclared_names() {
         let error = errors(indoc! {r#"
-            [[ruleset]]
+            [[policy.ruleset]]
             name = "release tags"
             tags = ["*@*"]
             required_checks = "missing"

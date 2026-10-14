@@ -1,4 +1,4 @@
-//! Repository rules as code: `build/build-tools/repository.toml` and the live comparison
+//! Repository rules as code: `[policy]` in `.build-tools/config.toml` and the live comparison
 
 mod api;
 mod check;

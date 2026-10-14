@@ -1,6 +1,6 @@
 ---
 type: feat
-description: let `repository.toml` give an app actor's numeric ID
+description: let `config.toml` give an app actor's numeric ID
 ---
 
 An app in `[actors.*]` can now give its app ID, as in

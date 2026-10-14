@@ -20,7 +20,7 @@ Options:
 | `changeset` | Changeset management (new, list, preview, rollup) |
 | `check` | Validation commands (commits, PR, release) |
 | `info` | Workspace information (crates, deps, changelog, select) |
-| `policy` | Repository rules (check the live GitHub rules against `repository.toml`) |
+| `policy` | Repository rules (check the live GitHub rules against `config.toml`) |
 | `pr` | Pull request creation |
 
 ---
@@ -325,10 +325,19 @@ Add `- [x] No changeset required` to PR description to skip changeset validation
 
 ### policy check
 
-Compare the repository's live GitHub rules with `build/build-tools/repository.toml`
-and list every difference. It reads the merge settings, the repository rulesets and
-who may bypass them, classic branch protection, the `RELEASE_BOT_LOGIN` variable,
-and the check runs and commit statuses on recent PRs. It changes nothing.
+Compare the repository's live GitHub rules with the rules declared in
+`.build-tools/config.toml` and list every difference. It reads the merge
+settings, the repository rulesets and who may bypass them, classic branch
+protection, the `RELEASE_BOT_LOGIN` variable, and the check runs and commit
+statuses on recent PRs. It changes nothing.
+
+The rules live under `[policy]`: `[policy.settings]` for the merge settings,
+`[policy.checks.<group>]` for check groups and `[[policy.ruleset]]` for each
+ruleset. The accounts the rules name are in `[actors.*]` at the top level.
+`policy check` fails if the file or its `[policy]` section is missing. An
+unknown key is an error that names its full path, such as
+`policy.ruleset[1].foo`. The tool refuses to run while
+`build/build-tools/repository.toml`, where the rules used to live, still exists.
 
 ```bash
 apollo-build-tools policy check [--json] [--partial-ok]
@@ -352,15 +361,15 @@ apollo-build-tools policy check [--json] [--partial-ok]
 list of them when its checks come from more than one app:
 
 ```toml
-[checks.actions]
+[policy.checks.actions]
 app = "github-actions"
 names = ["Test (linux)", "Test (macos)", "Validate PR"]
 
-[checks.codecov]
+[policy.checks.codecov]
 app = "codecov"
 names = ["codecov/patch", "codecov/project"]
 
-[[ruleset]]
+[[policy.ruleset]]
 name = "trunk: merge gate"
 branches = ["~DEFAULT_BRANCH"]
 required_checks = ["actions", "codecov"]
@@ -426,7 +435,7 @@ check group app the token can't look up is listed as unverified, along with the
 required checks of every ruleset that uses it.
 
 **Running it in CI:** the `Repository rules` workflow runs `policy check` on
-weekdays, on demand, and on PRs into `main` that change `repository.toml` or a
+weekdays, on demand, and on PRs into `main` that change `config.toml` or a
 workflow. An admin sets it up once:
 
 1. Create a GitHub App installed on the repository with the read-only permissions above.
@@ -531,4 +540,4 @@ For convenience, common commands are wrapped in the justfile:
 |------|---------|
 | 0 | Success |
 | 1 | Error (invalid input, validation failure, etc.) |
-| 2 | Drift (`policy check`: the live rules differ from `repository.toml`) |
+| 2 | Drift (`policy check`: the live rules differ from `config.toml`) |

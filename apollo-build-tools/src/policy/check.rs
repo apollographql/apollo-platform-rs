@@ -1,4 +1,4 @@
-//! Comparing `repository.toml` with the live repository
+//! Comparing `config.toml` with the live repository
 
 use super::api::{
     ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
@@ -107,7 +107,7 @@ impl Resolved {
                 }
             }
             if let Some(needs) = resolved.unread_apps.get(slug) {
-                report.unverified(format!("checks.{group}: {app}"), needs);
+                report.unverified(format!("policy.checks.{group}: {app}"), needs);
             }
         }
         Ok(resolved)
@@ -195,7 +195,7 @@ impl Resolved {
             .find_map(|(slug, app)| (*app == id).then_some(slug.as_str()))
     }
 
-    /// How the report names a live bypass actor: by its `repository.toml` name
+    /// How the report names a live bypass actor: by its `config.toml` name
     /// where it has one, otherwise by its kind and GitHub name or ID.
     fn actor_name(&self, actor: &ActorRef) -> String {
         if let Some(name) = self
@@ -256,7 +256,7 @@ fn rulesets(
         report.unverified("ruleset list", ADMINISTRATION_READ);
         return Ok(());
     };
-    // Organisation rulesets also apply to the repository, but repository.toml doesn't manage them.
+    // Organisation rulesets also apply to the repository, but config.toml doesn't manage them.
     let mut live: BTreeMap<&str, u64> = list
         .as_array()
         .into_iter()
