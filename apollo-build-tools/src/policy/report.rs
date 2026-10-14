@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::fmt;
 
-/// Differences between `repository.toml` and the live repository.
+/// Differences between `config.toml` and the live repository.
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct Report {
     pub items: Vec<Drift>,
@@ -100,7 +100,7 @@ impl Report {
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.outcome() == Outcome::Clean {
-            return writeln!(f, "The repository matches repository.toml.");
+            return writeln!(f, "The repository matches the rules in config.toml.");
         }
         for drift in &self.items {
             let critical = if drift.critical { " (critical)" } else { "" };

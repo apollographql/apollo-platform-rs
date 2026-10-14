@@ -1,7 +1,7 @@
 name: Repository rules
 
-# Reports where the live GitHub settings and rulesets differ from
-# build/build-tools/repository.toml. Read-only: an admin fixes drift.
+# Reports where the live GitHub settings and rulesets differ from the [policy]
+# rules in .build-tools/config.toml. Read-only: an admin fixes drift.
 
 on:
   schedule:
@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
   # pull_request_target runs this file and the setup action as they are on main,
   # so a PR can't change what runs with the app token. The PR supplies only
-  # repository.toml, which the tool reads as data.
+  # config.toml, which the tool reads as data.
   pull_request_target:
     branches: [main]
     paths:
-      - 'build/build-tools/repository.toml'
+      - '.build-tools/config.toml'
       - '.github/workflows/**'
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: rules
-          sparse-checkout: build/build-tools/repository.toml
+          sparse-checkout: .build-tools/config.toml
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

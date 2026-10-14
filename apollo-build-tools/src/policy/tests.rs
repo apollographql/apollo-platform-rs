@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 const FILE: &str = indoc! {r#"
     version = 1
 
-    [settings]
+    [policy.settings]
     allow_merge_commit = false
     squash_merge_commit_title = "PR_TITLE"
 
@@ -27,18 +27,18 @@ const FILE: &str = indoc! {r#"
     [actors.maintain-role]
     bypass = { role = "maintain" }
 
-    [checks.actions]
+    [policy.checks.actions]
     app = "github-actions"
     names = ["Test (linux)", "Validate PR"]
 
-    [[ruleset]]
+    [[policy.ruleset]]
     name = "trunk: merge gate"
     branches = ["~DEFAULT_BRANCH"]
     merge_methods = ["squash"]
     required_checks = "actions"
     block_force_push = true
 
-    [[ruleset]]
+    [[policy.ruleset]]
     name = "trunk: review"
     branches = ["~DEFAULT_BRANCH"]
     merge_methods = ["squash"]
@@ -48,7 +48,7 @@ const FILE: &str = indoc! {r#"
       { actor = "dependency-bot", mode = "exempt" },
     ]
 
-    [[ruleset]]
+    [[policy.ruleset]]
     name = "release branches"
     branches = ["release/*"]
     exclude = ["release/*-prep"]
@@ -239,7 +239,7 @@ fn matching_repository_is_clean() {
     assert_eq!(report.outcome(), Outcome::Clean, "{report}");
     assert_eq!(
         report.to_string(),
-        "The repository matches repository.toml.\n"
+        "The repository matches the rules in config.toml.\n"
     );
     assert_eq!(
         report.to_json(),
@@ -713,7 +713,7 @@ fn check_app_that_cant_be_looked_up_leaves_its_checks_unverified() {
         unverified(&report),
         [
             (
-                r#"checks.actions: app "github-actions""#,
+                r#"policy.checks.actions: app "github-actions""#,
                 "a token that can see the app"
             ),
             (
@@ -875,16 +875,16 @@ fn required_checks_group_without_an_app_is_not_looked_up() {
     let file = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
-        [checks.any]
+        [policy.checks.any]
         names = ["Validate PR"]
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "trunk: merge gate"
         branches = ["~DEFAULT_BRANCH"]
         required_checks = "any"
@@ -928,21 +928,21 @@ fn two_check_groups_can_name_the_same_app() {
     let file = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
-        [checks.a]
+        [policy.checks.a]
         app = "github-actions"
         names = ["Test (linux)"]
 
-        [checks.b]
+        [policy.checks.b]
         app = "github-actions"
         names = ["Validate PR"]
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "trunk: merge gate"
         branches = ["~DEFAULT_BRANCH"]
         required_checks = "a"
@@ -987,13 +987,13 @@ fn tag_targeted_rulesets_strip_the_tag_prefix() {
     let file = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "release tags"
         tags = ["v*"]
         block_deletion = true
@@ -1033,17 +1033,17 @@ fn required_check_missing_on_a_named_branch_names_the_pattern() {
     let file = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
-        [checks.ci]
+        [policy.checks.ci]
         app = "github-actions"
         names = ["Test (linux)"]
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "release branches"
         branches = ["release/*"]
         required_checks = "ci"
@@ -1100,26 +1100,26 @@ fn rulesets_sharing_a_branch_can_share_a_pr_head() {
     let file = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
-        [checks.a]
+        [policy.checks.a]
         app = "github-actions"
         names = ["Test (linux)"]
 
-        [checks.b]
+        [policy.checks.b]
         app = "github-actions"
         names = ["Validate PR"]
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "trunk: merge gate"
         branches = ["~DEFAULT_BRANCH"]
         required_checks = "a"
 
-        [[ruleset]]
+        [[policy.ruleset]]
         name = "trunk: review"
         branches = ["~DEFAULT_BRANCH"]
         required_checks = "b"
@@ -1183,21 +1183,21 @@ const CODECOV_ID: u64 = 254;
 const CODECOV_FILE: &str = indoc! {r#"
     version = 1
 
-    [settings]
+    [policy.settings]
     allow_merge_commit = false
 
     [actors.release-app]
     login = "apollo-marvin[bot]"
 
-    [checks.actions]
+    [policy.checks.actions]
     app = "github-actions"
     names = ["Test (linux)"]
 
-    [checks.codecov]
+    [policy.checks.codecov]
     app = "codecov"
     names = ["codecov/patch"]
 
-    [[ruleset]]
+    [[policy.ruleset]]
     name = "trunk: merge gate"
     branches = ["~DEFAULT_BRANCH"]
     required_checks = ["actions", "codecov"]

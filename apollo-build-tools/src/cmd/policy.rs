@@ -7,7 +7,7 @@ use miette::Result;
 
 #[derive(Subcommand)]
 pub(crate) enum PolicyCommands {
-    /// Compare build/build-tools/repository.toml with the repository's live GitHub rules
+    /// Compare the rules in .build-tools/config.toml with the repository's live GitHub rules
     ///
     /// Exits 0 when they match, 1 on an error or an item the token can't read,
     /// and 2 on drift.
@@ -80,7 +80,7 @@ mod tests {
     const FILE: &str = indoc! {r#"
         version = 1
 
-        [settings]
+        [policy.settings]
         allow_merge_commit = false
         squash_merge_commit_title = "PR_TITLE"
 
@@ -114,8 +114,7 @@ mod tests {
 
     /// Run `policy check` against `github` and return its exit code.
     fn exit_code(github: FakeGithubOps, json: bool, partial_ok: bool) -> i32 {
-        let fs =
-            FakeFileOps::with_files([("/test/workspace/build/build-tools/repository.toml", FILE)]);
+        let fs = FakeFileOps::with_files([("/test/workspace/.build-tools/config.toml", FILE)]);
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
             FakeCargoOps::new(),

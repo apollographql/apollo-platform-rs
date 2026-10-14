@@ -96,7 +96,7 @@ enum Commands {
     #[command(subcommand)]
     Info(cmd::info::InfoCommands),
 
-    /// Repository rules declared in build/build-tools/repository.toml
+    /// Repository rules declared in .build-tools/config.toml
     #[command(subcommand)]
     Policy(cmd::policy::PolicyCommands),
 
