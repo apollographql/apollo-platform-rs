@@ -6,6 +6,9 @@ use miette::{Result, bail, miette};
 use serde_json::Value;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
+pub(crate) const CHECKS_READ: &str = "Checks: read";
+pub(crate) const PULL_REQUESTS_READ: &str = "Pull requests: read";
+pub(crate) const STATUSES_READ: &str = "Commit statuses: read";
 pub(crate) const VARIABLES_READ: &str = "Variables: read";
 
 /// The result of one read.

@@ -1,17 +1,23 @@
 //! Comparing `repository.toml` with the live repository
 
 use super::api::{
-    ADMINISTRATION_READ, ActorRef, Api, REPOSITORY_ROLES, Read, VARIABLES_READ, lookup_needs,
+    ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
+    STATUSES_READ, VARIABLES_READ, lookup_needs,
 };
 use super::file::{BypassActor, RepositoryFile, RulesetDecl};
+use super::pattern::matches;
 use super::report::{DriftKind, Report};
 use super::ruleset::{self, BYPASS_LIST, Bypass, REQUIRED_CHECKS, Ruleset};
 use miette::{Result, bail};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The repository variable the release workflows use to skip the release app's pushes.
 const RELEASE_BOT_VARIABLE: &str = "RELEASE_BOT_LOGIN";
+
+/// How many of the newest PRs into a branch pattern to search. A required check
+/// passes if it reported on the head of any one of them.
+const RECENT_PRS: usize = 10;
 
 /// Compare `file` with the repository `api` reads. Items the token can't read
 /// are listed in the report as unverified.
@@ -26,10 +32,17 @@ pub(crate) fn check(file: &RepositoryFile, api: &Api) -> Result<Report> {
     let Read::Found(repository) = api.repo("")? else {
         bail!("Can't read the repository: check the token and the repository name");
     };
+    let default_branch = repository["default_branch"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let resolved = Resolved::new(file, api, &mut report)?;
 
     settings(file, &repository, &mut report)?;
-    rulesets(file, api, &mut report)?;
+    rulesets(file, api, &resolved, &mut report)?;
+    classic_protection(file, api, &default_branch, &mut report)?;
     release_bot_variable(file, api, &mut report)?;
+    required_checks_run(file, api, &resolved, &default_branch, &mut report)?;
     Ok(report)
 }
 
@@ -40,6 +53,17 @@ struct Resolved {
     unread_actors: BTreeMap<String, &'static str>,
     apps: BTreeMap<String, u64>,
     unread_apps: BTreeMap<String, &'static str>,
+}
+
+/// A check a ruleset requires.
+struct RequiredCheck {
+    name: String,
+    /// The ID of the app that must report it.
+    app: Option<u64>,
+    /// The slug of the app that must report it, which identifies a commit status's creator.
+    slug: Option<String>,
+    /// How the report names it, with the app's slug.
+    label: String,
 }
 
 impl Resolved {
@@ -105,22 +129,42 @@ impl Resolved {
             }
         }
         let mut checks = BTreeSet::new();
-        if let Some(group) = decl.required_checks.as_ref().map(|name| &file.checks[name]) {
+        for group in decl.required_checks.iter().map(|name| &file.checks[name]) {
             let app = group.app.as_deref();
             if let Some(needs) = app.and_then(|slug| self.unread_apps.get(slug)) {
                 unread.insert(REQUIRED_CHECKS, *needs);
             }
-            checks = group
-                .names
-                .iter()
-                .map(|name| ruleset::check_label(name, app))
-                .collect();
+            checks.extend(
+                group
+                    .names
+                    .iter()
+                    .map(|name| ruleset::check_label(name, app)),
+            );
         }
         Ruleset {
             fields: ruleset::declared_fields(decl, &checks),
             bypass,
             unread,
         }
+    }
+
+    /// The checks `decl` requires. A check's app is `None` when the file sets
+    /// none or it couldn't be resolved.
+    fn checks(&self, file: &RepositoryFile, decl: &RulesetDecl) -> Vec<RequiredCheck> {
+        decl.required_checks
+            .iter()
+            .map(|name| &file.checks[name])
+            .flat_map(|group| {
+                let slug = group.app.as_deref();
+                let app = slug.and_then(|slug| self.apps.get(slug).copied());
+                group.names.iter().map(move |name| RequiredCheck {
+                    name: name.clone(),
+                    app,
+                    slug: slug.map(str::to_string),
+                    label: ruleset::check_label(name, slug),
+                })
+            })
+            .collect()
     }
 
     /// The live ruleset `id`, or `None` after listing it as unverified when the token can't read it.
@@ -192,12 +236,16 @@ fn settings(file: &RepositoryFile, repository: &Value, report: &mut Report) -> R
     Ok(())
 }
 
-fn rulesets(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<()> {
+fn rulesets(
+    file: &RepositoryFile,
+    api: &Api,
+    resolved: &Resolved,
+    report: &mut Report,
+) -> Result<()> {
     let Read::Found(list) = api.repo("/rulesets?per_page=100")? else {
         report.unverified("ruleset list", ADMINISTRATION_READ);
         return Ok(());
     };
-    let resolved = Resolved::new(file, api, report)?;
     // Organisation rulesets also apply to the repository, but repository.toml doesn't manage them.
     let mut live: BTreeMap<&str, u64> = list
         .as_array()
@@ -233,6 +281,70 @@ fn rulesets(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<()>
     Ok(())
 }
 
+/// Whether `branch` matches `pattern`, with `~DEFAULT_BRANCH` read as `default_branch`.
+fn branch_matches(pattern: &str, branch: &str, default_branch: &str) -> bool {
+    match pattern {
+        "~DEFAULT_BRANCH" => branch == default_branch,
+        pattern => matches(pattern, branch),
+    }
+}
+
+fn excluded(decl: &RulesetDecl, branch: &str, default_branch: &str) -> bool {
+    decl.exclude
+        .iter()
+        .any(|pattern| branch_matches(pattern, branch, default_branch))
+}
+
+/// Whether `decl` applies to `branch`.
+fn covers(decl: &RulesetDecl, branch: &str, default_branch: &str) -> bool {
+    decl.branches
+        .iter()
+        .flatten()
+        .any(|pattern| branch_matches(pattern, branch, default_branch))
+        && !excluded(decl, branch, default_branch)
+}
+
+fn classic_protection(
+    file: &RepositoryFile,
+    api: &Api,
+    default_branch: &str,
+    report: &mut Report,
+) -> Result<()> {
+    let Read::Found(branches) = api.repo("/branches?protected=true&per_page=100")? else {
+        report.unverified("classic branch protection", ADMINISTRATION_READ);
+        return Ok(());
+    };
+    let covered = branches
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| branch["name"].as_str())
+        .filter(|branch| {
+            file.rulesets
+                .iter()
+                .any(|decl| covers(decl, branch, default_branch))
+        });
+    for branch in covered {
+        let path = format!("/branches/{}/protection", urlencoding::encode(branch));
+        match api.repo(&path)? {
+            Read::Found(_) => {
+                report.drift(
+                    DriftKind::ClassicProtection,
+                    branch,
+                    "none: rulesets only",
+                    "classic branch protection",
+                );
+            }
+            Read::NotFound => {}
+            Read::Forbidden => report.unverified(
+                format!("classic protection on {branch}"),
+                ADMINISTRATION_READ,
+            ),
+        }
+    }
+    Ok(())
+}
+
 fn release_bot_variable(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<()> {
     let want = file.release_app_login();
     let have = match api.repo(&format!("/actions/variables/{RELEASE_BOT_VARIABLE}"))? {
@@ -247,4 +359,140 @@ fn release_bot_variable(file: &RepositoryFile, api: &Api, report: &mut Report) -
         report.drift(DriftKind::Variable, RELEASE_BOT_VARIABLE, want, have);
     }
     Ok(())
+}
+
+/// Each required check must have reported, from its app, on the head of one of
+/// the recent PRs into each branch pattern that requires it, as a check run or a
+/// commit status. PR heads rather than trunk commits, because checks such as
+/// `Validate PR` run only on pull requests. A pattern with no PRs among the most
+/// recent 100 has nothing to verify.
+fn required_checks_run(
+    file: &RepositoryFile,
+    api: &Api,
+    resolved: &Resolved,
+    default_branch: &str,
+    report: &mut Report,
+) -> Result<()> {
+    let Read::Found(pulls) = api.repo("/pulls?state=all&per_page=100")? else {
+        report.unverified("recent pull requests", PULL_REQUESTS_READ);
+        return Ok(());
+    };
+    let pulls: Vec<(&str, &str)> = pulls
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pr| Some((pr["base"]["ref"].as_str()?, pr["head"]["sha"].as_str()?)))
+        .collect();
+    let mut runs: HashMap<&str, BTreeSet<(String, Option<u64>)>> = HashMap::new();
+    let mut statuses: HashMap<&str, BTreeSet<(String, Option<String>)>> = HashMap::new();
+
+    for decl in &file.rulesets {
+        let checks = resolved.checks(file, decl);
+        if checks.is_empty() {
+            continue;
+        }
+        for pattern in decl.branches.iter().flatten() {
+            let heads: Vec<&str> = pulls
+                .iter()
+                .filter(|(base, _)| {
+                    branch_matches(pattern, base, default_branch)
+                        && !excluded(decl, base, default_branch)
+                })
+                .map(|(_, head)| *head)
+                .take(RECENT_PRS)
+                .collect();
+            if heads.is_empty() {
+                continue;
+            }
+
+            // Check runs first, on every head, so statuses are read only for
+            // checks no head reported as a check run.
+            let mut missing: Vec<&RequiredCheck> = checks.iter().collect();
+            for &head in &heads {
+                if missing.is_empty() {
+                    break;
+                }
+                if !runs.contains_key(head) {
+                    let Read::Found(body) =
+                        api.repo(&format!("/commits/{head}/check-runs?per_page=100"))?
+                    else {
+                        report.unverified("check runs on recent PRs", CHECKS_READ);
+                        return Ok(());
+                    };
+                    runs.insert(head, check_runs(&body));
+                }
+                missing.retain(|check| {
+                    !runs[head].iter().any(|(run, run_app)| {
+                        *run == check.name && (check.app.is_none() || *run_app == check.app)
+                    })
+                });
+            }
+            for &head in &heads {
+                if missing.is_empty() {
+                    break;
+                }
+                if !statuses.contains_key(head) {
+                    let Read::Found(body) =
+                        api.repo(&format!("/commits/{head}/statuses?per_page=100"))?
+                    else {
+                        report.unverified("commit statuses on recent PRs", STATUSES_READ);
+                        return Ok(());
+                    };
+                    statuses.insert(head, commit_statuses(&body));
+                }
+                missing.retain(|check| {
+                    !statuses[head].iter().any(|(context, creator)| {
+                        *context == check.name && posted_by(check, creator.as_deref())
+                    })
+                });
+            }
+            let branches = match pattern.as_str() {
+                "~DEFAULT_BRANCH" => default_branch,
+                pattern => pattern,
+            };
+            for check in missing {
+                report.drift(
+                    DriftKind::RequiredCheck,
+                    format!("{} on PRs into {branches}", check.label),
+                    format!("reported on one of the last {RECENT_PRS} PR heads"),
+                    "not reported",
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_runs(body: &Value) -> BTreeSet<(String, Option<u64>)> {
+    body["check_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|run| Some((run["name"].as_str()?.to_string(), run["app"]["id"].as_u64())))
+        .collect()
+}
+
+/// Each status's context and creator login.
+fn commit_statuses(body: &Value) -> BTreeSet<(String, Option<String>)> {
+    body.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|status| {
+            Some((
+                status["context"].as_str()?.to_string(),
+                status["creator"]["login"].as_str().map(str::to_string),
+            ))
+        })
+        .collect()
+}
+
+/// Whether a status with this creator can satisfy `check`. A status carries no
+/// app ID, but one an app posts names the app's bot account as its creator, for
+/// example `codecov[bot]` for the `codecov` app. A status with no creator counts
+/// whoever posted it, since there is nothing to match.
+fn posted_by(check: &RequiredCheck, creator: Option<&str>) -> bool {
+    match (check.slug.as_deref(), creator) {
+        (Some(slug), Some(creator)) => creator.strip_suffix("[bot]") == Some(slug),
+        _ => true,
+    }
 }
