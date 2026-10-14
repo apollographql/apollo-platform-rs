@@ -216,6 +216,15 @@ fn run(github: FakeGithubOps) -> Report {
     check(&file, &Api::new(&github, "acme/widgets")).unwrap()
 }
 
+/// The field of each drift item, which for these tests are all ruleset items.
+fn fields(report: &Report) -> Vec<&str> {
+    report
+        .items
+        .iter()
+        .map(|drift| drift.field.as_deref().unwrap_or_else(|| panic!("{report}")))
+        .collect()
+}
+
 fn unverified(report: &Report) -> Vec<(&str, &str)> {
     report
         .unverified
@@ -246,7 +255,8 @@ fn release_app_bypass_wider_than_declared_is_drift() {
         report.items,
         [Drift {
             kind: DriftKind::Ruleset,
-            name: r#""trunk: review" bypass release-app"#.into(),
+            name: "trunk: review".into(),
+            field: Some("bypass release-app".into()),
             expected: json!("pull_request"),
             actual: json!("always"),
             critical: false,
@@ -259,6 +269,37 @@ fn release_app_bypass_wider_than_declared_is_drift() {
               expected: "pull_request"
               actual:   "always"
         "#}
+    );
+}
+
+#[test]
+fn json_gives_the_ruleset_and_the_field_separately() {
+    let report = run(matching_repository()
+        .with_api_response(path("/rulesets/2"), review("always"))
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[(2, "trunk: review"), (3, "release branches")]),
+        ));
+    assert_eq!(
+        report.to_json()["items"],
+        json!([
+            {
+                "kind": "ruleset",
+                "name": "trunk: merge gate",
+                "field": null,
+                "expected": "declared",
+                "actual": "missing",
+                "critical": true,
+            },
+            {
+                "kind": "ruleset",
+                "name": "trunk: review",
+                "field": "bypass release-app",
+                "expected": "pull_request",
+                "actual": "always",
+                "critical": false,
+            },
+        ])
     );
 }
 
@@ -285,18 +326,7 @@ fn undeclared_bypass_entries_are_named_by_role_and_kind() {
         { "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" },
     ]);
     let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
-    let names: Vec<&str> = report
-        .items
-        .iter()
-        .map(|drift| drift.name.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        [
-            r#""trunk: merge gate" bypass deploy keys"#,
-            r#""trunk: merge gate" bypass role admin"#,
-        ]
-    );
+    assert_eq!(fields(&report), ["bypass deploy keys", "bypass role admin"]);
 }
 
 #[test]
@@ -332,15 +362,18 @@ fn merge_commits_allowed_is_critical_drift() {
                 "squash_merge_commit_title": "PR_TITLE",
             }),
         ));
-    let critical: Vec<&str> = report
+    let critical: Vec<(&str, Option<&str>)> = report
         .items
         .iter()
         .filter(|drift| drift.critical)
-        .map(|drift| drift.name.as_str())
+        .map(|drift| (drift.name.as_str(), drift.field.as_deref()))
         .collect();
     assert_eq!(
         critical,
-        ["allow_merge_commit", r#""trunk: merge gate" merge_methods"#]
+        [
+            ("allow_merge_commit", None),
+            ("trunk: merge gate", Some("merge_methods"))
+        ]
     );
     assert!(
         report
@@ -561,6 +594,7 @@ fn classic_protection_on_a_covered_branch_is_drift() {
         [Drift {
             kind: DriftKind::ClassicProtection,
             name: "main".into(),
+            field: None,
             expected: json!("none: rulesets only"),
             actual: json!("classic branch protection"),
             critical: false,
@@ -804,19 +838,14 @@ fn undeclared_bypass_entries_cover_every_actor_kind() {
         { "actor_id": 99, "actor_type": "RepositoryRole", "bypass_mode": "always" },
     ]);
     let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
-    let names: Vec<&str> = report
-        .items
-        .iter()
-        .map(|drift| drift.name.as_str())
-        .collect();
     assert_eq!(
-        names,
+        fields(&report),
         [
-            r#""trunk: merge gate" bypass Anonymous"#,
-            r#""trunk: merge gate" bypass Anonymous 55"#,
-            r#""trunk: merge gate" bypass app 777"#,
-            r#""trunk: merge gate" bypass organization admins"#,
-            r#""trunk: merge gate" bypass role 99"#,
+            "bypass Anonymous",
+            "bypass Anonymous 55",
+            "bypass app 777",
+            "bypass organization admins",
+            "bypass role 99",
         ]
     );
 }
@@ -833,7 +862,7 @@ fn unmanaged_rule_with_parameters_reports_them_as_drift() {
     let drift = report
         .items
         .iter()
-        .find(|drift| drift.name == r#""trunk: merge gate" commit_message_pattern"#)
+        .find(|drift| drift.field.as_deref() == Some("commit_message_pattern"))
         .unwrap_or_else(|| panic!("no commit_message_pattern drift in {report}"));
     assert_eq!(
         drift.actual,

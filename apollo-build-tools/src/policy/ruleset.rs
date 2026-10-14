@@ -5,7 +5,7 @@
 
 use super::api::{ADMINISTRATION_READ, ActorRef};
 use super::file::{BypassMode, MergeMethod, RulesetDecl};
-use super::report::{DriftKind, Report};
+use super::report::{Drift, DriftKind, Report};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -249,13 +249,21 @@ fn unmanaged_rules(rules: &BTreeMap<&str, &Value>, fields: &mut Fields) {
 /// when the ruleset sets merge methods, as a differing one would be.
 pub(crate) fn missing(decl: &RulesetDecl, report: &mut Report) {
     report
-        .drift(
-            DriftKind::Ruleset,
-            format!("\"{}\"", decl.name),
-            "declared",
-            "missing",
-        )
+        .drift(DriftKind::Ruleset, &decl.name, "declared", "missing")
         .critical = decl.merge_methods.is_some();
+}
+
+/// Report that `field` of ruleset `name` differs.
+fn field_drift<'a>(
+    report: &'a mut Report,
+    name: &str,
+    field: String,
+    expected: Value,
+    actual: Value,
+) -> &'a mut Drift {
+    let drift = report.drift(DriftKind::Ruleset, name, expected, actual);
+    drift.field = Some(field);
+    drift
 }
 
 /// Report how ruleset `name` differs from `actual`, the live one. `expected` is
@@ -269,7 +277,6 @@ pub(crate) fn diff(
     actor_name: impl Fn(&ActorRef) -> String,
     report: &mut Report,
 ) {
-    let label = format!("\"{name}\"");
     let absent = Ruleset::default();
     let one_sided = expected.is_none();
     let expected = expected.unwrap_or(&absent);
@@ -279,7 +286,7 @@ pub(crate) fn diff(
     if one_sided {
         report.drift(
             DriftKind::Ruleset,
-            &label,
+            name,
             Value::Null,
             value(actual, ENFORCEMENT),
         );
@@ -287,7 +294,7 @@ pub(crate) fn diff(
     let mut unread = expected.unread.clone();
     unread.extend(&actual.unread);
     for (item, needs) in &unread {
-        report.unverified(format!("ruleset {label} {item}"), needs);
+        report.unverified(format!("ruleset \"{name}\" {item}"), needs);
     }
 
     let fields: BTreeSet<&String> = expected.fields.keys().chain(actual.fields.keys()).collect();
@@ -303,13 +310,11 @@ pub(crate) fn diff(
         // Squash-only is what the release tooling needs, so allowing it where the file
         // sets no merge methods isn't critical.
         let critical = field == MERGE_METHODS && (is_set(&want) || have != json!(["squash"]));
-        report
-            .drift(DriftKind::Ruleset, format!("{label} {field}"), want, have)
-            .critical = critical;
+        field_drift(report, name, field.clone(), want, have).critical = critical;
     }
 
     if !unread.contains_key(BYPASS_LIST) {
-        diff_bypass(&label, expected, actual, actor_name, report);
+        diff_bypass(name, expected, actual, actor_name, report);
     }
 }
 
@@ -321,7 +326,7 @@ pub(crate) fn diff(
 /// is certainly missing, which is drift. Every other entry, such as deploy keys
 /// or a role, is compared as usual.
 fn diff_bypass(
-    label: &str,
+    name: &str,
     expected: &Ruleset,
     actual: &Ruleset,
     actor_name: impl Fn(&ActorRef) -> String,
@@ -340,30 +345,25 @@ fn diff_bypass(
         if want == have {
             continue;
         }
-        let item = format!("{label} bypass {}", actor_name(actor));
+        let field = format!("bypass {}", actor_name(actor));
         match unresolved_of_type(&actor.actor_type) {
             Some(unresolved) if want.is_none() => {
-                report.unverified(format!("ruleset {item}"), unresolved.needs);
+                report.unverified(format!("ruleset \"{name}\" {field}"), unresolved.needs);
             }
             _ => {
-                report.drift(DriftKind::Ruleset, item, json!(want), json!(have));
+                field_drift(report, name, field, json!(want), json!(have));
             }
         }
     }
     for unresolved in &expected.unresolved {
-        let item = format!("{label} bypass {}", unresolved.actor);
+        let field = format!("bypass {}", unresolved.actor);
         let could_match = actual.bypass.keys().any(|actor| {
             actor.actor_type == unresolved.actor_type && !expected.bypass.contains_key(actor)
         });
         if could_match {
-            report.unverified(format!("ruleset {item}"), unresolved.needs);
+            report.unverified(format!("ruleset \"{name}\" {field}"), unresolved.needs);
         } else {
-            report.drift(
-                DriftKind::Ruleset,
-                item,
-                json!(unresolved.mode),
-                Value::Null,
-            );
+            field_drift(report, name, field, json!(unresolved.mode), Value::Null);
         }
     }
 }

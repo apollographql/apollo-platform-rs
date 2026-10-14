@@ -15,7 +15,11 @@ pub(crate) struct Report {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Drift {
     pub kind: DriftKind,
+    /// The setting, ruleset, branch, variable or required check.
     pub name: String,
+    /// The part of `name` that differs, such as a ruleset's `merge_methods`, or
+    /// `None` when the whole item does.
+    pub field: Option<String>,
     pub expected: Value,
     pub actual: Value,
     /// Release commands depend on this item being right.
@@ -59,6 +63,7 @@ impl Report {
         self.items.push(Drift {
             kind,
             name: name.into(),
+            field: None,
             expected: expected.into(),
             actual: actual.into(),
             critical: false,
@@ -99,7 +104,16 @@ impl fmt::Display for Report {
         }
         for drift in &self.items {
             let critical = if drift.critical { " (critical)" } else { "" };
-            writeln!(f, "drift{critical}: {} {}", drift.kind, drift.name)?;
+            write!(f, "drift{critical}: {} ", drift.kind)?;
+            // Ruleset names can contain spaces, so they're quoted to set them apart from the field.
+            match drift.kind {
+                DriftKind::Ruleset => write!(f, "\"{}\"", drift.name)?,
+                _ => f.write_str(&drift.name)?,
+            }
+            if let Some(field) = &drift.field {
+                write!(f, " {field}")?;
+            }
+            writeln!(f)?;
             writeln!(f, "  expected: {}", ShownValue(&drift.expected))?;
             writeln!(f, "  actual:   {}", ShownValue(&drift.actual))?;
         }
