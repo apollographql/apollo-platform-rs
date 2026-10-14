@@ -14,7 +14,7 @@ runs:
 
     - name: Restore Valkey server
       id: valkey-cache
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ${{ steps.valkey.outputs.dir }}
         key: ${{ runner.os }}-${{ runner.arch }}-valkey-${{ steps.valkey.outputs.version }}
@@ -26,7 +26,7 @@ runs:
 
     - name: Save Valkey server to cache
       if: steps.valkey-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ${{ steps.valkey.outputs.dir }}
         key: ${{ runner.os }}-${{ runner.arch }}-valkey-${{ steps.valkey.outputs.version }}
