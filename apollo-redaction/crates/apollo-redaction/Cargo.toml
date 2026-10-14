@@ -3,8 +3,9 @@ name = "apollo-redaction"
 description = "Redaction utility for sensitive data in error messages, debug logs, etc."
 categories = ["development-tools::debugging", "value-formatting"]
 keywords = ["apollo-platform", "redact"]
-version = "0.3.2"
+version = "0.3.3"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 

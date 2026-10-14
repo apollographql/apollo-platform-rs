@@ -1,10 +1,11 @@
 [package]
 name = "apollo-errors-derive"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 description = "Proc macro for deriving apollo-errors::Error trait"
-version = "0.6.0"
+version = "0.6.1"
 
 [lib]
 proc-macro = true
@@ -18,4 +19,4 @@ proc-macro2 = { workspace = true }
 
 [dev-dependencies]
 insta = "1.44"
-prettyplease = "0.2"
+prettyplease = "0.3"

@@ -29,7 +29,9 @@ impl RollupCmd {
             Some(name) => name.clone(),
             None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
-                None => bail!("No crate specified. Usage: changeset rollup <CRATE>"),
+                None => {
+                    bail!("No crate specified. Usage: changeset rollup <CRATE>");
+                }
             },
         };
 

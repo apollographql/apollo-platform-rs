@@ -23,6 +23,10 @@ runs:
       shell: bash
       run: just license-check
 
+    - name: Check no crate depends on itself
+      shell: bash
+      run: just self-dependency-check
+
     - name: Run clippy
       shell: bash
       run: just lint
@@ -42,7 +46,7 @@ runs:
 
     - name: Upload coverage to Codecov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
-      uses: codecov/codecov-action@v6
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ inputs.codecov-token }}
         files: lcov.info

@@ -3,10 +3,12 @@
 mod commits;
 mod licenses;
 mod pr;
+mod self_dependencies;
 
 use commits::CommitsCmd;
 use licenses::LicensesCmd;
 use pr::PrCmd;
+use self_dependencies::SelfDependenciesCmd;
 
 use crate::services::Context;
 use clap::Subcommand;
@@ -20,6 +22,8 @@ pub(crate) enum CheckCommands {
     Pr(PrCmd),
     /// Validate publishable crates carry the expected LICENSE
     Licenses(LicensesCmd),
+    /// Validate no workspace crate depends on itself
+    SelfDependencies(SelfDependenciesCmd),
 }
 
 impl CheckCommands {
@@ -28,6 +32,7 @@ impl CheckCommands {
             Self::Commits(cmd) => cmd.run(ctx),
             Self::Pr(cmd) => cmd.run(ctx),
             Self::Licenses(cmd) => cmd.run(ctx),
+            Self::SelfDependencies(cmd) => cmd.run(ctx),
         }
     }
 }

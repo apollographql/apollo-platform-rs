@@ -18,6 +18,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
+rust-version = "1.99"
 license = "Elastic-2.0"
 repository = "https://github.com/apollographql/apollo-platform-rs"
 
@@ -41,7 +42,7 @@ pin-project-lite = "0.2"
 # Tower
 tower = { version = "0.5", features = ["util"] }
 tower-test = "0.4"
-tower-http = { version = "0.6", features = ["util"] }
+tower-http = { version = "0.7", features = ["util"] }
 axum = { version = "0.8" }
 
 # Async
@@ -54,12 +55,12 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
 serde_path_to_error = "0.1.20"
-saphyr = "0.0.12"
-saphyr-parser = "0.0.12"
+saphyr = "0.1"
+saphyr-parser = "0.1"
 humantime-serde = "1.1.1"
 
 # Encoding
-base64 = "0.22"
+base64 = "0.23"
 hex = "0.4"
 sha3 = "0.12"
 
@@ -70,17 +71,16 @@ redis = { version = "1.0", features = ["tokio-comp"] }
 tonic = "0.14"
 
 # OpenTelemetry
-opentelemetry = { version = "0.32.0", default-features = false }
-opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio", "spec_unstable_metrics_views"] }
-opentelemetry-semantic-conventions = { version = "0.32.1", features = ["semconv_experimental"] }
-opentelemetry-otlp = { version = "0.32.0", features = ["grpc-tonic", "tls-aws-lc"] }
-opentelemetry-stdout = { version = "0.32.0", default-features = false }
-opentelemetry-appender-log = { version = "0.32.0", default-features = false }
-opentelemetry-appender-tracing = { version = "0.32.0", default-features = false }
-opentelemetry-aws = { version = "0.20.0", default-features = false }
-opentelemetry-datadog = { version = "0.20.0", features = ["agent-sampling"] }
-opentelemetry-http = { version = "0.32.0", default-features = false }
-opentelemetry-proto = { version = "0.32.0", features = [
+opentelemetry = { version = "0.33.0", default-features = false }
+opentelemetry_sdk = { version = "0.33.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
+opentelemetry-semantic-conventions = { version = "0.33.0", features = ["semconv_experimental"] }
+opentelemetry-otlp = { version = "0.33.0", features = ["grpc-tonic", "tls-aws-lc"] }
+opentelemetry-stdout = { version = "0.33.0", default-features = false }
+opentelemetry-appender-log = { version = "0.33.0", default-features = false }
+opentelemetry-appender-tracing = { version = "0.33.0", default-features = false }
+opentelemetry-aws = { version = "0.21.0", default-features = false }
+opentelemetry-http = { version = "0.33.0", default-features = false }
+opentelemetry-proto = { version = "0.33.0", features = [
     "trace",
     "logs",
     "metrics",
@@ -88,7 +88,7 @@ opentelemetry-proto = { version = "0.32.0", features = [
     "with-serde",
 ] }
 tracing = "0.1"
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
 # Logging
@@ -96,15 +96,15 @@ log = "0.4.29"
 
 # JSON Schema
 schemars = "1"
-jsonschema = { version = "0.56", default-features = false }
-referencing = "0.56"
+jsonschema = { version = "0.58", default-features = false }
+referencing = "0.58"
 
 # Proc macro
-syn = { version = "2.0.110", features = ["full", "extra-traits"] }
+syn = { version = "3.0.3", features = ["full", "extra-traits"] }
 quote = "1.0.42"
 proc-macro2 = "1.0.103"
 regex-syntax = "0.8.8"
-prettyplease = "0.2"
+prettyplease = "0.3"
 
 # Derive macros
 derive_more = { version = "2", default-features = false }
@@ -129,7 +129,7 @@ governor = "0.10"
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-quanta = "0.12.6"
+quanta = "0.13.0"
 
 # Text
 regex = "1.12.2"
@@ -160,37 +160,37 @@ aws-smithy-types = { version = "1.4", features = ["http-body-1-x"] }
 aws-types = "1.3"
 sync_wrapper = "1.0"
 # Internal crates - apollo-http
-apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.2.1"}
-apollo-http-server-telemetry = { path = "apollo-http/crates/apollo-http-server-telemetry" , version = "0.4.1"}
-apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.7.1"}
-apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.4.1"}
+apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version = "0.3.0"}
+apollo-http-server-telemetry = { path = "apollo-http/crates/apollo-http-server-telemetry" , version = "0.4.3"}
+apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.7.3"}
+apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.4.3"}
 
-apollo-redis-client = { path = "apollo-redis-client" , version = "0.6.1"}
+apollo-redis-client = { path = "apollo-redis-client" , version = "0.6.3"}
 
 # Internal crates - apollo-errors
-apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.8.0"}
-apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , version = "0.6.0"}
+apollo-errors = { path = "apollo-errors/crates/apollo-errors" , version = "0.8.1"}
+apollo-errors-derive = { path = "apollo-errors/crates/apollo-errors-derive" , version = "0.6.1"}
 
 # Internal crates - apollo-configuration
-apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.7.1"}
+apollo-configuration = { path = "apollo-configuration/crates/apollo-configuration" , version = "0.8.0"}
 
 # Internal crates - layers
-apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.1"}
-apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.4.1"}
-apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.8.1"}
+apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.2"}
+apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.4.3"}
+apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.10.1"}
 
 # Internal crates - apollo-redaction
-apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.2"}
+apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.3"}
 
 # Internal crates - apollo-opentelemetry
-apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.11.1"}
-apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.3.0"}
-apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" , version = "0.6.0"}
-apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.2.3"}
-apollo-opentelemetry-macros = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-macros", version = "0.4.0"}
+apollo-opentelemetry = { path = "apollo-opentelemetry/crates/apollo-opentelemetry" , version = "0.12.1"}
+apollo-opentelemetry-stdout = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-stdout" , version = "0.4.0"}
+apollo-opentelemetry-test = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-test" , version = "0.7.0"}
+apollo-configuration-macros = { path = "apollo-configuration/crates/apollo-configuration-macros", version = "0.2.4"}
+apollo-opentelemetry-macros = { path = "apollo-opentelemetry/crates/apollo-opentelemetry-macros", version = "0.4.1"}
 apollo-platform-demo = { path = "apollo-platform-demo", version = "0.1.0"}
-apollo-healthcheck = { path = "apollo-healthcheck/crates/apollo-healthcheck", version = "0.5.1"}
+apollo-healthcheck = { path = "apollo-healthcheck/crates/apollo-healthcheck", version = "0.5.3"}
 
 testcontainers-modules = { version = "0.15.0", default-features = false, features = ["aws-lc-rs"] }
-apollo-cache-memory = { path = "apollo-cache/crates/apollo-cache-memory", version = "0.2.3"}
-apollo-cache-redis = { path = "apollo-cache/crates/apollo-cache-redis", version = "0.2.1"}
+apollo-cache-memory = { path = "apollo-cache/crates/apollo-cache-memory", version = "0.2.5"}
+apollo-cache-redis = { path = "apollo-cache/crates/apollo-cache-redis", version = "0.2.3"}

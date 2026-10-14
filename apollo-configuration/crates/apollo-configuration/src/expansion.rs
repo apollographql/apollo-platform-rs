@@ -188,9 +188,9 @@ fn expand_inner<'a>(
     value: &'a mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: &YamlLocationData,
-    resolver: &crate::schema_ref::Resolver<'_>,
     injected: &crate::provenance::ProvenanceMap,
     path: &mut Vec<LocationSegment<'a>>,
+    candidates: &mut Vec<coercion::Candidate>,
     errors: &mut Vec<ExpandErrorKind>,
 ) {
     match value {
@@ -201,9 +201,9 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    resolver,
                     injected,
                     path,
+                    candidates,
                     errors,
                 );
                 path.pop();
@@ -216,9 +216,9 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    resolver,
                     injected,
                     path,
+                    candidates,
                     errors,
                 );
                 path.pop();
@@ -248,9 +248,13 @@ fn expand_inner<'a>(
             let result = match (lookup_failure, expanded) {
                 (Some(error), _) => Err(error),
                 (None, Ok(Cow::Borrowed(_))) => return,
-                (None, Ok(Cow::Owned(expanded))) => {
-                    coercion::coerce(original, expanded, resolver, path, span)
-                }
+                (None, Ok(Cow::Owned(expanded))) => Ok(coercion::record(
+                    original,
+                    expanded,
+                    location.clone(),
+                    span,
+                    candidates,
+                )),
                 (None, Err(error)) => Err(error.cause),
             };
             match result {
@@ -268,26 +272,31 @@ fn expand_inner<'a>(
     }
 }
 
+/// Expand every `${...}` reference in `value`, typing whole-value expansions by what `validator`
+/// accepts.
 pub(crate) fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: Option<&YamlLocationData>,
-    registry: &referencing::Registry,
-    draft: jsonschema::Draft,
+    validator: &jsonschema::Validator,
     injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
-    let resolver = crate::schema_ref::root_resolver(registry, draft);
+    let mut candidates = vec![];
     expand_inner(
         value,
         providers,
         location_data.unwrap_or(&no_yaml),
-        &resolver,
         injected,
         &mut Vec::new(),
+        &mut candidates,
         &mut errors,
     );
+    // Typing needs every value in place, so it waits until all references resolve.
+    if errors.is_empty() {
+        errors = coercion::settle(validator, value, &candidates, injected);
+    }
 
     if errors.is_empty() {
         Ok(())
@@ -313,7 +322,7 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
 
-    /// Expands against a registry built from `schema`, detecting its declared draft.
+    /// Expands, typing whole-value expansions against `schema`.
     pub(super) fn expand(
         value: &mut serde_json::Value,
         providers: &[Box<dyn VariableProvider>],
@@ -321,9 +330,8 @@ mod tests {
         schema: &serde_json::Value,
         injected: &ProvenanceMap,
     ) -> Result<(), ExpandError> {
-        let draft = jsonschema::Draft::default().detect(schema);
-        let registry = crate::schema_ref::build_registry(schema, draft).expect("valid test schema");
-        super::expand(value, providers, location_data, &registry, draft, injected)
+        let validator = jsonschema::validator_for(schema).expect("valid test schema");
+        super::expand(value, providers, location_data, &validator, injected)
     }
 
     fn no_injections() -> ProvenanceMap {

@@ -5,6 +5,76 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### 💥 Breaking Changes
+
+#### type whole-value expansions by the type the schema declares ([#601](https://github.com/apollographql/apollo-platform-rs/pull/601)) by @BrynCooke
+
+A whole-value reference such as `rate: ${env.RATE}` now takes the type the schema declares at its
+position, including through unions. Alternatives that cannot hold the value are left aside, so a
+position that is a number or one of a list of named constants receives the number: `RATE=0.5`
+gives `0.5`. Where alternatives declare different types, the text stays.
+
+**Migration.** Three cases change the value a configuration receives:
+
+- A position the schema leaves unconstrained, such as a `serde_json::Value` field or a free-form
+map value, receives the YAML value instead of a string. `SIZE=50` arrives as `50` rather than
+`"50"`, `ENABLED=true` as `true`, and an empty or `~` value as `null`. Code that reads such a
+field as a string should accept numbers, booleans and null too, or declare the field as a
+string.
+- A boolean field accepts `True` and `TRUE` as well as `true`, and the same forms of `false`.
+`yes`, `on` and `1` remain expansion errors.
+- Empty or `~` text at a field that declares a number or boolean and also admits null, such as
+`Option<u32>`, gives `null` instead of an expansion error.
+
+Fields declared as strings keep the expanded text, and other text that does not spell a declared
+integer, number or boolean is still an expansion error.
+
+
+
+## [0.7.2]
+
+### 🐛 Bug Fixes
+
+#### keep integers above i64::MAX exact ([#655](https://github.com/apollographql/apollo-platform-rs/pull/655)) by @BrynCooke
+
+A YAML integer between `9223372036854775808` and `18446744073709551615` became a rounded
+floating-point number, so a `u64` field could not receive it. Such integers now keep their exact
+value.
+
+#### redact secrets behind every schema keyword and under non-string keys ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Diagnostics for an invalid document printed a secret in full when a supplied schema reached its
+`x-apollo-secret` mark through `if`/`then`/`else`, `dependentSchemas`, `dependencies`, a keyword
+beside a `$ref`, or `$dynamicRef`/`$recursiveRef`. Such secrets are now redacted from both the
+source snippet and the error message. If a supplied schema can reach a secret through a keyword
+such as `not` or `propertyNames`, diagnostics hide the whole value that keyword applies to, or the
+whole document when that is the root.
+
+A value under a mapping key that is not a string, such as `1` or `~`, is now redacted when the
+schema marks a value there secret. This also applies to generated schemas. Generated schemas
+otherwise keep their public values visible in diagnostics.
+
+
+### ⚡ Performance
+
+#### build parsers for large schemas faster, and parse valid documents faster ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Building a `ConfigParser` now takes time in proportion to the size of its schema. In release
+builds, a parser for a schema of around 400 KB builds in about 5 ms instead of 17 ms. Parsing a
+document that has no errors also skips finding its secret values, which only diagnostics need.
+
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
 ## [0.7.1]
 
 ### ✨ Features

@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use referencing::{Draft, Registry};
+use referencing::{Draft, Registry, Uri};
 use serde_json::Value;
 
 use crate::secrets::SecretSubtrees;
@@ -31,13 +33,18 @@ impl std::fmt::Display for BuildError {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn build_registry(
     schema: &Value,
     draft: Draft,
 ) -> Result<Registry<'static>, BuildError> {
+    build(schema, draft).map(|(registry, _)| registry)
+}
+
+fn build(schema: &Value, draft: Draft) -> Result<(Registry<'static>, DynamicAnchors), BuildError> {
     let registry = prepare_registry(schema, draft)?;
-    reject_ambiguous_references(&registry, draft)?;
-    Ok(registry)
+    let anchors = reject_ambiguous_references(&registry, draft)?;
+    Ok((registry, anchors))
 }
 
 /// A schema registered for resolving its references, with the draft it is read under and the
@@ -45,18 +52,26 @@ pub(crate) fn build_registry(
 pub(crate) struct SchemaIndex {
     registry: Registry<'static>,
     draft: Draft,
+    anchors: DynamicAnchors,
     secret_subtrees: SecretSubtrees,
 }
 
 impl SchemaIndex {
     pub(crate) fn new(schema: &Value, draft: Draft) -> Result<Self, BuildError> {
-        let registry = build_registry(schema, draft)?;
+        let (registry, anchors) = build(schema, draft)?;
         // The registry keeps its documents behind `Arc`s, so the node addresses this records stay
         // valid when the registry moves into the index.
-        let secret_subtrees = SecretSubtrees::new(&root_resolver(&registry, draft));
+        let secret_subtrees = SecretSubtrees::new(&root_resolver(&registry, draft), &anchors);
+        #[cfg(any(test, feature = "__check-secret-facts"))]
+        crate::secrets::oracle::assert_matches(
+            &secret_subtrees,
+            &root_resolver(&registry, draft),
+            &anchors,
+        );
         Ok(Self {
             registry,
             draft,
+            anchors,
             secret_subtrees,
         })
     }
@@ -65,12 +80,12 @@ impl SchemaIndex {
         &self.secret_subtrees
     }
 
-    pub(crate) fn registry(&self) -> &Registry<'static> {
-        &self.registry
+    pub(crate) fn anchors(&self) -> &DynamicAnchors {
+        &self.anchors
     }
 
-    pub(crate) fn draft(&self) -> Draft {
-        self.draft
+    pub(crate) fn registry(&self) -> &Registry<'static> {
+        &self.registry
     }
 
     pub(crate) fn resolver(&self) -> Resolver<'_> {
@@ -122,30 +137,51 @@ fn prepare_registry(schema: &Value, draft: Draft) -> Result<Registry<'static>, B
 }
 
 /// The anchor names `node` declares, in the spelling the draft recognizes. Drafts before 2019-09
-/// write an anchor as a fragment-only `$id`, which makes the node a resource too and so is already
-/// covered by the id check.
+/// write an anchor as a fragment-only `$id` (draft 4: `id`), such as `"$id": "#Name"`.
 fn anchor_names(draft: Draft, node: &Value) -> impl Iterator<Item = &str> {
-    let keywords: &[&str] = match draft {
-        Draft::Draft4 | Draft::Draft6 | Draft::Draft7 => &[],
-        Draft::Draft201909 => &["$anchor"],
-        _ => &["$anchor", "$dynamicAnchor"],
+    let (keywords, fragment_only): (&[&str], bool) = match draft {
+        Draft::Draft4 => (&["id"], true),
+        Draft::Draft6 | Draft::Draft7 => (&["$id"], true),
+        Draft::Draft201909 => (&["$anchor"], false),
+        _ => (&["$anchor", "$dynamicAnchor"], false),
     };
     keywords
         .iter()
         .filter_map(|keyword| node.get(*keyword).and_then(Value::as_str))
+        .filter_map(move |name| {
+            if fragment_only {
+                name.strip_prefix('#').filter(|name| !name.is_empty())
+            } else {
+                Some(name)
+            }
+        })
 }
 
 #[derive(Default)]
 struct Claimed {
     ids: HashSet<String>,
     anchors: HashSet<(String, String)>,
+    dynamic: DynamicAnchors,
+}
+
+/// Every schema a `$dynamicRef` or `$recursiveRef` could resolve to, whatever path the evaluation
+/// took to reach the reference.
+#[derive(Default)]
+pub(crate) struct DynamicAnchors {
+    /// Absolute URIs of each `$dynamicAnchor`, by anchor name.
+    named: HashMap<String, Vec<String>>,
+    /// Absolute URIs of each resource declaring `$recursiveAnchor: true`.
+    recursive: Vec<String>,
 }
 
 // Two resources can resolve to the same URI, and two anchors in one resource can share a name.
 // Either way the reference selects one of them arbitrarily, and keywords on the loser -- including
 // the annotation that marks a field secret -- are ignored. Refuse the schema rather than apply
-// only the winner's keywords.
-fn reject_ambiguous_references(registry: &Registry<'_>, draft: Draft) -> Result<(), BuildError> {
+// only the winner's keywords. The same walk records every dynamic anchor.
+fn reject_ambiguous_references(
+    registry: &Registry<'_>,
+    draft: Draft,
+) -> Result<DynamicAnchors, BuildError> {
     fn walk<'a>(
         resolver: &Resolver<'a>,
         node: &'a Value,
@@ -173,6 +209,22 @@ fn reject_ambiguous_references(registry: &Registry<'_>, draft: Draft) -> Result<
                 });
             }
         }
+        if !matches!(
+            resolver.draft,
+            Draft::Draft4 | Draft::Draft6 | Draft::Draft7 | Draft::Draft201909
+        ) && let Some(name) = node.get("$dynamicAnchor").and_then(Value::as_str)
+        {
+            let uri = format!("{}#{name}", base_uri());
+            claimed
+                .dynamic
+                .named
+                .entry(name.to_owned())
+                .or_default()
+                .push(uri);
+        }
+        if node.get("$recursiveAnchor") == Some(&Value::Bool(true)) {
+            claimed.dynamic.recursive.push(base_uri());
+        }
         for subresource in resolver.draft.subresources_of(node) {
             walk(&resolver, subresource, claimed)?;
         }
@@ -180,13 +232,16 @@ fn reject_ambiguous_references(registry: &Registry<'_>, draft: Draft) -> Result<
     }
 
     let resolver = root_resolver(registry, draft);
-    walk(&resolver, root(&resolver), &mut Claimed::default())
+    let mut claimed = Claimed::default();
+    walk(&resolver, root(&resolver), &mut claimed)?;
+    Ok(claimed.dynamic)
 }
 
 // Keep the resolved node's scope: a fragment refers to its resource, which may have its own $id.
 #[derive(Clone)]
 pub(crate) struct Resolver<'a> {
     inner: referencing::Resolver<'a>,
+    registry: &'a Registry<'a>,
     draft: Draft,
     node: &'a Value,
 }
@@ -199,11 +254,14 @@ pub(crate) enum ResolveError {
 
 impl<'a> Resolver<'a> {
     /// The URI that relative references beneath this node resolve against.
-    pub(crate) fn base_uri(&self) -> String {
-        self.inner.base_uri().as_str().to_owned()
+    pub(crate) fn base_uri(&self) -> Arc<Uri<String>> {
+        self.inner.base_uri()
     }
 
-    fn at(&self, node: &'a Value) -> Result<Self, ResolveError> {
+    /// This resolver entered into `node`'s own scope: its `$id` (draft 4 `id`) resolved against
+    /// the current base, and its `$schema`. `node` must sit directly in the current scope: a
+    /// resource between them that was not entered first would be skipped.
+    pub(crate) fn at(&self, node: &'a Value) -> Result<Self, ResolveError> {
         // A lookup already entered its target's scope; applying a relative $id twice changes it.
         if std::ptr::eq(self.node, node) {
             return Ok(self.clone());
@@ -213,7 +271,43 @@ impl<'a> Resolver<'a> {
             .inner
             .in_subresource(draft.create_resource_ref(node))
             .map_err(|_| ResolveError::Unresolved)?;
-        Ok(Self { inner, draft, node })
+        Ok(Self {
+            inner,
+            draft,
+            node,
+            ..*self
+        })
+    }
+
+    /// The schema `reference` names, looked up from a dynamic scope holding only its own
+    /// resource. A dynamic anchor looked up from this resolver's scope instead re-anchors to the
+    /// outermost anchor of the same name the scope passed through, so the result would depend on
+    /// the path that led here.
+    fn lookup_unscoped(&self, reference: &str) -> Result<(Self, &'a Value), ResolveError> {
+        let (resource, fragment) = reference.split_once('#').unwrap_or((reference, ""));
+        let base = self.inner.base_uri();
+        let resource = if resource.is_empty() {
+            base
+        } else {
+            self.registry
+                .resolve_uri(&base.borrow(), resource)
+                .map_err(|_| ResolveError::Unresolved)?
+        };
+        let (node, inner, draft) = self
+            .registry
+            .resolver((*resource).clone())
+            .lookup(&format!("#{fragment}"))
+            .map_err(|_| ResolveError::Unresolved)?
+            .into_inner();
+        Ok((
+            Self {
+                inner,
+                draft,
+                node,
+                ..*self
+            },
+            node,
+        ))
     }
 }
 
@@ -224,7 +318,12 @@ pub(crate) fn root_resolver<'a>(registry: &'a Registry<'a>, draft: Draft) -> Res
     let inner = inner
         .in_subresource(draft.create_resource_ref(node))
         .expect("registered root ID");
-    Resolver { inner, draft, node }
+    Resolver {
+        inner,
+        registry,
+        draft,
+        node,
+    }
 }
 
 pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
@@ -232,7 +331,7 @@ pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
 }
 
 /// Returns `Ok(None)` when the node has no reference, and `Err` when resolution fails.
-fn follow_ref_once<'a>(
+pub(crate) fn follow_ref_once<'a>(
     resolver: &mut Resolver<'a>,
     schema: &'a Value,
 ) -> Result<Option<&'a Value>, ResolveError> {
@@ -246,20 +345,27 @@ fn follow_ref_once<'a>(
         .lookup(reference)
         .map_err(|_| ResolveError::Unresolved)?;
     let (node, inner, draft) = resolved.into_inner();
-    *resolver = Resolver { inner, draft, node };
+    *resolver = Resolver {
+        inner,
+        draft,
+        node,
+        ..*resolver
+    };
     Ok(Some(node))
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_ref<'a>(
     resolver: &Resolver<'a>,
     schema: &'a Value,
 ) -> Result<(Resolver<'a>, &'a Value), ResolveError> {
-    resolve_ref_with(resolver, schema, |_| ())
+    resolve_ref_with(resolver, schema, |_, _| ())
 }
 
-/// [`resolve_ref`], calling `inspect` on every node of the `$ref` chain, `schema` and the node the
-/// chain ends at included. Sharing this walk keeps a caller that reads a keyword at each hop
-/// looking at exactly the nodes the resolved type comes from.
+/// Follows `schema`'s `$ref` chain to the node it ends at, calling `inspect` on every node of the
+/// chain, `schema` and the node the chain ends at included, with a resolver scoped to that node.
+/// Sharing this walk keeps a caller that reads a keyword at each hop looking at exactly the nodes
+/// the resolved type comes from.
 ///
 /// # Errors
 ///
@@ -268,7 +374,7 @@ pub(crate) fn resolve_ref<'a>(
 pub(crate) fn resolve_ref_with<'a>(
     resolver: &Resolver<'a>,
     mut schema: &'a Value,
-    mut inspect: impl FnMut(&'a Value),
+    mut inspect: impl FnMut(&Resolver<'a>, &'a Value),
 ) -> Result<(Resolver<'a>, &'a Value), ResolveError> {
     let mut resolver = resolver.at(schema)?;
     // A schema holds finitely many nodes, so a chain continues forever only by revisiting one.
@@ -279,13 +385,72 @@ pub(crate) fn resolve_ref_with<'a>(
         if seen.contains(&node) {
             return Err(ResolveError::Cycle);
         }
-        inspect(schema);
+        inspect(&resolver, schema);
         let Some(target) = follow_ref_once(&mut resolver, schema)? else {
             return Ok((resolver, schema));
         };
         seen.push(node);
         schema = target;
     }
+}
+
+/// Every schema a reference in `schema` could re-anchor to under some dynamic scope: the target
+/// of its `$dynamicRef` or `$recursiveRef`, and each dynamic anchor that reference, or a `$ref`
+/// naming an anchor, could resolve to. Every target is looked up on its own, so the result depends
+/// only on `schema` and its resource, never on the path that reached it.
+///
+/// # Errors
+///
+/// Fails when the reference is not a string or one of its targets cannot be resolved.
+pub(crate) fn dynamic_targets<'a>(
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    anchors: &DynamicAnchors,
+) -> Result<Vec<(Resolver<'a>, &'a Value)>, ResolveError> {
+    // Only a plain-name fragment names an anchor; a JSON pointer fragment reads like `$ref`.
+    let anchor_name = |reference: &'a str| {
+        reference
+            .split_once('#')
+            .map(|(_, name)| name)
+            .filter(|name| !name.is_empty() && !name.starts_with('/'))
+    };
+    let named = |name| {
+        anchors
+            .named
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    };
+    let mut uris = Vec::new();
+    // `$dynamicRef`/`$dynamicAnchor` apply only from 2020-12, and `$recursiveRef` only in
+    // 2019-09; a sibling of that name in another draft is unrecognized data, not a reference.
+    if matches!(resolver.draft, Draft::Draft202012 | Draft::Unknown) {
+        if let Some(reference) = schema.get("$dynamicRef") {
+            let reference = reference.as_str().ok_or(ResolveError::Unresolved)?;
+            uris.push(reference);
+            uris.extend(anchor_name(reference).into_iter().flat_map(named));
+        }
+        // The validator's lookup re-anchors a `$ref` to a dynamic anchor through the dynamic
+        // scope too, so every anchor of that name is a target.
+        if let Some(name) = schema
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(anchor_name)
+        {
+            uris.extend(named(name));
+        }
+    }
+    if resolver.draft == Draft::Draft201909
+        && let Some(reference) = schema.get("$recursiveRef")
+    {
+        uris.push(reference.as_str().ok_or(ResolveError::Unresolved)?);
+        uris.extend(anchors.recursive.iter().map(String::as_str));
+    }
+    let resolver = resolver.at(schema)?;
+    uris.into_iter()
+        .map(|uri| resolver.lookup_unscoped(uri))
+        .collect()
 }
 
 #[cfg(test)]

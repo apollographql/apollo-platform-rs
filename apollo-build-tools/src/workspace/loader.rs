@@ -87,7 +87,7 @@ impl<'a> WorkspaceLoader<'a> {
             let is_publishable = package.publish.as_deref() != Some(&[]);
 
             crates.push(CrateInfo {
-                name: package.name.clone(),
+                name: package.name.to_string(),
                 version,
                 path: crate_path,
                 internal_deps,
@@ -138,7 +138,7 @@ impl<'a> WorkspaceLoader<'a> {
             .workspace_members
             .iter()
             .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
-            .map(|p| p.name.clone())
+            .map(|p| p.name.to_string())
             .collect()
     }
 
@@ -149,7 +149,7 @@ impl<'a> WorkspaceLoader<'a> {
             .iter()
             .filter_map(|id| metadata.packages.iter().find(|p| &p.id == id))
             .filter(|p| p.publish.as_deref() != Some(&[]))
-            .map(|p| p.name.clone())
+            .map(|p| p.name.to_string())
             .collect()
     }
 
@@ -212,7 +212,7 @@ impl<'a> WorkspaceLoader<'a> {
             }
 
             // Check if this is a git dependency with a rev/commit
-            if let Some(ref source) = dep.source
+            if let Some(source) = source_repr(dep)
                 && source.starts_with("git+")
             {
                 // Extract git URL and commit from source
@@ -340,7 +340,7 @@ impl<'a> WorkspaceLoader<'a> {
 
         // Check source for git+tag pattern
         // Source format: "git+https://github.com/org/repo?tag=crate@1.0.0#commit"
-        if let Some(ref source) = dep.source
+        if let Some(source) = source_repr(dep)
             && source.starts_with("git+")
             && let Some(tag_start) = source.find("?tag=")
         {
@@ -359,7 +359,7 @@ impl<'a> WorkspaceLoader<'a> {
         // Check for registry source (private or crates.io)
         // Source format: "registry+https://..." or "sparse+https://..."
         // For registry deps, use the version requirement as the "tag" equivalent
-        if let Some(ref source) = dep.source
+        if let Some(source) = source_repr(dep)
             && (source.starts_with("registry+") || source.starts_with("sparse+"))
         {
             // Use version requirement as the pinned version indicator
@@ -416,6 +416,22 @@ impl<'a> WorkspaceLoader<'a> {
     }
 }
 
+/// The dependency's source as Cargo reports it, e.g. `git+https://...` or `registry+https://...`
+fn source_repr(dep: &Dependency) -> Option<&str> {
+    dep.source.as_ref().map(|source| source.repr.as_str())
+}
+
+/// Whether a `crate@version` tag marks a final release.
+///
+/// A prerelease such as `crate@1.0.0-rc.1` is not a release: a crate's last
+/// release, and the version its dependents re-pin to, must skip it. Version
+/// sorting alone doesn't, because git ranks `crate@1.0.0-rc.1` above `crate@1.0.0`.
+fn is_final_release_tag(tag: &str) -> bool {
+    tag.rsplit_once('@')
+        .and_then(|(_, version)| Version::parse(version).ok())
+        .is_some_and(|version| version.pre.is_empty())
+}
+
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory.
@@ -465,7 +481,7 @@ impl Workspace {
                     .git
                     .tags_sorted(&pattern)
                     .ok()
-                    .and_then(|tags| tags.into_iter().next());
+                    .and_then(|tags| tags.into_iter().find(|tag| is_final_release_tag(tag)));
                 let crate_path_str = meta.path.to_str().map(|s| s.to_string());
                 let commits_since_tag = loader.get_commits_for_crate(
                     &*ctx.git,
@@ -496,6 +512,146 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::release_plan::create_release_plan;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::services::{CrateMeta, RealFileOps};
+
+    /// Runs `cargo metadata` on `tests/fixtures/workspace`, which covers each dependency source
+    fn load_fixture() -> Workspace {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace");
+        Workspace::load(&root, &RealFileOps).expect("fixture workspace loads")
+    }
+
+    /// Loads a workspace where `app` has an unpinned path dependency on `core`, which has `core_tags`
+    fn load_with_core_tags(core_tags: &[&str]) -> Workspace {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("core", "core"))
+            .with_crate(CrateMeta::library("app", "app").with_dep("core"));
+        let git = FakeGitOps::new().with_tags(core_tags.iter().copied().chain(["app@0.1.0"]));
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+        Workspace::load_from_metadata(&ctx).expect("workspace loads")
+    }
+
+    /// The `(dependency, version)` pins a release of `app` would apply
+    fn app_release_pins(workspace: &Workspace) -> Vec<(String, String)> {
+        create_release_plan(workspace, "app")
+            .expect("release plan")
+            .dependency_pins
+            .into_iter()
+            .map(|pin| (pin.dependency, pin.version.to_string()))
+            .collect()
+    }
+
+    fn last_tag<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a str> {
+        workspace.get_crate(name)?.last_tag.as_deref()
+    }
+
+    #[test]
+    fn test_rc_in_flight_is_not_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0-rc.2"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.1.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.1.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_final_after_rc_is_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.2.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.2.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_crate_with_only_rc_tags_has_no_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0-rc.1"]);
+
+        assert_eq!(last_tag(&workspace, "core"), None);
+        assert!(app_release_pins(&workspace).is_empty());
+    }
+
+    fn pinned(tag: &str) -> DependencyState {
+        DependencyState::Pinned {
+            tag: tag.to_string(),
+        }
+    }
+
+    #[test]
+    fn test_load_fixture_crates() {
+        let workspace = load_fixture();
+
+        assert_eq!(workspace.repository, "https://github.com/example/fixture");
+        let mut names: Vec<_> = workspace.crates.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "fixture-app",
+                "fixture-core",
+                "fixture-macros",
+                "fixture-plugin"
+            ]
+        );
+
+        let app = workspace.get_crate("fixture-app").unwrap();
+        assert_eq!(app.path, Path::new("app"));
+        assert!(app.is_binary);
+        assert!(!app.is_publishable);
+        assert!(workspace.get_crate("fixture-macros").unwrap().is_proc_macro);
+    }
+
+    #[test]
+    fn test_load_fixture_dependency_states() {
+        let workspace = load_fixture();
+        let deps = |name: &str| &workspace.get_crate(name).unwrap().internal_deps;
+
+        let app = deps("fixture-app");
+        assert_eq!(app["fixture-core"], DependencyState::Unpinned);
+        assert_eq!(app["fixture-macros"], pinned("fixture-macros@^0.2.0"));
+        assert_eq!(
+            deps("fixture-macros")["fixture-core"],
+            pinned("fixture-core@^0.1.0")
+        );
+        assert_eq!(
+            deps("fixture-plugin")["fixture-core"],
+            pinned("fixture-core@0.1.0")
+        );
+    }
+
+    #[test]
+    fn test_load_fixture_external_git_deps() {
+        let workspace = load_fixture();
+        let plugin = workspace.get_crate("fixture-plugin").unwrap();
+
+        // The git dev-dependency is skipped; the git-tagged workspace member is internal
+        assert_eq!(
+            plugin.external_git_deps,
+            [ExternalGitDep {
+                name: "external-dep".to_string(),
+                git_url: "https://github.com/example/external".to_string(),
+                commit: "abc123".to_string(),
+                base_version: Version::new(0, 0, 7),
+                crates: vec!["external-dep".to_string()],
+            }]
+        );
+    }
+
     /// Test helper to parse git source and extract tag
     fn parse_git_tag(source: &str) -> Option<String> {
         if source.starts_with("git+")

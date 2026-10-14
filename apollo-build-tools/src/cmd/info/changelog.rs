@@ -25,7 +25,7 @@ impl ChangelogCmd {
             None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
                 Some(name) => name,
                 None => {
-                    bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>")
+                    bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>");
                 }
             },
         };

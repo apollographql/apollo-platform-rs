@@ -17,6 +17,9 @@ pub(crate) struct CrateMeta {
     pub is_publishable: bool,
     /// Internal dependencies (workspace members only)
     pub internal_deps: Vec<InternalDep>,
+    /// Dependency tables in which this crate lists itself, such as `dev-dependencies` or
+    /// `target.'cfg(unix)'.dev-dependencies`
+    pub self_dependency_tables: Vec<String>,
 }
 
 /// Internal dependency info

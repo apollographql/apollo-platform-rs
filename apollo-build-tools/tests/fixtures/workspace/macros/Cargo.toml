@@ -1,0 +1,10 @@
+[package]
+name = "fixture-macros"
+version = "0.2.0"
+edition = "2024"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+fixture-core = "0.1.0"
