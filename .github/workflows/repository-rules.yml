@@ -31,11 +31,25 @@ jobs:
     # workflow on any other branch can't read it.
     environment: repository-rules
     steps:
+      # Until an admin sets up the app, the job would fail at the token step
+      # with an error about an empty input. Warn with what's missing and pass;
+      # every other step runs only once the app's client ID is set.
+      - name: Report missing setup
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID == ''
+        run: >-
+          echo "::warning title=Repository rules check not configured::Skipped
+          because the repository variable REPOSITORY_RULES_APP_CLIENT_ID is not set.
+          The check also needs the secret REPOSITORY_RULES_APP_PRIVATE_KEY in the
+          repository-rules environment. See Running it in CI under policy check in
+          apollo-build-tools/book/src/cli-reference.md."
+
       # The default ref: main for every event the environment allows.
       - name: Checkout main
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID != ''
         uses: actions/checkout@v7
 
       - name: Checkout the rules to check
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID != ''
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -45,6 +59,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup build tools
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID != ''
         uses: ./.github/actions/setup-build-tools
 
       # Minted after every checkout and build step, and passed only to the check.
@@ -52,12 +67,14 @@ jobs:
       # bypass lists need, so this uses a read-only app.
       - name: Generate app token
         id: app_token
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.REPOSITORY_RULES_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPOSITORY_RULES_APP_PRIVATE_KEY }}
 
       - name: Check repository rules
+        if: vars.REPOSITORY_RULES_APP_CLIENT_ID != ''
         run: apollo-build-tools policy check --workspace rules
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
