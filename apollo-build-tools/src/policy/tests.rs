@@ -545,7 +545,7 @@ fn unreadable_ruleset_list_is_unverified() {
 }
 
 #[test]
-fn team_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+fn team_that_cant_be_looked_up_leaves_unmatched_team_entries_unverified() {
     let report = run(matching_repository().with_api_status("orgs/acme/teams/maintainers", 404));
     assert_eq!(report.outcome(), Outcome::Partial, "{report}");
     assert_eq!(
@@ -555,7 +555,14 @@ fn team_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
                 r#"actors.maintainers: team "acme/maintainers""#,
                 "Members: read"
             ),
-            (r#"ruleset "release branches" bypass list"#, "Members: read"),
+            (
+                r#"ruleset "release branches" bypass team 300"#,
+                "Members: read"
+            ),
+            (
+                r#"ruleset "release branches" bypass maintainers"#,
+                "Members: read"
+            ),
         ]
     );
 }
@@ -577,7 +584,7 @@ fn classic_protection_on_a_covered_branch_is_drift() {
 }
 
 #[test]
-fn app_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+fn app_that_cant_be_looked_up_leaves_unmatched_app_entries_unverified() {
     let report = run(matching_repository().with_api_status("apps/apollo-marvin", 404));
     assert_eq!(report.outcome(), Outcome::Partial, "{report}");
     assert_eq!(
@@ -588,10 +595,58 @@ fn app_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
                 "a token that can see the app"
             ),
             (
-                r#"ruleset "trunk: review" bypass list"#,
+                r#"ruleset "trunk: review" bypass app 100"#,
+                "a token that can see the app"
+            ),
+            (
+                r#"ruleset "trunk: review" bypass release-app"#,
                 "a token that can see the app"
             ),
         ]
+    );
+}
+
+#[test]
+fn app_that_cant_be_looked_up_leaves_other_bypass_entries_compared() {
+    let mut live = review("pull_request");
+    live["bypass_actors"].as_array_mut().unwrap().extend([
+        json!({ "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" }),
+        json!({ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }),
+    ]);
+    let report = run(matching_repository()
+        .with_api_status("apps/apollo-marvin", 404)
+        .with_api_response(path("/rulesets/2"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: review" bypass deploy keys
+              expected: not set
+              actual:   "always"
+            drift: ruleset "trunk: review" bypass role admin
+              expected: not set
+              actual:   "always"
+            unverified: actors.release-app: app "apollo-marvin" (needs a token that can see the app)
+            unverified: ruleset "trunk: review" bypass app 100 (needs a token that can see the app)
+            unverified: ruleset "trunk: review" bypass release-app (needs a token that can see the app)
+        "#}
+    );
+}
+
+#[test]
+fn app_that_cant_be_looked_up_is_missing_when_no_app_can_bypass() {
+    let mut live = review("pull_request");
+    live["bypass_actors"].as_array_mut().unwrap().remove(0);
+    let report = run(matching_repository()
+        .with_api_status("apps/apollo-marvin", 404)
+        .with_api_response(path("/rulesets/2"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: review" bypass release-app
+              expected: "pull_request"
+              actual:   not set
+            unverified: actors.release-app: app "apollo-marvin" (needs a token that can see the app)
+        "#}
     );
 }
 
@@ -609,7 +664,7 @@ fn app_with_an_id_in_the_file_is_not_looked_up() {
 }
 
 #[test]
-fn user_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+fn user_that_cant_be_looked_up_leaves_unmatched_user_entries_unverified() {
     let report = run(matching_repository().with_api_status("users/svc-secops", 404));
     assert_eq!(report.outcome(), Outcome::Partial, "{report}");
     assert_eq!(
@@ -620,7 +675,11 @@ fn user_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
                 "a GitHub account with that login"
             ),
             (
-                r#"ruleset "trunk: review" bypass list"#,
+                r#"ruleset "trunk: review" bypass user 200"#,
+                "a GitHub account with that login"
+            ),
+            (
+                r#"ruleset "trunk: review" bypass dependency-bot"#,
                 "a GitHub account with that login"
             ),
         ]

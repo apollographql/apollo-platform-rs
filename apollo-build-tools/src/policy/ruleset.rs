@@ -19,12 +19,27 @@ pub(crate) type Bypass = BTreeMap<ActorRef, BypassMode>;
 #[derive(Debug, Default)]
 pub(crate) struct Ruleset {
     pub fields: Fields,
+    /// The bypass entries whose actors are known.
     pub bypass: Bypass,
+    /// Declared bypass entries whose actors couldn't be looked up.
+    pub unresolved: Vec<UnresolvedBypass>,
     /// Items that couldn't be read, such as [`BYPASS_LIST`], each with what reading it needs.
     pub unread: BTreeMap<&'static str, &'static str>,
 }
 
-pub(crate) const BYPASS_LIST: &str = "bypass list";
+/// A declared bypass entry whose actor couldn't be looked up, so only its kind is known.
+#[derive(Debug)]
+pub(crate) struct UnresolvedBypass {
+    /// The actor's `repository.toml` name.
+    pub actor: String,
+    /// The `actor_type` a live bypass entry for it would have.
+    pub actor_type: &'static str,
+    pub mode: BypassMode,
+    /// What a token needs to look the actor up.
+    pub needs: &'static str,
+}
+
+const BYPASS_LIST: &str = "bypass list";
 pub(crate) const REQUIRED_CHECKS: &str = "required_checks";
 const ENFORCEMENT: &str = "enforcement";
 const MERGE_METHODS: &str = "merge_methods";
@@ -279,19 +294,61 @@ pub(crate) fn diff(
             .critical = critical;
     }
 
-    if unread.contains_key(BYPASS_LIST) {
-        return;
+    if !unread.contains_key(BYPASS_LIST) {
+        diff_bypass(&label, expected, actual, actor_name, report);
     }
+}
+
+/// Report how the bypass lists differ.
+///
+/// A declared actor that couldn't be looked up can only match a live entry of
+/// its own kind (app, team or user) that no other declared actor matches. Those
+/// entries, and the actor, are unverified. When no such entry is left the actor
+/// is certainly missing, which is drift. Every other entry, such as deploy keys
+/// or a role, is compared as usual.
+fn diff_bypass(
+    label: &str,
+    expected: &Ruleset,
+    actual: &Ruleset,
+    actor_name: impl Fn(&ActorRef) -> String,
+    report: &mut Report,
+) {
+    let unresolved_of_type = |actor_type: &str| {
+        expected
+            .unresolved
+            .iter()
+            .find(|unresolved| unresolved.actor_type == actor_type)
+    };
     let actors: BTreeSet<&ActorRef> = expected.bypass.keys().chain(actual.bypass.keys()).collect();
     for actor in actors {
         let want = expected.bypass.get(actor);
         let have = actual.bypass.get(actor);
-        if want != have {
+        if want == have {
+            continue;
+        }
+        let item = format!("{label} bypass {}", actor_name(actor));
+        match unresolved_of_type(&actor.actor_type) {
+            Some(unresolved) if want.is_none() => {
+                report.unverified(format!("ruleset {item}"), unresolved.needs);
+            }
+            _ => {
+                report.drift(DriftKind::Ruleset, item, json!(want), json!(have));
+            }
+        }
+    }
+    for unresolved in &expected.unresolved {
+        let item = format!("{label} bypass {}", unresolved.actor);
+        let could_match = actual.bypass.keys().any(|actor| {
+            actor.actor_type == unresolved.actor_type && !expected.bypass.contains_key(actor)
+        });
+        if could_match {
+            report.unverified(format!("ruleset {item}"), unresolved.needs);
+        } else {
             report.drift(
                 DriftKind::Ruleset,
-                format!("{label} bypass {}", actor_name(actor)),
-                json!(want),
-                json!(have),
+                item,
+                json!(unresolved.mode),
+                Value::Null,
             );
         }
     }
