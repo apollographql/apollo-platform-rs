@@ -454,17 +454,36 @@ Change the repository's live GitHub rules to match the `[policy]` section of
 changes, asks for confirmation, then makes them with your `gh` login.
 
 ```bash
-apollo-build-tools policy apply [--dry-run] [--yes]
+apollo-build-tools policy apply [--dry-run] [--yes] [--prune]
 ```
 
 **Options:**
 - `--dry-run` - Print the changes without making them
 - `--yes` - Make the changes without asking. Without it, `policy apply` asks, and refuses when stdin isn't a terminal.
+- `--prune` - Also delete repository rulesets the file doesn't declare. Without it they're listed and kept.
 
-**What it changes:** the managed settings that differ, in one update. It lists
-everything else `policy check` reports for an admin to fix by hand: rulesets, classic
-branch protection, the `RELEASE_BOT_LOGIN` variable, and required checks that haven't
-reported, which clear once a PR runs them.
+**What it changes, in this order:**
+1. The managed settings that differ, in one update
+2. Each declared ruleset that differs, replaced with the declared one
+3. Each declared ruleset that's missing, created
+4. With `--prune`, each repository ruleset the file doesn't declare, deleted
+
+Declared rulesets are written before any is deleted, so a ruleset that replaces another
+is in force before the old one goes. It lists the rest of what `policy check` reports
+for an admin to fix by hand: classic branch protection, the `RELEASE_BOT_LOGIN`
+variable, and required checks that haven't reported, which clear once a PR runs them.
+
+**Renaming a ruleset:** rulesets are matched by name, so `policy apply` sees a renamed
+ruleset as a new one to create and the old one as undeclared. It creates the new one,
+and `--prune` deletes the old one. Until then both apply, so a PR must pass the required
+checks of both, or an admin must bypass a ruleset to merge. If you'd rather avoid that,
+rename the live ruleset in GitHub's settings before running `policy apply`, which then
+updates it in place.
+
+When a ruleset to be created shares a pattern with an undeclared one, the plan warns.
+It compares patterns after removing `refs/heads/` or `refs/tags/` and reading
+`~DEFAULT_BRANCH` as the default branch's name. Patterns that overlap only as globs,
+such as `release/*` and `release/**`, aren't detected; check those yourself.
 
 **When it refuses:**
 - When any item can't be read, because a change could undo something it didn't see.

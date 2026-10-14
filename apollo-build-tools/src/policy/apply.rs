@@ -1,18 +1,26 @@
 //! Turning drift into the GitHub writes that remove it
 
 use super::api::{ADMINISTRATION_READ, Api, Read};
+use super::check::{Comparison, LiveRuleset};
+use super::file::{RepositoryFile, RulesetDecl};
 use super::report::{Drift, DriftKind, Report, ShownValue};
 use crate::services::WriteMethod;
 use miette::{Result, WrapErr, bail, miette};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// What `policy apply` changes, in order, and the drift it leaves to an admin.
 pub(crate) struct Plan {
     writes: Vec<Write>,
-    /// Drift no write fixes, such as classic branch protection, the release
-    /// bot variable, and required checks that haven't reported.
+    /// Undeclared rulesets left in place because pruning wasn't asked for.
+    kept: Vec<String>,
+    /// Drift no write fixes: classic branch protection, the release bot
+    /// variable, and required checks that haven't reported.
     manual: Vec<Drift>,
+    /// Each declared ruleset to be created, with the undeclared ones that share
+    /// one of its patterns, as [`undeclared_on_same_refs`] compares them.
+    overlaps: Vec<(String, Vec<String>)>,
 }
 
 enum Write {
@@ -23,20 +31,48 @@ enum Write {
         /// does, with their live values.
         companions: Map<String, Value>,
     },
+    UpdateRuleset {
+        name: String,
+        id: u64,
+        body: Value,
+        /// The fields that differ.
+        fields: Vec<String>,
+    },
+    CreateRuleset {
+        name: String,
+        body: Value,
+    },
+    DeleteRuleset {
+        name: String,
+        id: u64,
+    },
 }
 
 /// GitHub refuses a squash commit message sent without its title, and the reverse.
 const SQUASH_COMMIT: [&str; 2] = ["squash_merge_commit_title", "squash_merge_commit_message"];
 
 impl Plan {
-    /// The writes that remove the drift in `report`.
+    /// The writes that make the repository match `file`, from what `compare`
+    /// found. Declared rulesets are updated and created before any undeclared
+    /// one is deleted, and undeclared ones are deleted only when `prune` is set.
     ///
     /// # Errors
     ///
     /// When any item couldn't be read, since a write could then undo something
     /// the comparison didn't see, or when GitHub can't be read for a setting
     /// that must be sent alongside a change.
-    pub(crate) fn new(report: Report, api: &Api) -> Result<Self> {
+    pub(crate) fn new(
+        file: &RepositoryFile,
+        comparison: Comparison,
+        prune: bool,
+        api: &Api,
+    ) -> Result<Self> {
+        let Comparison {
+            report,
+            live,
+            requests,
+            default_branch,
+        } = comparison;
         if !report.unverified.is_empty() {
             let unread = Report {
                 items: Vec::new(),
@@ -47,10 +83,19 @@ impl Plan {
             );
         }
 
-        let (changes, manual): (Vec<Drift>, Vec<Drift>) = report
-            .items
-            .into_iter()
-            .partition(|drift| drift.kind == DriftKind::Setting);
+        let mut changes = Vec::new();
+        let mut rulesets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut manual = Vec::new();
+        for drift in report.items {
+            match drift.kind {
+                DriftKind::Setting => changes.push(drift),
+                DriftKind::Ruleset => rulesets.entry(drift.name).or_default().extend(drift.field),
+                DriftKind::ClassicProtection | DriftKind::Variable | DriftKind::RequiredCheck => {
+                    manual.push(drift);
+                }
+            }
+        }
+
         let mut writes = Vec::new();
         if !changes.is_empty() {
             let companions = companions(&changes, api)?;
@@ -59,7 +104,56 @@ impl Plan {
                 companions,
             });
         }
-        Ok(Self { writes, manual })
+        let mut creates = Vec::new();
+        let mut overlaps = Vec::new();
+        for decl in &file.rulesets {
+            let Some(fields) = rulesets.remove(&decl.name) else {
+                continue;
+            };
+            let body = requests
+                .get(&decl.name)
+                .cloned()
+                .ok_or_else(|| miette!("ruleset \"{}\" couldn't be resolved", decl.name))?;
+            let name = decl.name.clone();
+            match live.get(&decl.name) {
+                Some(live) => {
+                    // Drift on a ruleset both sides have always names its field.
+                    debug_assert!(!fields.is_empty());
+                    writes.push(Write::UpdateRuleset {
+                        name,
+                        id: live.id,
+                        body,
+                        fields,
+                    });
+                }
+                None => {
+                    let others: Vec<String> =
+                        undeclared_on_same_refs(file, decl, &live, &default_branch)
+                            .map(str::to_string)
+                            .collect();
+                    if !others.is_empty() {
+                        overlaps.push((name.clone(), others));
+                    }
+                    creates.push(Write::CreateRuleset { name, body });
+                }
+            }
+        }
+        writes.extend(creates);
+
+        let mut kept = Vec::new();
+        for name in rulesets.into_keys() {
+            match live.get(&name) {
+                Some(live) if prune => writes.push(Write::DeleteRuleset { name, id: live.id }),
+                _ => kept.push(name),
+            }
+        }
+
+        Ok(Self {
+            writes,
+            kept,
+            manual,
+            overlaps,
+        })
     }
 
     /// Whether applying would change nothing.
@@ -108,6 +202,44 @@ fn companions(changes: &[Drift], api: &Api) -> Result<Map<String, Value>> {
     Ok(Map::from_iter([(companion.to_string(), value.clone())]))
 }
 
+/// The names of live rulesets `file` doesn't declare that include one of
+/// `decl`'s patterns.
+///
+/// Patterns are compared after removing `refs/heads/` or `refs/tags/` and
+/// reading `~DEFAULT_BRANCH` as `default_branch`. Patterns that overlap only as
+/// globs, such as `release/*` and `release/**`, don't count.
+fn undeclared_on_same_refs<'a>(
+    file: &'a RepositoryFile,
+    decl: &'a RulesetDecl,
+    live: &'a BTreeMap<String, LiveRuleset>,
+    default_branch: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    let normalise = move |pattern: &'a str| {
+        let pattern = ["refs/heads/", "refs/tags/"]
+            .into_iter()
+            .find_map(|prefix| pattern.strip_prefix(prefix))
+            .unwrap_or(pattern);
+        if pattern == "~DEFAULT_BRANCH" {
+            default_branch
+        } else {
+            pattern
+        }
+    };
+    live.iter()
+        .filter(|(name, _)| !file.rulesets.iter().any(|decl| &decl.name == *name))
+        .filter(move |(_, ruleset)| {
+            ruleset.targets.as_ref().is_some_and(|(target, include)| {
+                target == decl.target()
+                    && decl.patterns().iter().any(|declared| {
+                        include
+                            .iter()
+                            .any(|live| normalise(live) == normalise(declared))
+                    })
+            })
+        })
+        .map(|(name, _)| name.as_str())
+}
+
 impl Write {
     fn send(&self, api: &Api) -> Result<()> {
         match self {
@@ -122,6 +254,15 @@ impl Write {
                         .map(|drift| (drift.name.clone(), drift.expected.clone())),
                 );
                 api.write(WriteMethod::Patch, "", Some(&body.into()))
+            }
+            Self::UpdateRuleset { id, body, .. } => {
+                api.write(WriteMethod::Put, &format!("/rulesets/{id}"), Some(body))
+            }
+            Self::CreateRuleset { body, .. } => {
+                api.write(WriteMethod::Post, "/rulesets", Some(body))
+            }
+            Self::DeleteRuleset { id, .. } => {
+                api.write(WriteMethod::Delete, &format!("/rulesets/{id}"), None)
             }
         }
     }
@@ -154,6 +295,11 @@ impl fmt::Display for Write {
                 }
                 Ok(())
             }
+            Self::UpdateRuleset { name, fields, .. } => {
+                write!(f, "update ruleset \"{name}\": {}", fields.join(", "))
+            }
+            Self::CreateRuleset { name, .. } => write!(f, "create ruleset \"{name}\""),
+            Self::DeleteRuleset { name, .. } => write!(f, "delete ruleset \"{name}\""),
         }
     }
 }
@@ -168,6 +314,15 @@ impl fmt::Display for Plan {
                 writeln!(f, "  {write}")?;
             }
         }
+        if !self.kept.is_empty() {
+            writeln!(
+                f,
+                "Rulesets .build-tools/config.toml doesn't declare, kept (pass --prune to delete them):"
+            )?;
+            for name in &self.kept {
+                writeln!(f, "  \"{name}\"")?;
+            }
+        }
         if !self.manual.is_empty() {
             writeln!(
                 f,
@@ -180,6 +335,17 @@ impl fmt::Display for Plan {
             for line in manual.to_string().lines() {
                 writeln!(f, "  {line}")?;
             }
+        }
+        for (declared, others) in &self.overlaps {
+            let others = others
+                .iter()
+                .map(|name| format!("\"{name}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(
+                f,
+                "warning: ruleset \"{declared}\" will be created on refs that {others} also target. Each applies until it's deleted, which policy apply --prune does for undeclared rulesets, so until then a PR must pass the required checks of all of them, or an admin must bypass a ruleset to merge."
+            )?;
         }
         Ok(())
     }

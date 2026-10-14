@@ -6,11 +6,12 @@ mod check;
 mod file;
 mod pattern;
 mod report;
+mod request;
 mod ruleset;
 
 pub(crate) use api::Api;
 pub(crate) use apply::Plan;
-pub(crate) use check::check;
+pub(crate) use check::{check, compare};
 pub(crate) use file::RepositoryFile;
 pub(crate) use report::{Outcome, Report};
 

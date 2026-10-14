@@ -45,7 +45,7 @@ const ENFORCEMENT: &str = "enforcement";
 const MERGE_METHODS: &str = "merge_methods";
 
 /// `config.toml` flags and the GitHub rule type each one enables.
-const FLAG_RULES: [(&str, &str); 5] = [
+pub(crate) const FLAG_RULES: [(&str, &str); 5] = [
     ("linear_history", "required_linear_history"),
     ("block_force_push", "non_fast_forward"),
     ("block_deletion", "deletion"),
@@ -70,20 +70,12 @@ pub(crate) fn check_label(name: &str, app: Option<&str>) -> String {
 
 /// The fields `decl` asks for. `checks` are its required checks, as [`check_label`] shows them.
 pub(crate) fn declared_fields(decl: &RulesetDecl, checks: &BTreeSet<String>) -> Fields {
-    let target = if decl.tags.is_some() { "tag" } else { "branch" };
     let pull_request = decl.merge_methods.is_some() || decl.required_approvals.is_some();
-    let flags = [
-        decl.linear_history,
-        decl.block_force_push,
-        decl.block_deletion,
-        decl.restrict_creation,
-        decl.restrict_updates,
-    ];
     let patterns = |patterns: &[String]| json!(patterns.iter().collect::<BTreeSet<_>>());
 
     let mut fields = Fields::new();
     let mut field = |name: &str, value: Value| fields.insert(name.to_string(), value);
-    field("target", json!(target));
+    field("target", json!(decl.target()));
     field("include", patterns(decl.patterns()));
     field("exclude", patterns(&decl.exclude));
     field(ENFORCEMENT, json!("active"));
@@ -117,7 +109,7 @@ pub(crate) fn declared_fields(decl: &RulesetDecl, checks: &BTreeSet<String>) -> 
             json!(checks)
         },
     );
-    for ((name, _), enabled) in FLAG_RULES.into_iter().zip(flags) {
+    for ((name, _), enabled) in FLAG_RULES.into_iter().zip(decl.flags()) {
         field(name, json!(enabled));
     }
     fields

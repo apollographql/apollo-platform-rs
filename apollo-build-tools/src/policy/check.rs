@@ -7,6 +7,7 @@ use super::api::{
 use super::file::{BypassActor, RepositoryFile, RulesetDecl};
 use super::pattern::matches;
 use super::report::{DriftKind, Report};
+use super::request;
 use super::ruleset::{self, Bypass, REQUIRED_CHECKS, Ruleset, UnresolvedBypass};
 use miette::{Result, bail};
 use serde_json::Value;
@@ -28,6 +29,37 @@ const RECENT_PRS: usize = 10;
 /// permission, the repository can't be read, or the file names a role other
 /// than admin, maintain or write.
 pub(crate) fn check(file: &RepositoryFile, api: &Api) -> Result<Report> {
+    Ok(compare(file, api)?.report)
+}
+
+/// What [`compare`] found, with what `policy apply` needs to act on it.
+pub(crate) struct Comparison {
+    pub report: Report,
+    /// The live repository rulesets by name.
+    pub live: BTreeMap<String, LiveRuleset>,
+    /// Each declared ruleset by name, as GitHub's create and update endpoints
+    /// take it. A ruleset is left out when an actor or check app it names
+    /// couldn't be looked up, which the report lists as unverified.
+    pub requests: BTreeMap<String, Value>,
+    /// The repository's default branch, which `~DEFAULT_BRANCH` stands for.
+    pub default_branch: String,
+}
+
+/// A live repository ruleset.
+pub(crate) struct LiveRuleset {
+    pub id: u64,
+    /// What it targets, `"branch"` or `"tag"`, and its include patterns, or
+    /// `None` when it couldn't be read.
+    pub targets: Option<(String, BTreeSet<String>)>,
+}
+
+/// Like [`check`], and also return the live rulesets' IDs and the declared
+/// rulesets' request bodies.
+///
+/// # Errors
+///
+/// As for [`check`].
+pub(crate) fn compare(file: &RepositoryFile, api: &Api) -> Result<Comparison> {
     let mut report = Report::default();
     let Read::Found(repository) = api.repo("")? else {
         bail!("Can't read the repository: check the token and the repository name");
@@ -39,11 +71,21 @@ pub(crate) fn check(file: &RepositoryFile, api: &Api) -> Result<Report> {
     let resolved = Resolved::new(file, api, &mut report)?;
 
     settings(file, &repository, &mut report)?;
-    rulesets(file, api, &resolved, &mut report)?;
+    let live = rulesets(file, api, &resolved, &mut report)?;
     classic_protection(file, api, &default_branch, &mut report)?;
     release_bot_variable(file, api, &mut report)?;
     required_checks_run(file, api, &resolved, &default_branch, &mut report)?;
-    Ok(report)
+    let requests = file
+        .rulesets
+        .iter()
+        .filter_map(|decl| Some((decl.name.clone(), resolved.request(file, decl)?)))
+        .collect();
+    Ok(Comparison {
+        report,
+        live,
+        requests,
+        default_branch,
+    })
 }
 
 /// GitHub IDs for the actors and check apps the file names, and what the token
@@ -177,6 +219,24 @@ impl Resolved {
             .collect()
     }
 
+    /// The request body that creates or updates `decl`, or `None` when an
+    /// actor or check app it names couldn't be looked up.
+    fn request(&self, file: &RepositoryFile, decl: &RulesetDecl) -> Option<Value> {
+        let mut bypass = Bypass::new();
+        for entry in &decl.bypass {
+            bypass.insert(self.actors.get(&entry.actor)?.clone(), entry.mode);
+        }
+        let mut checks = Vec::new();
+        for group in decl.required_checks.iter().map(|name| &file.checks[name]) {
+            let app = match &group.app {
+                Some(slug) => Some(*self.apps.get(slug)?),
+                None => None,
+            };
+            checks.extend(group.names.iter().map(|name| (name.clone(), app)));
+        }
+        Some(request::ruleset(decl, &bypass, &checks))
+    }
+
     /// The live ruleset `id`, or `None` after listing it as unverified when the token can't read it.
     fn live(&self, api: &Api, name: &str, id: u64, report: &mut Report) -> Result<Option<Ruleset>> {
         let Read::Found(detail) = api.repo(&format!("/rulesets/{id}"))? else {
@@ -246,18 +306,19 @@ fn settings(file: &RepositoryFile, repository: &Value, report: &mut Report) -> R
     Ok(())
 }
 
+/// Compare the declared rulesets with the live ones, and return the live ones.
 fn rulesets(
     file: &RepositoryFile,
     api: &Api,
     resolved: &Resolved,
     report: &mut Report,
-) -> Result<()> {
+) -> Result<BTreeMap<String, LiveRuleset>> {
     let Read::Found(list) = api.repo("/rulesets?per_page=100")? else {
         report.unverified("ruleset list", ADMINISTRATION_READ);
-        return Ok(());
+        return Ok(BTreeMap::new());
     };
     // Organisation rulesets also apply to the repository, but config.toml doesn't manage them.
-    let mut live: BTreeMap<&str, u64> = list
+    let mut undeclared: BTreeMap<&str, u64> = list
         .as_array()
         .into_iter()
         .flatten()
@@ -265,23 +326,38 @@ fn rulesets(
         .filter_map(|ruleset| Some((ruleset["name"].as_str()?, ruleset["id"].as_u64()?)))
         .collect();
     let actor_name = |actor: &ActorRef| resolved.actor_name(actor);
+    let mut live = BTreeMap::new();
+    let mut read = |name: &str, id: u64, report: &mut Report| -> Result<Option<Ruleset>> {
+        let actual = resolved.live(api, name, id, report)?;
+        let targets = actual.as_ref().map(|actual| {
+            let target = actual.fields["target"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let include =
+                serde_json::from_value(actual.fields["include"].clone()).unwrap_or_default();
+            (target, include)
+        });
+        live.insert(name.to_string(), LiveRuleset { id, targets });
+        Ok(actual)
+    };
 
     for decl in &file.rulesets {
-        let Some(id) = live.remove(decl.name.as_str()) else {
+        let Some(id) = undeclared.remove(decl.name.as_str()) else {
             ruleset::missing(decl, report);
             continue;
         };
-        if let Some(actual) = resolved.live(api, &decl.name, id, report)? {
+        if let Some(actual) = read(&decl.name, id, report)? {
             let expected = resolved.declared(file, decl);
             ruleset::diff(&decl.name, Some(&expected), &actual, actor_name, report);
         }
     }
-    for (name, id) in live {
-        if let Some(actual) = resolved.live(api, name, id, report)? {
+    for (name, id) in undeclared {
+        if let Some(actual) = read(name, id, report)? {
             ruleset::diff(name, None, &actual, actor_name, report);
         }
     }
-    Ok(())
+    Ok(live)
 }
 
 /// Whether `branch` matches `pattern`, with `~DEFAULT_BRANCH` read as `default_branch`.

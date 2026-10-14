@@ -256,6 +256,22 @@ impl RulesetDecl {
             .unwrap_or_default()
     }
 
+    /// GitHub's name for what the ruleset targets: `"branch"` or `"tag"`.
+    pub(crate) fn target(&self) -> &'static str {
+        if self.tags.is_some() { "tag" } else { "branch" }
+    }
+
+    /// The flags, in the order of [`FLAG_RULES`](super::ruleset::FLAG_RULES).
+    pub(crate) fn flags(&self) -> [bool; 5] {
+        [
+            self.linear_history,
+            self.block_force_push,
+            self.block_deletion,
+            self.restrict_creation,
+            self.restrict_updates,
+        ]
+    }
+
     /// Branch patterns without GitHub's optional `refs/heads/` prefix.
     fn branch_patterns(&self) -> impl Iterator<Item = &str> {
         self.branches
