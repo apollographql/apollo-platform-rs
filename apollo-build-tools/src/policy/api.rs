@@ -1,7 +1,8 @@
-//! Reads from the GitHub REST API
+//! Reads from the GitHub REST API, and the actor IDs rulesets refer to
 
+use super::file::BypassActor;
 use crate::services::{ApiResponse, GithubOps};
-use miette::{Result, miette};
+use miette::{Result, bail, miette};
 use serde_json::Value;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
@@ -13,6 +14,22 @@ pub(crate) enum Read {
     NotFound,
     /// The token lacks a permission for it.
     Forbidden,
+}
+
+/// How a live ruleset identifies a bypass actor.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ActorRef {
+    pub actor_type: String,
+    pub id: Option<u64>,
+}
+
+impl ActorRef {
+    pub(crate) fn from_live(entry: &Value) -> Self {
+        Self {
+            actor_type: entry["actor_type"].as_str().unwrap_or_default().to_string(),
+            id: entry["actor_id"].as_u64(),
+        }
+    }
 }
 
 /// GitHub reads scoped to one repository.
@@ -45,7 +62,58 @@ impl<'a> Api<'a> {
             )),
         }
     }
+
+    /// The ID a ruleset's bypass list uses for `actor`, or `None` when GitHub
+    /// answers 403 or 404: the token can't see it, or it doesn't exist.
+    /// [`lookup_needs`] says what a token needs to see it.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub answers with another error, or `actor` is a role other than
+    /// admin, maintain or write.
+    pub(crate) fn resolve(&self, actor: &BypassActor) -> Result<Option<ActorRef>> {
+        let (actor_type, path) = match actor {
+            BypassActor::App(slug) => ("Integration", format!("apps/{slug}")),
+            BypassActor::Team(team) => {
+                let (org, slug) = team.split_once('/').unwrap_or_default();
+                ("Team", format!("orgs/{org}/teams/{slug}"))
+            }
+            BypassActor::User(login) => ("User", format!("users/{login}")),
+            BypassActor::Role(role) => {
+                let Some((_, id)) = REPOSITORY_ROLES.iter().find(|(name, _)| name == role) else {
+                    bail!(
+                        "role \"{role}\" isn't one of the built-in roles admin, maintain or write"
+                    );
+                };
+                return Ok(Some(ActorRef {
+                    actor_type: "RepositoryRole".into(),
+                    id: Some(*id),
+                }));
+            }
+        };
+        Ok(match self.get(&path)? {
+            Read::Found(body) => Some(ActorRef {
+                actor_type: actor_type.into(),
+                id: body["id"].as_u64(),
+            }),
+            Read::NotFound | Read::Forbidden => None,
+        })
+    }
 }
+
+/// What a token needs for [`Api::resolve`] to find `actor`.
+pub(crate) fn lookup_needs(actor: &BypassActor) -> &'static str {
+    match actor {
+        // Only the app's owner and the accounts it's installed on can see a private app.
+        BypassActor::App(_) => "a token that can see the app",
+        BypassActor::Team(_) => "Members: read",
+        BypassActor::User(_) => "a GitHub account with that login",
+        BypassActor::Role(_) => unreachable!("roles don't need a lookup"),
+    }
+}
+
+/// GitHub's fixed IDs for the built-in repository roles.
+pub(crate) const REPOSITORY_ROLES: [(&str, u64); 3] = [("maintain", 2), ("write", 4), ("admin", 5)];
 
 /// GitHub also answers 403 when the rate limit is hit, which no permission fixes.
 fn is_rate_limit(message: &str) -> bool {

@@ -1,8 +1,10 @@
-use super::report::DriftKind;
+use super::api::ActorRef;
+use super::file::BypassActor;
+use super::report::{Drift, DriftKind, Unverified};
 use super::{Api, Outcome, Report, RepositoryFile, check};
 use crate::services::FakeGithubOps;
 use indoc::indoc;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const FILE: &str = indoc! {r#"
     version = 1
@@ -13,10 +15,131 @@ const FILE: &str = indoc! {r#"
 
     [actors.release-app]
     login = "apollo-marvin[bot]"
+    bypass = { app = "apollo-marvin" }
+
+    [actors.dependency-bot]
+    login = "svc-secops"
+    bypass = { user = "svc-secops" }
+
+    [actors.maintainers]
+    bypass = { team = "acme/maintainers" }
+
+    [actors.maintain-role]
+    bypass = { role = "maintain" }
+
+    [checks.actions]
+    app = "github-actions"
+    names = ["Test (linux)", "Validate PR"]
+
+    [[ruleset]]
+    name = "trunk: merge gate"
+    branches = ["~DEFAULT_BRANCH"]
+    merge_methods = ["squash"]
+    required_checks = "actions"
+    block_force_push = true
+
+    [[ruleset]]
+    name = "trunk: review"
+    branches = ["~DEFAULT_BRANCH"]
+    merge_methods = ["squash"]
+    required_approvals = 1
+    bypass = [
+      { actor = "release-app", mode = "pull_request" },
+      { actor = "dependency-bot", mode = "exempt" },
+    ]
+
+    [[ruleset]]
+    name = "release branches"
+    branches = ["release/*"]
+    exclude = ["release/*-prep"]
+    block_deletion = true
+    bypass = [
+      { actor = "maintainers", mode = "always" },
+      { actor = "maintain-role", mode = "always" },
+    ]
 "#};
 
 const REPO: &str = "repos/acme/widgets";
-const RELEASE_BOT_LOGIN: &str = "repos/acme/widgets/actions/variables/RELEASE_BOT_LOGIN";
+const RELEASE_APP_ID: u64 = 100;
+const SVC_SECOPS_ID: u64 = 200;
+const MAINTAINERS_ID: u64 = 300;
+const GITHUB_ACTIONS_ID: u64 = 15368;
+
+fn merge_gate() -> Value {
+    json!({
+        "id": 1,
+        "name": "trunk: merge gate",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+        "rules": [
+            { "type": "pull_request", "parameters": {
+                "required_approving_review_count": 0,
+                "dismiss_stale_reviews_on_push": false,
+                "allowed_merge_methods": ["squash"],
+            } },
+            { "type": "required_status_checks", "parameters": { "required_status_checks": [
+                { "context": "Test (linux)", "integration_id": GITHUB_ACTIONS_ID },
+                { "context": "Validate PR", "integration_id": GITHUB_ACTIONS_ID },
+            ] } },
+            { "type": "non_fast_forward" },
+        ],
+        "bypass_actors": [],
+    })
+}
+
+fn review(release_app_mode: &str) -> Value {
+    json!({
+        "id": 2,
+        "name": "trunk: review",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+        "rules": [
+            { "type": "pull_request", "parameters": {
+                "required_approving_review_count": 1,
+                "dismiss_stale_reviews_on_push": false,
+                "allowed_merge_methods": ["squash"],
+                "require_code_owner_review": false,
+                "dismissal_restriction": { "enabled": false, "allowed_actors": [] },
+            } },
+        ],
+        "bypass_actors": [
+            { "actor_id": RELEASE_APP_ID, "actor_type": "Integration", "bypass_mode": release_app_mode },
+            { "actor_id": SVC_SECOPS_ID, "actor_type": "User", "bypass_mode": "exempt" },
+        ],
+    })
+}
+
+fn release_branches() -> Value {
+    json!({
+        "id": 3,
+        "name": "release branches",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": { "ref_name": {
+            "include": ["refs/heads/release/*"],
+            "exclude": ["refs/heads/release/*-prep"],
+        } },
+        "rules": [{ "type": "deletion" }],
+        "bypass_actors": [
+            { "actor_id": MAINTAINERS_ID, "actor_type": "Team", "bypass_mode": "always" },
+            { "actor_id": 2, "actor_type": "RepositoryRole", "bypass_mode": "always" },
+        ],
+    })
+}
+
+fn path(suffix: &str) -> String {
+    format!("{REPO}{suffix}")
+}
+
+fn rulesets_list(rulesets: &[(u64, &str)]) -> Value {
+    rulesets
+        .iter()
+        .map(|(id, name)| json!({ "id": id, "name": name, "source_type": "Repository" }))
+        .chain([json!({ "id": 9, "name": "org baseline", "source_type": "Organization" })])
+        .collect()
+}
 
 /// A repository that matches `FILE`.
 fn matching_repository() -> FakeGithubOps {
@@ -29,8 +152,26 @@ fn matching_repository() -> FakeGithubOps {
                 "squash_merge_commit_title": "PR_TITLE",
             }),
         )
+        .with_api_response("apps/apollo-marvin", json!({ "id": RELEASE_APP_ID }))
+        .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
+        .with_api_response("users/svc-secops", json!({ "id": SVC_SECOPS_ID }))
         .with_api_response(
-            RELEASE_BOT_LOGIN,
+            "orgs/acme/teams/maintainers",
+            json!({ "id": MAINTAINERS_ID }),
+        )
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[
+                (1, "trunk: merge gate"),
+                (2, "trunk: review"),
+                (3, "release branches"),
+            ]),
+        )
+        .with_api_response(path("/rulesets/1"), merge_gate())
+        .with_api_response(path("/rulesets/2"), review("pull_request"))
+        .with_api_response(path("/rulesets/3"), release_branches())
+        .with_api_response(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
             json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" }),
         )
 }
@@ -38,6 +179,14 @@ fn matching_repository() -> FakeGithubOps {
 fn run(github: FakeGithubOps) -> Report {
     let file = RepositoryFile::parse(FILE).unwrap();
     check(&file, &Api::new(&github, "acme/widgets")).unwrap()
+}
+
+fn unverified(report: &Report) -> Vec<(&str, &str)> {
+    report
+        .unverified
+        .iter()
+        .map(|Unverified { item, permission }| (item.as_str(), *permission))
+        .collect()
 }
 
 #[test]
@@ -55,18 +204,109 @@ fn matching_repository_is_clean() {
 }
 
 #[test]
+fn release_app_bypass_wider_than_declared_is_drift() {
+    let report =
+        run(matching_repository().with_api_response(path("/rulesets/2"), review("always")));
+    assert_eq!(
+        report.items,
+        [Drift {
+            kind: DriftKind::Ruleset,
+            name: r#""trunk: review" bypass release-app"#.into(),
+            expected: json!("pull_request"),
+            actual: json!("always"),
+            critical: false,
+        }]
+    );
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: review" bypass release-app
+              expected: "pull_request"
+              actual:   "always"
+        "#}
+    );
+}
+
+#[test]
+fn missing_release_app_bypass_is_drift() {
+    let mut live = review("pull_request");
+    live["bypass_actors"].as_array_mut().unwrap().remove(0);
+    let report = run(matching_repository().with_api_response(path("/rulesets/2"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: review" bypass release-app
+              expected: "pull_request"
+              actual:   not set
+        "#}
+    );
+}
+
+#[test]
+fn undeclared_bypass_entries_are_named_by_role_and_kind() {
+    let mut live = merge_gate();
+    live["bypass_actors"] = json!([
+        { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" },
+        { "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" },
+    ]);
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    let names: Vec<&str> = report
+        .items
+        .iter()
+        .map(|drift| drift.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            r#""trunk: merge gate" bypass deploy keys"#,
+            r#""trunk: merge gate" bypass role admin"#,
+        ]
+    );
+}
+
+#[test]
+fn repository_roles_resolve_to_githubs_fixed_ids() {
+    let github = FakeGithubOps::new();
+    let api = Api::new(&github, "acme/widgets");
+    for (role, id) in [("maintain", 2), ("write", 4), ("admin", 5)] {
+        assert_eq!(
+            api.resolve(&BypassActor::Role(role.into())).unwrap(),
+            Some(ActorRef {
+                actor_type: "RepositoryRole".into(),
+                id: Some(id),
+            })
+        );
+    }
+    let error = api
+        .resolve(&BypassActor::Role("triage".into()))
+        .unwrap_err();
+    assert!(error.to_string().contains("role \"triage\""), "{error}");
+}
+
+#[test]
 fn merge_commits_allowed_is_critical_drift() {
-    let report = run(matching_repository().with_api_response(
-        REPO,
-        json!({
-            "default_branch": "main",
-            "allow_merge_commit": true,
-            "squash_merge_commit_title": "PR_TITLE",
-        }),
-    ));
-    assert_eq!(report.items.len(), 1);
-    assert_eq!(report.items[0].name, "allow_merge_commit");
-    assert!(report.items[0].critical);
+    let mut live = merge_gate();
+    live["rules"][0]["parameters"]["allowed_merge_methods"] = json!(["merge", "squash"]);
+    let report = run(matching_repository()
+        .with_api_response(path("/rulesets/1"), live)
+        .with_api_response(
+            REPO,
+            json!({
+                "default_branch": "main",
+                "allow_merge_commit": true,
+                "squash_merge_commit_title": "PR_TITLE",
+            }),
+        ));
+    let critical: Vec<&str> = report
+        .items
+        .iter()
+        .filter(|drift| drift.critical)
+        .map(|drift| drift.name.as_str())
+        .collect();
+    assert_eq!(
+        critical,
+        ["allow_merge_commit", r#""trunk: merge gate" merge_methods"#]
+    );
     assert!(
         report
             .to_string()
@@ -76,8 +316,236 @@ fn merge_commits_allowed_is_critical_drift() {
 }
 
 #[test]
+fn squash_only_where_no_merge_methods_are_declared_is_not_critical() {
+    let mut live = release_branches();
+    live["rules"].as_array_mut().unwrap().push(json!({
+        "type": "pull_request",
+        "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
+            "allowed_merge_methods": ["squash"],
+        },
+    }));
+    let report = run(matching_repository().with_api_response(path("/rulesets/3"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "release branches" merge_methods
+              expected: not set
+              actual:   ["squash"]
+        "#}
+    );
+}
+
+#[test]
+fn required_check_from_another_app_is_drift() {
+    let mut live = merge_gate();
+    live["rules"][1]["parameters"]["required_status_checks"][1]["integration_id"] = json!(254);
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: merge gate" required_checks
+              expected: ["Test (linux) from github-actions","Validate PR from github-actions"]
+              actual:   ["Test (linux) from github-actions","Validate PR from app 254"]
+        "#}
+    );
+}
+
+#[test]
+fn live_rules_the_file_has_no_key_for_are_drift() {
+    let mut live = merge_gate();
+    let rules = live["rules"].as_array_mut().unwrap();
+    rules[0]["parameters"]["require_extra_approval_for_unattributed_changes"] = json!(true);
+    rules.push(json!({ "type": "required_signatures" }));
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: merge gate" pull_request.require_extra_approval_for_unattributed_changes
+              expected: not set
+              actual:   true
+            drift: ruleset "trunk: merge gate" required_signatures
+              expected: not set
+              actual:   true
+        "#}
+    );
+}
+
+#[test]
+fn undeclared_ruleset_is_listed_with_its_rules_and_bypass_list() {
+    let mut undeclared = review("always");
+    undeclared["name"] = json!("Pull requirements");
+    undeclared["rules"][0]["parameters"]["require_extra_approval_for_unattributed_changes"] =
+        json!(true);
+    undeclared["bypass_actors"] = json!([
+        { "actor_id": RELEASE_APP_ID, "actor_type": "Integration", "bypass_mode": "always" },
+        { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" },
+    ]);
+    let report = run(matching_repository()
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[
+                (1, "trunk: merge gate"),
+                (2, "trunk: review"),
+                (3, "release branches"),
+                (4, "Pull requirements"),
+            ]),
+        )
+        .with_api_response(path("/rulesets/4"), undeclared));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "Pull requirements"
+              expected: not set
+              actual:   "active"
+            drift: ruleset "Pull requirements" include
+              expected: not set
+              actual:   ["~DEFAULT_BRANCH"]
+            drift: ruleset "Pull requirements" merge_methods
+              expected: not set
+              actual:   ["squash"]
+            drift: ruleset "Pull requirements" pull_request.require_extra_approval_for_unattributed_changes
+              expected: not set
+              actual:   true
+            drift: ruleset "Pull requirements" required_approvals
+              expected: not set
+              actual:   1
+            drift: ruleset "Pull requirements" target
+              expected: not set
+              actual:   "branch"
+            drift: ruleset "Pull requirements" bypass release-app
+              expected: not set
+              actual:   "always"
+            drift: ruleset "Pull requirements" bypass role admin
+              expected: not set
+              actual:   "always"
+        "#}
+    );
+}
+
+#[test]
+fn missing_declared_ruleset_is_drift() {
+    let report = run(matching_repository().with_api_response(
+        path("/rulesets?per_page=100"),
+        rulesets_list(&[(1, "trunk: merge gate"), (3, "release branches")]),
+    ));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: review"
+              expected: "active"
+              actual:   not set
+            drift: ruleset "trunk: review" include
+              expected: ["~DEFAULT_BRANCH"]
+              actual:   not set
+            drift (critical): ruleset "trunk: review" merge_methods
+              expected: ["squash"]
+              actual:   not set
+            drift: ruleset "trunk: review" required_approvals
+              expected: 1
+              actual:   not set
+            drift: ruleset "trunk: review" target
+              expected: "branch"
+              actual:   not set
+            drift: ruleset "trunk: review" bypass release-app
+              expected: "pull_request"
+              actual:   not set
+            drift: ruleset "trunk: review" bypass dependency-bot
+              expected: "exempt"
+              actual:   not set
+        "#}
+    );
+}
+
+#[test]
+fn unreadable_ruleset_list_is_unverified() {
+    let report = run(matching_repository().with_api_status(path("/rulesets?per_page=100"), 403));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [("ruleset list", "Administration: read")]
+    );
+}
+
+#[test]
+fn team_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+    let report = run(matching_repository().with_api_status("orgs/acme/teams/maintainers", 404));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [
+            (
+                r#"actors.maintainers: team "acme/maintainers""#,
+                "Members: read"
+            ),
+            (r#"ruleset "release branches" bypass list"#, "Members: read"),
+        ]
+    );
+}
+
+#[test]
+fn app_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+    let report = run(matching_repository().with_api_status("apps/apollo-marvin", 404));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [
+            (
+                r#"actors.release-app: app "apollo-marvin""#,
+                "a token that can see the app"
+            ),
+            (
+                r#"ruleset "trunk: review" bypass list"#,
+                "a token that can see the app"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn user_that_cant_be_looked_up_leaves_its_bypass_lists_unverified() {
+    let report = run(matching_repository().with_api_status("users/svc-secops", 404));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [
+            (
+                r#"actors.dependency-bot: user "svc-secops""#,
+                "a GitHub account with that login"
+            ),
+            (
+                r#"ruleset "trunk: review" bypass list"#,
+                "a GitHub account with that login"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn check_app_that_cant_be_looked_up_leaves_its_checks_unverified() {
+    let report = run(matching_repository().with_api_status("apps/github-actions", 404));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [
+            (
+                r#"checks.actions: app "github-actions""#,
+                "a token that can see the app"
+            ),
+            (
+                r#"ruleset "trunk: merge gate" required_checks"#,
+                "a token that can see the app"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn missing_release_bot_variable_is_drift() {
-    let report = run(matching_repository().with_api_status(RELEASE_BOT_LOGIN, 404));
+    let report =
+        run(matching_repository()
+            .with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 404));
     assert_eq!(report.items.len(), 1);
     assert_eq!(report.items[0].kind, DriftKind::Variable);
     assert_eq!(
@@ -92,11 +560,14 @@ fn missing_release_bot_variable_is_drift() {
 
 #[test]
 fn forbidden_release_bot_variable_is_unverified() {
-    let report = run(matching_repository().with_api_status(RELEASE_BOT_LOGIN, 403));
+    let report =
+        run(matching_repository()
+            .with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 403));
     assert!(report.items.is_empty(), "{report}");
-    assert_eq!(report.unverified.len(), 1);
-    assert_eq!(report.unverified[0].item, "variable RELEASE_BOT_LOGIN");
-    assert_eq!(report.unverified[0].permission, "Variables: read");
+    assert_eq!(
+        unverified(&report),
+        [("variable RELEASE_BOT_LOGIN", "Variables: read")]
+    );
     assert_eq!(
         report.to_string(),
         "unverified: variable RELEASE_BOT_LOGIN (needs Variables: read)\n"
@@ -119,7 +590,11 @@ fn rate_limits_and_bad_credentials_are_errors() {
         (403, "API rate limit exceeded for installation ID 1"),
         (429, "Too Many Requests"),
     ] {
-        let github = matching_repository().with_api_error(RELEASE_BOT_LOGIN, status, message);
+        let github = matching_repository().with_api_error(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
+            status,
+            message,
+        );
         let error = check(&file, &Api::new(&github, "acme/widgets")).unwrap_err();
         assert!(error.to_string().contains(message), "{error}");
     }
@@ -139,16 +614,232 @@ fn unreadable_repository_is_an_error() {
 }
 
 #[test]
-fn hidden_settings_are_unverified_not_clean() {
-    let report =
-        run(matching_repository().with_api_response(REPO, json!({ "default_branch": "main" })));
+fn hidden_bypass_list_and_settings_are_unverified_not_clean() {
+    let mut live = review("pull_request");
+    live.as_object_mut().unwrap().remove("bypass_actors");
+    let report = run(matching_repository()
+        .with_api_response(path("/rulesets/2"), live)
+        .with_api_response(REPO, json!({ "default_branch": "main" })));
     assert_eq!(report.outcome(), Outcome::Partial);
-    let items: Vec<&str> = report.unverified.iter().map(|u| u.item.as_str()).collect();
     assert_eq!(
-        items,
+        unverified(&report),
         [
-            "setting allow_merge_commit",
-            "setting squash_merge_commit_title"
+            ("setting allow_merge_commit", "Administration: read"),
+            ("setting squash_merge_commit_title", "Administration: read"),
+            (
+                r#"ruleset "trunk: review" bypass list"#,
+                "Administration: read"
+            ),
         ]
     );
+}
+
+#[test]
+fn unreadable_ruleset_detail_is_unverified() {
+    let report = run(matching_repository().with_api_status(path("/rulesets/2"), 403));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [(r#"ruleset "trunk: review""#, "Administration: read")]
+    );
+}
+
+#[test]
+fn undeclared_bypass_entries_cover_every_actor_kind() {
+    let mut live = merge_gate();
+    live["bypass_actors"] = json!([
+        { "actor_id": null, "actor_type": "Anonymous", "bypass_mode": "always" },
+        { "actor_id": 55, "actor_type": "Anonymous", "bypass_mode": "always" },
+        { "actor_id": 777, "actor_type": "Integration", "bypass_mode": "always" },
+        { "actor_id": null, "actor_type": "OrganizationAdmin", "bypass_mode": "always" },
+        { "actor_id": 99, "actor_type": "RepositoryRole", "bypass_mode": "always" },
+    ]);
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    let names: Vec<&str> = report
+        .items
+        .iter()
+        .map(|drift| drift.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            r#""trunk: merge gate" bypass Anonymous"#,
+            r#""trunk: merge gate" bypass Anonymous 55"#,
+            r#""trunk: merge gate" bypass app 777"#,
+            r#""trunk: merge gate" bypass organization admins"#,
+            r#""trunk: merge gate" bypass role 99"#,
+        ]
+    );
+}
+
+#[test]
+fn unmanaged_rule_with_parameters_reports_them_as_drift() {
+    let mut live = merge_gate();
+    let rules = live["rules"].as_array_mut().unwrap();
+    rules.push(json!({
+        "type": "commit_message_pattern",
+        "parameters": { "operator": "starts_with", "pattern": "JIRA-" },
+    }));
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    let drift = report
+        .items
+        .iter()
+        .find(|drift| drift.name == r#""trunk: merge gate" commit_message_pattern"#)
+        .unwrap_or_else(|| panic!("no commit_message_pattern drift in {report}"));
+    assert_eq!(
+        drift.actual,
+        json!({ "operator": "starts_with", "pattern": "JIRA-" })
+    );
+}
+
+#[test]
+fn required_checks_group_without_an_app_is_not_looked_up() {
+    let file = indoc! {r#"
+        version = 1
+
+        [settings]
+        allow_merge_commit = false
+
+        [actors.release-app]
+        login = "apollo-marvin[bot]"
+
+        [checks.any]
+        names = ["Validate PR"]
+
+        [[ruleset]]
+        name = "trunk: merge gate"
+        branches = ["~DEFAULT_BRANCH"]
+        required_checks = "any"
+    "#};
+    let parsed = RepositoryFile::parse(file).unwrap();
+    let live = json!({
+        "id": 1,
+        "name": "trunk: merge gate",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+        "rules": [
+            { "type": "required_status_checks", "parameters": { "required_status_checks": [
+                { "context": "Validate PR" },
+            ] } },
+        ],
+        "bypass_actors": [],
+    });
+    let github = FakeGithubOps::new()
+        .with_api_response(
+            REPO,
+            json!({ "default_branch": "main", "allow_merge_commit": false }),
+        )
+        .with_api_response(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
+            json!({ "value": "apollo-marvin[bot]" }),
+        )
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[(1, "trunk: merge gate")]),
+        )
+        .with_api_response(path("/rulesets/1"), live);
+    let report = check(&parsed, &Api::new(&github, "acme/widgets")).unwrap();
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
+fn two_check_groups_can_name_the_same_app() {
+    let file = indoc! {r#"
+        version = 1
+
+        [settings]
+        allow_merge_commit = false
+
+        [actors.release-app]
+        login = "apollo-marvin[bot]"
+
+        [checks.a]
+        app = "github-actions"
+        names = ["Test (linux)"]
+
+        [checks.b]
+        app = "github-actions"
+        names = ["Validate PR"]
+
+        [[ruleset]]
+        name = "trunk: merge gate"
+        branches = ["~DEFAULT_BRANCH"]
+        required_checks = "a"
+    "#};
+    let parsed = RepositoryFile::parse(file).unwrap();
+    let live = json!({
+        "id": 1,
+        "name": "trunk: merge gate",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+        "rules": [
+            { "type": "required_status_checks", "parameters": { "required_status_checks": [
+                { "context": "Test (linux)", "integration_id": GITHUB_ACTIONS_ID },
+            ] } },
+        ],
+        "bypass_actors": [],
+    });
+    let github = FakeGithubOps::new()
+        .with_api_response(
+            REPO,
+            json!({ "default_branch": "main", "allow_merge_commit": false }),
+        )
+        .with_api_response(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
+            json!({ "value": "apollo-marvin[bot]" }),
+        )
+        .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[(1, "trunk: merge gate")]),
+        )
+        .with_api_response(path("/rulesets/1"), live);
+    let report = check(&parsed, &Api::new(&github, "acme/widgets")).unwrap();
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
+}
+
+#[test]
+fn tag_targeted_rulesets_strip_the_tag_prefix() {
+    let file = indoc! {r#"
+        version = 1
+
+        [settings]
+        allow_merge_commit = false
+
+        [actors.release-app]
+        login = "apollo-marvin[bot]"
+
+        [[ruleset]]
+        name = "release tags"
+        tags = ["v*"]
+        block_deletion = true
+    "#};
+    let parsed = RepositoryFile::parse(file).unwrap();
+    let live = json!({
+        "id": 1,
+        "name": "release tags",
+        "target": "tag",
+        "enforcement": "active",
+        "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+        "rules": [{ "type": "deletion" }],
+        "bypass_actors": [],
+    });
+    let github = FakeGithubOps::new()
+        .with_api_response(
+            REPO,
+            json!({ "default_branch": "main", "allow_merge_commit": false }),
+        )
+        .with_api_response(
+            path("/actions/variables/RELEASE_BOT_LOGIN"),
+            json!({ "value": "apollo-marvin[bot]" }),
+        )
+        .with_api_response(
+            path("/rulesets?per_page=100"),
+            rulesets_list(&[(1, "release tags")]),
+        )
+        .with_api_response(path("/rulesets/1"), live);
+    let report = check(&parsed, &Api::new(&github, "acme/widgets")).unwrap();
+    assert_eq!(report.outcome(), Outcome::Clean, "{report}");
 }

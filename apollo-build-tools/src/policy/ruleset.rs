@@ -1,0 +1,310 @@
+//! Comparing a declared ruleset with the live one
+//!
+//! Both sides are reduced to the same named fields, with `repository.toml`'s
+//! names where it has one, so each difference can be reported by name.
+
+use super::api::{ADMINISTRATION_READ, ActorRef};
+use super::file::{BypassMode, MergeMethod, RulesetDecl};
+use super::report::{DriftKind, Report};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A ruleset's compared fields, keyed by name.
+pub(crate) type Fields = BTreeMap<String, Value>;
+
+/// Who may bypass a ruleset, and how.
+pub(crate) type Bypass = BTreeMap<ActorRef, BypassMode>;
+
+/// One side of a comparison.
+#[derive(Debug, Default)]
+pub(crate) struct Ruleset {
+    pub fields: Fields,
+    pub bypass: Bypass,
+    /// Items that couldn't be read, such as [`BYPASS_LIST`], each with what reading it needs.
+    pub unread: BTreeMap<&'static str, &'static str>,
+}
+
+pub(crate) const BYPASS_LIST: &str = "bypass list";
+pub(crate) const REQUIRED_CHECKS: &str = "required_checks";
+const ENFORCEMENT: &str = "enforcement";
+const MERGE_METHODS: &str = "merge_methods";
+
+/// `repository.toml` flags and the GitHub rule type each one enables.
+const FLAG_RULES: [(&str, &str); 5] = [
+    ("linear_history", "required_linear_history"),
+    ("block_force_push", "non_fast_forward"),
+    ("block_deletion", "deletion"),
+    ("restrict_creation", "creation"),
+    ("restrict_updates", "update"),
+];
+
+/// The `pull_request` rule parameters `repository.toml` has keys for.
+const PULL_REQUEST_PARAMETERS: [&str; 3] = [
+    "required_approving_review_count",
+    "dismiss_stale_reviews_on_push",
+    "allowed_merge_methods",
+];
+
+/// A required check as the report shows it: its name, and the app that must report it.
+pub(crate) fn check_label(name: &str, app: Option<&str>) -> String {
+    match app {
+        Some(app) => format!("{name} from {app}"),
+        None => name.to_string(),
+    }
+}
+
+/// The fields `decl` asks for. `checks` are its required checks, as [`check_label`] shows them.
+pub(crate) fn declared_fields(decl: &RulesetDecl, checks: &BTreeSet<String>) -> Fields {
+    let target = if decl.tags.is_some() { "tag" } else { "branch" };
+    let pull_request = decl.merge_methods.is_some() || decl.required_approvals.is_some();
+    let flags = [
+        decl.linear_history,
+        decl.block_force_push,
+        decl.block_deletion,
+        decl.restrict_creation,
+        decl.restrict_updates,
+    ];
+    let patterns = |patterns: &[String]| json!(patterns.iter().collect::<BTreeSet<_>>());
+
+    let mut fields = Fields::new();
+    let mut field = |name: &str, value: Value| fields.insert(name.to_string(), value);
+    field("target", json!(target));
+    field("include", patterns(decl.patterns()));
+    field("exclude", patterns(&decl.exclude));
+    field(ENFORCEMENT, json!("active"));
+    field(
+        "required_approvals",
+        if pull_request {
+            json!(decl.required_approvals.unwrap_or(0))
+        } else {
+            Value::Null
+        },
+    );
+    field(
+        "dismiss_stale_reviews",
+        if pull_request {
+            json!(decl.dismiss_stale_reviews)
+        } else {
+            Value::Null
+        },
+    );
+    field(
+        MERGE_METHODS,
+        decl.merge_methods.as_ref().map_or(Value::Null, |methods| {
+            json!(methods.iter().collect::<BTreeSet<_>>())
+        }),
+    );
+    field(
+        REQUIRED_CHECKS,
+        if checks.is_empty() {
+            Value::Null
+        } else {
+            json!(checks)
+        },
+    );
+    for ((name, _), enabled) in FLAG_RULES.into_iter().zip(flags) {
+        field(name, json!(enabled));
+    }
+    fields
+}
+
+/// A live ruleset (`GET …/rulesets/{id}`). `app_name` names a check app by its ID.
+pub(crate) fn live(live: &Value, app_name: impl Fn(u64) -> String) -> Ruleset {
+    let rules: BTreeMap<&str, &Value> = live["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| Some((rule["type"].as_str()?, &rule["parameters"])))
+        .collect();
+    let prefix = if live["target"] == "tag" {
+        "refs/tags/"
+    } else {
+        "refs/heads/"
+    };
+    let patterns = |key: &str| {
+        let patterns: BTreeSet<&str> = live["conditions"]["ref_name"][key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|pattern| pattern.strip_prefix(prefix).unwrap_or(pattern))
+            .collect();
+        json!(patterns)
+    };
+    let pull_request = rules.get("pull_request");
+    let pull_request_parameter = |parameter: &str| {
+        pull_request.map_or(Value::Null, |parameters| parameters[parameter].clone())
+    };
+    let merge_methods = pull_request.map_or(Value::Null, |parameters| {
+        // Rulesets created before GitHub added this parameter allow every method.
+        let methods: BTreeSet<MergeMethod> = serde_json::from_value(
+            parameters["allowed_merge_methods"].clone(),
+        )
+        .unwrap_or_else(|_| [MergeMethod::Merge, MergeMethod::Squash, MergeMethod::Rebase].into());
+        json!(methods)
+    });
+    let checks = rules
+        .get("required_status_checks")
+        .map_or(Value::Null, |parameters| {
+            let checks: BTreeSet<String> = parameters["required_status_checks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|check| {
+                    let app = check["integration_id"].as_u64().map(&app_name);
+                    check_label(
+                        check["context"].as_str().unwrap_or_default(),
+                        app.as_deref(),
+                    )
+                })
+                .collect();
+            json!(checks)
+        });
+
+    let mut fields = Fields::new();
+    let mut field = |name: &str, value: Value| fields.insert(name.to_string(), value);
+    field("target", live["target"].clone());
+    field("include", patterns("include"));
+    field("exclude", patterns("exclude"));
+    field(ENFORCEMENT, live[ENFORCEMENT].clone());
+    field(
+        "required_approvals",
+        pull_request_parameter("required_approving_review_count"),
+    );
+    field(
+        "dismiss_stale_reviews",
+        pull_request_parameter("dismiss_stale_reviews_on_push"),
+    );
+    field(MERGE_METHODS, merge_methods);
+    field(REQUIRED_CHECKS, checks);
+    for (name, rule) in FLAG_RULES {
+        field(name, json!(rules.contains_key(rule)));
+    }
+    unmanaged_rules(&rules, &mut fields);
+
+    let mut ruleset = Ruleset {
+        fields,
+        ..Ruleset::default()
+    };
+    match live["bypass_actors"].as_array() {
+        Some(entries) => {
+            ruleset.bypass = entries
+                .iter()
+                .filter_map(|entry| {
+                    let mode = serde_json::from_value(entry["bypass_mode"].clone()).ok()?;
+                    Some((ActorRef::from_live(entry), mode))
+                })
+                .collect();
+        }
+        // GitHub leaves the bypass list out unless the token can administer the repository.
+        None => {
+            ruleset.unread.insert(BYPASS_LIST, ADMINISTRATION_READ);
+        }
+    }
+    ruleset
+}
+
+/// Add a field for each live rule and rule parameter that `repository.toml` has
+/// no key for and that turns something on, so nothing a ruleset enforces goes unseen.
+fn unmanaged_rules(rules: &BTreeMap<&str, &Value>, fields: &mut Fields) {
+    for (&rule, &parameters) in rules {
+        let managed: &[&str] = match rule {
+            "pull_request" => &PULL_REQUEST_PARAMETERS,
+            "required_status_checks" => &["required_status_checks"],
+            _ if FLAG_RULES.iter().any(|(_, flag_rule)| *flag_rule == rule) => &[],
+            _ => {
+                let value = if is_set(parameters) {
+                    parameters.clone()
+                } else {
+                    json!(true)
+                };
+                fields.insert(rule.to_string(), value);
+                continue;
+            }
+        };
+        for (parameter, value) in parameters.as_object().into_iter().flatten() {
+            if !managed.contains(&parameter.as_str()) && is_set(value) {
+                fields.insert(format!("{rule}.{parameter}"), value.clone());
+            }
+        }
+    }
+}
+
+/// Report how ruleset `name` differs, where `None` is the side it doesn't exist on.
+///
+/// `actor_name` names a live bypass actor, by its `repository.toml` name where it has one.
+pub(crate) fn diff(
+    name: &str,
+    expected: Option<&Ruleset>,
+    actual: Option<&Ruleset>,
+    actor_name: impl Fn(&ActorRef) -> String,
+    report: &mut Report,
+) {
+    let label = format!("\"{name}\"");
+    let absent = Ruleset::default();
+    let one_sided = expected.is_none() || actual.is_none();
+    let (expected, actual) = (expected.unwrap_or(&absent), actual.unwrap_or(&absent));
+    let value =
+        |ruleset: &Ruleset, field: &str| ruleset.fields.get(field).cloned().unwrap_or(Value::Null);
+
+    if one_sided {
+        report.drift(
+            DriftKind::Ruleset,
+            &label,
+            value(expected, ENFORCEMENT),
+            value(actual, ENFORCEMENT),
+        );
+    }
+    let mut unread = expected.unread.clone();
+    unread.extend(&actual.unread);
+    for (item, needs) in &unread {
+        report.unverified(format!("ruleset {label} {item}"), needs);
+    }
+
+    let fields: BTreeSet<&String> = expected.fields.keys().chain(actual.fields.keys()).collect();
+    for field in fields {
+        if unread.contains_key(field.as_str()) || (one_sided && field == ENFORCEMENT) {
+            continue;
+        }
+        let (want, have) = (value(expected, field), value(actual, field));
+        // Unset and off mean the same, so a ruleset on one side only shows what it turns on.
+        if want == have || (!is_set(&want) && !is_set(&have)) {
+            continue;
+        }
+        // Squash-only is what the release tooling needs, so allowing it where the file
+        // sets no merge methods isn't critical.
+        let critical = field == MERGE_METHODS && (is_set(&want) || have != json!(["squash"]));
+        report
+            .drift(DriftKind::Ruleset, format!("{label} {field}"), want, have)
+            .critical = critical;
+    }
+
+    if unread.contains_key(BYPASS_LIST) {
+        return;
+    }
+    let actors: BTreeSet<&ActorRef> = expected.bypass.keys().chain(actual.bypass.keys()).collect();
+    for actor in actors {
+        let want = expected.bypass.get(actor);
+        let have = actual.bypass.get(actor);
+        if want != have {
+            report.drift(
+                DriftKind::Ruleset,
+                format!("{label} bypass {}", actor_name(actor)),
+                json!(want),
+                json!(have),
+            );
+        }
+    }
+}
+
+/// Whether `value` turns something on: `true`, non-zero or non-empty.
+fn is_set(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(on) => *on,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(members) => members.values().any(is_set),
+    }
+}

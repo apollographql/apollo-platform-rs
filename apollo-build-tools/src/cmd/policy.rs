@@ -96,6 +96,7 @@ mod tests {
                 "repos/acme/widgets/actions/variables/RELEASE_BOT_LOGIN",
                 json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" }),
             )
+            .with_api_response("repos/acme/widgets/rulesets?per_page=100", json!([]))
     }
 
     fn matching_settings() -> Value {

@@ -4,6 +4,7 @@ use crate::services::FileOps;
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// Location of the rules file, relative to the workspace root.
@@ -88,9 +89,20 @@ pub(crate) enum BypassActor {
     User(String),
 }
 
+impl fmt::Display for BypassActor {
+    /// As the file writes it, for example `team "apollographql/runtime-readiness"`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (kind, name) = match self {
+            Self::App(name) => ("app", name),
+            Self::Team(name) => ("team", name),
+            Self::Role(name) => ("role", name),
+            Self::User(name) => ("user", name),
+        };
+        write!(f, "{kind} \"{name}\"")
+    }
+}
+
 /// Check-run names that must be reported, optionally only by one app.
-// `policy check` compares rulesets and check groups in the next change.
-#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CheckGroup {
@@ -99,8 +111,6 @@ pub(crate) struct CheckGroup {
 }
 
 /// One GitHub repository ruleset, matched to the live one by name.
-// `policy check` compares rulesets and check groups in the next change.
-#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RulesetDecl {
@@ -153,7 +163,6 @@ pub(crate) enum BypassMode {
 
 impl RulesetDecl {
     /// The branch or tag patterns, whichever the ruleset targets.
-    #[allow(dead_code)]
     pub(crate) fn patterns(&self) -> &[String] {
         self.branches
             .as_deref()
@@ -572,5 +581,25 @@ mod tests {
         assert!(error.contains("no check group \"missing\""));
         assert!(error.contains("no actor \"nobody\""));
         assert!(error.contains("applies to branch rulesets only"));
+    }
+
+    #[test]
+    fn bypass_actor_display_formats_by_kind() {
+        assert_eq!(
+            BypassActor::App("apollo-marvin".into()).to_string(),
+            r#"app "apollo-marvin""#
+        );
+        assert_eq!(
+            BypassActor::Team("acme/maintainers".into()).to_string(),
+            r#"team "acme/maintainers""#
+        );
+        assert_eq!(
+            BypassActor::Role("admin".into()).to_string(),
+            r#"role "admin""#
+        );
+        assert_eq!(
+            BypassActor::User("svc-secops".into()).to_string(),
+            r#"user "svc-secops""#
+        );
     }
 }
