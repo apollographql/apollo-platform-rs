@@ -124,10 +124,17 @@ impl UpdateCmd {
             return Ok(());
         }
 
-        // Check if the final PR has been merged by looking for the release commit
-        // in the release branch.
-        let release_commit_pattern = format!("release: {} v{}", primary_name, primary_version);
-        if ctx.git.has_commit_matching(&release_commit_pattern)? {
+        let info = ReleaseBranchInfo::parse(&branch_name)
+            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
+
+        // Ask GitHub whether the final PR merged. The release branch alone can't
+        // tell: the merge commit's title depends on the merge method and squash
+        // settings, and a crate's first release keeps its current version, so
+        // the release versions can be on the branch before the final PR exists.
+        let merged_pr = ctx
+            .github
+            .pr_list_by_head(&info.final_branch_name(), "merged")?;
+        if merged_pr.is_some_and(|pr| pr.merged_at.is_some()) {
             println!(
                 "{}",
                 "Final PR has been merged. Run 'release finish' to complete the release.".green()
@@ -196,10 +203,6 @@ impl UpdateCmd {
 
         let crate_names: Vec<String> = plan.releases.iter().map(|r| r.name.clone()).collect();
         let crate_list = crate_names.join(", ");
-
-        // Build ReleaseBranchInfo for use in downstream steps
-        let info = ReleaseBranchInfo::parse(&branch_name)
-            .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
 
         // Build the canonical manifest for this update run. If one already exists
         // (new-format branches), we reuse it; otherwise we construct one from the
@@ -603,10 +606,10 @@ The Release Publish workflow will:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::{CrateMeta, PrState};
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
         Context::test_with_all_fakes(
@@ -697,24 +700,90 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    #[test]
-    fn test_update_final_pr_already_merged() {
-        // Simulate the release commit being in the branch history (final PR was merged)
-        let git = FakeGitOps::new().with_log_commits(vec![(
-            "abc123".to_string(),
-            "release: my-crate v1.0.0".to_string(),
-        )]);
-        let ctx = test_context(git, FakeGithubOps::new());
+    const SLUG_BRANCH: &str = "release/quiet-lagoon";
+    const SLUG_FINAL_BRANCH: &str = "release/quiet-lagoon-final";
+    const TWO_CRATE_MANIFEST: &str = r#"{"branch":"release/quiet-lagoon","primary_crate":"alpha","version":"0.2.0","releases":[{"name":"alpha","version":"0.2.0"},{"name":"beta","version":"0.2.0"}]}"#;
+
+    fn final_pr(state: &str, merged_at: Option<&str>) -> PrState {
+        PrState {
+            number: 7,
+            state: state.to_string(),
+            merged_at: merged_at.map(str::to_string),
+        }
+    }
+
+    /// Runs `update` on a two-crate release branch whose crates are at `version`,
+    /// with the final branch present and GitHub reporting `pr` for it, and returns
+    /// the commits it made.
+    fn run_two_crate_update(version: &str, pr: PrState) -> Vec<String> {
+        let git = FakeGitOps::new()
+            .with_current_branch(SLUG_BRANCH)
+            .with_branches([SLUG_BRANCH, SLUG_FINAL_BRANCH]);
+        let git_ref = git.clone();
+        let github = FakeGithubOps::new().with_pr_state_for_head(SLUG_FINAL_BRANCH, pr);
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", TWO_CRATE_MANIFEST)]);
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("alpha", "alpha").with_version(version))
+            .with_crate(CrateMeta::library("beta", "beta").with_version(version));
+        let ctx = full_test_context(git, github, fs, metadata);
 
         let cmd = UpdateCmd {
-            releases: Some("my-crate@1.0.0".to_string()),
+            releases: None,
             dry_run: false,
             create_pr: false,
         };
+        cmd.run(&ctx).expect("update failed");
+        git_ref.commits()
+    }
 
-        // Should succeed early since release commit exists (final PR was merged)
-        let result = cmd.run(&ctx);
-        assert!(result.is_ok());
+    #[test]
+    fn test_update_stops_once_multi_crate_final_pr_merged() {
+        // A single-commit final PR squashed under its commit title lands as
+        // `release: alpha, beta v0.2.0`, never `release: alpha v0.2.0`, so only
+        // the PR's state shows that it merged.
+        let commits =
+            run_two_crate_update("0.2.0", final_pr("MERGED", Some("2026-10-07T00:00:00Z")));
+        assert!(commits.is_empty(), "expected no commits, got: {commits:?}");
+    }
+
+    #[test]
+    fn test_update_continues_while_final_pr_open() {
+        let commits = run_two_crate_update("0.1.0", final_pr("OPEN", None));
+        assert_eq!(
+            commits,
+            ["merge: release/quiet-lagoon into release/quiet-lagoon-final"]
+        );
+    }
+
+    #[test]
+    fn test_update_starts_first_release_already_at_its_version() {
+        // A crate's first release keeps its current version, so the release
+        // branch carries the release version before any final PR exists.
+        let git = FakeGitOps::new()
+            .with_current_branch(SLUG_BRANCH)
+            .with_branches([SLUG_BRANCH]);
+        let git_ref = git.clone();
+        let fs = workspace_files();
+        let fs_ref = fs.clone();
+        let ctx = full_test_context(git, FakeGithubOps::new(), fs, single_crate_metadata());
+
+        let cmd = UpdateCmd {
+            releases: Some("my-crate@0.9.0".to_string()),
+            dry_run: false,
+            create_pr: false,
+        };
+        cmd.run(&ctx).expect("update failed");
+
+        assert!(
+            git_ref
+                .branches_snapshot()
+                .contains(&SLUG_FINAL_BRANCH.to_string())
+        );
+        assert!(
+            fs_ref
+                .get(std::path::Path::new("/test/workspace/.release.json"))
+                .is_some()
+        );
     }
 
     #[test]
