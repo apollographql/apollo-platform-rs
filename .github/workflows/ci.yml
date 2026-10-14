@@ -13,15 +13,17 @@ permissions:
 
 jobs:
   test:
-    name: Test
+    name: Test (${{ matrix.os }})
     runs-on:
       labels: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: rust-8c
-          - runner: macos-latest
+          - os: linux
+            runner: rust-8c
+          - os: macos
+            runner: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

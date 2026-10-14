@@ -71,7 +71,7 @@ jobs:
           fi
 
   ci:
-    name: CI
+    name: Release CI (${{ matrix.os }})
     needs: create-rc-branch
     if: inputs.dry_run == false
     runs-on:
@@ -80,8 +80,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: rust-8c
-          - runner: macos-latest
+          - os: linux
+            runner: rust-8c
+          - os: macos
+            runner: macos-latest
     steps:
       - name: Generate app token
         id: app_token

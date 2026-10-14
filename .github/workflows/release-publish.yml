@@ -28,15 +28,17 @@ env:
 jobs:
   # Run CI with tags created locally and git redirected to local workspace
   ci:
-    name: CI
+    name: Release CI (${{ matrix.os }})
     runs-on:
       labels: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: rust-8c
-          - runner: macos-latest
+          - os: linux
+            runner: rust-8c
+          - os: macos
+            runner: macos-latest
     steps:
       - name: Generate app token
         id: app_token

@@ -218,10 +218,9 @@ Recommended GitHub branch protection for `main`:
    - At least 1 approval
 
 2. **Require status checks**
-   - `lint-commits`
-   - `check-breaking`
-   - `build`
-   - `doc`
+   - `Validate PR`
+   - `Test (linux)`
+   - `Test (macos)`
 
 3. **Require branches to be up to date**
 
