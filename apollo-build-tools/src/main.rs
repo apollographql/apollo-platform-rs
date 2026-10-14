@@ -1,6 +1,7 @@
 mod changelog_rollup;
 mod cmd;
 mod commits;
+mod policy;
 mod release_plan;
 mod services;
 mod support;
