@@ -54,6 +54,15 @@ pub(crate) enum ReleaseCreation {
     AlreadyExists,
 }
 
+/// Outcome of a GitHub REST API read
+#[derive(Debug, Clone)]
+pub(crate) enum ApiResponse {
+    /// The request succeeded with this JSON body.
+    Found(serde_json::Value),
+    /// GitHub answered with an HTTP error status, such as 403 or 404, and this message.
+    Status { status: u16, message: String },
+}
+
 /// GitHub CLI operations abstraction
 ///
 /// This trait abstracts gh CLI subprocess calls, enabling testing without
@@ -91,4 +100,10 @@ pub(crate) trait GithubOps {
 
     /// Create a GitHub release for a tag
     fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation>;
+
+    /// Read a REST API path, such as `repos/{owner}/{repo}/rulesets`
+    ///
+    /// HTTP error statuses are returned as [`ApiResponse::Status`]; only a
+    /// failure to reach GitHub at all is an error.
+    fn api_get(&self, path: &str) -> Result<ApiResponse>;
 }

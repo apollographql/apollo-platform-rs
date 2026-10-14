@@ -89,6 +89,8 @@ pub(crate) enum BypassActor {
 }
 
 /// Check-run names that must be reported, optionally only by one app.
+// `policy check` compares rulesets and check groups in the next change.
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CheckGroup {
@@ -97,6 +99,8 @@ pub(crate) struct CheckGroup {
 }
 
 /// One GitHub repository ruleset, matched to the live one by name.
+// `policy check` compares rulesets and check groups in the next change.
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RulesetDecl {
@@ -149,6 +153,7 @@ pub(crate) enum BypassMode {
 
 impl RulesetDecl {
     /// The branch or tag patterns, whichever the ruleset targets.
+    #[allow(dead_code)]
     pub(crate) fn patterns(&self) -> &[String] {
         self.branches
             .as_deref()

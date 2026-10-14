@@ -1,6 +1,6 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
+use super::super::{ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation};
 use miette::{IntoDiagnostic, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -296,5 +296,49 @@ impl GithubOps for RealGithubOps {
         }
 
         Ok(ReleaseCreation::Created)
+    }
+
+    fn api_get(&self, path: &str) -> Result<ApiResponse> {
+        let output = Command::new("gh")
+            .args(["api", "-H", "X-GitHub-Api-Version: 2022-11-28", path])
+            .current_dir(&self.workspace_root)
+            .output()
+            .into_diagnostic()?;
+
+        if output.status.success() {
+            return serde_json::from_slice(&output.stdout)
+                .map(ApiResponse::Found)
+                .into_diagnostic();
+        }
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match http_error(&stderr) {
+            Some((status, message)) => Ok(ApiResponse::Status { status, message }),
+            None => Err(miette::miette!(
+                "Failed to read GitHub API {path}: {stderr}"
+            )),
+        }
+    }
+}
+
+/// The status and message from gh's `gh: <message> (HTTP <status>)`.
+fn http_error(stderr: &str) -> Option<(u16, String)> {
+    let (message, rest) = stderr.rsplit_once("(HTTP ")?;
+    let status = rest.split(')').next()?.parse().ok()?;
+    let message = message.trim().trim_start_matches("gh:").trim();
+    Some((status, message.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::http_error;
+
+    #[test]
+    fn reads_http_error_from_gh() {
+        assert_eq!(
+            http_error("gh: Not Found (HTTP 404)\n"),
+            Some((404, "Not Found".to_string()))
+        );
+        assert_eq!(http_error("error connecting to api.github.com"), None);
     }
 }

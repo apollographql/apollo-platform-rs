@@ -20,6 +20,7 @@ Options:
 | `changeset` | Changeset management (new, list, preview, rollup) |
 | `check` | Validation commands (commits, PR, release) |
 | `info` | Workspace information (crates, deps, changelog, select) |
+| `policy` | Repository rules (check the live GitHub rules against `repository.toml`) |
 | `pr` | Pull request creation |
 
 ---
@@ -320,6 +321,38 @@ Add `- [x] No changeset required` to PR description to skip changeset validation
 
 ---
 
+## Policy Commands
+
+### policy check
+
+Compare the repository's live GitHub rules with `build/build-tools/repository.toml`
+and list every difference. It reads the merge settings and the `RELEASE_BOT_LOGIN`
+variable. It changes nothing.
+
+```bash
+apollo-build-tools policy check [--json] [--partial-ok]
+```
+
+**Options:**
+- `--json` - Print `{ "result", "items", "unverified" }`, where `result` is `clean`, `drift` or `partial`
+- `--partial-ok` - Report drift in what the token can read, and list the rest as unverified instead of failing
+
+**What counts as drift:**
+
+1. A managed setting with a different value
+2. `RELEASE_BOT_LOGIN` differing from the release app's `login`
+
+Items marked critical are the ones the release commands depend on: the merge-commit,
+rebase and squash-title settings.
+
+**Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
+read without `--partial-ok`, and 2 on drift.
+
+**Permissions:** Administration: read (some merge settings), Variables: read and
+Metadata: read.
+
+---
+
 ## Info Commands
 
 ### info crates
@@ -411,3 +444,4 @@ For convenience, common commands are wrapped in the justfile:
 |------|---------|
 | 0 | Success |
 | 1 | Error (invalid input, validation failure, etc.) |
+| 2 | Drift (`policy check`: the live rules differ from `repository.toml`) |
