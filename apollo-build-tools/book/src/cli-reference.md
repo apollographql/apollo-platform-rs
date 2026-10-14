@@ -425,6 +425,19 @@ Pull requests: read, Metadata: read, and the organization permission Members: re
 check group app the token can't look up is listed as unverified, along with the
 required checks of every ruleset that uses it.
 
+**Running it in CI:** the `Repository rules` workflow runs `policy check` on
+weekdays, on demand, and on PRs into `main` that change `repository.toml` or a
+workflow. An admin sets it up once:
+
+1. Create a GitHub App installed on the repository with the read-only permissions above.
+2. Create an environment named `repository-rules`, with deployment branches limited to
+   `main`, and store the app's private key in it as the secret
+   `REPOSITORY_RULES_APP_PRIVATE_KEY`.
+3. Set the repository variable `REPOSITORY_RULES_APP_CLIENT_ID` to the app's client ID.
+
+Until the variable is set, the job skips the check, passes, and leaves a warning
+naming what's missing.
+
 ---
 
 ## Info Commands
