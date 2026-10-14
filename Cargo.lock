@@ -136,6 +136,7 @@ dependencies = [
  "cliclack",
  "colored",
  "dialoguer",
+ "indoc",
  "insta",
  "markdown",
  "miette",

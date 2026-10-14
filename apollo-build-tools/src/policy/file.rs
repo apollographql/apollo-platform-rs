@@ -1,0 +1,571 @@
+//! The `repository.toml` schema and the checks on the file as a whole
+
+use crate::services::FileOps;
+use miette::{IntoDiagnostic, Result, WrapErr, bail};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// Location of the rules file, relative to the workspace root.
+pub(crate) const REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
+
+/// The actor that pushes release branches and tags and merges merge-back PRs.
+pub(crate) const RELEASE_APP: &str = "release-app";
+
+const TRUNK: &str = "~DEFAULT_BRANCH";
+
+/// The trunk's name, which rulesets must spell [`TRUNK`] so the trunk checks apply.
+const TRUNK_NAME: &str = "main";
+
+/// The declared repository rules.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepositoryFile {
+    version: u32,
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub actors: BTreeMap<String, Actor>,
+    #[serde(default)]
+    pub checks: BTreeMap<String, CheckGroup>,
+    #[serde(default, rename = "ruleset")]
+    pub rulesets: Vec<RulesetDecl>,
+}
+
+/// Repository merge settings, with GitHub's names. Omitted keys are unmanaged.
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_squash_merge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_merge_commit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_rebase_merge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_auto_merge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delete_branch_on_merge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_update_branch: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub squash_merge_commit_title: Option<SquashTitle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub squash_merge_commit_message: Option<SquashMessage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) enum SquashTitle {
+    PrTitle,
+    CommitOrPrTitle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) enum SquashMessage {
+    PrBody,
+    CommitMessages,
+    Blank,
+}
+
+/// An account the rules refer to by name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Actor {
+    pub login: Option<String>,
+    pub bypass: Option<BypassActor>,
+}
+
+/// How a ruleset's bypass list names an actor.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum BypassActor {
+    App(String),
+    /// `<org>/<team slug>`
+    Team(String),
+    Role(String),
+    User(String),
+}
+
+/// Check-run names that must be reported, optionally only by one app.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CheckGroup {
+    pub app: Option<String>,
+    pub names: Vec<String>,
+}
+
+/// One GitHub repository ruleset, matched to the live one by name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RulesetDecl {
+    pub name: String,
+    pub branches: Option<Vec<String>>,
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    pub merge_methods: Option<Vec<MergeMethod>>,
+    pub required_approvals: Option<u8>,
+    #[serde(default)]
+    pub dismiss_stale_reviews: bool,
+    pub required_checks: Option<String>,
+    #[serde(default)]
+    pub linear_history: bool,
+    #[serde(default)]
+    pub block_force_push: bool,
+    #[serde(default)]
+    pub block_deletion: bool,
+    #[serde(default)]
+    pub restrict_creation: bool,
+    #[serde(default)]
+    pub restrict_updates: bool,
+    #[serde(default)]
+    pub bypass: Vec<BypassEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum MergeMethod {
+    Squash,
+    Merge,
+    Rebase,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BypassEntry {
+    pub actor: String,
+    pub mode: BypassMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BypassMode {
+    Always,
+    PullRequest,
+    Exempt,
+}
+
+impl RulesetDecl {
+    /// The branch or tag patterns, whichever the ruleset targets.
+    pub(crate) fn patterns(&self) -> &[String] {
+        self.branches
+            .as_deref()
+            .or(self.tags.as_deref())
+            .unwrap_or_default()
+    }
+
+    /// Branch patterns without GitHub's optional `refs/heads/` prefix.
+    fn branch_patterns(&self) -> impl Iterator<Item = &str> {
+        self.branches
+            .iter()
+            .flatten()
+            .map(|pattern| pattern.strip_prefix("refs/heads/").unwrap_or(pattern))
+    }
+
+    fn targets_trunk(&self) -> bool {
+        self.branch_patterns()
+            .any(|pattern| pattern == TRUNK || matches_every_branch(pattern))
+    }
+
+    fn targets_release_branches(&self) -> bool {
+        self.branch_patterns()
+            .any(|pattern| pattern.starts_with("release/") || matches_every_branch(pattern))
+    }
+}
+
+/// `~ALL`, or a pattern of only wildcards such as `*` or `**`.
+fn matches_every_branch(pattern: &str) -> bool {
+    pattern == "~ALL" || (!pattern.is_empty() && pattern.chars().all(|c| c == '*'))
+}
+
+impl RepositoryFile {
+    /// Read and validate `build/build-tools/repository.toml`.
+    ///
+    /// # Errors
+    ///
+    /// When the file is missing, isn't valid TOML for the schema, or breaks a
+    /// rule on the file as a whole.
+    pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
+        let path: PathBuf = workspace_root.join(REPOSITORY_FILE);
+        if !fs.exists(&path) {
+            bail!(
+                "{REPOSITORY_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
+            );
+        }
+        Self::parse(&fs.read(&path)?).wrap_err_with(|| format!("Invalid {REPOSITORY_FILE}"))
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        let file: Self = toml::from_str(text).into_diagnostic()?;
+        let problems = file.problems();
+        if !problems.is_empty() {
+            bail!("{}", problems.join("\n"));
+        }
+        Ok(file)
+    }
+
+    pub(crate) fn release_app_login(&self) -> &str {
+        self.actors[RELEASE_APP]
+            .login
+            .as_deref()
+            .expect("validated on load")
+    }
+
+    fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut problem = |message: String| problems.push(message);
+
+        if self.version != 1 {
+            problem(format!(
+                "version {} is not supported; the supported version is 1",
+                self.version
+            ));
+        }
+
+        // Release planning reads squash commit titles, so a file that allows any other merge
+        // setting is refused.
+        let settings = &self.settings;
+        if settings.allow_merge_commit == Some(true) {
+            problem("settings.allow_merge_commit must be false".into());
+        }
+        if settings.allow_rebase_merge == Some(true) {
+            problem("settings.allow_rebase_merge must be false".into());
+        }
+        if settings
+            .squash_merge_commit_title
+            .is_some_and(|title| title != SquashTitle::PrTitle)
+        {
+            problem("settings.squash_merge_commit_title must be \"PR_TITLE\"".into());
+        }
+
+        for (name, actor) in &self.actors {
+            if !name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            {
+                problem(format!(
+                    "actors.{name}: names use lowercase letters, digits and hyphens"
+                ));
+            }
+            if let Some(BypassActor::Team(team)) = &actor.bypass
+                && !team.contains('/')
+            {
+                problem(format!(
+                    "actors.{name}.bypass.team must be \"<org>/<team slug>\""
+                ));
+            }
+        }
+        if self
+            .actors
+            .get(RELEASE_APP)
+            .is_none_or(|actor| actor.login.is_none())
+        {
+            problem(format!("actors.{RELEASE_APP}.login is required"));
+        }
+
+        for (name, group) in &self.checks {
+            if group.names.is_empty() {
+                problem(format!("checks.{name}.names must not be empty"));
+            }
+        }
+
+        let mut names = BTreeSet::new();
+        for ruleset in &self.rulesets {
+            self.ruleset_problems(ruleset, &mut problem);
+            if !names.insert(&ruleset.name) {
+                problem(format!("ruleset \"{}\" is declared twice", ruleset.name));
+            }
+        }
+        problems
+    }
+
+    fn ruleset_problems(&self, ruleset: &RulesetDecl, problem: &mut impl FnMut(String)) {
+        let mut problem =
+            |message: &str| problem(format!("ruleset \"{}\": {message}", ruleset.name));
+
+        if ruleset.branches.is_some() == ruleset.tags.is_some() {
+            problem("set exactly one of branches or tags");
+        }
+        if ruleset
+            .branch_patterns()
+            .any(|pattern| pattern == TRUNK_NAME)
+        {
+            problem(&format!(
+                "\"branches\" lists \"{TRUNK_NAME}\"; write \"{TRUNK}\" instead so the trunk checks apply"
+            ));
+        }
+        if ruleset.required_approvals.is_some_and(|n| n > 10) {
+            problem("required_approvals must be between 0 and 10");
+        }
+        if ruleset.required_approvals.is_some() && ruleset.merge_methods.is_none() {
+            problem("merge_methods is required when required_approvals is set");
+        }
+        if let Some(group) = &ruleset.required_checks
+            && !self.checks.contains_key(group)
+        {
+            problem(&format!("required_checks names no check group \"{group}\""));
+        }
+        for entry in &ruleset.bypass {
+            match self.actors.get(&entry.actor) {
+                None => problem(&format!("bypass names no actor \"{}\"", entry.actor)),
+                Some(actor) if actor.bypass.is_none() => problem(&format!(
+                    "bypass actor \"{}\" has no bypass table",
+                    entry.actor
+                )),
+                Some(_) => {}
+            }
+            if entry.mode == BypassMode::PullRequest && ruleset.tags.is_some() {
+                problem("bypass mode \"pull_request\" applies to branch rulesets only");
+            }
+        }
+
+        let allows_other_methods = (ruleset.targets_trunk() || ruleset.targets_release_branches())
+            && ruleset
+                .merge_methods
+                .iter()
+                .flatten()
+                .any(|method| *method != MergeMethod::Squash);
+        if allows_other_methods {
+            problem("only \"squash\" may be allowed on the trunk and release branches");
+        }
+
+        if ruleset.targets_trunk() {
+            if ruleset.required_checks.is_some() && !ruleset.bypass.is_empty() {
+                problem("a trunk ruleset with required_checks can't have a bypass entry");
+            }
+            let release_app_merges = ruleset
+                .bypass
+                .iter()
+                .any(|entry| entry.actor == RELEASE_APP && entry.mode == BypassMode::PullRequest);
+            if ruleset.required_approvals.is_some() && !release_app_merges {
+                problem(
+                    "a trunk ruleset with required_approvals must list release-app with mode \"pull_request\", so it can merge merge-back PRs",
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::FakeFileOps;
+    use indoc::indoc;
+
+    const ACTORS: &str = indoc! {r#"
+        version = 1
+
+        [actors.release-app]
+        login = "apollo-marvin[bot]"
+        bypass = { app = "apollo-marvin" }
+
+        [actors.dependency-bot]
+        login = "svc-secops"
+        bypass = { user = "svc-secops" }
+
+        [checks.actions]
+        app = "github-actions"
+        names = ["Test (linux)"]
+    "#};
+
+    fn errors(rulesets: &str) -> String {
+        RepositoryFile::parse(&format!("{ACTORS}\n{rulesets}"))
+            .unwrap_err()
+            .to_string()
+    }
+
+    fn load(files: &[(&str, &str)]) -> Result<RepositoryFile> {
+        let files = files
+            .iter()
+            .map(|(path, text)| (Path::new("/repo").join(path), *text));
+        RepositoryFile::load(Path::new("/repo"), &FakeFileOps::with_files(files))
+    }
+
+    #[test]
+    fn loads_the_committed_file() {
+        let text = include_str!("../../../build/build-tools/repository.toml");
+        let file = load(&[(REPOSITORY_FILE, text)]).unwrap();
+
+        assert_eq!(file.release_app_login(), "apollo-marvin[bot]");
+        let tags = file
+            .rulesets
+            .iter()
+            .find(|ruleset| ruleset.name == "release tags")
+            .unwrap();
+        assert_eq!(tags.patterns(), ["*@*"]);
+    }
+
+    #[test]
+    fn load_says_how_to_create_a_missing_file() {
+        let error = load(&[]).unwrap_err().to_string();
+        assert!(error.starts_with("build/build-tools/repository.toml not found. Create it"));
+    }
+
+    #[test]
+    fn load_names_the_file_it_refused() {
+        let error = load(&[(REPOSITORY_FILE, "version = 2\n")]).unwrap_err();
+        let report = format!("{error:?}");
+        assert!(report.contains("Invalid build/build-tools/repository.toml"));
+        assert!(report.contains("version 2 is not supported"));
+    }
+
+    #[test]
+    fn reports_every_problem_in_the_file_at_once() {
+        let error = RepositoryFile::parse(indoc! {r#"
+            version = 1
+
+            [settings]
+            allow_rebase_merge = true
+
+            [actors.release-app]
+            login = "apollo-marvin[bot]"
+
+            [actors.Release_Bot]
+            bypass = { team = "release-bots" }
+
+            [checks.none]
+            names = []
+
+            [[ruleset]]
+            name = "both"
+            branches = ["lts/**"]
+            tags = ["*@*"]
+            required_approvals = 11
+            bypass = [{ actor = "release-app", mode = "always" }]
+
+            [[ruleset]]
+            name = "both"
+            branches = ["lts/**"]
+        "#})
+        .unwrap_err()
+        .to_string();
+
+        for expected in [
+            "settings.allow_rebase_merge must be false",
+            "actors.Release_Bot: names use lowercase letters, digits and hyphens",
+            "actors.Release_Bot.bypass.team must be \"<org>/<team slug>\"",
+            "checks.none.names must not be empty",
+            "ruleset \"both\": set exactly one of branches or tags",
+            "ruleset \"both\": required_approvals must be between 0 and 10",
+            "ruleset \"both\": merge_methods is required when required_approvals is set",
+            "ruleset \"both\": bypass actor \"release-app\" has no bypass table",
+            "ruleset \"both\" is declared twice",
+        ] {
+            assert!(
+                error.contains(expected),
+                "missing {expected:?} in:\n{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        let error =
+            RepositoryFile::parse("version = 1\n[settings]\nallow_squash = true\n").unwrap_err();
+        assert!(format!("{error:?}").contains("unknown field `allow_squash`"));
+    }
+
+    #[test]
+    fn rejects_settings_the_release_tooling_depends_on() {
+        let error = RepositoryFile::parse(&format!(
+            "{ACTORS}\n[settings]\nallow_merge_commit = true\nsquash_merge_commit_title = \"COMMIT_OR_PR_TITLE\"\n"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("allow_merge_commit must be false"));
+        assert!(error.contains("squash_merge_commit_title must be \"PR_TITLE\""));
+    }
+
+    #[test]
+    fn requires_release_app_login() {
+        let error = RepositoryFile::parse("version = 1\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("actors.release-app.login is required"));
+    }
+
+    #[test]
+    fn trunk_review_must_let_the_release_app_merge() {
+        let error = errors(indoc! {r#"
+            [[ruleset]]
+            name = "trunk: review"
+            branches = ["~DEFAULT_BRANCH"]
+            merge_methods = ["squash"]
+            required_approvals = 1
+            bypass = [{ actor = "dependency-bot", mode = "exempt" }]
+        "#});
+        assert!(error.contains("must list release-app with mode \"pull_request\""));
+    }
+
+    #[test]
+    fn trunk_checks_have_no_bypass() {
+        let error = errors(indoc! {r#"
+            [[ruleset]]
+            name = "trunk: merge gate"
+            branches = ["~DEFAULT_BRANCH"]
+            merge_methods = ["squash", "merge"]
+            required_checks = "actions"
+            bypass = [{ actor = "dependency-bot", mode = "exempt" }]
+        "#});
+        assert!(error.contains("with required_checks can't have a bypass entry"));
+        assert!(error.contains("only \"squash\" may be allowed"));
+    }
+
+    #[test]
+    fn rejects_the_trunk_by_name() {
+        let error = errors(indoc! {r#"
+            [[ruleset]]
+            name = "trunk: merge gate"
+            branches = ["main"]
+            merge_methods = ["squash"]
+            required_checks = "actions"
+        "#});
+        assert!(error.contains("\"branches\" lists \"main\"; write \"~DEFAULT_BRANCH\" instead"));
+    }
+
+    #[test]
+    fn catch_all_patterns_get_the_trunk_and_release_checks() {
+        for pattern in ["~ALL", "**", "refs/heads/*"] {
+            let error = errors(&format!(
+                indoc! {r#"
+                    [[ruleset]]
+                    name = "everything"
+                    branches = ["{}"]
+                    merge_methods = ["squash", "merge"]
+                    required_checks = "actions"
+                    required_approvals = 1
+                    bypass = [{{ actor = "dependency-bot", mode = "exempt" }}]
+                "#},
+                pattern
+            ));
+            assert!(
+                error.contains("only \"squash\" may be allowed"),
+                "{pattern}: {error}"
+            );
+            assert!(
+                error.contains("can't have a bypass entry"),
+                "{pattern}: {error}"
+            );
+            assert!(
+                error.contains("must list release-app"),
+                "{pattern}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_references_to_undeclared_names() {
+        let error = errors(indoc! {r#"
+            [[ruleset]]
+            name = "release tags"
+            tags = ["*@*"]
+            required_checks = "missing"
+            bypass = [{ actor = "nobody", mode = "pull_request" }]
+        "#});
+        assert!(error.contains("no check group \"missing\""));
+        assert!(error.contains("no actor \"nobody\""));
+        assert!(error.contains("applies to branch rulesets only"));
+    }
+}

@@ -55,4 +55,5 @@ urlencoding = "2.1"
 reqwest = { version = "0.13", features = ["blocking", "json"] }
 
 [dev-dependencies]
+indoc = { workspace = true }
 insta = "1.44"
