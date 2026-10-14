@@ -267,25 +267,18 @@ fn rulesets(
     let actor_name = |actor: &ActorRef| resolved.actor_name(actor);
 
     for decl in &file.rulesets {
-        let actual = match live.remove(decl.name.as_str()) {
-            Some(id) => match resolved.live(api, &decl.name, id, report)? {
-                Some(actual) => Some(actual),
-                None => continue,
-            },
-            None => None,
+        let Some(id) = live.remove(decl.name.as_str()) else {
+            ruleset::missing(decl, report);
+            continue;
         };
-        let expected = resolved.declared(file, decl);
-        ruleset::diff(
-            &decl.name,
-            Some(&expected),
-            actual.as_ref(),
-            actor_name,
-            report,
-        );
+        if let Some(actual) = resolved.live(api, &decl.name, id, report)? {
+            let expected = resolved.declared(file, decl);
+            ruleset::diff(&decl.name, Some(&expected), &actual, actor_name, report);
+        }
     }
     for (name, id) in live {
         if let Some(actual) = resolved.live(api, name, id, report)? {
-            ruleset::diff(name, None, Some(&actual), actor_name, report);
+            ruleset::diff(name, None, &actual, actor_name, report);
         }
     }
     Ok(())

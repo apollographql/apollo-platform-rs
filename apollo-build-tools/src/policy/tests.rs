@@ -501,35 +501,20 @@ fn undeclared_ruleset_is_listed_with_its_rules_and_bypass_list() {
 }
 
 #[test]
-fn missing_declared_ruleset_is_drift() {
+fn missing_declared_ruleset_is_one_item() {
     let report = run(matching_repository().with_api_response(
         path("/rulesets?per_page=100"),
-        rulesets_list(&[(1, "trunk: merge gate"), (3, "release branches")]),
+        rulesets_list(&[(1, "trunk: merge gate")]),
     ));
     assert_eq!(
         report.to_string(),
         indoc! {r#"
-            drift: ruleset "trunk: review"
-              expected: "active"
-              actual:   not set
-            drift: ruleset "trunk: review" include
-              expected: ["~DEFAULT_BRANCH"]
-              actual:   not set
-            drift (critical): ruleset "trunk: review" merge_methods
-              expected: ["squash"]
-              actual:   not set
-            drift: ruleset "trunk: review" required_approvals
-              expected: 1
-              actual:   not set
-            drift: ruleset "trunk: review" target
-              expected: "branch"
-              actual:   not set
-            drift: ruleset "trunk: review" bypass release-app
-              expected: "pull_request"
-              actual:   not set
-            drift: ruleset "trunk: review" bypass dependency-bot
-              expected: "exempt"
-              actual:   not set
+            drift (critical): ruleset "trunk: review"
+              expected: "declared"
+              actual:   "missing"
+            drift: ruleset "release branches"
+              expected: "declared"
+              actual:   "missing"
         "#}
     );
 }

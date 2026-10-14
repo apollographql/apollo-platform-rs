@@ -245,20 +245,34 @@ fn unmanaged_rules(rules: &BTreeMap<&str, &Value>, fields: &mut Fields) {
     }
 }
 
-/// Report how ruleset `name` differs, where `None` is the side it doesn't exist on.
+/// Report that the repository lacks the ruleset `decl` declares. It is critical
+/// when the ruleset sets merge methods, as a differing one would be.
+pub(crate) fn missing(decl: &RulesetDecl, report: &mut Report) {
+    report
+        .drift(
+            DriftKind::Ruleset,
+            format!("\"{}\"", decl.name),
+            "declared",
+            "missing",
+        )
+        .critical = decl.merge_methods.is_some();
+}
+
+/// Report how ruleset `name` differs from `actual`, the live one. `expected` is
+/// `None` when `repository.toml` doesn't declare it.
 ///
 /// `actor_name` names a live bypass actor, by its `repository.toml` name where it has one.
 pub(crate) fn diff(
     name: &str,
     expected: Option<&Ruleset>,
-    actual: Option<&Ruleset>,
+    actual: &Ruleset,
     actor_name: impl Fn(&ActorRef) -> String,
     report: &mut Report,
 ) {
     let label = format!("\"{name}\"");
     let absent = Ruleset::default();
-    let one_sided = expected.is_none() || actual.is_none();
-    let (expected, actual) = (expected.unwrap_or(&absent), actual.unwrap_or(&absent));
+    let one_sided = expected.is_none();
+    let expected = expected.unwrap_or(&absent);
     let value =
         |ruleset: &Ruleset, field: &str| ruleset.fields.get(field).cloned().unwrap_or(Value::Null);
 
@@ -266,7 +280,7 @@ pub(crate) fn diff(
         report.drift(
             DriftKind::Ruleset,
             &label,
-            value(expected, ENFORCEMENT),
+            Value::Null,
             value(actual, ENFORCEMENT),
         );
     }
