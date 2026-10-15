@@ -6,7 +6,7 @@
 //! precedence over the file.
 
 use crate::PublishStrategy;
-use crate::policy::{Actor, Policy};
+use crate::policy::{Actor, BypassActor, Policy, RELEASE_APP};
 use crate::services::{FileOps, PublishConfig};
 use crate::support::release_settings::{
     Branches, Prerelease, ReleaseSettings, RepositorySettings, Tags,
@@ -233,6 +233,18 @@ pub(crate) fn read_dependency_bot(
     Ok(Config::load(workspace_root, fs)?
         .and_then(|mut config| config.actors.remove(DEPENDENCY_BOT))
         .and_then(|actor| actor.login))
+}
+
+/// Read `[actors.release-app] bypass.app`: the slug of the GitHub App that pushes release
+/// branches and merges merge-back PRs. `None` when the file, the actor or an app bypass is
+/// absent.
+pub(crate) fn read_release_app(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
+    Ok(Config::load(workspace_root, fs)?
+        .and_then(|mut config| config.actors.remove(RELEASE_APP))
+        .and_then(|actor| match actor.bypass {
+            Some(BypassActor::App { slug, .. }) => Some(slug),
+            _ => None,
+        }))
 }
 
 #[cfg(test)]

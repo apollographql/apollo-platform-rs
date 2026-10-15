@@ -558,7 +558,11 @@ impl GitOps for FakeGitOps {
         Ok(())
     }
 
-    fn fetch_branch(&self, _name: &str) -> Result<()> {
+    fn fetch_branch(&self, name: &str) -> Result<()> {
+        let mut state = self.state.borrow_mut();
+        if state.remote_branches.contains(name) {
+            state.branches.insert(name.to_string());
+        }
         Ok(())
     }
 

@@ -16,6 +16,7 @@ mod crates_publish;
 mod external_deps;
 mod github_output;
 mod github_release;
+mod land;
 pub(crate) mod manifest;
 mod manifest_cmd;
 mod merge_back;
@@ -35,6 +36,7 @@ use cleanup::CleanupCmd;
 use crates_publish::CratesPublishCmd;
 use external_deps::ExternalDepsCmd;
 use github_release::GithubReleaseCmd;
+use land::LandCmd;
 use manifest_cmd::ManifestCmd;
 use merge_back::MergeBackCmd;
 use notify::NotifyCmd;
@@ -92,6 +94,8 @@ pub(crate) enum CiCommands {
     GithubRelease(GithubReleaseCmd),
     /// Create merge-back PR to merge release branch into main
     MergeBack(MergeBackCmd),
+    /// Merge the merge-back PR once its required checks pass on the release app's commit
+    Land(LandCmd),
     /// Generate Slack notification message for a release
     Notify(NotifyCmd),
     /// Delete a finished release's branches once its merge-back PR has merged
@@ -123,6 +127,7 @@ impl CiCommands {
             Self::CratesPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::MergeBack(cmd) => cmd.run(ctx),
+            Self::Land(cmd) => cmd.run(ctx),
             Self::Notify(cmd) => cmd.run(ctx),
             Self::Cleanup(cmd) => cmd.run(ctx),
         }

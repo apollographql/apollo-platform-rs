@@ -10,6 +10,7 @@
 //! such as the original of a cherry-picked fix, and the next release would
 //! ship it again.
 
+use crate::cmd::release::land;
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
@@ -86,6 +87,9 @@ impl MergeBackCmd {
             .ok_or_else(|| miette!("No .release.json found on branch '{}'", info.branch_name))?;
 
         let created = checkout_reconcile_branch(ctx, &info, &reconcile_branch)?;
+        // The release app merges only work it produced: a branch it resumes must end
+        // at a commit it recorded, or the PR goes to normal review.
+        let vouched = created || land::is_recorded(ctx, &ctx.git.head_sha()?)?;
 
         // On a conflict, leave the checkout as it was found: CI runners are
         // discarded, so the conflict is resolved from a fresh checkout and a
@@ -111,7 +115,8 @@ impl MergeBackCmd {
                  \n  git switch -c {reconcile_branch} origin/{release}\
                  \n  git merge origin/{trunk}      # resolve the conflicts, then commit\
                  \n  git push -u origin {reconcile_branch}\
-                 \n\nThen re-run `apollo-build-tools release ci merge-back {release}`, or the merge-back job.",
+                 \n\nThen re-run `apollo-build-tools release ci merge-back {release}`, or the merge-back job.\n\
+                 The PR then needs normal review, because the release app merges only commits it pushed.",
                 files = conflicts.join("\n  "),
                 release = info.branch_name,
             );
@@ -147,6 +152,13 @@ impl MergeBackCmd {
             manifest.primary_crate, manifest.version
         );
 
+        let merging = if vouched {
+            format!(
+                "The release app squash-merges this PR once {trunk}'s required checks pass on the commit it pushed. If anyone else pushes to this branch, the PR needs normal review and merge instead."
+            )
+        } else {
+            "This branch has commits the release app didn't push, so it won't merge this PR: review and merge it.".to_string()
+        };
         let body = format!(
             r#"## Summary
 
@@ -159,9 +171,9 @@ This brings:
 
 {trunk} is already merged into this branch, and the changesets the release consumed are removed.
 
-## Review
+## Merging
 
-Squash-merge this PR. If {trunk} has moved on and the PR conflicts, merge {trunk} into this branch again and resolve the conflicts there."#,
+{merging} If {trunk} has moved on and the PR conflicts, merge {trunk} into this branch again and resolve the conflicts there."#,
             manifest.version
         );
 
@@ -174,10 +186,18 @@ Squash-merge this PR. If {trunk} has moved on and the PR conflicts, merge {trunk
         git::ensure_git_user_configured(&*ctx.git)?;
         ctx.git.commit_empty("chore: trigger CI")?;
         ctx.git.push(false)?;
+        if vouched {
+            land::record_commit(ctx, &ctx.git.head_sha()?)?;
+        }
 
         println!();
         println!("{}", "Merge-back PR created!".green().bold());
         println!("  {}", pr_url.cyan());
+        if !vouched {
+            println!(
+                "  {reconcile_branch} has commits the release app didn't push, so the PR needs normal review and merge."
+            );
+        }
 
         Ok(())
     }
@@ -341,7 +361,9 @@ mod tests {
             .with_current_branch("release/my-crate@1.0.0")
             .with_branches(["release/my-crate@1.0.0"])
             .with_file_content("release/my-crate@1.0.0", ".release.json", manifest_json);
+        let git_ref = git.clone();
         let github = FakeGithubOps::new();
+        let github_ref = github.clone();
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest_json)]);
         let ctx = test_context_with_fs(git, github, fs);
 
@@ -352,6 +374,17 @@ mod tests {
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok(), "PR creation should succeed: {:?}", result);
+        let (method, path, body) = github_ref.api_writes().pop().expect("a recorded commit");
+        assert_eq!(
+            (method, path.as_str()),
+            (
+                crate::services::WriteMethod::Post,
+                "repos/test/repo/check-runs"
+            )
+        );
+        let body = body.unwrap();
+        assert_eq!(body["name"], "Release: merge-back");
+        assert_eq!(body["head_sha"], git_ref.head_sha().unwrap());
     }
 
     #[test]
@@ -396,5 +429,69 @@ mod tests {
                 .commits()
                 .contains(&"merge: origin/main into reconcile/my-crate@1.0.0".to_string())
         );
+    }
+
+    /// Runs merge-back for `release/my-crate@1.0.0` when origin already has
+    /// `reconcile/my-crate@1.0.0`, whose head carries `record`. Returns the GitHub fake.
+    fn merge_back_resuming(record: serde_json::Value) -> FakeGithubOps {
+        let manifest_json = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
+        let git = FakeGitOps::new()
+            .with_current_branch("release/my-crate@1.0.0")
+            .with_branches(["release/my-crate@1.0.0"])
+            .with_remote_branches(["reconcile/my-crate@1.0.0"])
+            .with_file_content("release/my-crate@1.0.0", ".release.json", manifest_json);
+        let resumed_head = git.head_sha().unwrap();
+        let github = FakeGithubOps::new().with_api_response(
+            format!(
+                "repos/test/repo/commits/{resumed_head}/check-runs?check_name=Release:%20merge-back"
+            ),
+            serde_json::json!({ "check_runs": record }),
+        );
+        let github_ref = github.clone();
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/.release.json", manifest_json),
+            (
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[actors.release-app]\nlogin = \"apollo-marvin[bot]\"\nbypass = { app = \"apollo-marvin\", id = 1 }\n",
+            ),
+        ]);
+        let ctx = test_context_with_fs(git, github, fs);
+
+        MergeBackCmd {
+            branch: None,
+            dry_run: false,
+        }
+        .run(&ctx)
+        .unwrap();
+
+        github_ref
+    }
+
+    #[test]
+    fn test_merge_back_resuming_a_branch_someone_else_pushed_records_nothing() {
+        let github = merge_back_resuming(serde_json::json!([]));
+
+        assert!(github.api_writes().is_empty());
+        let prs = github.created_prs();
+        assert_eq!(prs.len(), 1);
+        let body = &prs[0].3;
+        assert!(body.contains(
+            "This branch has commits the release app didn't push, so it won't merge this PR: review and merge it."
+        ));
+        assert!(!body.contains("squash-merges"));
+    }
+
+    #[test]
+    fn test_merge_back_resuming_its_own_recorded_branch_records_the_new_head() {
+        let github = merge_back_resuming(serde_json::json!([{
+            "name": "Release: merge-back",
+            "app": { "slug": "apollo-marvin" },
+            "conclusion": "success",
+        }]));
+        let writes = github.api_writes();
+
+        assert!(github.created_prs()[0].3.contains("squash-merges this PR"));
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].1, "repos/test/repo/check-runs");
     }
 }

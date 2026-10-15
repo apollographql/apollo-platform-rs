@@ -207,9 +207,46 @@ the same repository.
 | `release ci tag [--push]` | `release-ship.yml` | Creates the final tags |
 | `release ci crates-publish` | `release-rc.yml`, `release-ship.yml` | Publishes the release's crates, skipping versions already published |
 | `release ci github-release` | `release-ship.yml` | Creates the GitHub releases |
-| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk |
+| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk, and records the commit it pushed |
+| `release ci land BRANCH` | `release-merge-back.yml` | Merges the merge-back PR once the trunk's required checks pass on that commit |
 | `release ci notify` | `release-ship.yml` | Posts the Slack notification |
 | `release ci cleanup BRANCH` | `release-cleanup.yml` | Deletes a finished release's branches |
+
+---
+
+### release ci land (CI only)
+
+Merge the merge-back PR once the trunk's required checks pass on the commit the
+release app pushed. `release-merge-back.yml` runs it whenever a check finishes on a
+`reconcile/<name>` branch, and it can be dispatched by hand.
+
+```bash
+apollo-build-tools release ci land release/jolly-farmer
+```
+
+`release ci merge-back` records the commit it pushes with a `Release: merge-back` check
+run. Only the app that created a check run can change it, so the record shows which
+commit the release app vouches for. `land` merges only that commit, squashing it with the
+PR title and pinning the merge to it, so GitHub refuses the merge if anything was pushed
+after `land` read the head.
+
+| Situation | What `land` does | Exit |
+|---|---|---|
+| Required checks passed on the release app's commit | merges the PR | 0 |
+| A required check is still running | waits; the next finished check runs `land` again | 0 |
+| The head isn't the release app's commit: a person pushed | leaves the PR for normal review | 0 |
+| The head moved while `land` checked it | merges nothing; the run for the new head decides | 0 |
+| No open merge-back PR | nothing | 0 |
+| A required check failed | names the failed checks and what to do next | 2 (`checks_failed`) |
+| The PR conflicts with the trunk | says how to resolve it | 2 (`merge_back_conflicted`) |
+| GitHub refuses the merge for another reason | prints GitHub's message | 1 |
+
+The release app's token needs Checks: write to record the commit. The app needs the trunk's
+review bypass, but not a bypass of its required checks: `land` waits for those.
+
+`merge-back` records only commits it built from the release branch. When it resumes a
+`reconcile/<name>` branch someone else pushed, such as after resolving a conflict by hand,
+it opens the PR without a record, and the PR needs normal review.
 
 ---
 
