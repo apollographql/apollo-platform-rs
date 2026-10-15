@@ -3,6 +3,7 @@
 //! Triggers the release-publish workflow after the final PR has been merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
+use crate::policy;
 use crate::services::Context;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -44,6 +45,7 @@ impl FinishCmd {
 
         let info = ReleaseBranchInfo::parse(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
+        policy::release_preflight(ctx, &info.branch_name)?;
 
         intro(format!("Finish Release: {}", info.branch_name)).into_diagnostic()?;
 
@@ -126,6 +128,7 @@ impl FinishCmd {
 
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
+        policy::release_preflight(ctx, &info.branch_name)?;
 
         let final_branch = info.final_branch_name();
         let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;

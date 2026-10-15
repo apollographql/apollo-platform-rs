@@ -2,7 +2,7 @@
 
 mod apply;
 
-use crate::policy::{self, Api, Outcome, Report, RepositoryFile};
+use crate::policy::{self, Api, Outcome, Report, RepositoryFile, repo};
 use crate::services::Context;
 use apply::ApplyCmd;
 use clap::{Args, Subcommand};
@@ -43,12 +43,6 @@ pub(crate) struct CheckCmd {
     /// Report drift in what the token can read, and list the rest as unverified
     #[arg(long)]
     partial_ok: bool,
-}
-
-/// The repository `policy` commands act on.
-fn repo(ctx: &Context) -> &str {
-    // gh fills in {owner}/{repo} from the checkout's remote.
-    ctx.github_repo.as_deref().unwrap_or("{owner}/{repo}")
 }
 
 impl CheckCmd {

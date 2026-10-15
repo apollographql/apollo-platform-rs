@@ -134,6 +134,13 @@ fn main() -> Result<()> {
         Commands::Info(cmd) => cmd.run(&ctx),
         Commands::Policy(cmd) => std::process::exit(cmd.run(&ctx)?),
         Commands::PublishExternal(cmd) => cmd.run(&ctx),
-        Commands::Release(cmd) => cmd.run(&ctx),
+        Commands::Release(cmd) => match cmd.run(&ctx) {
+            // A guard's refusal exits 2, so a script can tell it from an error.
+            Err(refusal) if refusal.downcast_ref::<policy::PolicyDrift>().is_some() => {
+                eprintln!("{refusal:?}");
+                std::process::exit(2)
+            }
+            result => result,
+        },
     }
 }

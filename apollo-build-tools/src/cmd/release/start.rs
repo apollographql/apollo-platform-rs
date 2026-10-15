@@ -5,6 +5,7 @@
 
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
+use crate::policy;
 use crate::release_plan::{
     ReleasePlan, create_release_plan, create_release_plan_with_additions,
     expand_plan_for_version_override,
@@ -122,16 +123,19 @@ pub(crate) struct StartCmd {
 
 impl StartCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        let release_branch = generate_unique_branch_name(ctx)?;
+        policy::release_preflight(ctx, &release_branch)?;
+
         // Use interactive UI only if running in a terminal
         if std::io::stdin().is_terminal() {
-            self.run_interactive(ctx)
+            self.run_interactive(ctx, release_branch)
         } else {
-            self.run_non_interactive(ctx)
+            self.run_non_interactive(ctx, release_branch)
         }
     }
 
     /// Interactive release flow with beautiful CLI UI
-    fn run_interactive(&self, ctx: &Context) -> Result<()> {
+    fn run_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
         use cliclack::{intro, log, multiselect, outro, outro_cancel, spinner};
 
         let workspace_root = ctx.workspace_root();
@@ -487,8 +491,6 @@ impl StartCmd {
             return Ok(());
         }
 
-        // Pick a unique branch name
-        let release_branch = generate_unique_branch_name(ctx)?;
         let info = ReleaseBranchInfo::parse(&release_branch)
             .ok_or_else(|| miette::miette!("Generated invalid branch name: {}", release_branch))?;
 
@@ -546,7 +548,7 @@ impl StartCmd {
     }
 
     /// Non-interactive release flow for CI/scripts
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
         let crate_name = self
             .crate_name
             .as_ref()
@@ -596,9 +598,6 @@ impl StartCmd {
                 .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
             plan.override_primary_version(version);
         }
-
-        // Pick a unique branch name
-        let release_branch = generate_unique_branch_name(ctx)?;
 
         let releases_input = plan
             .releases
@@ -1022,7 +1021,10 @@ mod tests {
     #[test]
     fn test_start_blocks_when_a_crate_has_no_license() {
         let err = start_cmd("my-crate")
-            .run_non_interactive(&start_context(license_files()))
+            .run_non_interactive(
+                &start_context(license_files()),
+                "release/jolly-farmer".into(),
+            )
             .unwrap_err()
             .to_string();
         assert!(err.contains("crates/my-crate/LICENSE"), "got: {err}");
@@ -1036,7 +1038,8 @@ mod tests {
             "Elastic License 2.0 text",
         ));
 
-        let result = start_cmd("my-crate").run_non_interactive(&start_context(files));
+        let result = start_cmd("my-crate")
+            .run_non_interactive(&start_context(files), "release/jolly-farmer".into());
         assert!(result.is_ok(), "{result:?}");
     }
 }

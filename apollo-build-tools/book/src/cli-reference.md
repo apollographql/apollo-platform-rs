@@ -47,6 +47,7 @@ apollo-build-tools release plan <CRATE> [OPTIONS]
 
 Start a release by creating the main release branch and pushing it to origin.
 CI will automatically create the final branch and open the PR.
+It runs the [release preflight](#release-preflight) first.
 
 ```bash
 apollo-build-tools release start <CRATE> [OPTIONS]
@@ -115,6 +116,7 @@ apollo-build-tools release rc release/apollo-errors@0.1.0
 ### release finish
 
 Finish a release by triggering the publish workflow after the final PR is merged.
+It runs the [release preflight](#release-preflight) first.
 
 ```bash
 apollo-build-tools release finish [BRANCH] [OPTIONS]
@@ -137,6 +139,29 @@ When run without arguments, shows all release branches with their status:
 - `✓ merged` - Final PR merged, ready to finish
 - `○ PR open` - Final PR still open, needs to be merged first
 - `? no PR` - No PR found for the final branch
+
+---
+
+### Release preflight
+
+Release planning reads the conventional commit subjects on the trunk, and CI validates
+PR titles, so they agree only when every PR is squash-merged with its title as the commit
+title. Before `release start` and `release finish` change anything, they check the
+repository's GitHub rules with your `gh` login, as `policy check --partial-ok` would.
+
+They refuse, with exit code 2 and the guard code `policy_drift`, when:
+- `allow_merge_commit` or `allow_rebase_merge` is on, or `squash_merge_commit_title`
+  isn't `PR_TITLE`, whatever `config.toml`'s `[policy]` section says
+- the rules for the trunk or the release branch allow a merge method other than squash
+
+Anything else that differs from `config.toml`'s `[policy]` section, or that your token
+can't read, is a warning, and the command carries on. The scheduled `policy check` in CI
+can read everything, so it catches drift in the settings a maintainer's token can't read.
+Without `config.toml` or its `[policy]` section, the preflight is skipped with a warning.
+A leftover `build/build-tools/repository.toml` is still an error, as it is for `policy check`.
+
+To fix a refusal, change the setting in the repository's settings, or have an admin run
+[`policy apply`](#policy-apply).
 
 ---
 
@@ -484,6 +509,11 @@ When a ruleset to be created shares a pattern with an undeclared one, the plan w
 It compares patterns after removing `refs/heads/` or `refs/tags/` and reading
 `~DEFAULT_BRANCH` as the default branch's name. Patterns that overlap only as globs,
 such as `release/*` and `release/**`, aren't detected; check those yourself.
+
+**apollo-platform-rs:** its `.build-tools/config.toml` already excludes `release/*-prep`
+and `release/*-rc` from "release branches" and declares the "release scratch branches"
+ruleset, but the release workflow still creates `-final` branches. Check those two
+rulesets in `policy apply --dry-run`'s plan before you apply it.
 
 **When it refuses:**
 - When any item can't be read, because a change could undo something it didn't see.
