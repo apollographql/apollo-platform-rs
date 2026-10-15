@@ -25,8 +25,7 @@ static PARSER: LazyLock<ConfigParser<Document>> =
 fn read(text: &str) -> String {
     match PARSER.parse_yaml(text) {
         Ok(Document(value)) => value.to_string(),
-        Err(ConfigError::ParseError { error }) => format!("ParseError: {error}"),
-        Err(ConfigError::ParseError2 { error }) => format!("ParseError2: {error}"),
+        Err(ConfigError::ParseError(error)) => format!("ParseError: {error}"),
         Err(error @ ConfigError::JsonConversionError(_)) => {
             format!("{}: {error}", error.code().unwrap())
         }
@@ -289,7 +288,7 @@ fn limits() {
     assert!(read(&laughs(3)).starts_with('{'));
     assert_reads(&[(
         &laughs(4),
-        "ParseError2: repetition limit exceeded at byte 220 line 5 column 30",
+        "ParseError: repetition limit exceeded at byte 220 line 5 column 30",
     )]);
 }
 
@@ -342,11 +341,33 @@ fn syntax_errors() {
         ),
         (
             "a: [\n",
-            "ParseError2: while parsing a node, did not find expected node content at byte 5 line 2 column 1",
+            "ParseError: while parsing a node, did not find expected node content at byte 5 line 2 column 1",
         ),
         (
             "a: 1\n  b: 2\n",
-            "ParseError2: mapping values are not allowed in this context at byte 8 line 2 column 4",
+            "ParseError: mapping values are not allowed in this context at byte 8 line 2 column 4",
         ),
     ]);
+}
+
+/// The byte offset each parse error labels, where the document has one.
+fn labelled_offset(text: &str) -> Option<usize> {
+    let Err(error @ ConfigError::ParseError(_)) = PARSER.parse_yaml(text) else {
+        panic!("{text:?} should fail to parse");
+    };
+    let mut labels = error.labels().into_iter().flatten();
+    labels.next().map(|label| label.offset())
+}
+
+#[test]
+fn parse_errors_label_where_reading_stopped() {
+    // Each document starts with a two-byte character, so a character count would be one short.
+    assert_eq!(labelled_offset("é: !!int x\n"), Some(4));
+    assert_eq!(labelled_offset("é: [\n"), Some(6));
+    assert_eq!(labelled_offset("é: 1\n  b: 2\n"), Some(9));
+    assert_eq!(labelled_offset("é:\n  a: 1\n  a: 2\n"), Some(6));
+    // yaml_serde places these nowhere, or at the start of the document, so they have no label.
+    assert_eq!(labelled_offset("a: 1\na: 2\n"), None);
+    assert_eq!(labelled_offset("v: \"é\u{7}\"\n"), None);
+    assert_eq!(labelled_offset("v: é\n---\nb: 2\n"), None);
 }

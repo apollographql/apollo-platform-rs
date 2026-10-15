@@ -222,7 +222,7 @@ mod tests {
 
         let error = YamlLocationData::parse(source).unwrap_err();
 
-        assert!(matches!(error, ConfigError::ParseError2 { .. }));
+        assert!(matches!(error, ConfigError::ParseError(_)));
         // The last alias on `l4` crosses the limit; nothing is expanded before the refusal.
         assert_eq!(
             error.to_string(),

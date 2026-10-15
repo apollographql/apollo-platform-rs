@@ -585,7 +585,8 @@ struct YamlLocationData {
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
         let source_code: Arc<str> = Arc::from(text);
-        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
+        let (mut loaded, aliases) = yaml_aliases::load(&source_code)
+            .map_err(|error| errors::YamlReadError::from_saphyr(error, text))?;
         let char_offsets = (!source_code.is_ascii()).then(|| {
             source_code
                 .char_indices()

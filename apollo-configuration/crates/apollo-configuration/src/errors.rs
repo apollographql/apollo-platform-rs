@@ -150,24 +150,53 @@ pub enum YamlToJsonError {
     },
 }
 
+/// A document that could not be read as YAML.
+///
+/// The label marks where reading stopped. It has no source code attached, because the document
+/// may hold secrets; attach it with [`miette::Report::with_source_code`] to show the snippet.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::parse))]
+pub struct YamlReadError {
+    message: String,
+    #[label]
+    span: Option<SourceSpan>,
+}
+
+impl YamlReadError {
+    /// `yaml_serde` counts its locations in bytes. Like its own messages, this treats a location
+    /// at the first line and column as unknown: errors it cannot place are reported there.
+    pub(crate) fn from_yaml_serde(error: yaml_serde::Error, text: &str) -> Self {
+        let span = error
+            .location()
+            .filter(|location| location.line() > 1 || location.column() > 1)
+            .map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
+        Self {
+            message: error.to_string(),
+            span,
+        }
+    }
+
+    /// `saphyr` counts its markers in characters; the span is converted to bytes.
+    pub(crate) fn from_saphyr(error: saphyr::ScanError, text: &str) -> Self {
+        let offset = text
+            .char_indices()
+            .nth(error.marker().index())
+            .map_or(text.len(), |(offset, _)| offset);
+        Self {
+            message: error.to_string(),
+            span: Some(SourceSpan::new(offset.into(), 0)),
+        }
+    }
+}
+
 /// Top-level error type.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum ConfigError {
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    ParseError {
-        #[from]
-        error: yaml_serde::Error,
-    },
-
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    // TODO: Split this between parse error and JsonConversionError?
-    ParseError2 {
-        #[from]
-        error: saphyr::ScanError,
-    },
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    ParseError(#[from] YamlReadError),
 
     // XXX(@goto-bus-stop): I don't love the way this looks in CLI error reports. There is a
     // tension between providing useful enough context in the main message in text formats like
