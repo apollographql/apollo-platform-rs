@@ -87,6 +87,15 @@ impl FakeGitOps {
         self
     }
 
+    /// Set a git config value, such as `remote.origin.url`.
+    pub fn with_config(self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.state
+            .borrow_mut()
+            .config
+            .insert(key.into(), value.into());
+        self
+    }
+
     pub fn with_current_branch(self, branch: impl Into<String>) -> Self {
         self.state.borrow_mut().current_branch = branch.into();
         self
