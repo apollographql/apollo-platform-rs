@@ -1,9 +1,9 @@
 ---
 type: feat
-description: refuse to start or finish a release while the merge settings break release planning
+description: refuse to start or ship a release while the merge settings break release planning
 ---
 
-`release start` and `release finish` now check the repository's GitHub rules before
+`release start` and `release ship` now check the repository's GitHub rules before
 they change anything. They refuse, exiting 2 with the guard code `policy_drift`, when
 the repository allows merge commits or rebase merges, when the squash commit title
 isn't the PR title, or when the rules for the trunk or the release branch allow a merge
