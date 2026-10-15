@@ -1,8 +1,8 @@
 //! Release manifest persisted to `.release.json` on the release branch
 //!
-//! Written to the release branch by `release update` on the initial run, so
+//! Written to the release branch by `release ci prep` on the initial run, so
 //! all RC-phase commands have an authoritative crate list immediately.
-//! Removed by `reconcile` before the reconciliation PR is opened so main
+//! Removed by `ci merge-back` before the merge-back PR is opened so main
 //! never sees the file. Release tags keep it, so planning can read what the
 //! last release shipped from the tag's tree.
 
@@ -17,8 +17,8 @@ pub(crate) const MANIFEST_FILENAME: &str = ".release.json";
 /// Metadata describing what a release branch is publishing.
 ///
 /// Written to `.release.json` at the workspace root when the release branch is
-/// created. All subsequent commands (`rc-create`, `rc-tag`, `tag`,
-/// `cargo-publish`, `github-release`) read this file instead of re-deriving
+/// created. All subsequent commands (`ci rc-build`, `ci rc-tag`, `ci tag`,
+/// `ci crates-publish`, `ci github-release`) read this file instead of re-deriving
 /// the crate list from git history or PR metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReleaseManifest {
@@ -32,7 +32,7 @@ pub(crate) struct ReleaseManifest {
     /// All crates included in the release, in publish order.
     pub releases: Vec<ManifestEntry>,
     /// Changeset files rolled into the release's changelogs, relative to the
-    /// workspace root. `reconcile` removes any that main still carries.
+    /// workspace root. `ci merge-back` removes any that main still carries.
     #[serde(default)]
     pub consumed_changesets: Vec<String>,
     /// Main commits whose change the release branch also carries. Planning

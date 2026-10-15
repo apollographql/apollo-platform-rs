@@ -48,14 +48,14 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         return Ok(());
     }
 
-    // Skip changeset validation for reconciliation PRs
-    if super::body::is_reconciliation_pr(&pr_info.title) {
-        println!("  Skipping changeset validation for reconciliation PR");
+    // Skip changeset validation for merge-back PRs
+    if super::body::is_merge_back_pr(&pr_info.title) {
+        println!("  Skipping changeset validation for merge-back PR");
         ci::write_success_summary(
             &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
-            "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
+            "Merge-back PRs merge released changes back to main and are exempt from changeset requirements.",
         );
         return Ok(());
     }
@@ -796,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_skips_reconciliation_pr() {
+    fn test_validate_skips_merge_back_pr() {
         let ctx = full_test_context(
             FakeGitOps::new(),
             FakeFileOps::new(),
@@ -808,7 +808,7 @@ mod tests {
         );
 
         let result = validate(&ctx, &pr);
-        assert!(result.is_ok(), "Reconciliation PRs should be skipped");
+        assert!(result.is_ok(), "Merge-back PRs should be skipped");
     }
 
     #[test]

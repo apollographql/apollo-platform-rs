@@ -1,4 +1,4 @@
-//! The check `release start` and `release finish` make before they change anything
+//! The check `release start` and `release ship` make before they change anything
 
 use super::api::{ADMINISTRATION_READ, Api, Read, repo};
 use super::check::check;

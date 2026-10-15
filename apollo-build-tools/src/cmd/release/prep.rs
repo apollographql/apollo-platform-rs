@@ -33,7 +33,7 @@ use std::process::Command;
 /// CI calls this command to merge the release branch into the final branch
 /// (preserving changelog curation).
 #[derive(Args)]
-pub(crate) struct UpdateCmd {
+pub(crate) struct PrepCmd {
     /// Crates to release (comma-separated crate@version, first is primary).
     /// Optional when `.release.json` is present on the branch; required otherwise.
     #[arg(long, value_name = "RELEASES")]
@@ -55,7 +55,7 @@ struct ReleaseEntry {
     version: Version,
 }
 
-impl UpdateCmd {
+impl PrepCmd {
     /// Parse the releases string into a list of ReleaseEntry
     fn parse_releases(releases_str: &str) -> Result<Vec<ReleaseEntry>> {
         let mut entries = Vec::new();
@@ -139,7 +139,7 @@ impl UpdateCmd {
         if merged_pr.is_some_and(|pr| pr.merged_at.is_some()) {
             println!(
                 "{}",
-                "Final PR has been merged. Run 'release finish' to complete the release.".green()
+                "Final PR has been merged. Run 'release ship' to complete the release.".green()
             );
             return Ok(());
         }
@@ -379,7 +379,7 @@ This PR contains the final version bumps and curated changelog.
 
 ## Instructions
 
-**After merging this PR, run `release finish` to trigger the publish workflow.**
+**After merging this PR, run `release ship` to trigger the ship workflow.**
 
 The Release Publish workflow will:
 - Create git tags for all crates
@@ -387,7 +387,7 @@ The Release Publish workflow will:
 - Publish to crates.io (if configured)
 
 ---
-*This PR was created by `apollo-build-tools release update`*"#,
+*This PR was created by `apollo-build-tools release ci prep`*"#,
             manifest.primary_crate,
             manifest.version,
             release_lines.join("\n")
@@ -735,11 +735,11 @@ mod tests {
     const FINAL_BRANCH: &str = "release/my-crate@1.0.0-final";
 
     #[test]
-    fn test_update_invalid_releases_format() {
+    fn test_prep_invalid_releases_format() {
         let git = FakeGitOps::new();
         let ctx = test_context(git, FakeGithubOps::new());
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("invalid-format".to_string()),
             dry_run: false,
             create_pr: false,
@@ -756,11 +756,11 @@ mod tests {
     }
 
     #[test]
-    fn test_update_release_already_complete() {
+    fn test_prep_release_already_complete() {
         let git = FakeGitOps::new().with_tags(vec!["my-crate@1.0.0"]);
         let ctx = test_context(git, FakeGithubOps::new());
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -783,7 +783,7 @@ mod tests {
         }
     }
 
-    /// Runs `update` on a two-crate release branch whose crates are at `version`,
+    /// Runs `prep` on a two-crate release branch whose crates are at `version`,
     /// with the final branch present and GitHub reporting `pr` for it, and returns
     /// the commits it made.
     fn run_two_crate_update(version: &str, pr: PrState) -> Vec<String> {
@@ -798,7 +798,7 @@ mod tests {
             .with_crate(CrateMeta::library("beta", "beta").with_version(version));
         let ctx = full_test_context(git, github, fs, metadata);
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: None,
             dry_run: false,
             create_pr: false,
@@ -808,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_stops_once_multi_crate_final_pr_merged() {
+    fn test_prep_stops_once_multi_crate_final_pr_merged() {
         // A single-commit final PR squashed under its commit title lands as
         // `release: alpha, beta v0.2.0`, never `release: alpha v0.2.0`, so only
         // the PR's state shows that it merged.
@@ -818,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_continues_while_final_pr_open() {
+    fn test_prep_continues_while_final_pr_open() {
         let commits = run_two_crate_update("0.1.0", final_pr("OPEN", None));
         assert_eq!(
             commits,
@@ -827,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_starts_first_release_already_at_its_version() {
+    fn test_prep_starts_first_release_already_at_its_version() {
         // A crate's first release keeps its current version, so the release
         // branch carries the release version before any final PR exists.
         let git = FakeGitOps::new()
@@ -838,7 +838,7 @@ mod tests {
         let fs_ref = fs.clone();
         let ctx = full_test_context(git, FakeGithubOps::new(), fs, single_crate_metadata());
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@0.9.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -859,7 +859,7 @@ mod tests {
 
     #[test]
     fn test_parse_releases_single() {
-        let releases = UpdateCmd::parse_releases("my-crate@1.0.0").unwrap();
+        let releases = PrepCmd::parse_releases("my-crate@1.0.0").unwrap();
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].name, "my-crate");
         assert_eq!(releases[0].version.to_string(), "1.0.0");
@@ -868,7 +868,7 @@ mod tests {
     #[test]
     fn test_parse_releases_multiple() {
         let releases =
-            UpdateCmd::parse_releases("apollo-errors@0.3.0,apollo-errors-derive@0.3.0").unwrap();
+            PrepCmd::parse_releases("apollo-errors@0.3.0,apollo-errors-derive@0.3.0").unwrap();
         assert_eq!(releases.len(), 2);
         assert_eq!(releases[0].name, "apollo-errors");
         assert_eq!(releases[0].version.to_string(), "0.3.0");
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_creates_new_final_branch() {
+    fn test_prep_creates_new_final_branch() {
         // Final branch does not exist — command creates it and commits the version bumps.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
@@ -890,7 +890,7 @@ mod tests {
             single_crate_metadata(),
         );
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -901,7 +901,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_stops_before_any_change_when_a_crate_depends_on_itself() {
+    fn test_prep_stops_before_any_change_when_a_crate_depends_on_itself() {
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
             .with_branches([RELEASE_BRANCH]);
@@ -913,7 +913,7 @@ mod tests {
         );
         let ctx = full_test_context(git, FakeGithubOps::new(), workspace_files(), metadata);
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -930,7 +930,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_merges_into_existing_final_branch() {
+    fn test_prep_merges_into_existing_final_branch() {
         // Final branch already exists — command merges the release branch into it.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
@@ -943,7 +943,7 @@ mod tests {
             single_crate_metadata(),
         );
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -954,7 +954,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_dry_run_with_new_branch() {
+    fn test_prep_dry_run_with_new_branch() {
         // Dry run with no final branch — returns Ok without touching files.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
@@ -968,7 +968,7 @@ mod tests {
             single_crate_metadata(),
         );
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: true,
             create_pr: false,
@@ -978,7 +978,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_dry_run_with_existing_branch() {
+    fn test_prep_dry_run_with_existing_branch() {
         // Dry run with final branch present — returns Ok without performing the merge.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
@@ -991,7 +991,7 @@ mod tests {
             single_crate_metadata(),
         );
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: true,
             create_pr: false,
@@ -1001,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_merge_conflict_returns_error() {
+    fn test_prep_merge_conflict_returns_error() {
         // A merge conflict must propagate as an error so CI fails visibly rather
         // than silently continuing with a broken final branch.
         let git = FakeGitOps::new()
@@ -1016,7 +1016,7 @@ mod tests {
             single_crate_metadata(),
         );
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -1032,7 +1032,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_with_create_pr_updates_existing_pr() {
+    fn test_prep_with_create_pr_updates_existing_pr() {
         // When a PR already exists, update its body rather than creating a new one.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
@@ -1041,7 +1041,7 @@ mod tests {
 
         let ctx = full_test_context(git, github, FakeFileOps::new(), single_crate_metadata());
 
-        let cmd = UpdateCmd {
+        let cmd = PrepCmd {
             releases: Some("my-crate@1.0.0".to_string()),
             dry_run: false,
             create_pr: true,

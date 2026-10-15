@@ -8,14 +8,14 @@ use miette::{Result, bail};
 
 /// Read releases from the final PR body and write them to GITHUB_OUTPUT (CI only)
 #[derive(Args)]
-pub(crate) struct BranchReleasesCmd {
+pub(crate) struct ManifestCmd {
     /// Release branch name (e.g., release/apollo-errors@0.1.0)
     pub(crate) branch: String,
 }
 
-impl BranchReleasesCmd {
+impl ManifestCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        // Prefer the manifest written to the release branch by `release update`.
+        // Prefer the manifest written to the release branch by `release ci prep`.
         if let Some(manifest) = ReleaseManifest::read(ctx)? {
             let releases: Vec<String> = manifest
                 .releases
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn test_no_pr_succeeds() {
         let ctx = test_context(FakeGithubOps::new());
-        let cmd = BranchReleasesCmd {
+        let cmd = ManifestCmd {
             branch: "release/my-crate@1.0.0".to_string(),
         };
         assert!(cmd.run(&ctx).is_ok());
@@ -127,7 +127,7 @@ mod tests {
             .with_pr_list_result(42)
             .with_pr_info(pr_with_body(body));
         let ctx = test_context(github);
-        let cmd = BranchReleasesCmd {
+        let cmd = ManifestCmd {
             branch: "release/my-crate@1.0.0".to_string(),
         };
         assert!(cmd.run(&ctx).is_ok());

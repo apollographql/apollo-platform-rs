@@ -160,8 +160,8 @@ impl TagCmd {
         if self.push {
             println!();
             println!("Next steps:");
-            println!("  1. Merge {} to main (reconciliation)", info.branch_name);
-            println!("  2. Delete release branches after reconciliation");
+            println!("  1. Merge {} to main (merge-back)", info.branch_name);
+            println!("  2. Delete release branches after the merge-back");
         }
 
         Ok(())

@@ -79,7 +79,7 @@ jobs:
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           git checkout -b "${{ inputs.branch_name }}"
-          apollo-build-tools release update --create-pr --releases "${{ inputs.releases }}"
+          apollo-build-tools release ci prep --create-pr --releases "${{ inputs.releases }}"
 
   update-final-branch:
     name: Update Final Branch
@@ -127,15 +127,15 @@ jobs:
         id: pr-releases
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: apollo-build-tools release branch-releases "${{ github.ref_name }}"
+        run: apollo-build-tools release ci manifest "${{ github.ref_name }}"
 
       - name: Publish external dependencies
         if: steps.pr-releases.outputs.skip != 'true'
-        run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
+        run: apollo-build-tools release ci external-deps "${{ github.ref_name }}"
 
       - name: Update final branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: apollo-build-tools release update --create-pr
+        run: apollo-build-tools release ci prep --create-pr

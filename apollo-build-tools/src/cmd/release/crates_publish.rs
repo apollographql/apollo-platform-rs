@@ -23,7 +23,7 @@ use miette::Result;
 ///
 /// Only applicable for `registry` or `crates-io` publish strategies.
 #[derive(Args)]
-pub(crate) struct CargoPublishCmd {
+pub(crate) struct CratesPublishCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -32,7 +32,7 @@ pub(crate) struct CargoPublishCmd {
     pub dry_run: bool,
 }
 
-impl CargoPublishCmd {
+impl CratesPublishCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
 
@@ -231,7 +231,7 @@ mod tests {
 
     const MANIFEST_JSON: &str = r#"{"branch":"release/my-crate@0.2.0","primary_crate":"my-crate","version":"0.2.0","releases":[{"name":"my-crate","version":"0.2.0"}]}"#;
 
-    /// Build a Context wired up for cargo-publish tests.
+    /// Build a Context wired up for crates-publish tests.
     fn test_context(
         cargo: FakeCargoOps,
         release_toml: &str,
@@ -365,7 +365,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // CargoPublishCmd::run — error paths and dry-run via the full context
+    // CratesPublishCmd::run — error paths and dry-run via the full context
 
     #[test]
     fn test_run_crates_io_dry_run_succeeds() {
@@ -378,7 +378,7 @@ mod tests {
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: true,
         };
@@ -400,7 +400,7 @@ mod tests {
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: true,
         };
@@ -422,7 +422,7 @@ mod tests {
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("not-a-release-branch".to_string()),
             dry_run: false,
         };
@@ -460,7 +460,7 @@ mod tests {
             ..Default::default()
         };
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: false,
         };
@@ -474,7 +474,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // CargoPublishCmd::run — the crates.io path, which validates before publishing
+    // CratesPublishCmd::run — the crates.io path, which validates before publishing
 
     /// Context for a real (non-dry-run) crates.io publish of `my-crate`.
     fn crates_io_context(cargo: FakeCargoOps, extra_files: Vec<(&str, &str)>) -> Context {
@@ -516,8 +516,8 @@ mod tests {
         ctx
     }
 
-    fn publish_cmd() -> CargoPublishCmd {
-        CargoPublishCmd {
+    fn publish_cmd() -> CratesPublishCmd {
+        CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: false,
         }

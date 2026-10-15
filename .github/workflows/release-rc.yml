@@ -65,9 +65,9 @@ jobs:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
           if [ "${{ inputs.dry_run }}" == "true" ]; then
-            apollo-build-tools release rc-create --dry-run
+            apollo-build-tools release ci rc-build --dry-run
           else
-            apollo-build-tools release rc-create
+            apollo-build-tools release ci rc-build
           fi
 
   ci:
@@ -141,7 +141,7 @@ jobs:
         env:
           RC_BRANCH: ${{ needs.create-rc-branch.outputs.rc_branch }}
           RC_SHA: ${{ needs.create-rc-branch.outputs.rc_sha }}
-        run: apollo-build-tools release rc-tag --commit "$RC_SHA" "$RC_BRANCH"
+        run: apollo-build-tools release ci rc-tag --commit "$RC_SHA" "$RC_BRANCH"
 
   cargo-publish:
     name: Publish RC to Registry
@@ -163,4 +163,4 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           RC_BRANCH: ${{ needs.create-rc-branch.outputs.rc_branch }}
-        run: apollo-build-tools release cargo-publish "$RC_BRANCH"
+        run: apollo-build-tools release ci crates-publish "$RC_BRANCH"

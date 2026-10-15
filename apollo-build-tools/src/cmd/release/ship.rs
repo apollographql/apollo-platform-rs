@@ -1,4 +1,4 @@
-//! Finish a release
+//! Ship a release
 //!
 //! Triggers the release-publish workflow after the final PR has been merged.
 
@@ -10,9 +10,9 @@ use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 
-/// Finish a release by triggering the publish workflow
+/// Ship a release by triggering the ship workflow
 #[derive(Args)]
-pub(crate) struct FinishCmd {
+pub(crate) struct ShipCmd {
     /// Release branch name (e.g., release/apollo-errors@0.2.0)
     pub branch: Option<String>,
 
@@ -21,7 +21,7 @@ pub(crate) struct FinishCmd {
     pub dry_run: bool,
 }
 
-impl FinishCmd {
+impl ShipCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         if std::io::stdin().is_terminal() {
             self.run_interactive(ctx)
@@ -35,10 +35,10 @@ impl FinishCmd {
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match self.select_finishable_release(ctx)? {
+            None => match self.select_shippable_release(ctx)? {
                 Some(b) => b,
                 None => {
-                    bail!("No branch specified. Usage: release finish <BRANCH>");
+                    bail!("No branch specified. Usage: release ship <BRANCH>");
                 }
             },
         };
@@ -47,7 +47,7 @@ impl FinishCmd {
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
         policy::release_preflight(ctx, &info.branch_name)?;
 
-        intro(format!("Finish Release: {}", info.branch_name)).into_diagnostic()?;
+        intro(format!("Ship Release: {}", info.branch_name)).into_diagnostic()?;
 
         if self.dry_run {
             log::warning("[dry-run] No changes will be made").into_diagnostic()?;
@@ -74,7 +74,7 @@ impl FinishCmd {
                         outro("Dry run complete").into_diagnostic()?;
                     } else {
                         let sp = spinner();
-                        sp.start("Triggering publish workflow...");
+                        sp.start("Triggering ship workflow...");
                         ctx.github.workflow_run(
                             "release-publish.yml",
                             &[("branch", &info.branch_name)],
@@ -93,7 +93,7 @@ impl FinishCmd {
                             "Next steps:\n\
                              │\n\
                              │  1. Monitor the workflow: {}\n\
-                             │  2. After completion, merge the reconciliation PR",
+                             │  2. After completion, merge the merge-back PR",
                             actions_url
                         );
 
@@ -171,8 +171,8 @@ impl FinishCmd {
         Ok(())
     }
 
-    /// Select a release branch that is ready to finish (has merged final PR)
-    fn select_finishable_release(&self, ctx: &Context) -> Result<Option<String>> {
+    /// Select a release branch that is ready to ship (has merged final PR)
+    fn select_shippable_release(&self, ctx: &Context) -> Result<Option<String>> {
         use cliclack::spinner;
 
         let sp = spinner();
@@ -222,7 +222,7 @@ impl FinishCmd {
         sp.stop(format!("Found {} releases", release_statuses.len()));
 
         // Build select options
-        let mut selector = cliclack::select("Select a release to finish");
+        let mut selector = cliclack::select("Select a release to ship");
 
         for (branch, is_merged, pr_num) in &release_statuses {
             let hint = if *is_merged {
@@ -261,11 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_invalid_branch_name() {
+    fn test_ship_invalid_branch_name() {
         let git = FakeGitOps::new();
         let ctx = test_context(git, FakeGithubOps::new());
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("not-a-release-branch".to_string()),
             dry_run: false,
         };
@@ -281,12 +281,12 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_no_pr_found() {
+    fn test_ship_no_pr_found() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new();
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
         };
@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_fails_when_final_pr_not_merged() {
+    fn test_ship_fails_when_final_pr_not_merged() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(
             "release/my-crate@1.0.0-final",
@@ -310,7 +310,7 @@ mod tests {
         let github_ref = github.clone();
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
         };
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_dry_run_merged_pr() {
+    fn test_ship_dry_run_merged_pr() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(
             "release/my-crate@1.0.0-final",
@@ -336,7 +336,7 @@ mod tests {
         );
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: true,
         };
@@ -346,8 +346,8 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_cmd_parses_branch() {
-        let cmd = FinishCmd {
+    fn test_ship_cmd_parses_branch() {
+        let cmd = ShipCmd {
             branch: Some("release/apollo-errors@0.2.0".to_string()),
             dry_run: false,
         };
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_cmd_final_branch_name() {
+    fn test_ship_cmd_final_branch_name() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
         let final_branch = info.final_branch_name();
         assert_eq!(final_branch, "release/apollo-errors@0.2.0-final");

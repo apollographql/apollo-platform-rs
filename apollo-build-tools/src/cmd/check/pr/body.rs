@@ -48,14 +48,14 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         return Ok(());
     }
 
-    // Skip validation for reconciliation PRs
-    if is_reconciliation_pr(&pr_info.title) {
-        println!("  Skipping body validation for reconciliation PR");
+    // Skip validation for merge-back PRs
+    if is_merge_back_pr(&pr_info.title) {
+        println!("  Skipping body validation for merge-back PR");
         ci::write_success_summary(
             &ctx.ci,
             &*ctx.fs,
             "PR Body Validation Skipped",
-            "Reconciliation PRs are auto-generated and exempt from body validation.",
+            "Merge-back PRs are auto-generated and exempt from body validation.",
         );
         return Ok(());
     }
@@ -119,8 +119,8 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     }
 }
 
-/// Check if this is a reconciliation PR (merging release back to main)
-pub(super) fn is_reconciliation_pr(title: &str) -> bool {
+/// Check if this is a merge-back PR (merging release back to main)
+pub(super) fn is_merge_back_pr(title: &str) -> bool {
     title.contains("chore(reconcile)")
 }
 
@@ -213,16 +213,16 @@ mod tests {
     }
 
     #[test]
-    fn test_is_reconciliation_pr_true() {
-        assert!(is_reconciliation_pr(
+    fn test_is_merge_back_pr_true() {
+        assert!(is_merge_back_pr(
             "chore(reconcile): merge release back to main"
         ));
     }
 
     #[test]
-    fn test_is_reconciliation_pr_false() {
-        assert!(!is_reconciliation_pr("feat: add new feature"));
-        assert!(!is_reconciliation_pr("chore: update something"));
+    fn test_is_merge_back_pr_false() {
+        assert!(!is_merge_back_pr("feat: add new feature"));
+        assert!(!is_merge_back_pr("chore: update something"));
     }
 
     #[test]
@@ -271,9 +271,9 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_skips_reconciliation_pr() {
+    fn test_validate_skips_merge_back_pr() {
         let ctx = test_context();
-        // Reconciliation PR has no body sections but should pass
+        // A merge-back PR has no body sections but should pass
         let pr = make_pr("chore(reconcile): apollo-errors v1.0.0 release", "");
 
         let result = validate(&ctx, &pr);

@@ -26,24 +26,23 @@ mod start;
 mod tag;
 
 use abort::AbortCmd;
-use crates_publish::CargoPublishCmd;
-use manifest_cmd::BranchReleasesCmd;
+use crates_publish::CratesPublishCmd;
+use external_deps::ExternalDepsCmd;
+use github_release::GithubReleaseCmd;
+use manifest_cmd::ManifestCmd;
+use merge_back::MergeBackCmd;
 use migrate_to_crates_io::MigrateToCratesIoCmd;
+use notify::NotifyCmd;
 use plan_cmd::PlanCmd;
+use prep::PrepCmd;
 use rc::RcCmd;
-use ship::FinishCmd;
+use rc_build::RcBuildCmd;
+use rc_tag::RcTagCmd;
+use ship::ShipCmd;
 use start::StartCmd;
+use tag::TagCmd;
 
 pub(crate) use start::ReleaseBranchInfo;
-
-use external_deps::PublishExternalDepsCmd;
-use github_release::GithubReleaseCmd;
-use merge_back::ReconcileCmd;
-use notify::SlackMessageCmd;
-use prep::UpdateCmd;
-use rc_build::RcCreateCmd;
-use rc_tag::RcTagCmd;
-use tag::TagCmd;
 
 use crate::services::Context;
 use clap::Subcommand;
@@ -57,42 +56,41 @@ pub(crate) enum ReleaseCommands {
     Start(StartCmd),
     /// Create an RC release for testing
     Rc(RcCmd),
-    /// Create RC branch with version updates (CI only)
-    #[command(hide = true)]
-    RcCreate(RcCreateCmd),
-    /// Create and push RC tags (CI only)
-    #[command(hide = true)]
-    RcTag(RcTagCmd),
-    /// Finish a release by triggering the publish workflow
-    Finish(FinishCmd),
+    /// Ship a release by triggering the ship workflow
+    Ship(ShipCmd),
     /// Abort an in-progress release by deleting all associated branches
     Abort(AbortCmd),
-    /// Update final branch from release branch (CI only)
-    #[command(hide = true)]
-    Update(UpdateCmd),
-    /// Publish external git dependencies to registry (CI only)
-    #[command(hide = true)]
-    PublishExternalDeps(PublishExternalDepsCmd),
-    /// Read releases from the final PR for a release branch (CI only)
-    #[command(hide = true)]
-    BranchReleases(BranchReleasesCmd),
-    /// Create and push release tags (CI only)
-    #[command(hide = true)]
-    Tag(TagCmd),
     /// Publish all workspace crates to crates.io (one-time migration)
     MigrateToCratesIo(MigrateToCratesIoCmd),
-    /// Publish crates to cargo registry (CI only)
-    #[command(hide = true)]
-    CargoPublish(CargoPublishCmd),
-    /// Create GitHub releases for tagged crates (CI only)
-    #[command(hide = true)]
+    /// Steps the release workflows run (CI only)
+    #[command(subcommand, hide = true)]
+    Ci(CiCommands),
+}
+
+/// The steps the release workflows run. They have no stability promise beyond
+/// the workflows in the same repository.
+#[derive(Subcommand)]
+pub(crate) enum CiCommands {
+    /// Update final branch from release branch
+    Prep(PrepCmd),
+    /// Read releases from the final PR for a release branch
+    Manifest(ManifestCmd),
+    /// Publish external git dependencies to registry
+    ExternalDeps(ExternalDepsCmd),
+    /// Create RC branch with version updates
+    RcBuild(RcBuildCmd),
+    /// Create and push RC tags
+    RcTag(RcTagCmd),
+    /// Create and push release tags
+    Tag(TagCmd),
+    /// Publish crates to cargo registry
+    CratesPublish(CratesPublishCmd),
+    /// Create GitHub releases for tagged crates
     GithubRelease(GithubReleaseCmd),
-    /// Generate Slack notification message for a release (CI only)
-    #[command(hide = true)]
-    SlackMessage(SlackMessageCmd),
-    /// Create reconciliation PR to merge release branch into main (CI only)
-    #[command(hide = true)]
-    Reconcile(ReconcileCmd),
+    /// Create merge-back PR to merge release branch into main
+    MergeBack(MergeBackCmd),
+    /// Generate Slack notification message for a release
+    Notify(NotifyCmd),
 }
 
 impl ReleaseCommands {
@@ -101,19 +99,27 @@ impl ReleaseCommands {
             Self::Plan(cmd) => cmd.run(ctx),
             Self::Start(cmd) => cmd.run(ctx),
             Self::Rc(cmd) => cmd.run(ctx),
-            Self::RcCreate(cmd) => cmd.run(ctx),
-            Self::RcTag(cmd) => cmd.run(ctx),
-            Self::Finish(cmd) => cmd.run(ctx),
+            Self::Ship(cmd) => cmd.run(ctx),
             Self::Abort(cmd) => cmd.run(ctx),
-            Self::Update(cmd) => cmd.run(ctx),
-            Self::PublishExternalDeps(cmd) => cmd.run(ctx),
-            Self::BranchReleases(cmd) => cmd.run(ctx),
-            Self::Tag(cmd) => cmd.run(ctx),
             Self::MigrateToCratesIo(cmd) => cmd.run(ctx),
-            Self::CargoPublish(cmd) => cmd.run(ctx),
+            Self::Ci(cmd) => cmd.run(ctx),
+        }
+    }
+}
+
+impl CiCommands {
+    fn run(&self, ctx: &Context) -> Result<()> {
+        match self {
+            Self::Prep(cmd) => cmd.run(ctx),
+            Self::Manifest(cmd) => cmd.run(ctx),
+            Self::ExternalDeps(cmd) => cmd.run(ctx),
+            Self::RcBuild(cmd) => cmd.run(ctx),
+            Self::RcTag(cmd) => cmd.run(ctx),
+            Self::Tag(cmd) => cmd.run(ctx),
+            Self::CratesPublish(cmd) => cmd.run(ctx),
             Self::GithubRelease(cmd) => cmd.run(ctx),
-            Self::SlackMessage(cmd) => cmd.run(ctx),
-            Self::Reconcile(cmd) => cmd.run(ctx),
+            Self::MergeBack(cmd) => cmd.run(ctx),
+            Self::Notify(cmd) => cmd.run(ctx),
         }
     }
 }

@@ -42,9 +42,9 @@ release-start-version crate version:
 release-rc branch="":
     cargo run -p apollo-build-tools -- release rc {{ if branch != "" { branch } else { "" } }}
 
-# Finish a release (trigger publish workflow after final PR is merged)
-release-finish branch="":
-    cargo run -p apollo-build-tools -- release finish {{ if branch != "" { branch } else { "" } }}
+# Ship a release (trigger publish workflow after final PR is merged)
+release-ship branch="":
+    cargo run -p apollo-build-tools -- release ship {{ if branch != "" { branch } else { "" } }}
 
 # Abort an in-progress release (deletes all associated branches)
 release-abort branch="":

@@ -2,13 +2,13 @@
 //!
 //! A squash merge applies the PR as a three-way merge from the fork point, so
 //! whether a cherry-picked changeset survives on main depends on git's merge
-//! behaviour. These tests run `update` and `reconcile` against a local origin
+//! behaviour. These tests run `ci prep` and `ci merge-back` against a local origin
 //! and squash-merge their PRs with git itself.
 
 #[cfg(test)]
 mod tests {
     use crate::cmd::release::manifest::{Pick, ReleaseManifest};
-    use crate::cmd::release::{merge_back::ReconcileCmd, prep::UpdateCmd};
+    use crate::cmd::release::{merge_back::MergeBackCmd, prep::PrepCmd};
     use crate::services::fake::FakeMetadataOps;
     use crate::services::{Context, CrateMeta, RealFileOps, RealGitOps};
     use crate::workspace::Workspace;
@@ -177,7 +177,7 @@ mod tests {
         repo.git(&["push", "origin", RELEASE_BRANCH]);
 
         let ctx = repo.context();
-        UpdateCmd {
+        PrepCmd {
             releases: Some("core@0.2.0".to_string()),
             dry_run: false,
             create_pr: false,
@@ -195,16 +195,16 @@ mod tests {
         fix
     }
 
-    fn reconcile(repo: &TestRepo) -> miette::Result<()> {
-        ReconcileCmd {
+    fn merge_back(repo: &TestRepo) -> miette::Result<()> {
+        MergeBackCmd {
             branch: Some(RELEASE_BRANCH.to_string()),
             dry_run: false,
         }
         .run(&repo.context())
     }
 
-    /// Squash-merge the reconciliation PR into main, as GitHub does.
-    fn merge_reconciliation_pr(repo: &TestRepo) {
+    /// Squash-merge the merge-back PR into main, as GitHub does.
+    fn land_merge_back_pr(repo: &TestRepo) {
         repo.git(&["checkout", "main"]);
         repo.squash_merge(
             RECONCILE_BRANCH,
@@ -212,11 +212,11 @@ mod tests {
         );
     }
 
-    /// Publish the release, then squash-merge its reconciliation PR into main.
+    /// Publish the release, then squash-merge its merge-back PR into main.
     fn release_with_manual_pick(repo: &TestRepo) -> String {
         let fix = publish_release_with_manual_pick(repo);
-        reconcile(repo).expect("reconcile failed");
-        merge_reconciliation_pr(repo);
+        merge_back(repo).expect("merge-back failed");
+        land_merge_back_pr(repo);
         fix
     }
 
@@ -283,7 +283,7 @@ mod tests {
         repo.commit("docs: add release readme (#7)");
         repo.git(&["push", "origin", RELEASE_BRANCH]);
 
-        let error = reconcile(&repo)
+        let error = merge_back(&repo)
             .expect_err("merge should conflict")
             .to_string();
 
@@ -313,8 +313,8 @@ mod tests {
         repo.git(&["switch", RELEASE_BRANCH]);
         repo.git(&["branch", "-D", RECONCILE_BRANCH]);
 
-        reconcile(&repo).expect("re-run should resume the pushed branch");
-        merge_reconciliation_pr(&repo);
+        merge_back(&repo).expect("re-run should resume the pushed branch");
+        land_merge_back_pr(&repo);
 
         assert_eq!(repo.changesets_on_disk(), Vec::<String>::new());
         assert_eq!(
@@ -331,7 +331,9 @@ mod tests {
         // any merge starts.
         repo.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
 
-        let error = reconcile(&repo).expect_err("merge should fail").to_string();
+        let error = merge_back(&repo)
+            .expect_err("merge should fail")
+            .to_string();
 
         assert!(error.contains("not something we can merge"), "{error}");
         assert!(!error.contains("conflicts"), "{error}");

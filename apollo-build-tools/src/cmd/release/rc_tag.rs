@@ -1,7 +1,7 @@
 //! Create RC tags (CI only)
 //!
 //! This command creates and pushes RC tags after CI has passed.
-//! It tags the commit `rc-create` produced and reads the RC versions from it.
+//! It tags the commit `ci rc-build` produced and reads the RC versions from it.
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
@@ -23,7 +23,7 @@ pub(crate) struct RcTagCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
-    /// Commit to tag: the `rc_sha` reported by `rc-create`, which CI has tested
+    /// Commit to tag: the `rc_sha` reported by `ci rc-build`, which CI has tested
     #[arg(long, value_name = "SHA")]
     pub commit: String,
 
