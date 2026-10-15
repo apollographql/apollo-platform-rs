@@ -688,7 +688,7 @@ impl StartCmd {
     }
 }
 
-/// Check every crate in the plan carries the license `.release.toml` expects.
+/// Check every crate in the plan carries the license `.build-tools/config.toml` expects.
 ///
 /// Publishing rejects a crate whose LICENSE file or license field is wrong, so the
 /// release is blocked here rather than after tags have been pushed.
@@ -938,7 +938,7 @@ mod tests {
         assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
     }
 
-    /// Context for the license gate, with `.release.toml` expecting Elastic-2.0.
+    /// Context for the license gate, with `.build-tools/config.toml` expecting Elastic-2.0.
     fn license_context(files: Vec<(&str, &str)>) -> Context {
         Context::test_with_all_fakes(
             FakeGitOps::new(),
@@ -953,8 +953,8 @@ mod tests {
     fn license_files() -> Vec<(&'static str, &'static str)> {
         vec![
             (
-                "/test/workspace/.release.toml",
-                "[crates_io]\nlicense = \"Elastic-2.0\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[crates_io]\nlicense = \"Elastic-2.0\"\n",
             ),
             ("/test/workspace/LICENSE", "Elastic License 2.0 text"),
             (
@@ -1004,7 +1004,7 @@ mod tests {
 
         assert!(
             validate_plan_licenses(&license_context(files), &workspace, &plan).is_ok(),
-            "with no [crates_io] license in .release.toml there is nothing to check"
+            "with no [crates_io] license in config.toml there is nothing to check"
         );
     }
 

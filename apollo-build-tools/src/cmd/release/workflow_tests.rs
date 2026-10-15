@@ -29,8 +29,8 @@ mod tests {
     fn workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"registry\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"registry\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
@@ -50,8 +50,8 @@ mod tests {
     fn update_workspace_files() -> FakeFileOps {
         FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"crates-io\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"crates-io\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
@@ -238,8 +238,8 @@ mod tests {
         let rc2_toml = "[package]\nname = \"my-crate\"\nversion = \"1.0.0-rc.2\"\n";
         let fs = FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"registry\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"registry\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             ("/test/workspace/crates/my-crate/Cargo.toml", rc2_toml),
@@ -349,8 +349,8 @@ mod tests {
 
         let fs = FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"registry\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"registry\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
@@ -505,8 +505,8 @@ mod tests {
 
         let fs = FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"registry\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"registry\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (

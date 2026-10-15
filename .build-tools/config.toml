@@ -1,6 +1,29 @@
 # Configuration for apollo-build-tools.
 version = 1
 
+[strategy]
+publish = "crates-io"
+
+# Added to newly published crates. The listed crates publish under MIT; the
+# rest use `license`.
+[crates_io]
+owner = "github:apollographql:runtime-readiness"
+license = "Elastic-2.0"
+mit_crates = [
+  "apollo-http-client",
+  "apollo-http-shared",
+  "apollo-http-server-telemetry",
+  "apollo-healthcheck",
+  "apollo-configuration",
+  "apollo-configuration-macros",
+  "apollo-redaction",
+  "apollo-errors",
+  "apollo-errors-derive",
+  "apollo-opentelemetry",
+  "apollo-opentelemetry-macros",
+  "apollo-opentelemetry-stdout",
+]
+
 # Pushes release branches and tags, and merges merge-back PRs once CI passes.
 # The app is private, so its ID is given here rather than looked up.
 [actors.release-app]

@@ -365,8 +365,8 @@ mod tests {
             .with_branches([RELEASE_BRANCH]);
         let fs = FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"crates-io\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"crates-io\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (

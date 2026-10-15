@@ -1,26 +1,5 @@
 # Release configuration for apollo-platform-rs
 
-[crates_io]
-owner = "github:apollographql:runtime-readiness"
-license = "Elastic-2.0"
-mit_crates = [
-  "apollo-http-client",
-  "apollo-http-shared",
-  "apollo-http-server-telemetry",
-  "apollo-healthcheck",
-  "apollo-configuration",
-  "apollo-configuration-macros",
-  "apollo-redaction",
-  "apollo-errors",
-  "apollo-errors-derive",
-  "apollo-opentelemetry",
-  "apollo-opentelemetry-macros",
-  "apollo-opentelemetry-stdout",
-]
-
-[strategy]
-publish = "crates-io"
-
 [pr_checks]
 # GitHub login of the account that opens automated dependency update PRs.
 # Its PRs skip the changeset check when they change only Cargo.toml,

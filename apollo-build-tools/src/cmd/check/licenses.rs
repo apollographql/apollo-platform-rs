@@ -8,7 +8,7 @@ use clap::Args;
 use miette::Result;
 
 /// Validate that every publishable crate carries a LICENSE file and the license
-/// `.release.toml` expects
+/// `.build-tools/config.toml` expects
 ///
 /// Run in CI so a crate added without a LICENSE fails before a release is tagged.
 #[derive(Args)]
@@ -19,7 +19,7 @@ impl LicensesCmd {
         let workspace_root = ctx.workspace_root();
 
         let Some(default_license) = read_crates_io_license(workspace_root, &*ctx.fs)? else {
-            println!("No [crates_io] license in .release.toml, nothing to check.");
+            println!("No [crates_io] license in .build-tools/config.toml, nothing to check.");
             return Ok(());
         };
         let mit_crates = read_crates_io_mit_crates(workspace_root, &*ctx.fs)?;
@@ -58,12 +58,12 @@ mod tests {
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
 
-    const RELEASE_TOML: &str = "[crates_io]\nlicense = \"Elastic-2.0\"\n";
+    const CONFIG_TOML: &str = "version = 1\n[crates_io]\nlicense = \"Elastic-2.0\"\n";
 
     /// Files a workspace needs to pass the check, minus the crate LICENSE files.
     fn workspace_files() -> Vec<(&'static str, &'static str)> {
         vec![
-            ("/test/workspace/.release.toml", RELEASE_TOML),
+            ("/test/workspace/.build-tools/config.toml", CONFIG_TOML),
             ("/test/workspace/LICENSE", "Elastic License 2.0 text"),
             (
                 "/test/workspace/Cargo.toml",
@@ -143,7 +143,7 @@ mod tests {
 
         assert!(
             LicensesCmd {}.run(&context(files, metadata)).is_ok(),
-            "with no [crates_io] license in .release.toml there is nothing to check"
+            "with no [crates_io] license in config.toml there is nothing to check"
         );
     }
 }

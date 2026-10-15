@@ -2,14 +2,11 @@
 
 use crate::services::FileOps;
 use crate::support::config::{CONFIG_FILE, Config};
-use miette::{IntoDiagnostic, Result, WrapErr, bail};
+use miette::{Result, WrapErr, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
-
-/// Where the rules used to live. Its contents moved into [`CONFIG_FILE`].
-const OLD_REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
 
 /// The actor that pushes release branches and tags and merges merge-back PRs.
 pub(crate) const RELEASE_APP: &str = "release-app";
@@ -307,23 +304,15 @@ impl RepositoryFile {
     ///
     /// # Errors
     ///
-    /// When `build/build-tools/repository.toml` still exists, or the file is
-    /// missing, has no `[policy]` table, isn't valid TOML for the schema, or
-    /// breaks a rule on the file as a whole.
+    /// When [`Config::load`] refuses the file, or the file is missing, has no
+    /// `[policy]` table, or breaks a rule on the rules as a whole.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
-        if fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
-            bail!(
-                "{OLD_REPOSITORY_FILE} is no longer read. Move its contents into {CONFIG_FILE}: keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]]. Then delete {OLD_REPOSITORY_FILE}."
-            );
-        }
-        let path = workspace_root.join(CONFIG_FILE);
-        if !fs.exists(&path) {
+        let Some(config) = Config::load(workspace_root, fs)? else {
             bail!(
                 "{CONFIG_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
             );
-        }
-        let file =
-            Self::parse(&fs.read(&path)?).wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
+        };
+        let file = Self::validated(config).wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
         if !file.has_policy {
             bail!(
                 "{CONFIG_FILE} has no [policy] section. Add one to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
@@ -333,28 +322,24 @@ impl RepositoryFile {
     }
 
     /// The rules as [`load`](Self::load) reads them, or `None` when
-    /// `.build-tools/config.toml` or its `[policy]` table is missing. A file
-    /// without `[policy]` isn't validated, since it may hold only other tools'
-    /// configuration.
+    /// `.build-tools/config.toml` or its `[policy]` table is missing. The rules
+    /// in a file without `[policy]` aren't checked, since it may hold only the
+    /// release settings.
     ///
     /// # Errors
     ///
-    /// When `build/build-tools/repository.toml` still exists, the file isn't
-    /// valid TOML, or [`load`](Self::load) refuses a file with `[policy]`.
+    /// When [`Config::load`] refuses the file, or [`load`](Self::load) refuses a
+    /// file with `[policy]`.
     pub(crate) fn load_declared(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
-        let path = workspace_root.join(CONFIG_FILE);
-        let declared = fs.exists(&path) && {
-            let table: toml::Table = toml::from_str(&fs.read(&path)?)
-                .into_diagnostic()
-                .wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
-            table.contains_key("policy")
-        };
-        if !declared && !fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
-            return Ok(None);
+        match Config::load(workspace_root, fs)? {
+            Some(config) if config.policy.is_some() => Self::validated(config)
+                .wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))
+                .map(Some),
+            _ => Ok(None),
         }
-        Self::load(workspace_root, fs).map(Some)
     }
 
+    #[cfg(test)]
     pub(crate) fn parse(text: &str) -> Result<Self> {
         Self::validated(Config::parse(text)?)
     }
@@ -602,22 +587,6 @@ mod tests {
         let error = load(&[(CONFIG_FILE, actors_only)]).unwrap_err().to_string();
         assert!(
             error.starts_with(".build-tools/config.toml has no [policy] section."),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn load_refuses_a_leftover_repository_toml() {
-        let error = load(&[
-            (OLD_REPOSITORY_FILE, "version = 1\n"),
-            (CONFIG_FILE, "version = 1\n"),
-        ])
-        .unwrap_err()
-        .to_string();
-        assert!(
-            error.starts_with(
-                "build/build-tools/repository.toml is no longer read. Move its contents into .build-tools/config.toml"
-            ),
             "{error}"
         );
     }

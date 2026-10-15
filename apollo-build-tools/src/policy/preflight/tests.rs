@@ -282,7 +282,7 @@ fn leftover_repository_toml_still_errors() {
         .unwrap_err()
         .to_string();
     assert!(
-        error.starts_with("build/build-tools/repository.toml is no longer read."),
+        error.starts_with("build/build-tools/repository.toml is no longer read; its settings belong in .build-tools/config.toml."),
         "{error}"
     );
 }

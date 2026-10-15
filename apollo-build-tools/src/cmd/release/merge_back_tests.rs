@@ -139,7 +139,10 @@ mod tests {
     /// by hand and released. Returns the fix's SHA on main.
     fn publish_release_with_manual_pick(repo: &TestRepo) -> String {
         repo.write("Cargo.toml", "[workspace]\nmembers = [\"core\"]\n");
-        repo.write(".release.toml", "[strategy]\npublish = \"crates-io\"\n");
+        repo.write(
+            ".build-tools/config.toml",
+            "version = 1\n[strategy]\npublish = \"crates-io\"\n",
+        );
         repo.write(
             "core/Cargo.toml",
             "[package]\nname = \"core\"\nversion = \"0.1.0\"\n",
