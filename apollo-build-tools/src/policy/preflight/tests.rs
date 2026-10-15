@@ -123,6 +123,44 @@ fn each_rulesets_merge_methods_narrow_the_others() {
 }
 
 #[test]
+fn rules_other_than_pull_request_leave_merge_methods_alone() {
+    let github = repository(release_ready()).with_api_response(
+        path("/rules/branches/main"),
+        json!([
+            { "type": "deletion" },
+            { "type": "pull_request", "parameters": { "allowed_merge_methods": ["squash"] } },
+        ]),
+    );
+
+    assert!(run(&github).refusals.is_empty());
+}
+
+#[test]
+fn branch_rules_the_token_cant_read_are_a_warning() {
+    let github = repository(release_ready())
+        .with_api_status(path(&format!("/rules/branches/{RELEASE_BRANCH}")), 404);
+
+    assert_eq!(
+        run(&github),
+        Findings {
+            refusals: vec![],
+            warnings: vec!["can't read the rules for release/jolly-farmer".into()],
+        }
+    );
+}
+
+#[test]
+fn unreadable_repository_is_an_error() {
+    let github = FakeGithubOps::new().with_api_status(REPO, 404);
+    let file = RepositoryFile::parse(FILE).unwrap();
+
+    let error = findings(&file, &Api::new(&github, "acme/widgets"), RELEASE_BRANCH)
+        .unwrap_err()
+        .to_string();
+    assert!(error.starts_with("Can't read the repository"), "{error}");
+}
+
+#[test]
 fn contract_setting_the_token_cant_read_is_a_warning() {
     let mut settings = release_ready();
     settings
@@ -157,6 +195,23 @@ fn other_drift_and_unreadable_items_are_warnings() {
                 "1 item of the repository's GitHub rules couldn't be read with this token".into(),
             ],
         }
+    );
+}
+
+#[test]
+fn drift_summary_counts_several_items() {
+    let mut settings = release_ready();
+    settings["squash_merge_commit_message"] = json!("BLANK");
+    let github = repository(settings).with_api_response(
+        path("/actions/variables/RELEASE_BOT_LOGIN"),
+        json!({ "name": "RELEASE_BOT_LOGIN", "value": "someone-else[bot]" }),
+    );
+
+    assert_eq!(
+        run(&github).warnings,
+        [
+            "the repository's GitHub rules differ from .build-tools/config.toml in 2 items; run `apollo-build-tools policy check` to see them"
+        ]
     );
 }
 
