@@ -1,8 +1,8 @@
 //! The build tools' configuration file, `.build-tools/config.toml`
 //!
-//! The release commands read its `[strategy]` and `[crates_io]` sections, and the policy
-//! commands read its actors and `[policy]`. `--publish-strategy` and `--registry-name`
-//! take precedence over the file.
+//! The release commands read its `[strategy]` and `[crates_io]` sections, `check pr`
+//! reads the dependency bot from its actors, and the policy commands read its actors and
+//! `[policy]`. `--publish-strategy` and `--registry-name` take precedence over the file.
 
 use crate::PublishStrategy;
 use crate::policy::{Actor, Policy};
@@ -22,6 +22,9 @@ const LEFTOVER_FILES: [(&str, &str); 1] = [(
     "build/build-tools/repository.toml",
     "Keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]].",
 )];
+
+/// The actor whose PRs `check pr` exempts from changesets when they only update dependencies.
+const DEPENDENCY_BOT: &str = "dependency-bot";
 
 /// `.build-tools/config.toml` as written. Unknown keys are refused at every level.
 #[derive(Debug, Deserialize)]
@@ -179,31 +182,15 @@ pub(crate) fn read_crates_io_mit_crates(
     Ok(crates_io(workspace_root, fs)?.mit_crates)
 }
 
-/// `[pr_checks]` section of `.release.toml`
-#[derive(Debug, Deserialize)]
-struct ReleaseToml {
-    pr_checks: Option<PrChecksConfig>,
-}
-
-#[derive(Debug, Deserialize)]
-struct PrChecksConfig {
-    dependency_bot: Option<String>,
-}
-
-/// Read `[pr_checks] dependency_bot` from `.release.toml`.
-///
-/// This is the GitHub login of the account that opens automated dependency
-/// update PRs. Returns `None` if the file is absent or the field is not set.
+/// Read `[actors.dependency-bot] login`: the GitHub login of the account that opens
+/// automated dependency update PRs. `None` when the file, the actor or its login is absent.
 pub(crate) fn read_dependency_bot(
     workspace_root: &Path,
     fs: &dyn FileOps,
 ) -> Result<Option<String>> {
-    let path = workspace_root.join(".release.toml");
-    if !fs.exists(&path) {
-        return Ok(None);
-    }
-    let file: ReleaseToml = toml::from_str(&fs.read(&path)?).into_diagnostic()?;
-    Ok(file.pr_checks.and_then(|c| c.dependency_bot))
+    Ok(Config::load(workspace_root, fs)?
+        .and_then(|mut config| config.actors.remove(DEPENDENCY_BOT))
+        .and_then(|actor| actor.login))
 }
 
 #[cfg(test)]
@@ -330,13 +317,30 @@ mod tests {
     }
 
     #[test]
-    fn test_read_dependency_bot_from_file() {
-        let fs = FakeFileOps::with_files([(
-            "/workspace/.release.toml",
-            "[pr_checks]\ndependency_bot = \"svc-secops\"\n",
-        )]);
-        let bot = read_dependency_bot(&workspace(), &fs).unwrap();
-        assert_eq!(bot, Some("svc-secops".to_string()));
+    fn test_reads_the_dependency_bot_from_its_actor() {
+        let fs = with_config(indoc! {r#"
+            version = 1
+
+            [actors.dependency-bot]
+            login = "svc-secops"
+            bypass = { user = "svc-secops" }
+        "#});
+
+        assert_eq!(
+            read_dependency_bot(&workspace(), &fs).unwrap().as_deref(),
+            Some("svc-secops")
+        );
+    }
+
+    #[test]
+    fn test_dependency_bot_absent_without_its_actor() {
+        let fs = with_config("version = 1\n[actors.release-app]\nlogin = \"r[bot]\"\n");
+
+        assert_eq!(read_dependency_bot(&workspace(), &fs).unwrap(), None);
+        assert_eq!(
+            read_dependency_bot(&workspace(), &FakeFileOps::new()).unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -354,6 +358,10 @@ mod tests {
             Some("github:apollographql:runtime-readiness")
         );
         assert!(config.policy.is_some());
+        assert_eq!(
+            config.actors[DEPENDENCY_BOT].login.as_deref(),
+            Some("svc-secops")
+        );
     }
 
     #[test]

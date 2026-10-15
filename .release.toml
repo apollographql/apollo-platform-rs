@@ -1,7 +1,0 @@
-# Release configuration for apollo-platform-rs
-
-[pr_checks]
-# GitHub login of the account that opens automated dependency update PRs.
-# Its PRs skip the changeset check when they change only Cargo.toml,
-# Cargo.lock or workflow files and their title isn't marked breaking.
-dependency_bot = "svc-secops"

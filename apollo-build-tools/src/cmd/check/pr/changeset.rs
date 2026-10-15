@@ -521,8 +521,8 @@ pub(super) fn has_behavioral_breaking_checkbox_present(body: &str) -> bool {
         || body.contains(BEHAVIORAL_BREAKING_CHECKBOX_UNCHECKED)
 }
 
-/// Check if the PR was opened by the dependency bot configured in `.release.toml`
-/// and changes only dependency manifests, lockfiles and workflows.
+/// Check if the PR was opened by the dependency bot, `[actors.dependency-bot]` in
+/// `.build-tools/config.toml`, and changes only dependency manifests, lockfiles and workflows.
 fn is_dependency_bot_update(ctx: &Context, pr_info: &PrInfo) -> Result<bool> {
     let Some(bot) = config::read_dependency_bot(ctx.workspace_root(), &*ctx.fs)? else {
         return Ok(false);
@@ -728,12 +728,12 @@ mod tests {
     }
 
     /// Run changeset validation for a PR opened by `author` that changes `changed_files`
-    /// in a workspace whose `.release.toml` names `dependency-bot` as the dependency bot.
+    /// in a workspace whose config names `dependency-bot` as the dependency bot.
     fn validate_dependency_pr(title: &str, author: &str, changed_files: &[&str]) -> Result<()> {
         let git = FakeGitOps::new().with_changed_files(changed_files.iter().copied());
         let fs = FakeFileOps::with_files([(
-            "/test/workspace/.release.toml",
-            "[pr_checks]\ndependency_bot = \"dependency-bot\"\n",
+            "/test/workspace/.build-tools/config.toml",
+            "version = 1\n[actors.dependency-bot]\nlogin = \"dependency-bot\"\n",
         )]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
