@@ -1,12 +1,16 @@
 //! The build tools' configuration file, `.build-tools/config.toml`
 //!
-//! The release commands read its `[strategy]` and `[crates_io]` sections, `check pr`
-//! reads the dependency bot from its actors, and the policy commands read its actors and
-//! `[policy]`. `--publish-strategy` and `--registry-name` take precedence over the file.
+//! The release commands read its `[strategy]` and `[crates_io]` sections and the release
+//! settings, `check pr` reads the dependency bot from its actors, and the policy commands
+//! read its actors and `[policy]`. `--publish-strategy` and `--registry-name` take
+//! precedence over the file.
 
 use crate::PublishStrategy;
 use crate::policy::{Actor, Policy};
 use crate::services::{FileOps, PublishConfig};
+use crate::support::release_settings::{
+    Branches, Prerelease, ReleaseSettings, RepositorySettings, Tags,
+};
 use crate::version::ResolvedPublish;
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
 use serde::Deserialize;
@@ -47,6 +51,14 @@ pub(crate) struct Config {
     strategy: Option<StrategyConfig>,
     #[serde(default)]
     crates_io: CratesIoConfig,
+    #[serde(default)]
+    repository: RepositorySettings,
+    #[serde(default)]
+    branches: Branches,
+    #[serde(default)]
+    tags: Tags,
+    #[serde(default)]
+    prerelease: Prerelease,
 }
 
 /// `[strategy]`
@@ -112,13 +124,25 @@ impl Config {
                 config.version
             );
         }
+        let mut problems = Vec::new();
         if let Some(policy) = &config.policy {
-            let problems = policy.problems(&config.actors);
-            if !problems.is_empty() {
-                bail!("{}", problems.join("\n"));
-            }
+            problems.extend(policy.problems(&config.actors, &config.branches.trunk));
+        }
+        problems.extend(config.release_settings().problems());
+        if !problems.is_empty() {
+            bail!("{}", problems.join("\n"));
         }
         Ok(config)
+    }
+
+    /// The release settings the file sets, with defaults for the rest.
+    pub(crate) fn release_settings(&self) -> ReleaseSettings {
+        ReleaseSettings {
+            repository: self.repository.clone(),
+            branches: self.branches.clone(),
+            tags: self.tags.clone(),
+            prerelease: self.prerelease.clone(),
+        }
     }
 }
 
