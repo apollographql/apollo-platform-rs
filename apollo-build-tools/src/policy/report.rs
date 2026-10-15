@@ -135,7 +135,7 @@ impl fmt::Display for DriftKind {
 }
 
 /// A value in text output, where `null` means the item doesn't exist.
-struct ShownValue<'a>(&'a Value);
+pub(crate) struct ShownValue<'a>(pub &'a Value);
 
 impl fmt::Display for ShownValue<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

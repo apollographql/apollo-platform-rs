@@ -20,7 +20,7 @@ Options:
 | `changeset` | Changeset management (new, list, preview, rollup) |
 | `check` | Validation commands (commits, PR, release) |
 | `info` | Workspace information (crates, deps, changelog, select) |
-| `policy` | Repository rules (check the live GitHub rules against `config.toml`) |
+| `policy` | Repository rules (check the live GitHub rules against `config.toml`, and apply it) |
 | `pr` | Pull request creation |
 
 ---
@@ -446,6 +446,40 @@ workflow. An admin sets it up once:
 
 Until the variable is set, the job skips the check, passes, and leaves a warning
 naming what's missing.
+
+### policy apply
+
+Change the repository's live GitHub rules to match the `[policy]` section of
+`.build-tools/config.toml`. It compares them as `policy check` does, prints the
+changes, asks for confirmation, then makes them with your `gh` login.
+
+```bash
+apollo-build-tools policy apply [--dry-run] [--yes]
+```
+
+**Options:**
+- `--dry-run` - Print the changes without making them
+- `--yes` - Make the changes without asking. Without it, `policy apply` asks, and refuses when stdin isn't a terminal.
+
+**What it changes:** the managed settings that differ, in one update. It lists
+everything else `policy check` reports for an admin to fix by hand: rulesets, classic
+branch protection, the `RELEASE_BOT_LOGIN` variable, and required checks that haven't
+reported, which clear once a PR runs them.
+
+**When it refuses:**
+- When any item can't be read, because a change could undo something it didn't see.
+- In CI, when `CI` is set or `--ci` is passed, so no CI credential can change the rules.
+
+After making the changes it compares the repository again, and fails if anything it
+changed still differs. Running it a second time changes nothing.
+
+**Exit codes:** 0 when the changes were made, when there was nothing to change, and
+after `--dry-run`; 1 on an error, an item that can't be read, a refusal, or when you
+decline the confirmation.
+
+**Permissions:** what `policy check` needs, plus Administration: write. Enabling
+`delete_branch_on_merge` also needs an organization owner. Run it with an admin's
+`gh` login.
 
 ---
 

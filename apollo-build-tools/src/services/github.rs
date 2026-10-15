@@ -75,7 +75,6 @@ pub(crate) enum WriteMethod {
 
 impl WriteMethod {
     /// The HTTP method's name, such as `PATCH`
-    #[allow(dead_code)]
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Post => "POST",
@@ -135,7 +134,6 @@ pub(crate) trait GithubOps {
     /// HTTP error statuses are returned as [`ApiResponse::Status`], and a
     /// response with no body, such as a `DELETE`'s, as `Found(Value::Null)`.
     /// Only a failure to reach GitHub at all is an error.
-    #[allow(dead_code)]
     fn api_write(
         &self,
         method: WriteMethod,
