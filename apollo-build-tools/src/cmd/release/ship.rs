@@ -1,6 +1,6 @@
 //! Ship a release
 //!
-//! Triggers the release-publish workflow after the prep PR has been merged.
+//! Triggers the release-ship workflow after the prep PR has been merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::policy;
@@ -67,7 +67,7 @@ impl ShipCmd {
 
                     if self.dry_run {
                         log::info(format!(
-                            "[dry-run] Would trigger release-publish workflow for {}",
+                            "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         ))
                         .into_diagnostic()?;
@@ -75,10 +75,8 @@ impl ShipCmd {
                     } else {
                         let sp = spinner();
                         sp.start("Triggering ship workflow...");
-                        ctx.github.workflow_run(
-                            "release-publish.yml",
-                            &[("branch", &info.branch_name)],
-                        )?;
+                        ctx.github
+                            .workflow_run("release-ship.yml", &[("release", info.slug())])?;
                         sp.stop("Workflow triggered");
 
                         let actions_url = ctx
@@ -140,15 +138,13 @@ impl ShipCmd {
 
                     if self.dry_run {
                         println!(
-                            "[dry-run] Would trigger release-publish workflow for {}",
+                            "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         );
                     } else {
-                        ctx.github.workflow_run(
-                            "release-publish.yml",
-                            &[("branch", &info.branch_name)],
-                        )?;
-                        println!("Release publish workflow triggered!");
+                        ctx.github
+                            .workflow_run("release-ship.yml", &[("release", info.slug())])?;
+                        println!("Release ship workflow triggered!");
                     }
                 } else {
                     bail!(

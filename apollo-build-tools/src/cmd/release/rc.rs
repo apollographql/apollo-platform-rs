@@ -83,7 +83,7 @@ impl RcCmd {
         let sp = spinner();
         sp.start("Triggering workflow...");
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
         sp.stop("Workflow triggered");
 
         let actions_url = ctx
@@ -133,7 +133,7 @@ impl RcCmd {
         }
 
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
         println!("RC workflow triggered!");
 
         Ok(())

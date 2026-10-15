@@ -55,6 +55,13 @@ impl ReleaseBranchInfo {
             .unwrap_or(branch)
     }
 
+    /// The release's slug (e.g. `jolly-farmer`), which the release workflows take as input.
+    pub(crate) fn slug(&self) -> &str {
+        self.branch_name
+            .strip_prefix("release/")
+            .expect("parse checks the release/ prefix")
+    }
+
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
     }
@@ -513,14 +520,7 @@ impl StartCmd {
                 "Triggering release workflow for {}...",
                 release_branch
             ));
-            ctx.github.workflow_run(
-                "release-branches.yml",
-                &[
-                    ("branch_name", &release_branch),
-                    ("releases", &releases_input),
-                    ("ref", &self.git_ref),
-                ],
-            )?;
+            self.dispatch_prep(ctx, &info, &releases_input)?;
             sp.stop(format!(
                 "Workflow triggered — branch {} will be created by CI",
                 release_branch
@@ -613,18 +613,32 @@ impl StartCmd {
             );
             println!("  Source: {}", self.git_ref);
         } else {
-            ctx.github.workflow_run(
-                "release-branches.yml",
-                &[
-                    ("branch_name", &release_branch),
-                    ("releases", &releases_input),
-                    ("ref", &self.git_ref),
-                ],
-            )?;
+            let info = ReleaseBranchInfo::parse(&release_branch).ok_or_else(|| {
+                miette::miette!("Generated invalid branch name: {}", release_branch)
+            })?;
+            self.dispatch_prep(ctx, &info, &releases_input)?;
             println!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())
+    }
+
+    /// Dispatch `release-prep.yml`, which creates the release branch from `--ref` and opens its
+    /// prep PR.
+    fn dispatch_prep(
+        &self,
+        ctx: &Context,
+        info: &ReleaseBranchInfo,
+        releases_input: &str,
+    ) -> Result<()> {
+        ctx.github.workflow_run(
+            "release-prep.yml",
+            &[
+                ("release", info.slug()),
+                ("releases", releases_input),
+                ("ref", &self.git_ref),
+            ],
+        )
     }
 
     /// Print release plan as a formatted table with commits

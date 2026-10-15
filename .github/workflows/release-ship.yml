@@ -1,5 +1,5 @@
-name: Release Publish
-run-name: "Publish ${{ inputs.branch }}"
+name: Release Ship
+run-name: "Release ship: release/${{ inputs.release }}"
 
 # Manual trigger to publish a release after the prep PR is merged
 # Flow:
@@ -7,23 +7,23 @@ run-name: "Publish ${{ inputs.branch }}"
 # 2. If CI passes, push tags to public repo
 # 3. Publish crates to cargo registry (if configured)
 # 4. Create GitHub releases
-# 5. Open the reconciliation PR back to main (its own job, so a merge-back
+# 5. Open the merge-back PR to main (its own job, so a merge-back
 #    conflict doesn't fail the release or block the docs publish)
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch to publish (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
 
 # One publish run per release at a time, so tags and crates are pushed once.
 concurrency:
-  group: release-publish-${{ inputs.branch }}
+  group: release-ship-${{ inputs.release }}
   cancel-in-progress: false
 
 env:
-  RELEASE_BRANCH: ${{ inputs.branch }}
+  RELEASE_BRANCH: release/${{ inputs.release }}
 
 jobs:
   # Run CI with tags created locally and git redirected to local workspace
@@ -155,7 +155,7 @@ jobs:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: apollo-build-tools release ci github-release
 
-  # Open the reconciliation PR that brings the release back to main
+  # Open the merge-back PR that brings the release back to main
   merge-back:
     name: Merge Back
     needs: [create-releases]
@@ -187,7 +187,7 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Open reconciliation PR
+      - name: Open merge-back PR
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: apollo-build-tools release ci merge-back "${{ env.RELEASE_BRANCH }}"

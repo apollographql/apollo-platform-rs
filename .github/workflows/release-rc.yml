@@ -1,5 +1,5 @@
 name: Release RC
-run-name: "RC for ${{ inputs.branch }}"
+run-name: "Release RC: release/${{ inputs.release }}"
 
 # Triggered by `release rc` to create an RC release
 # Flow: create RC branch → run CI → push tags → publish to registry
@@ -9,8 +9,8 @@ run-name: "RC for ${{ inputs.branch }}"
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
       dry_run:
@@ -21,8 +21,11 @@ on:
 
 # One RC run per release at a time, so two runs can't rebuild the RC branch at once.
 concurrency:
-  group: release-rc-${{ inputs.branch }}
+  group: release-rc-${{ inputs.release }}
   cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: release/${{ inputs.release }}
 
 jobs:
   create-rc-branch:
@@ -57,7 +60,7 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       - name: Checkout release branch
-        run: git checkout "${{ inputs.branch }}"
+        run: git checkout "$RELEASE_BRANCH"
 
       - name: Create RC branch
         id: rc

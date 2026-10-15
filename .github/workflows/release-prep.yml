@@ -1,5 +1,5 @@
-name: Release Branches
-run-name: "Release Branches: ${{ inputs.branch_name || github.ref_name }}"
+name: Release Prep
+run-name: "Release prep: ${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}"
 
 # Two triggers:
 # - workflow_dispatch: triggered by `release start`; creates the release branch,
@@ -12,8 +12,8 @@ run-name: "Release Branches: ${{ inputs.branch_name || github.ref_name }}"
 on:
   workflow_dispatch:
     inputs:
-      branch_name:
-        description: 'Release branch name (e.g. release/jolly-farmer)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
       releases:
@@ -35,7 +35,7 @@ on:
 # One run per release at a time, so two pushes can't update the prep branch at once.
 # Queued runs wait rather than cancelling the one in progress.
 concurrency:
-  group: release-branches-${{ inputs.branch_name || github.ref_name }}
+  group: release-prep-${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -77,9 +77,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          RELEASE_BRANCH: release/${{ inputs.release }}
+          RELEASES: ${{ inputs.releases }}
         run: |
-          git checkout -b "${{ inputs.branch_name }}"
-          apollo-build-tools release ci prep --create-pr --releases "${{ inputs.releases }}"
+          git checkout -b "$RELEASE_BRANCH"
+          apollo-build-tools release ci prep --create-pr --releases "$RELEASES"
 
   update-prep-branch:
     name: Update Prep Branch

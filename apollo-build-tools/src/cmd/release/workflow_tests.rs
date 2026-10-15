@@ -82,7 +82,7 @@ mod tests {
         }
     }
 
-    /// Simulates `release-publish.yml`: ci tag → ci crates-publish → ci github-release → ci merge-back.
+    /// Simulates `release-ship.yml`: ci tag → ci crates-publish → ci github-release → ci merge-back.
     ///
     /// Verifies that the full sequence runs without error and that the correct artifacts
     /// are produced: final tag pushed, crate published, GitHub release created, and
@@ -108,7 +108,7 @@ mod tests {
         )
         .with_publish_config(registry_publish());
 
-        // Step 1: push final tags (release-publish.yml push-tags job)
+        // Step 1: push final tags (release-ship.yml push-tags job)
         TagCmd {
             branch: Some(RELEASE_BRANCH.into()),
             push: true,

@@ -381,7 +381,7 @@ This PR contains the final version bumps and curated changelog.
 
 **After merging this PR, run `release ship` to trigger the ship workflow.**
 
-The Release Publish workflow will:
+The Release Ship workflow will:
 - Create git tags for all crates
 - Create GitHub releases with changelogs
 - Publish to crates.io (if configured)
