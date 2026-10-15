@@ -1,17 +1,12 @@
 //! The repository rules in `config.toml` and the checks on them as a whole
 
 use crate::services::FileOps;
-use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
+use crate::support::config::{CONFIG_FILE, Config};
+use miette::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
-
-/// Location of the build tools' configuration, relative to the workspace root.
-pub(crate) const CONFIG_FILE: &str = ".build-tools/config.toml";
-
-/// Where the rules used to live. Its contents moved into [`CONFIG_FILE`].
-const OLD_REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
 
 /// The actor that pushes release branches and tags and merges merge-back PRs.
 pub(crate) const RELEASE_APP: &str = "release-app";
@@ -33,10 +28,8 @@ pub(crate) fn release_contract() -> [(&'static str, serde_json::Value); 3] {
 const TRUNK_NAME: &str = "main";
 
 /// The declared repository rules: the top-level actors and the `[policy]` table.
-#[derive(Debug, Deserialize)]
-#[serde(from = "ConfigFile")]
+#[derive(Debug)]
 pub(crate) struct RepositoryFile {
-    version: u32,
     /// Whether the file has a `[policy]` table at all.
     has_policy: bool,
     pub settings: Settings,
@@ -45,19 +38,10 @@ pub(crate) struct RepositoryFile {
     pub rulesets: Vec<RulesetDecl>,
 }
 
-/// `config.toml` as written.
-#[derive(Deserialize)]
+/// The `[policy]` table as written.
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ConfigFile {
-    version: u32,
-    #[serde(default)]
-    actors: BTreeMap<String, Actor>,
-    policy: Option<Policy>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Policy {
+pub(crate) struct Policy {
     #[serde(default)]
     settings: Settings,
     #[serde(default)]
@@ -66,17 +50,12 @@ struct Policy {
     rulesets: Vec<RulesetDecl>,
 }
 
-impl From<ConfigFile> for RepositoryFile {
-    fn from(file: ConfigFile) -> Self {
-        let ConfigFile {
-            version,
-            actors,
-            policy,
-        } = file;
+impl From<Config> for RepositoryFile {
+    fn from(config: Config) -> Self {
+        let Config { actors, policy, .. } = config;
         let has_policy = policy.is_some();
         let policy = policy.unwrap_or_default();
         Self {
-            version,
             has_policy,
             settings: policy.settings,
             actors,
@@ -325,23 +304,15 @@ impl RepositoryFile {
     ///
     /// # Errors
     ///
-    /// When `build/build-tools/repository.toml` still exists, or the file is
-    /// missing, has no `[policy]` table, isn't valid TOML for the schema, or
-    /// breaks a rule on the file as a whole.
+    /// When [`Config::load`] refuses the file, or the file is missing or has no
+    /// `[policy]` table.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
-        if fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
-            bail!(
-                "{OLD_REPOSITORY_FILE} is no longer read. Move its contents into {CONFIG_FILE}: keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]]. Then delete {OLD_REPOSITORY_FILE}."
-            );
-        }
-        let path = workspace_root.join(CONFIG_FILE);
-        if !fs.exists(&path) {
+        let Some(config) = Config::load(workspace_root, fs)? else {
             bail!(
                 "{CONFIG_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
             );
-        }
-        let file =
-            Self::parse(&fs.read(&path)?).wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
+        };
+        let file = Self::from(config);
         if !file.has_policy {
             bail!(
                 "{CONFIG_FILE} has no [policy] section. Add one to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
@@ -351,45 +322,23 @@ impl RepositoryFile {
     }
 
     /// The rules as [`load`](Self::load) reads them, or `None` when
-    /// `.build-tools/config.toml` or its `[policy]` table is missing. A file
-    /// without `[policy]` isn't validated, since it may hold only other tools'
-    /// configuration.
+    /// `.build-tools/config.toml` or its `[policy]` table is missing. The rules
+    /// in a file without `[policy]` aren't checked, since it may hold only the
+    /// release settings.
     ///
     /// # Errors
     ///
-    /// When `build/build-tools/repository.toml` still exists, the file isn't
-    /// valid TOML, or [`load`](Self::load) refuses a file with `[policy]`.
+    /// When [`Config::load`] refuses the file.
     pub(crate) fn load_declared(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
-        let path = workspace_root.join(CONFIG_FILE);
-        let declared = fs.exists(&path) && {
-            let table: toml::Table = toml::from_str(&fs.read(&path)?)
-                .into_diagnostic()
-                .wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
-            table.contains_key("policy")
-        };
-        if !declared && !fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
-            return Ok(None);
+        match Config::load(workspace_root, fs)? {
+            Some(config) if config.policy.is_some() => Ok(Some(Self::from(config))),
+            _ => Ok(None),
         }
-        Self::load(workspace_root, fs).map(Some)
     }
 
+    #[cfg(test)]
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
-        let file: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
-            let path = error.path().to_string();
-            let error = error.into_inner();
-            // The top level's path is ".", which tells the reader nothing.
-            if path == "." {
-                miette!("{error}")
-            } else {
-                miette!("{path}: {error}")
-            }
-        })?;
-        let problems = file.problems();
-        if !problems.is_empty() {
-            bail!("{}", problems.join("\n"));
-        }
-        Ok(file)
+        Config::parse(text).map(Self::from)
     }
 
     pub(crate) fn release_app_login(&self) -> &str {
@@ -398,17 +347,14 @@ impl RepositoryFile {
             .as_deref()
             .expect("validated on load")
     }
+}
 
-    fn problems(&self) -> Vec<String> {
+impl Policy {
+    /// Problems with the rules taken together, such as a bypass that names an undeclared
+    /// actor or a ruleset declared twice. `actors` are the file's top-level actors.
+    pub(crate) fn problems(&self, actors: &BTreeMap<String, Actor>) -> Vec<String> {
         let mut problems = Vec::new();
         let mut problem = |message: String| problems.push(message);
-
-        if self.version != 1 {
-            problem(format!(
-                "version {} is not supported; the supported version is 1",
-                self.version
-            ));
-        }
 
         // Release planning reads squash commit titles, so a file that declares any other value
         // for a contract setting is refused.
@@ -419,7 +365,7 @@ impl RepositoryFile {
             }
         }
 
-        for (name, actor) in &self.actors {
+        for (name, actor) in actors {
             if !name
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -436,8 +382,7 @@ impl RepositoryFile {
                 ));
             }
         }
-        if self
-            .actors
+        if actors
             .get(RELEASE_APP)
             .is_none_or(|actor| actor.login.is_none())
         {
@@ -452,7 +397,7 @@ impl RepositoryFile {
 
         let mut names = BTreeSet::new();
         for ruleset in &self.rulesets {
-            self.ruleset_problems(ruleset, &mut problem);
+            self.ruleset_problems(ruleset, actors, &mut problem);
             if !names.insert(&ruleset.name) {
                 problem(format!("ruleset \"{}\" is declared twice", ruleset.name));
             }
@@ -460,7 +405,12 @@ impl RepositoryFile {
         problems
     }
 
-    fn ruleset_problems(&self, ruleset: &RulesetDecl, problem: &mut impl FnMut(String)) {
+    fn ruleset_problems(
+        &self,
+        ruleset: &RulesetDecl,
+        actors: &BTreeMap<String, Actor>,
+        problem: &mut impl FnMut(String),
+    ) {
         let mut problem =
             |message: &str| problem(format!("ruleset \"{}\": {message}", ruleset.name));
 
@@ -487,7 +437,7 @@ impl RepositoryFile {
             }
         }
         for entry in &ruleset.bypass {
-            match self.actors.get(&entry.actor) {
+            match actors.get(&entry.actor) {
                 None => problem(&format!("bypass names no actor \"{}\"", entry.actor)),
                 Some(actor) if actor.bypass.is_none() => problem(&format!(
                     "bypass actor \"{}\" has no bypass table",
@@ -638,22 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn load_refuses_a_leftover_repository_toml() {
-        let error = load(&[
-            (OLD_REPOSITORY_FILE, "version = 1\n"),
-            (CONFIG_FILE, "version = 1\n"),
-        ])
-        .unwrap_err()
-        .to_string();
-        assert!(
-            error.starts_with(
-                "build/build-tools/repository.toml is no longer read. Move its contents into .build-tools/config.toml"
-            ),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn load_names_the_file_it_refused() {
         let error = load(&[(CONFIG_FILE, "version = 2\n")]).unwrap_err();
         let report = format!("{error:?}");
@@ -747,7 +681,7 @@ mod tests {
 
     #[test]
     fn requires_release_app_login() {
-        let error = RepositoryFile::parse("version = 1\n")
+        let error = RepositoryFile::parse("version = 1\n[policy]\n")
             .unwrap_err()
             .to_string();
         assert!(error.contains("actors.release-app.login is required"));

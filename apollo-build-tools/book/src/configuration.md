@@ -118,34 +118,33 @@ default:
 build:
     cargo build --all-targets
 
-# Release commands
-release-plan crate:
-    cargo run -p release-planner -- plan {{crate}}
+# Release commands pass their arguments through
+release-plan *args:
+    cargo run -p apollo-build-tools -- release plan {{args}}
 
-release crate:
-    cargo run -p release-planner -- release {{crate}}
+release-start *args:
+    cargo run -p apollo-build-tools -- release start {{args}}
 ```
 
 ## GitHub Actions Configuration
 
 ### Workflow Inputs
 
-The release workflow accepts inputs:
+`release-prep.yml`, `release-rc.yml` and `release-ship.yml` each identify the release by
+a `release` input holding its slug, and build `release/<slug>` from it:
 
 ```yaml
 on:
   workflow_dispatch:
     inputs:
-      crate:
-        description: 'Crate to release'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
-      dry_run:
-        description: 'Perform a dry run'
-        required: false
-        type: boolean
-        default: false
 ```
+
+`release-prep.yml` also takes `releases` (the `crate@version` list) and `ref` (the ref
+to branch from), and `release-rc.yml` takes `dry_run`.
 
 ### Caching
 
@@ -227,83 +226,42 @@ Recommended GitHub branch protection for `main`:
 4. **Allow force pushes** (for release workflow)
    - Or use a PAT with bypass permissions
 
-## Publish Strategy Configuration
+## Release Settings (`.build-tools/config.toml`)
 
-Configure how released crates are published via CLI flags:
-
-### Git Strategy (Default)
-
-Publishes via git tags. Dependencies use `git + tag` references:
-
-```bash
-apollo-build-tools release update --publish-strategy git --repo-url https://github.com/org/repo
-```
-
-Resulting `Cargo.toml` dependency:
-```toml
-[dependencies]
-apollo-errors = { git = "https://github.com/org/repo", tag = "apollo-errors@1.0.0", version = "1.0.0" }
-```
-
-### Crates.io Strategy
-
-Publishes to crates.io. Dependencies use version-only references:
-
-```bash
-apollo-build-tools release update --publish-strategy crates-io
-```
-
-Resulting `Cargo.toml` dependency:
-```toml
-[dependencies]
-apollo-errors = { version = "1.0.0" }
-```
-
-### Private Registry Strategy
-
-Publishes to a private Cargo registry:
-
-```bash
-apollo-build-tools release update --publish-strategy registry --registry-name apollo-internal
-```
-
-Resulting `Cargo.toml` dependency:
-```toml
-[dependencies]
-apollo-errors = { version = "1.0.0", registry = "apollo-internal" }
-```
-
-## PR Checks Configuration
-
-The `[pr_checks]` section of `.release.toml` configures `check pr`:
+The release commands, `check licenses` and `check pr` read their settings from
+`.build-tools/config.toml`, the file that also declares the repository rules under
+`[policy]`. Unknown keys are errors that name the key's path.
 
 ```toml
-[pr_checks]
-# GitHub login of the account that opens automated dependency update PRs
-dependency_bot = "svc-secops"
+version = 1
+
+# How released crates are published: "crates-io" or "registry".
+[strategy]
+publish = "crates-io"
+
+[crates_io]
+# Added as an owner of newly published crates.
+owner = "github:apollographql:runtime-readiness"
+# The license published crates must carry...
+license = "Elastic-2.0"
+# ...except these, which publish under MIT.
+mit_crates = ["apollo-errors", "apollo-errors-derive"]
+
+# The account that opens dependency update PRs.
+[actors.dependency-bot]
+login = "svc-secops"
+bypass = { user = "svc-secops" }
 ```
 
 | Key | Description |
 |-----|-------------|
-| `dependency_bot` | GitHub login whose PRs skip the changeset check when they change only `Cargo.toml`, `Cargo.lock` or workflow files and their title isn't marked breaking. When unset, every PR follows the normal changeset rules. |
+| `strategy.publish` | `crates-io` publishes with version-only dependency references; `registry` adds `registry = "<name>"` to them and needs `--registry-name`. `--publish-strategy` overrides it. Required unless `--publish-strategy` is given. |
+| `crates_io.owner` | Owner added to newly published crates. Unset adds none. |
+| `crates_io.license` | License every published crate must carry, checked by `release start`, `check licenses` and `release ci crates-publish`. Unset skips the check. |
+| `crates_io.mit_crates` | Crates allowed to publish under MIT instead of `license`. |
+| `actors.dependency-bot.login` | GitHub login whose PRs skip the changeset check when they change only `Cargo.toml`, `Cargo.lock` or workflow files and their title isn't marked breaking. When unset, every PR follows the normal changeset rules. The same actor can be named in the repository rules' bypass lists. |
 
-## Future Configuration Options
-
-Potential future configuration via `.release.toml`:
-
-```toml
-# hypothetical .release.toml
-[release]
-tag_format = "{crate}-v{version}"
-changelog_format = "keep-a-changelog"
-
-[validation]
-require_scope = true
-require_pr_number = false
-
-[changelog]
-include_types = ["feat", "fix", "perf"]
-exclude_types = ["docs", "style", "test"]
-```
-
-This is not currently implemented but could be added based on needs.
+These settings used to live in `.release.toml` at the repository root. Every command
+that reads `config.toml` now fails while that file exists, and says where each setting
+goes: `[strategy]` and `[crates_io]` move unchanged, and `[pr_checks] dependency_bot`
+becomes `[actors.dependency-bot] login`.

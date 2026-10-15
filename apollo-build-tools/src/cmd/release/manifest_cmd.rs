@@ -6,16 +6,16 @@ use crate::services::Context;
 use clap::Args;
 use miette::{Result, bail};
 
-/// Read releases from the final PR body and write them to GITHUB_OUTPUT (CI only)
+/// Read releases from the prep PR body and write them to GITHUB_OUTPUT (CI only)
 #[derive(Args)]
-pub(crate) struct BranchReleasesCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.1.0)
+pub(crate) struct ManifestCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     pub(crate) branch: String,
 }
 
-impl BranchReleasesCmd {
+impl ManifestCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        // Prefer the manifest written to the release branch by `release update`.
+        // Prefer the manifest written to the release branch by `release ci prep`.
         if let Some(manifest) = ReleaseManifest::read(ctx)? {
             let releases: Vec<String> = manifest
                 .releases
@@ -29,14 +29,14 @@ impl BranchReleasesCmd {
             return Ok(());
         }
 
-        // Fall back to extracting releases from the final PR body for branches
+        // Fall back to extracting releases from the prep PR body for branches
         // created before manifests were introduced.
-        let final_branch = format!("{}-final", self.branch);
+        let prep_branch = format!("{}-prep", self.branch);
 
-        let Some(pr_number) = ctx.github.pr_list(&self.branch, &final_branch)? else {
+        let Some(pr_number) = ctx.github.pr_list(&self.branch, &prep_branch)? else {
             eprintln!(
                 "No PR found for {} → {}, skipping",
-                final_branch, self.branch
+                prep_branch, self.branch
             );
             write_github_output(&ctx.ci, &*ctx.fs, "skip", "true")?;
             return Ok(());
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn test_no_pr_succeeds() {
         let ctx = test_context(FakeGithubOps::new());
-        let cmd = BranchReleasesCmd {
+        let cmd = ManifestCmd {
             branch: "release/my-crate@1.0.0".to_string(),
         };
         assert!(cmd.run(&ctx).is_ok());
@@ -127,7 +127,7 @@ mod tests {
             .with_pr_list_result(42)
             .with_pr_info(pr_with_body(body));
         let ctx = test_context(github);
-        let cmd = BranchReleasesCmd {
+        let cmd = ManifestCmd {
             branch: "release/my-crate@1.0.0".to_string(),
         };
         assert!(cmd.run(&ctx).is_ok());

@@ -17,8 +17,8 @@ use miette::{IntoDiagnostic, Result, bail};
 /// By default, posts messages directly to Slack using the SLACK_WEBHOOK_URL
 /// environment variable. Use --dry-run to print messages without posting.
 #[derive(Args)]
-pub(crate) struct SlackMessageCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+pub(crate) struct NotifyCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 
@@ -39,7 +39,7 @@ pub(crate) struct SlackMessageCmd {
     pub dry_run: bool,
 }
 
-impl SlackMessageCmd {
+impl NotifyCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -503,7 +503,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -537,7 +537,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: Some("https://docs.example.com".to_string()),
@@ -571,7 +571,7 @@ mod tests {
                 "my-crate",
             )],
         );
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -614,7 +614,7 @@ mod tests {
         };
         let releases: Vec<&ManifestEntry> = vec![&release_a, &release_b];
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -651,7 +651,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -676,7 +676,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -700,7 +700,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -726,7 +726,7 @@ mod tests {
             )],
         );
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,

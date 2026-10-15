@@ -1,10 +1,10 @@
-name: Release Branches
-run-name: "Release Branches: ${{ inputs.branch_name || github.ref_name }}"
+name: Release Prep
+run-name: "Release prep: ${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}"
 
 # Two triggers:
 # - workflow_dispatch: triggered by `release start`; creates the release branch,
-#   final branch, and PR under the bot token (which can bypass branch protection).
-# - push: triggered by subsequent commits to a release branch; keeps the final
+#   prep branch, and PR under the bot token (which can bypass branch protection).
+# - push: triggered by subsequent commits to a release branch; keeps the prep
 #   branch and PR up to date.
 #
 # See RELEASING.md for the full release flow.
@@ -12,8 +12,8 @@ run-name: "Release Branches: ${{ inputs.branch_name || github.ref_name }}"
 on:
   workflow_dispatch:
     inputs:
-      branch_name:
-        description: 'Release branch name (e.g. release/jolly-farmer)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
       releases:
@@ -29,13 +29,13 @@ on:
     branches:
       - 'release/**'
       - '!release/**-rc'
-      - '!release/**-final'
+      - '!release/**-prep'
       - '!main'
 
-# One run per release at a time, so two pushes can't update the final branch at once.
+# One run per release at a time, so two pushes can't update the prep branch at once.
 # Queued runs wait rather than cancelling the one in progress.
 concurrency:
-  group: release-branches-${{ inputs.branch_name || github.ref_name }}
+  group: release-prep-${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -77,12 +77,14 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          RELEASE_BRANCH: release/${{ inputs.release }}
+          RELEASES: ${{ inputs.releases }}
         run: |
-          git checkout -b "${{ inputs.branch_name }}"
-          apollo-build-tools release update --create-pr --releases "${{ inputs.releases }}"
+          git checkout -b "$RELEASE_BRANCH"
+          apollo-build-tools release ci prep --create-pr --releases "$RELEASES"
 
-  update-final-branch:
-    name: Update Final Branch
+  update-prep-branch:
+    name: Update Prep Branch
     runs-on: ubuntu-latest
     # Only runs on push events; skip pushes from the release app to avoid loops.
     # RELEASE_BOT_LOGIN is a repository variable holding the app's login, e.g. `my-app[bot]`.
@@ -127,15 +129,15 @@ jobs:
         id: pr-releases
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: apollo-build-tools release branch-releases "${{ github.ref_name }}"
+        run: apollo-build-tools release ci manifest "${{ github.ref_name }}"
 
       - name: Publish external dependencies
         if: steps.pr-releases.outputs.skip != 'true'
-        run: apollo-build-tools release publish-external-deps "${{ github.ref_name }}"
+        run: apollo-build-tools release ci external-deps "${{ github.ref_name }}"
 
-      - name: Update final branch and create PR
+      - name: Update prep branch and create PR
         if: steps.pr-releases.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: apollo-build-tools release update --create-pr
+        run: apollo-build-tools release ci prep --create-pr

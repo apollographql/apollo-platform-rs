@@ -1,7 +1,7 @@
 //! Start a release
 //!
 //! Creates the main release branch and pushes it to origin. CI will then
-//! automatically create the final branch and open the PR.
+//! automatically create the prep branch and open the PR.
 
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
@@ -32,10 +32,10 @@ pub(crate) struct ReleaseBranchInfo {
 
 impl ReleaseBranchInfo {
     /// Validates a `release/{slug}` branch name. Returns `None` if the name
-    /// has a `-rc` or `-final` suffix, or no `release/` prefix.
+    /// has a `-rc` or `-prep` suffix, or no `release/` prefix.
     pub(crate) fn parse(branch_name: &str) -> Option<Self> {
         let slug = branch_name.strip_prefix("release/")?;
-        if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-final") {
+        if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-prep") {
             return None;
         }
         Some(Self {
@@ -43,24 +43,31 @@ impl ReleaseBranchInfo {
         })
     }
 
-    /// Like [`Self::parse`], but strips a trailing `-rc` or `-final` suffix first.
+    /// Like [`Self::parse`], but strips a trailing `-rc` or `-prep` suffix first.
     pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
-        Self::parse(Self::strip_rc_final(branch))
+        Self::parse(Self::strip_rc_prep(branch))
     }
 
-    fn strip_rc_final(branch: &str) -> &str {
+    fn strip_rc_prep(branch: &str) -> &str {
         branch
-            .strip_suffix("-final")
+            .strip_suffix("-prep")
             .or_else(|| branch.strip_suffix("-rc"))
             .unwrap_or(branch)
+    }
+
+    /// The release's slug (e.g. `jolly-farmer`), which the release workflows take as input.
+    pub(crate) fn slug(&self) -> &str {
+        self.branch_name
+            .strip_prefix("release/")
+            .expect("parse checks the release/ prefix")
     }
 
     pub(crate) fn rc_branch_name(&self) -> String {
         format!("{}-rc", self.branch_name)
     }
 
-    pub(crate) fn final_branch_name(&self) -> String {
-        format!("{}-final", self.branch_name)
+    pub(crate) fn prep_branch_name(&self) -> String {
+        format!("{}-prep", self.branch_name)
     }
 
     /// The branch the merge-back PR into main is opened from (e.g. `reconcile/jolly-farmer`).
@@ -97,7 +104,7 @@ pub(crate) fn next_rc_number(
 /// Start a release
 ///
 /// This creates the main release branch and pushes it to origin.
-/// CI will automatically create the RC and final branches and open the PR.
+/// CI will automatically create the prep branch and open the PR.
 #[derive(Args)]
 pub(crate) struct StartCmd {
     /// Primary crate to release (interactive selection if not specified)
@@ -513,14 +520,7 @@ impl StartCmd {
                 "Triggering release workflow for {}...",
                 release_branch
             ));
-            ctx.github.workflow_run(
-                "release-branches.yml",
-                &[
-                    ("branch_name", &release_branch),
-                    ("releases", &releases_input),
-                    ("ref", &self.git_ref),
-                ],
-            )?;
+            self.dispatch_prep(ctx, &info, &releases_input)?;
             sp.stop(format!(
                 "Workflow triggered — branch {} will be created by CI",
                 release_branch
@@ -529,12 +529,12 @@ impl StartCmd {
 
         // Show next steps
         log::step(format!("Branch: {}", release_branch)).into_diagnostic()?;
-        log::step(format!("Final:  {}", info.final_branch_name())).into_diagnostic()?;
+        log::step(format!("Prep:   {}", info.prep_branch_name())).into_diagnostic()?;
 
         let next_steps = format!(
             "Next steps:\n\
              │\n\
-             │  1. Wait for CI to create the final branch and PR\n\
+             │  1. Wait for CI to create the prep branch and PR\n\
              │  2. Review and approve the PR\n\
              │  3. Cherry-pick fixes if needed: git cherry-pick <commit> && git push\n\
              │  4. Create RC: apollo-build-tools release rc {}\n\
@@ -548,7 +548,7 @@ impl StartCmd {
     }
 
     /// Non-interactive release flow for CI/scripts
-    fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
         let crate_name = self
             .crate_name
             .as_ref()
@@ -613,18 +613,32 @@ impl StartCmd {
             );
             println!("  Source: {}", self.git_ref);
         } else {
-            ctx.github.workflow_run(
-                "release-branches.yml",
-                &[
-                    ("branch_name", &release_branch),
-                    ("releases", &releases_input),
-                    ("ref", &self.git_ref),
-                ],
-            )?;
+            let info = ReleaseBranchInfo::parse(&release_branch).ok_or_else(|| {
+                miette::miette!("Generated invalid branch name: {}", release_branch)
+            })?;
+            self.dispatch_prep(ctx, &info, &releases_input)?;
             println!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())
+    }
+
+    /// Dispatch `release-prep.yml`, which creates the release branch from `--ref` and opens its
+    /// prep PR.
+    fn dispatch_prep(
+        &self,
+        ctx: &Context,
+        info: &ReleaseBranchInfo,
+        releases_input: &str,
+    ) -> Result<()> {
+        ctx.github.workflow_run(
+            "release-prep.yml",
+            &[
+                ("release", info.slug()),
+                ("releases", releases_input),
+                ("ref", &self.git_ref),
+            ],
+        )
     }
 
     /// Print release plan as a formatted table with commits
@@ -674,7 +688,7 @@ impl StartCmd {
     }
 }
 
-/// Check every crate in the plan carries the license `.release.toml` expects.
+/// Check every crate in the plan carries the license `.build-tools/config.toml` expects.
 ///
 /// Publishing rejects a crate whose LICENSE file or license field is wrong, so the
 /// release is blocked here rather than after tags have been pushed.
@@ -840,8 +854,8 @@ mod tests {
     }
 
     #[test]
-    fn test_release_branch_info_parse_invalid_final_suffix() {
-        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-final").is_none());
+    fn test_release_branch_info_parse_invalid_prep_suffix() {
+        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-prep").is_none());
     }
 
     #[test]
@@ -861,9 +875,9 @@ mod tests {
     }
 
     #[test]
-    fn test_final_branch_name() {
+    fn test_prep_branch_name() {
         let info = ReleaseBranchInfo::parse("release/jolly-farmer").unwrap();
-        assert_eq!(info.final_branch_name(), "release/jolly-farmer-final");
+        assert_eq!(info.prep_branch_name(), "release/jolly-farmer-prep");
     }
 
     #[test]
@@ -914,8 +928,8 @@ mod tests {
     }
 
     #[test]
-    fn test_from_any_branch_final_suffix() {
-        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-final").unwrap();
+    fn test_from_any_branch_prep_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-prep").unwrap();
         assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 
@@ -924,7 +938,7 @@ mod tests {
         assert!(ReleaseBranchInfo::from_any_branch("not-a-release-branch").is_none());
     }
 
-    /// Context for the license gate, with `.release.toml` expecting Elastic-2.0.
+    /// Context for the license gate, with `.build-tools/config.toml` expecting Elastic-2.0.
     fn license_context(files: Vec<(&str, &str)>) -> Context {
         Context::test_with_all_fakes(
             FakeGitOps::new(),
@@ -939,8 +953,8 @@ mod tests {
     fn license_files() -> Vec<(&'static str, &'static str)> {
         vec![
             (
-                "/test/workspace/.release.toml",
-                "[crates_io]\nlicense = \"Elastic-2.0\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[crates_io]\nlicense = \"Elastic-2.0\"\n",
             ),
             ("/test/workspace/LICENSE", "Elastic License 2.0 text"),
             (
@@ -990,7 +1004,7 @@ mod tests {
 
         assert!(
             validate_plan_licenses(&license_context(files), &workspace, &plan).is_ok(),
-            "with no [crates_io] license in .release.toml there is nothing to check"
+            "with no [crates_io] license in config.toml there is nothing to check"
         );
     }
 

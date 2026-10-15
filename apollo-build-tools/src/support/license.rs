@@ -60,7 +60,7 @@ pub(crate) fn validate_licenses(
 
         if crate_license != expected {
             problems.push(format!(
-                "crate {name} has license {crate_license:?} but .release.toml expects {expected:?}"
+                "crate {name} has license {crate_license:?} but .build-tools/config.toml expects {expected:?}"
             ));
         }
     }

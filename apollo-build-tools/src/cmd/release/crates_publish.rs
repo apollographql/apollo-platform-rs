@@ -23,7 +23,7 @@ use miette::Result;
 ///
 /// Only applicable for `registry` or `crates-io` publish strategies.
 #[derive(Args)]
-pub(crate) struct CargoPublishCmd {
+pub(crate) struct CratesPublishCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -32,7 +32,7 @@ pub(crate) struct CargoPublishCmd {
     pub dry_run: bool,
 }
 
-impl CargoPublishCmd {
+impl CratesPublishCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
 
@@ -221,26 +221,26 @@ mod tests {
     };
     use crate::services::{CrateMeta, PublishConfig};
 
-    fn release_toml_crates_io() -> &'static str {
-        "[strategy]\npublish = \"crates-io\"\n"
+    fn config_toml_crates_io() -> &'static str {
+        "version = 1\n[strategy]\npublish = \"crates-io\"\n"
     }
 
-    fn release_toml_registry() -> &'static str {
-        "[strategy]\npublish = \"registry\"\n"
+    fn config_toml_registry() -> &'static str {
+        "version = 1\n[strategy]\npublish = \"registry\"\n"
     }
 
     const MANIFEST_JSON: &str = r#"{"branch":"release/my-crate@0.2.0","primary_crate":"my-crate","version":"0.2.0","releases":[{"name":"my-crate","version":"0.2.0"}]}"#;
 
-    /// Build a Context wired up for cargo-publish tests.
+    /// Build a Context wired up for crates-publish tests.
     fn test_context(
         cargo: FakeCargoOps,
-        release_toml: &str,
+        config_toml: &str,
         publish_config: PublishConfig,
     ) -> Context {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
 
         let fs = FakeFileOps::with_files([
-            ("/test/workspace/.release.toml", release_toml),
+            ("/test/workspace/.build-tools/config.toml", config_toml),
             ("/test/workspace/.release.json", MANIFEST_JSON),
         ]);
 
@@ -365,20 +365,20 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // CargoPublishCmd::run — error paths and dry-run via the full context
+    // CratesPublishCmd::run — error paths and dry-run via the full context
 
     #[test]
     fn test_run_crates_io_dry_run_succeeds() {
         let ctx = test_context(
             FakeCargoOps::new(),
-            release_toml_crates_io(),
+            config_toml_crates_io(),
             PublishConfig {
                 strategy: Some(PublishStrategy::CratesIo),
                 ..Default::default()
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: true,
         };
@@ -393,14 +393,14 @@ mod tests {
     fn test_run_registry_dry_run_succeeds() {
         let ctx = test_context(
             FakeCargoOps::new(),
-            release_toml_registry(),
+            config_toml_registry(),
             PublishConfig {
                 strategy: Some(PublishStrategy::Registry),
                 registry_name: Some("my-registry".to_string()),
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: true,
         };
@@ -415,14 +415,14 @@ mod tests {
     fn test_run_invalid_branch_name_fails() {
         let ctx = test_context(
             FakeCargoOps::new(),
-            release_toml_crates_io(),
+            config_toml_crates_io(),
             PublishConfig {
                 strategy: Some(PublishStrategy::CratesIo),
                 ..Default::default()
             },
         );
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("not-a-release-branch".to_string()),
             dry_run: false,
         };
@@ -441,8 +441,10 @@ mod tests {
     #[test]
     fn test_run_no_manifest_fails() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
-        let fs =
-            FakeFileOps::with_files([("/test/workspace/.release.toml", release_toml_crates_io())]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/.build-tools/config.toml",
+            config_toml_crates_io(),
+        )]);
 
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("0.2.0"));
@@ -460,7 +462,7 @@ mod tests {
             ..Default::default()
         };
 
-        let cmd = CargoPublishCmd {
+        let cmd = CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: false,
         };
@@ -474,7 +476,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // CargoPublishCmd::run — the crates.io path, which validates before publishing
+    // CratesPublishCmd::run — the crates.io path, which validates before publishing
 
     /// Context for a real (non-dry-run) crates.io publish of `my-crate`.
     fn crates_io_context(cargo: FakeCargoOps, extra_files: Vec<(&str, &str)>) -> Context {
@@ -482,8 +484,8 @@ mod tests {
 
         let mut files = vec![
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"crates-io\"\n\n[crates_io]\nlicense = \"Elastic-2.0\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"crates-io\"\n\n[crates_io]\nlicense = \"Elastic-2.0\"\n",
             ),
             ("/test/workspace/.release.json", MANIFEST_JSON),
             ("/test/workspace/LICENSE", "Elastic License 2.0 text"),
@@ -516,8 +518,8 @@ mod tests {
         ctx
     }
 
-    fn publish_cmd() -> CargoPublishCmd {
-        CargoPublishCmd {
+    fn publish_cmd() -> CratesPublishCmd {
+        CratesPublishCmd {
             branch: Some("release/my-crate@0.2.0".to_string()),
             dry_run: false,
         }

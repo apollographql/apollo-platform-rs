@@ -1,6 +1,6 @@
 //! Abort an in-progress release
 //!
-//! Deletes all branches associated with a release (main, RC, and final).
+//! Deletes all branches associated with a release (main, RC, and prep).
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
@@ -13,7 +13,7 @@ use std::io::IsTerminal;
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
 pub(crate) struct AbortCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would be deleted without making changes
@@ -53,11 +53,11 @@ impl AbortCmd {
         }
 
         let rc_branch = info.rc_branch_name();
-        let final_branch = info.final_branch_name();
+        let prep_branch = info.prep_branch_name();
 
         // Check current branch
         let current = ctx.git.current_branch()?;
-        if current == info.branch_name || current == rc_branch || current == final_branch {
+        if current == info.branch_name || current == rc_branch || current == prep_branch {
             let default_branch = if ctx.git.branch_exists("main")? {
                 "main"
             } else if ctx.git.branch_exists("master")? {
@@ -83,7 +83,7 @@ impl AbortCmd {
         let branches_to_delete = vec![
             (&info.branch_name, "main release branch"),
             (&rc_branch, "RC branch"),
-            (&final_branch, "final branch"),
+            (&prep_branch, "prep branch"),
         ];
 
         log::info("Branches to delete:").into_diagnostic()?;
@@ -160,11 +160,11 @@ impl AbortCmd {
         println!("Aborting release: {}", info.branch_name);
 
         let rc_branch = info.rc_branch_name();
-        let final_branch = info.final_branch_name();
+        let prep_branch = info.prep_branch_name();
 
         // Check current branch
         let current = ctx.git.current_branch()?;
-        if current == info.branch_name || current == rc_branch || current == final_branch {
+        if current == info.branch_name || current == rc_branch || current == prep_branch {
             let default_branch = if ctx.git.branch_exists("main")? {
                 "main"
             } else if ctx.git.branch_exists("master")? {
@@ -184,7 +184,7 @@ impl AbortCmd {
         let branches_to_delete = vec![
             (&info.branch_name, "main release branch"),
             (&rc_branch, "RC branch"),
-            (&final_branch, "final branch"),
+            (&prep_branch, "prep branch"),
         ];
 
         for (branch, description) in &branches_to_delete {
@@ -282,7 +282,7 @@ impl AbortCmd {
 
         let mut branches: HashSet<String> = HashSet::new();
         for branch in local_branches.into_iter().chain(remote_branches) {
-            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            if !branch.ends_with("-rc") && !branch.ends_with("-prep") {
                 branches.insert(branch);
             }
         }

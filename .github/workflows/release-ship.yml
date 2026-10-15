@@ -1,29 +1,29 @@
-name: Release Publish
-run-name: "Publish ${{ inputs.branch }}"
+name: Release Ship
+run-name: "Release ship: release/${{ inputs.release }}"
 
-# Manual trigger to publish a release after the final PR is merged
+# Manual trigger to publish a release after the prep PR is merged
 # Flow:
 # 1. Create release tags locally and run CI with git redirected to local workspace
 # 2. If CI passes, push tags to public repo
 # 3. Publish crates to cargo registry (if configured)
 # 4. Create GitHub releases
-# 5. Open the reconciliation PR back to main (its own job, so a merge-back
+# 5. Open the merge-back PR to main (its own job, so a merge-back
 #    conflict doesn't fail the release or block the docs publish)
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch to publish (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
 
 # One publish run per release at a time, so tags and crates are pushed once.
 concurrency:
-  group: release-publish-${{ inputs.branch }}
+  group: release-ship-${{ inputs.release }}
   cancel-in-progress: false
 
 env:
-  RELEASE_BRANCH: ${{ inputs.branch }}
+  RELEASE_BRANCH: release/${{ inputs.release }}
 
 jobs:
   # Run CI with tags created locally and git redirected to local workspace
@@ -95,7 +95,7 @@ jobs:
       - name: Create and push tags
         env:
           GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: apollo-build-tools release tag --push "${{ env.RELEASE_BRANCH }}"
+        run: apollo-build-tools release ci tag --push "${{ env.RELEASE_BRANCH }}"
 
   # Publish crates to registry after tags are pushed
   cargo-publish:
@@ -116,7 +116,7 @@ jobs:
       - name: Publish crates to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: apollo-build-tools release cargo-publish "${{ env.RELEASE_BRANCH }}"
+        run: apollo-build-tools release ci crates-publish "${{ env.RELEASE_BRANCH }}"
 
   # Create GitHub releases only after crates are published
   create-releases:
@@ -153,9 +153,9 @@ jobs:
       - name: Create GitHub releases
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: apollo-build-tools release github-release
+        run: apollo-build-tools release ci github-release
 
-  # Open the reconciliation PR that brings the release back to main
+  # Open the merge-back PR that brings the release back to main
   merge-back:
     name: Merge Back
     needs: [create-releases]
@@ -187,10 +187,10 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
-      - name: Open reconciliation PR
+      - name: Open merge-back PR
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: apollo-build-tools release reconcile "${{ env.RELEASE_BRANCH }}"
+        run: apollo-build-tools release ci merge-back "${{ env.RELEASE_BRANCH }}"
 
   # Publish documentation after release
   publish-docs:
@@ -220,4 +220,4 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: apollo-build-tools release slack-message
+        run: apollo-build-tools release ci notify

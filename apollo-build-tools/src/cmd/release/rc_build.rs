@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 /// This is called by CI after `release rc` triggers the workflow.
 /// It creates the RC branch, updates versions, and pushes - but does NOT tag.
 #[derive(Args)]
-pub(crate) struct RcCreateCmd {
+pub(crate) struct RcBuildCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
@@ -37,7 +37,7 @@ pub(crate) struct RcCreateCmd {
     pub dry_run: bool,
 }
 
-impl RcCreateCmd {
+impl RcBuildCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let workspace_root = ctx.workspace_root();
         // Get branch from argument or detect from current checkout
@@ -206,7 +206,7 @@ impl RcCreateCmd {
 }
 
 /// An RC previews a final release, so refuse once that release has been tagged or its
-/// final PR merged: another RC would publish a prerelease of a version that already shipped.
+/// prep PR merged: another RC would publish a prerelease of a version that already shipped.
 fn ensure_not_finalised(
     ctx: &Context,
     info: &ReleaseBranchInfo,
@@ -221,12 +221,12 @@ fn ensure_not_finalised(
         }
     }
 
-    let final_branch = info.final_branch_name();
-    if let Some(pr) = ctx.github.pr_list_by_head(&final_branch, "all")?
+    let prep_branch = info.prep_branch_name();
+    if let Some(pr) = ctx.github.pr_list_by_head(&prep_branch, "all")?
         && pr.merged_at.is_some()
     {
         bail!(
-            "Refusing to create an RC: final PR #{} ({final_branch}) has been merged.",
+            "Refusing to create an RC: prep PR #{} ({prep_branch}) has been merged.",
             pr.number
         );
     }
@@ -254,11 +254,11 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_invalid_branch_name() {
+    fn test_rc_build_invalid_branch_name() {
         let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
         let ctx = test_context(git);
 
-        let cmd = RcCreateCmd {
+        let cmd = RcBuildCmd {
             branch: None,
             dry_run: false,
         };
@@ -274,11 +274,11 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_branch_not_exists() {
+    fn test_rc_build_branch_not_exists() {
         let git = FakeGitOps::new().with_current_branch("main");
         let ctx = test_context(git);
 
-        let cmd = RcCreateCmd {
+        let cmd = RcBuildCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
         };
@@ -289,11 +289,11 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_normalizes_rc_suffix() {
+    fn test_rc_build_normalizes_rc_suffix() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0-rc");
         let ctx = test_context(git);
 
-        let cmd = RcCreateCmd {
+        let cmd = RcBuildCmd {
             branch: None,
             dry_run: false,
         };
@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_stops_before_any_change_when_a_crate_depends_on_itself() {
+    fn test_rc_build_stops_before_any_change_when_a_crate_depends_on_itself() {
         let release_branch = "release/my-crate@1.0.0";
         let cargo_toml_path = "/test/workspace/crates/my-crate/Cargo.toml";
         let cargo_toml = "[package]\nname = \"my-crate\"\nversion = \"0.9.0\"\n";
@@ -336,7 +336,7 @@ mod tests {
             FakeSemverOps::new(),
         );
 
-        let err = RcCreateCmd {
+        let err = RcBuildCmd {
             branch: Some(release_branch.to_string()),
             dry_run: false,
         }
@@ -365,8 +365,8 @@ mod tests {
             .with_branches([RELEASE_BRANCH]);
         let fs = FakeFileOps::with_files([
             (
-                "/test/workspace/.release.toml",
-                "[strategy]\npublish = \"crates-io\"\n",
+                "/test/workspace/.build-tools/config.toml",
+                "version = 1\n[strategy]\npublish = \"crates-io\"\n",
             ),
             ("/test/workspace/Cargo.toml", "[workspace]\n"),
             (
@@ -390,8 +390,8 @@ mod tests {
         )
     }
 
-    fn run_rc_create(ctx: &Context) -> Result<()> {
-        RcCreateCmd {
+    fn run_rc_build(ctx: &Context) -> Result<()> {
+        RcBuildCmd {
             branch: Some(RELEASE_BRANCH.to_string()),
             dry_run: false,
         }
@@ -399,12 +399,12 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_refuses_when_final_tag_exists() {
+    fn test_rc_build_refuses_when_final_tag_exists() {
         let git = FakeGitOps::new().with_tags(["my-crate@1.0.0-rc.1", "my-crate@1.0.0"]);
         let git_ref = git.clone();
         let ctx = release_branch_context(git, FakeGithubOps::new());
 
-        let err = run_rc_create(&ctx).unwrap_err().to_string();
+        let err = run_rc_build(&ctx).unwrap_err().to_string();
 
         assert!(
             err.contains("final tag 'my-crate@1.0.0' already exists"),
@@ -419,9 +419,9 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_refuses_when_final_pr_merged() {
+    fn test_rc_build_refuses_when_prep_pr_merged() {
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            format!("{RELEASE_BRANCH}-final"),
+            format!("{RELEASE_BRANCH}-prep"),
             PrState {
                 number: 42,
                 state: "MERGED".to_string(),
@@ -432,19 +432,19 @@ mod tests {
         let git_ref = git.clone();
         let ctx = release_branch_context(git, github);
 
-        let err = run_rc_create(&ctx).unwrap_err().to_string();
+        let err = run_rc_build(&ctx).unwrap_err().to_string();
 
         assert!(
-            err.contains("final PR #42 (release/my-crate@1.0.0-final) has been merged"),
+            err.contains("prep PR #42 (release/my-crate@1.0.0-prep) has been merged"),
             "got: {err}"
         );
         assert!(git_ref.commits().is_empty());
     }
 
     #[test]
-    fn test_rc_create_proceeds_while_final_pr_open() {
+    fn test_rc_build_proceeds_while_prep_pr_open() {
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            format!("{RELEASE_BRANCH}-final"),
+            format!("{RELEASE_BRANCH}-prep"),
             PrState {
                 number: 42,
                 state: "OPEN".to_string(),
@@ -455,14 +455,14 @@ mod tests {
         let git_ref = git.clone();
         let ctx = release_branch_context(git, github);
 
-        run_rc_create(&ctx).expect("an RC can be cut while the final PR is open");
+        run_rc_build(&ctx).expect("an RC can be cut while the prep PR is open");
 
         assert_eq!(git_ref.commits(), ["release: my-crate v1.0.0-rc.2"]);
     }
 
     #[test]
-    fn test_rc_create_cmd_parses_branch() {
-        let cmd = RcCreateCmd {
+    fn test_rc_build_cmd_parses_branch() {
+        let cmd = RcBuildCmd {
             branch: Some("release/apollo-errors@0.2.0".to_string()),
             dry_run: false,
         };
@@ -472,20 +472,20 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_create_cmd_normalizes_suffixes() {
+    fn test_rc_build_cmd_normalizes_suffixes() {
         // Test -rc suffix normalization
         let branch = "release/apollo-errors@0.2.0-rc";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
 
-        // Test -final suffix normalization
-        let branch = "release/apollo-errors@0.2.0-final";
+        // Test -prep suffix normalization
+        let branch = "release/apollo-errors@0.2.0-prep";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
     }

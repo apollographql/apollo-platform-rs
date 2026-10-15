@@ -22,7 +22,7 @@ use miette::{Result, bail};
 /// It creates a GitHub release for each tag with the changelog as release notes.
 #[derive(Args)]
 pub(crate) struct GithubReleaseCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 

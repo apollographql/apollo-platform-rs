@@ -1,7 +1,7 @@
 //! Publish external git dependencies to private registry
 //!
 //! This command is used by CI to publish external git dependencies before
-//! updating the final branch. It reads the release plan and publishes any
+//! updating the prep branch. It reads the release plan and publishes any
 //! external dependencies that haven't been published yet.
 
 use crate::cmd::publish_external::publish_external_dependency;
@@ -20,8 +20,8 @@ use miette::{Result, bail};
 /// git dependencies to the configured registry. External dependencies must be
 /// published before the crates that depend on them can be published.
 #[derive(Args)]
-pub(crate) struct PublishExternalDepsCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+pub(crate) struct ExternalDepsCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: String,
 
     /// Dry-run mode: show what would happen without publishing
@@ -29,7 +29,7 @@ pub(crate) struct PublishExternalDepsCmd {
     pub dry_run: bool,
 }
 
-impl PublishExternalDepsCmd {
+impl ExternalDepsCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         ReleaseBranchInfo::parse(&self.branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", self.branch))?;
@@ -114,14 +114,14 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_external_deps_no_deps_is_noop() {
+    fn test_external_deps_no_deps_is_noop() {
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
         let manifest = manifest_for("my-crate", "1.0.0");
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
         let ctx = test_context(metadata, fs);
 
-        let cmd = PublishExternalDepsCmd {
+        let cmd = ExternalDepsCmd {
             branch: "release/my-crate@1.0.0".to_string(),
             dry_run: false,
         };
@@ -130,10 +130,10 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_external_deps_invalid_branch_errors() {
+    fn test_external_deps_invalid_branch_errors() {
         let ctx = test_context(FakeMetadataOps::new(), FakeFileOps::new());
 
-        let cmd = PublishExternalDepsCmd {
+        let cmd = ExternalDepsCmd {
             branch: "not-a-release-branch".to_string(),
             dry_run: false,
         };
@@ -149,14 +149,14 @@ mod tests {
     }
 
     #[test]
-    fn test_publish_external_deps_dry_run_no_deps_is_noop() {
+    fn test_external_deps_dry_run_no_deps_is_noop() {
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("my-crate", "crates/my-crate").with_version("1.0.0"));
         let manifest = manifest_for("my-crate", "1.0.0");
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
         let ctx = test_context(metadata, fs);
 
-        let cmd = PublishExternalDepsCmd {
+        let cmd = ExternalDepsCmd {
             branch: "release/my-crate@1.0.0".to_string(),
             dry_run: true,
         };

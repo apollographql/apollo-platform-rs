@@ -1,4 +1,4 @@
-//! Create reconciliation PR to merge release branch into main
+//! Create the merge-back PR that merges the release branch into main
 //!
 //! After a release is published, this command creates a PR to merge
 //! the release branch back into main, bringing version bumps and
@@ -18,13 +18,13 @@ use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail, miette};
 
-/// Create reconciliation PR to merge release branch into main (CI only)
+/// Create the merge-back PR that merges the release branch into main (CI only)
 ///
 /// After tags are pushed and GitHub releases created, this command
 /// creates a PR to merge the release branch back into main.
 #[derive(Args)]
-pub(crate) struct ReconcileCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+pub(crate) struct MergeBackCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 
@@ -33,7 +33,7 @@ pub(crate) struct ReconcileCmd {
     pub dry_run: bool,
 }
 
-impl ReconcileCmd {
+impl MergeBackCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -52,16 +52,13 @@ impl ReconcileCmd {
             println!();
         }
 
-        println!(
-            "Creating reconciliation PR for: {}",
-            info.branch_name.cyan()
-        );
+        println!("Creating merge-back PR for: {}", info.branch_name.cyan());
         println!();
 
         // Check if PR already exists
         if let Some(pr_number) = ctx.github.pr_list("main", &reconcile_branch)? {
             println!(
-                "{} Reconciliation PR #{} already exists",
+                "{} Merge-back PR #{} already exists",
                 "✓".green(),
                 pr_number
             );
@@ -110,7 +107,7 @@ impl ReconcileCmd {
                  \n  git switch -c {reconcile_branch} origin/{release}\
                  \n  git merge origin/main      # resolve the conflicts, then commit\
                  \n  git push -u origin {reconcile_branch}\
-                 \n\nThen re-run `apollo-build-tools release reconcile {release}`, or the merge-back job.",
+                 \n\nThen re-run `apollo-build-tools release ci merge-back {release}`, or the merge-back job.",
                 files = conflicts.join("\n  "),
                 release = info.branch_name,
             );
@@ -134,8 +131,7 @@ impl ReconcileCmd {
             ctx.git.add_all()?;
             ctx.git.commit("chore: update Cargo.lock after release")?;
         } else {
-            ctx.git
-                .commit_empty("chore: trigger CI for reconciliation")?;
+            ctx.git.commit_empty("chore: trigger CI for merge-back")?;
         }
         ctx.git.push(false)?;
         println!();
@@ -150,7 +146,7 @@ impl ReconcileCmd {
         let body = format!(
             r#"## Summary
 
-Reconciliation PR to merge the release branch back into main after publishing.
+Merge-back PR that brings the release branch back into main after publishing.
 
 This brings:
 - Version bumps to {}
@@ -176,7 +172,7 @@ Squash-merge this PR. If main has moved on and the PR conflicts, merge main into
         ctx.git.push(false)?;
 
         println!();
-        println!("{}", "Reconciliation PR created!".green().bold());
+        println!("{}", "Merge-back PR created!".green().bold());
         println!("  {}", pr_url.cyan());
 
         Ok(())
@@ -264,11 +260,11 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_invalid_branch_name() {
+    fn test_merge_back_invalid_branch_name() {
         let git = FakeGitOps::new().with_current_branch("not-a-release-branch");
         let ctx = test_context(git, FakeGithubOps::new());
 
-        let cmd = ReconcileCmd {
+        let cmd = MergeBackCmd {
             branch: None,
             dry_run: false,
         };
@@ -284,13 +280,13 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_pr_already_exists() {
+    fn test_merge_back_pr_already_exists() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
         // Return a PR number indicating PR already exists
         let github = FakeGithubOps::new().with_pr_list_result(123);
         let ctx = test_context(git, github);
 
-        let cmd = ReconcileCmd {
+        let cmd = MergeBackCmd {
             branch: None,
             dry_run: false,
         };
@@ -301,13 +297,13 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_dry_run() {
+    fn test_merge_back_dry_run() {
         let git = FakeGitOps::new().with_current_branch("release/my-crate@1.0.0");
         // No PR exists (None is the default)
         let github = FakeGithubOps::new();
         let ctx = test_context(git, github);
 
-        let cmd = ReconcileCmd {
+        let cmd = MergeBackCmd {
             branch: None,
             dry_run: true,
         };
@@ -318,13 +314,13 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_with_explicit_branch() {
+    fn test_merge_back_with_explicit_branch() {
         let git = FakeGitOps::new().with_current_branch("main");
         // Return a PR number indicating PR already exists
         let github = FakeGithubOps::new().with_pr_list_result(456);
         let ctx = test_context(git, github);
 
-        let cmd = ReconcileCmd {
+        let cmd = MergeBackCmd {
             branch: Some("release/other-crate@2.0.0".to_string()),
             dry_run: false,
         };
@@ -335,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_creates_pr_when_none_exists() {
+    fn test_merge_back_creates_pr_when_none_exists() {
         let manifest_json = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}]}"#;
         let git = FakeGitOps::new()
             .with_current_branch("release/my-crate@1.0.0")
@@ -345,7 +341,7 @@ mod tests {
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest_json)]);
         let ctx = test_context_with_fs(git, github, fs);
 
-        let cmd = ReconcileCmd {
+        let cmd = MergeBackCmd {
             branch: None,
             dry_run: false,
         };
@@ -355,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn test_reconcile_removes_consumed_changesets_main_still_carries() {
+    fn test_merge_back_removes_consumed_changesets_main_still_carries() {
         let manifest_json = r#"{"branch":"release/my-crate@1.0.0","primary_crate":"my-crate","version":"1.0.0","releases":[{"name":"my-crate","version":"1.0.0"}],"consumed_changesets":["crates/my-crate/changesets/fix-one.md","crates/my-crate/changesets/add-thing.md"]}"#;
         let git = FakeGitOps::new()
             .with_current_branch("release/my-crate@1.0.0")
@@ -376,7 +372,7 @@ mod tests {
         let fs_ref = fs.clone();
         let ctx = test_context_with_fs(git, FakeGithubOps::new(), fs);
 
-        ReconcileCmd {
+        MergeBackCmd {
             branch: None,
             dry_run: false,
         }

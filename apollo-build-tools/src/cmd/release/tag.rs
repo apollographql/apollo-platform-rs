@@ -1,6 +1,6 @@
 //! Create git tags for a release
 //!
-//! This command is used by CI to tag releases after the final PR is merged.
+//! This command is used by CI to tag releases after the prep PR is merged.
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
@@ -17,7 +17,7 @@ use semver::Version;
 
 /// Create git tags for a release
 ///
-/// This command is used by CI. After the final PR is merged,
+/// This command is used by CI. After the prep PR is merged,
 /// CI calls this command to create git tags for all crates in the release.
 ///
 /// By default, tags are created locally only (safe for CI pre-build).
@@ -47,18 +47,18 @@ impl TagCmd {
         // Determine if this is an RC or final tag based on branch name
         if branch.ends_with("-rc") {
             self.tag_rc(ctx, &branch)
-        } else if branch.ends_with("-final") {
-            self.tag_final_branch(ctx, &branch)
+        } else if branch.ends_with("-prep") {
+            self.tag_prep_branch(ctx, &branch)
         } else {
             self.tag_final(ctx, &branch)
         }
     }
 
-    /// Tag from a final branch
-    fn tag_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
+    /// Tag from a prep branch
+    fn tag_prep_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
         let base_branch = branch
-            .strip_suffix("-final")
-            .ok_or_else(|| miette::miette!("Invalid final branch name: {}", branch))?;
+            .strip_suffix("-prep")
+            .ok_or_else(|| miette::miette!("Invalid prep branch name: {}", branch))?;
 
         ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
@@ -160,8 +160,8 @@ impl TagCmd {
         if self.push {
             println!();
             println!("Next steps:");
-            println!("  1. Merge {} to main (reconciliation)", info.branch_name);
-            println!("  2. Delete release branches after reconciliation");
+            println!("  1. Merge {} to main (merge-back)", info.branch_name);
+            println!("  2. Delete release branches after the merge-back");
         }
 
         Ok(())
@@ -336,8 +336,8 @@ mod tests {
     }
 
     #[test]
-    fn test_tag_invalid_final_branch_name() {
-        let git = FakeGitOps::new().with_current_branch("invalid-final");
+    fn test_tag_invalid_prep_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("invalid-prep");
         let ctx = test_context(git);
 
         let result = TagCmd {
