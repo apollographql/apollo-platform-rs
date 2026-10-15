@@ -8,7 +8,7 @@
 #[cfg(test)]
 mod tests {
     use crate::cmd::release::manifest::{Pick, ReleaseManifest};
-    use crate::cmd::release::{reconcile::ReconcileCmd, update::UpdateCmd};
+    use crate::cmd::release::{merge_back::ReconcileCmd, prep::UpdateCmd};
     use crate::services::fake::FakeMetadataOps;
     use crate::services::{Context, CrateMeta, RealFileOps, RealGitOps};
     use crate::workspace::Workspace;
