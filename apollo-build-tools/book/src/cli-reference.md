@@ -60,7 +60,7 @@ apollo-build-tools release start <CRATE> [OPTIONS]
 **Options:**
 - `--dry-run` - Create local branch but skip push
 - `--version <VERSION>` - Create the release branch with a specific version (calculated from commits if not specified)
-- `--git-ref <REF>` - Git ref to create the release from (default: main)
+- `--git-ref <REF>` - Git ref to create the release from (default: the trunk, [`branches.trunk`](configuration.md#release-settings-build-toolsconfigtoml))
 
 **What the workflow creates:**
 - `release/jolly-farmer` - Main release branch
@@ -96,7 +96,7 @@ When run without arguments, shows all release branches with their RC status:
 
 **What the `release-rc.yml` workflow does:**
 1. Creates (or recreates) the RC branch from the release branch
-2. Updates Cargo.toml versions to -rc.N
+2. Updates Cargo.toml versions to the next RC, `-rc.N` by default ([`[prerelease]`](configuration.md#release-settings-build-toolsconfigtoml))
 3. Rolls up changelogs
 4. Runs CI on the RC branch
 5. **Only if CI passes**: Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`)
@@ -203,7 +203,7 @@ the same repository.
 | `release ci tag [--push]` | `release-ship.yml` | Creates the final tags |
 | `release ci crates-publish` | `release-rc.yml`, `release-ship.yml` | Publishes the release's crates, skipping versions already published |
 | `release ci github-release` | `release-ship.yml` | Creates the GitHub releases |
-| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into `main` |
+| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk |
 | `release ci notify` | `release-ship.yml` | Posts the Slack notification |
 
 ---
@@ -315,7 +315,7 @@ apollo-build-tools check commits [OPTIONS]
 ```
 
 **Options:**
-- `--base <REF>` - Base ref to compare against (default: origin/main)
+- `--base <REF>` - Base ref to compare against (default: the trunk on `origin`, such as `origin/main`)
 
 ---
 

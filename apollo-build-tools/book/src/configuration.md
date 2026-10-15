@@ -12,15 +12,17 @@ Release Planner currently uses convention over configuration. Most behavior is d
 
 ### Tag Format
 
-Tags must follow the format:
+By default, tags follow the format:
 
 ```
 {crate-name}@{version}
 ```
 
-This is not configurable. Examples:
+Examples:
 - `apollo-cache@0.1.0`
 - `apollo-errors-core@1.2.3`
+
+Set [`tags.template`](#release-settings-build-toolsconfigtoml) to name them differently.
 
 ### Commit Scopes
 
@@ -253,12 +255,36 @@ login = "svc-secops"
 bypass = { user = "svc-secops" }
 ```
 
+Every other release setting has a default that suits apollo-platform-rs, so its file
+leaves them out. A repository with a different trunk and tag style might set:
+
+```toml
+[repository]
+github = "acme/widgets"
+
+[branches]
+trunk = "dev"
+
+[tags]
+template = "v{version}-{crate}"
+
+[prerelease]
+identifier = "beta"
+first = 0
+```
+
 | Key | Description |
 |-----|-------------|
 | `strategy.publish` | `crates-io` publishes with version-only dependency references; `registry` adds `registry = "<name>"` to them and needs `--registry-name`. `--publish-strategy` overrides it. Required unless `--publish-strategy` is given. |
 | `crates_io.owner` | Owner added to newly published crates. Unset adds none. |
 | `crates_io.license` | License every published crate must carry, checked by `release start`, `check licenses` and `release ci crates-publish`. Unset skips the check. |
 | `crates_io.mit_crates` | Crates allowed to publish under MIT instead of `license`. |
+| `repository.github` | The GitHub repository, as `owner/name`, that changelog and release links point to. Defaults to the `origin` remote's repository; commands that need it fail, naming this key, when `origin` isn't a GitHub URL. `--github-repo` (or `GITHUB_REPOSITORY`) overrides it. |
+| `branches.trunk` | The branch releases start from (`release start --git-ref` overrides it), whose new commits a release's picks are compared against, and that merge-back PRs target. Defaults to `main`. Rulesets in `[policy]` must name it as `~DEFAULT_BRANCH`. |
+| `branches.long_lived_prefix` | The prefix of long-lived release lines: branches kept to maintain an older version. Defaults to `lts/`. It must end in `/` and can't overlap `release/` or `reconcile/`, so the release commands never delete such a branch. |
+| `tags.template` | How release tags are named, with `{crate}` and `{version}` each appearing once. Defaults to `{crate}@{version}`. RC tags use the same template with the RC version. |
+| `prerelease.identifier` | The SemVer prerelease identifier of the RCs the tool cuts, as in `1.2.0-rc.1`. ASCII letters, digits and hyphens, not only digits. Defaults to `rc`. A tag with any prerelease version never counts as a crate's last release, whatever its identifier. |
+| `prerelease.first` | The number of a release's first RC. Defaults to `1`. |
 | `actors.dependency-bot.login` | GitHub login whose PRs skip the changeset check when they change only `Cargo.toml`, `Cargo.lock` or workflow files and their title isn't marked breaking. When unset, every PR follows the normal changeset rules. The same actor can be named in the repository rules' bypass lists. |
 
 These settings used to live in `.release.toml` at the repository root. Every command
