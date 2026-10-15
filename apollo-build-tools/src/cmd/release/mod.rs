@@ -13,7 +13,6 @@ mod github_release;
 pub(crate) mod manifest;
 mod manifest_cmd;
 mod merge_back;
-mod migrate_to_crates_io;
 pub(crate) mod names;
 mod notify;
 mod plan_cmd;
@@ -31,7 +30,6 @@ use external_deps::ExternalDepsCmd;
 use github_release::GithubReleaseCmd;
 use manifest_cmd::ManifestCmd;
 use merge_back::MergeBackCmd;
-use migrate_to_crates_io::MigrateToCratesIoCmd;
 use notify::NotifyCmd;
 use plan_cmd::PlanCmd;
 use prep::PrepCmd;
@@ -60,8 +58,6 @@ pub(crate) enum ReleaseCommands {
     Ship(ShipCmd),
     /// Abort an in-progress release by deleting all associated branches
     Abort(AbortCmd),
-    /// Publish all workspace crates to crates.io (one-time migration)
-    MigrateToCratesIo(MigrateToCratesIoCmd),
     /// Steps the release workflows run (CI only)
     #[command(subcommand, hide = true)]
     Ci(CiCommands),
@@ -101,7 +97,6 @@ impl ReleaseCommands {
             Self::Rc(cmd) => cmd.run(ctx),
             Self::Ship(cmd) => cmd.run(ctx),
             Self::Abort(cmd) => cmd.run(ctx),
-            Self::MigrateToCratesIo(cmd) => cmd.run(ctx),
             Self::Ci(cmd) => cmd.run(ctx),
         }
     }
