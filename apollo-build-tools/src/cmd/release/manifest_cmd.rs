@@ -9,7 +9,7 @@ use miette::{Result, bail};
 /// Read releases from the prep PR body and write them to GITHUB_OUTPUT (CI only)
 #[derive(Args)]
 pub(crate) struct ManifestCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.1.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub(crate) branch: String,
 }
 

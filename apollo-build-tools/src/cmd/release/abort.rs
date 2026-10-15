@@ -13,7 +13,7 @@ use std::io::IsTerminal;
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
 pub(crate) struct AbortCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would be deleted without making changes

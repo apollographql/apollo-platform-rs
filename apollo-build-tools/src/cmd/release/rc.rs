@@ -18,7 +18,7 @@ use std::io::IsTerminal;
 /// 3. If CI passes, creates and pushes RC tags
 #[derive(Args)]
 pub(crate) struct RcCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would happen without triggering the workflow

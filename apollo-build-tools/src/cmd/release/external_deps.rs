@@ -21,7 +21,7 @@ use miette::{Result, bail};
 /// published before the crates that depend on them can be published.
 #[derive(Args)]
 pub(crate) struct ExternalDepsCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: String,
 
     /// Dry-run mode: show what would happen without publishing

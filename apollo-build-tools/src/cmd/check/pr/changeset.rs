@@ -468,7 +468,7 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
                 **How this happens:**\n\
                 A commit was cherry-picked directly onto the `-prep` branch instead of the release branch.\n\n\
                 **How to fix:**\n\
-                1. Cherry-pick the commit onto the release branch (e.g., `release/crate@1.0.0`)\n\
+                1. Cherry-pick the commit onto the release branch (e.g. `release/jolly-farmer`)\n\
                 2. CI will automatically update the `-prep` branch with the rolled-up changelog\n\
                 3. The `-prep` branch should never be modified directly",
                 details.join("\n\n")

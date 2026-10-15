@@ -24,7 +24,7 @@ use miette::{Result, bail, miette};
 /// creates a PR to merge the release branch back into main.
 #[derive(Args)]
 pub(crate) struct MergeBackCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 

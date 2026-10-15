@@ -13,7 +13,7 @@ use std::io::IsTerminal;
 /// Ship a release by triggering the ship workflow
 #[derive(Args)]
 pub(crate) struct ShipCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would happen without triggering the workflow

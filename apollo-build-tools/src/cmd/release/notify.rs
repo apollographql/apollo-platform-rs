@@ -18,7 +18,7 @@ use miette::{IntoDiagnostic, Result, bail};
 /// environment variable. Use --dry-run to print messages without posting.
 #[derive(Args)]
 pub(crate) struct NotifyCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 
