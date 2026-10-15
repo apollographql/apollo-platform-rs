@@ -1,0 +1,352 @@
+//! How a configuration document is read from YAML, before any schema applies.
+
+use std::sync::LazyLock;
+
+use apollo_configuration::ConfigError;
+use apollo_configuration::ConfigParser;
+use apollo_configuration::Configuration;
+use apollo_configuration::Validate;
+use miette::Diagnostic as _;
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// Accepts any document, so each case shows what the reader produced.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(transparent)]
+struct Document(serde_json::Value);
+
+impl Validate for Document {}
+impl Configuration for Document {}
+
+static PARSER: LazyLock<ConfigParser<Document>> =
+    LazyLock::new(|| ConfigParser::builder().build().unwrap());
+
+/// The document as JSON, or the error variant with its message.
+fn read(text: &str) -> String {
+    match PARSER.parse_yaml(text) {
+        Ok(Document(value)) => value.to_string(),
+        Err(ConfigError::ParseError { error }) => format!("ParseError: {error}"),
+        Err(ConfigError::ParseError2 { error }) => format!("ParseError2: {error}"),
+        Err(error @ ConfigError::JsonConversionError(_)) => {
+            format!("{}: {error}", error.code().unwrap())
+        }
+        Err(other) => panic!("{text:?}: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_reads(cases: &[(&str, &str)]) {
+    let mut mismatches = Vec::new();
+    for (text, expected) in cases {
+        let actual = read(text);
+        if actual != *expected {
+            mismatches.push(format!(
+                "{text:?}\n  expected: {expected}\n  actual:   {actual}"
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn documents() {
+    assert_reads(&[
+        ("", "{}"),
+        ("# comment\n", "{}"),
+        ("  \n", "{}"),
+        ("---\n", "{}"),
+        ("null\n", "{}"),
+        ("~\n", "{}"),
+        ("\u{feff}a: 1\n", r#"{"a":1}"#),
+        (
+            "a: 1\n---\nb: 2\n",
+            "ParseError: deserializing from YAML containing more than one document is not supported",
+        ),
+        (
+            "---\na: 1\n---\n",
+            "ParseError: deserializing from YAML containing more than one document is not supported",
+        ),
+    ]);
+}
+
+#[test]
+fn nulls_and_booleans() {
+    assert_reads(&[
+        ("v:\n", r#"{"v":null}"#),
+        ("v: null\n", r#"{"v":null}"#),
+        ("v: Null\n", r#"{"v":null}"#),
+        ("v: NULL\n", r#"{"v":null}"#),
+        ("v: ~\n", r#"{"v":null}"#),
+        ("v: nULL\n", r#"{"v":"nULL"}"#),
+        ("v: true\n", r#"{"v":true}"#),
+        ("v: True\n", r#"{"v":true}"#),
+        ("v: TRUE\n", r#"{"v":true}"#),
+        ("v: false\n", r#"{"v":false}"#),
+        ("v: False\n", r#"{"v":false}"#),
+        ("v: FALSE\n", r#"{"v":false}"#),
+        ("v: tRUE\n", r#"{"v":"tRUE"}"#),
+        ("v: yes\n", r#"{"v":"yes"}"#),
+        ("v: no\n", r#"{"v":"no"}"#),
+        ("v: on\n", r#"{"v":"on"}"#),
+        ("v: off\n", r#"{"v":"off"}"#),
+        ("v: y\n", r#"{"v":"y"}"#),
+        ("v: n\n", r#"{"v":"n"}"#),
+    ]);
+}
+
+#[test]
+fn integers() {
+    assert_reads(&[
+        ("v: 0\n", r#"{"v":0}"#),
+        ("v: -1\n", r#"{"v":-1}"#),
+        ("v: +1\n", r#"{"v":1}"#),
+        ("v: -9223372036854775808\n", r#"{"v":-9223372036854775808}"#),
+        ("v: 18446744073709551615\n", r#"{"v":18446744073709551615}"#),
+        (
+            "v: 18446744073709551616\n",
+            "ParseError: v: invalid type: integer `18446744073709551616` as u128, expected any YAML value at line 1 column 4",
+        ),
+        (
+            "v: -9223372036854775809\n",
+            "ParseError: v: invalid type: integer `-9223372036854775809` as i128, expected any YAML value at line 1 column 4",
+        ),
+        (
+            "v: 340282366920938463463374607431768211456\n",
+            r#"{"v":3.402823669209385e+38}"#,
+        ),
+        ("v: 0x1F\n", r#"{"v":31}"#),
+        ("v: -0x1F\n", r#"{"v":-31}"#),
+        ("v: 0o17\n", r#"{"v":15}"#),
+        ("v: +0o17\n", r#"{"v":15}"#),
+        ("v: 0b101\n", r#"{"v":5}"#),
+        ("v: -0b101\n", r#"{"v":-5}"#),
+        ("v: 0X1F\n", r#"{"v":"0X1F"}"#),
+        ("v: 0O17\n", r#"{"v":"0O17"}"#),
+        ("v: 0B101\n", r#"{"v":"0B101"}"#),
+        ("v: 017\n", r#"{"v":"017"}"#),
+        ("v: 08\n", r#"{"v":"08"}"#),
+        ("v: -017\n", r#"{"v":"-017"}"#),
+        ("v: 1_000\n", r#"{"v":"1_000"}"#),
+        ("v: 1:30\n", r#"{"v":"1:30"}"#),
+    ]);
+}
+
+#[test]
+fn floats() {
+    assert_reads(&[
+        ("v: 1.5\n", r#"{"v":1.5}"#),
+        ("v: 1e3\n", r#"{"v":1000.0}"#),
+        ("v: .5\n", r#"{"v":0.5}"#),
+        ("v: 5.\n", r#"{"v":5.0}"#),
+        ("v: +1.5\n", r#"{"v":1.5}"#),
+        ("v: 1e400\n", r#"{"v":"1e400"}"#),
+        (".iNf\n", r#"".iNf""#),
+        ("v: .iNf\n", r#"{"v":".iNf"}"#),
+        ("v: .Nan\n", r#"{"v":".Nan"}"#),
+        ("v: -.nan\n", r#"{"v":"-.nan"}"#),
+    ]);
+    let unsupported = |text| {
+        (
+            text,
+            "apollo::configuration::invalid_number: unsupported value",
+        )
+    };
+    assert_reads(&[
+        unsupported("v: .inf\n"),
+        unsupported("v: .Inf\n"),
+        unsupported("v: .INF\n"),
+        unsupported("v: -.inf\n"),
+        unsupported("v: +.inf\n"),
+        unsupported("v: .nan\n"),
+        unsupported("v: .NaN\n"),
+        unsupported("v: .NAN\n"),
+    ]);
+}
+
+#[test]
+fn strings() {
+    assert_reads(&[
+        ("hello\n", r#""hello""#),
+        ("- a\n", r#"["a"]"#),
+        ("v: \"1\"\n", r#"{"v":"1"}"#),
+        ("v: 'true'\n", r#"{"v":"true"}"#),
+        ("v: \"null\"\n", r#"{"v":"null"}"#),
+        ("v: |\n  1\n", r#"{"v":"1\n"}"#),
+        ("v: >\n  1\n", r#"{"v":"1\n"}"#),
+    ]);
+}
+
+#[test]
+fn tags() {
+    assert_reads(&[
+        ("v: !!str 1\n", r#"{"v":"1"}"#),
+        ("v: !!int '5'\n", r#"{"v":5}"#),
+        ("v: !!int \"5\"\n", r#"{"v":5}"#),
+        (
+            "v: !!int |\n  5\n",
+            r#"ParseError: v: invalid value: string "5\n", expected an integer at line 1 column 4"#,
+        ),
+        (
+            "v: !!int abc\n",
+            r#"ParseError: v: invalid value: string "abc", expected an integer at line 1 column 4"#,
+        ),
+        ("v: !!float 1\n", r#"{"v":1.0}"#),
+        ("v: !!bool true\n", r#"{"v":true}"#),
+        (
+            "v: !!bool yes\n",
+            r#"ParseError: v: invalid value: string "yes", expected a boolean at line 1 column 4"#,
+        ),
+        ("v: !!null ~\n", r#"{"v":null}"#),
+        ("v: !!null Null\n", r#"{"v":null}"#),
+        (
+            "v: !!null\n",
+            r#"ParseError: v: invalid value: string "", expected null at line 1 column 4"#,
+        ),
+        (
+            "v: !!null ''\n",
+            r#"ParseError: v: invalid value: string "", expected null at line 1 column 4"#,
+        ),
+        (
+            "v: !!null x\n",
+            r#"ParseError: v: invalid value: string "x", expected null at line 1 column 4"#,
+        ),
+        ("v: !!binary aGVsbG8=\n", r#"{"v":"aGVsbG8="}"#),
+        ("v: !!timestamp 2001-12-14\n", r#"{"v":"2001-12-14"}"#),
+        ("v: !<tag:yaml.org,2002:int> '5'\n", r#"{"v":5}"#),
+        ("v: !custom 1\n", r#"{"v":1}"#),
+        ("!custom a: 1\n", r#"{"a":1}"#),
+        ("v: !<tag:example.com,2000:x> 1\n", r#"{"v":"1"}"#),
+        ("v: !<tag:example.com,2000:x> [1]\n", r#"{"v":[1]}"#),
+        (
+            "%TAG !e! tag:example.com,2000:\n---\nv: !e!x 1\n",
+            r#"{"v":"1"}"#,
+        ),
+        ("!!str 1: a\n", r#"{"1":"a"}"#),
+    ]);
+}
+
+#[test]
+fn keys() {
+    let unsupported = |text| {
+        (
+            text,
+            "apollo::configuration::invalid_mapping: unsupported key",
+        )
+    };
+    assert_reads(&[
+        unsupported("1: a\n"),
+        unsupported("true: a\n"),
+        unsupported("~: a\n"),
+        unsupported("? [a]\n: b\n"),
+        unsupported("outer:\n  1: a\n"),
+    ]);
+    assert_reads(&[
+        (
+            "a: 1\na: 2\n",
+            r#"ParseError: duplicate entry with key "a""#,
+        ),
+        (
+            "a: 1\n\"a\": 2\n",
+            r#"ParseError: duplicate entry with key "a""#,
+        ),
+        ("1: a\n0x1: b\n", "ParseError: duplicate entry with key 1"),
+        (
+            "outer:\n  a: 1\n  a: 2\n",
+            r#"ParseError: outer: duplicate entry with key "a" at line 2 column 3"#,
+        ),
+        (
+            "base: &b {a: 1}\nderived:\n  <<: *b\n",
+            r#"{"base":{"a":1},"derived":{"<<":{"a":1}}}"#,
+        ),
+    ]);
+}
+
+#[test]
+fn limits() {
+    let nested = |depth: usize| format!("v: {}1{}\n", "[".repeat(depth), "]".repeat(depth));
+    let laughs = |levels: usize| {
+        let mut text = String::from("l0: &l0 [lol]\n");
+        for level in 1..=levels {
+            let aliases = vec![format!("*l{}", level - 1); 10].join(", ");
+            text.push_str(&format!("l{level}: &l{level} [{aliases}]\n"));
+        }
+        text
+    };
+    // The mapping counts towards the depth, so 127 sequences inside it reach the limit of 128.
+    let deepest = format!("{{\"v\":{}1{}}}", "[".repeat(127), "]".repeat(127));
+    assert_reads(&[
+        ("a: &x hello\nb: *x\n", r#"{"a":"hello","b":"hello"}"#),
+        (
+            "a: &x [*x]\n",
+            "ParseError: recursion limit exceeded at line 1 column 4",
+        ),
+        (&nested(127), &deepest),
+        (
+            &nested(128),
+            "ParseError: recursion limit exceeded at line 1 column 131",
+        ),
+    ]);
+    assert!(read(&laughs(3)).starts_with('{'));
+    assert_reads(&[(
+        &laughs(4),
+        "ParseError2: repetition limit exceeded at byte 220 line 5 column 30",
+    )]);
+}
+
+#[test]
+fn control_characters() {
+    assert_reads(&[
+        (
+            "a: \"\u{7}\"\n",
+            "ParseError: control characters are not allowed at position 4",
+        ),
+        (
+            "\u{7}a: 1\n",
+            "ParseError: control characters are not allowed",
+        ),
+        (
+            "a: x\u{7f}y\n",
+            "ParseError: control characters are not allowed at position 4",
+        ),
+        (
+            "a: x\u{fffe}y\n",
+            "ParseError: control characters are not allowed at position 4",
+        ),
+        ("a: \"\\a\"\n", r#"{"a":"\u0007"}"#),
+    ]);
+}
+
+#[test]
+fn next_line_is_a_line_break() {
+    assert_reads(&[
+        (
+            "v: a\u{85}b\n",
+            "ParseError: could not find expected ':' at line 3 column 1, while scanning a simple key at line 2 column 1",
+        ),
+        ("v: a\u{85}\n", r#"{"v":"a"}"#),
+        ("v: \"a\u{85}b\"\n", r#"{"v":"a b"}"#),
+        ("v: x\n\u{85}w: y\n", r#"{"v":"x","w":"y"}"#),
+    ]);
+}
+
+#[test]
+fn syntax_errors() {
+    assert_reads(&[
+        (
+            "...\n",
+            "ParseError: did not find expected node content, while parsing a block node",
+        ),
+        (
+            ": a\n",
+            "ParseError: did not find expected key, while parsing a block mapping",
+        ),
+        (
+            "a: [\n",
+            "ParseError2: while parsing a node, did not find expected node content at byte 5 line 2 column 1",
+        ),
+        (
+            "a: 1\n  b: 2\n",
+            "ParseError2: mapping values are not allowed in this context at byte 8 line 2 column 4",
+        ),
+    ]);
+}
