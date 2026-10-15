@@ -16,6 +16,10 @@ pub(crate) struct ApplyCmd {
     /// Make the changes without asking for confirmation
     #[arg(long)]
     yes: bool,
+
+    /// Also delete repository rulesets that .build-tools/config.toml doesn't declare
+    #[arg(long)]
+    prune: bool,
 }
 
 /// Asks whether to make the changes just printed.
@@ -42,7 +46,7 @@ impl ApplyCmd {
         }
         let file = RepositoryFile::load(ctx.workspace_root(), ctx.fs.as_ref())?;
         let api = Api::new(ctx.github.as_ref(), repo(ctx));
-        let plan = Plan::new(policy::check(&file, &api)?, &api)?;
+        let plan = Plan::new(&file, policy::compare(&file, &api)?, self.prune, &api)?;
         print!("{plan}");
         if plan.is_empty() || self.dry_run {
             return Ok(0);
@@ -60,7 +64,7 @@ impl ApplyCmd {
         }
 
         plan.apply(&api)?;
-        let remaining = Plan::new(policy::check(&file, &api)?, &api)?;
+        let remaining = Plan::new(&file, policy::compare(&file, &api)?, self.prune, &api)?;
         if !remaining.is_empty() {
             bail!(
                 "The repository still differs from .build-tools/config.toml after applying:\n{remaining}"

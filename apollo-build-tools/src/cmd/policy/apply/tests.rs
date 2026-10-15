@@ -121,12 +121,23 @@ impl Live {
     }
 
     fn write(&mut self, method: WriteMethod, path: &str, body: Option<&Value>) {
+        let id = |path: &str| -> u64 { path.strip_prefix("/rulesets/").unwrap().parse().unwrap() };
         let body = body.cloned().unwrap_or_default();
         match (method, path.strip_prefix(REPO).unwrap()) {
             (WriteMethod::Patch, "") => {
                 for (key, value) in body.as_object().unwrap() {
                     self.settings[key] = value.clone();
                 }
+            }
+            (WriteMethod::Post, "/rulesets") => {
+                let id = self.rulesets.keys().max().unwrap_or(&0) + 1;
+                self.rulesets.insert(id, body);
+            }
+            (WriteMethod::Put, path) => {
+                self.rulesets.insert(id(path), body);
+            }
+            (WriteMethod::Delete, path) => {
+                self.rulesets.remove(&id(path));
             }
             (method, path) => panic!("unexpected write: {method:?} {path}"),
         }
@@ -165,10 +176,11 @@ fn context(github: &FakeGithubOps) -> Context {
     .with_github_repo("acme/widgets")
 }
 
-fn cmd(yes: bool) -> ApplyCmd {
+fn cmd(yes: bool, prune: bool) -> ApplyCmd {
     ApplyCmd {
         dry_run: false,
         yes,
+        prune,
     }
 }
 
@@ -185,19 +197,29 @@ fn writes(github: &FakeGithubOps) -> Vec<(WriteMethod, String)> {
         .collect()
 }
 
-fn plan(github: &FakeGithubOps) -> String {
+fn plan(github: &FakeGithubOps, prune: bool) -> String {
     let file = RepositoryFile::parse(FILE).unwrap();
     let api = Api::new(github, "acme/widgets");
-    let report = policy::check(&file, &api).unwrap();
-    Plan::new(report, &api).unwrap().to_string()
+    let comparison = policy::compare(&file, &api).unwrap();
+    Plan::new(&file, comparison, prune, &api)
+        .unwrap()
+        .to_string()
 }
 
 #[test]
-fn apply_makes_the_settings_match_and_a_second_run_changes_nothing() {
+fn apply_makes_the_repository_match_and_a_second_run_changes_nothing() {
     let github = github(Live::drifted());
 
-    assert_eq!(run(&github, &cmd(true), None).unwrap(), 0);
-    assert_eq!(writes(&github), [(WriteMethod::Patch, REPO.to_string())]);
+    assert_eq!(run(&github, &cmd(true, true), None).unwrap(), 0);
+    assert_eq!(
+        writes(&github),
+        [
+            (WriteMethod::Patch, REPO.to_string()),
+            (WriteMethod::Put, path("/rulesets/1")),
+            (WriteMethod::Post, path("/rulesets")),
+            (WriteMethod::Delete, path("/rulesets/2")),
+        ]
+    );
     assert_eq!(
         github.api_writes()[0].2,
         Some(json!({
@@ -206,24 +228,104 @@ fn apply_makes_the_settings_match_and_a_second_run_changes_nothing() {
         }))
     );
 
-    assert_eq!(run(&github, &cmd(true), None).unwrap(), 0);
-    assert_eq!(writes(&github).len(), 1);
+    assert_eq!(run(&github, &cmd(true, true), None).unwrap(), 0);
+    assert_eq!(writes(&github).len(), 4);
 }
 
 #[test]
-fn plan_lists_the_changes_then_what_to_fix_by_hand() {
+fn rulesets_are_sent_with_full_refs_actor_ids_and_check_apps() {
+    let github = github(Live::drifted());
+    run(&github, &cmd(true, false), None).unwrap();
+
+    let bodies: BTreeMap<String, Value> = github
+        .api_writes()
+        .into_iter()
+        .filter_map(|(_, _, body)| Some((body.as_ref()?["name"].as_str()?.to_string(), body?)))
+        .collect();
+    assert_eq!(
+        bodies["trunk: merge gate"],
+        json!({
+            "name": "trunk: merge gate",
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+            "rules": [
+                { "type": "pull_request", "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "allowed_merge_methods": ["squash"],
+                } },
+                { "type": "required_status_checks", "parameters": {
+                    "required_status_checks": [
+                        { "context": "Test (linux)", "integration_id": GITHUB_ACTIONS_ID },
+                    ],
+                    "strict_required_status_checks_policy": false,
+                } },
+                { "type": "non_fast_forward" },
+            ],
+            "bypass_actors": [],
+        })
+    );
+    assert_eq!(
+        bodies["release branches"]["conditions"],
+        json!({ "ref_name": {
+            "include": ["refs/heads/release/*"],
+            "exclude": ["refs/heads/release/*-prep"],
+        } })
+    );
+    assert_eq!(
+        bodies["release branches"]["bypass_actors"],
+        json!([{ "actor_id": 100, "actor_type": "Integration", "bypass_mode": "always" }])
+    );
+}
+
+#[test]
+fn plan_lists_changes_in_order_and_warns_when_a_new_ruleset_shares_refs() {
     let github = github(Live::drifted());
 
-    let plan = plan(&github);
-    assert!(
-        plan.starts_with(indoc! {r#"
+    assert_eq!(
+        plan(&github, true),
+        indoc! {r#"
             Changes:
               update settings: squash_merge_commit_message from "BLANK" to "COMMIT_MESSAGES", resending squash_merge_commit_title as "PR_TITLE" because GitHub requires it
-            To fix by hand, because policy apply doesn't change them:
-              drift (critical): ruleset "trunk: merge gate"
-        "#}),
-        "{plan}"
+              update ruleset "release branches": exclude, bypass role admin
+              create ruleset "trunk: merge gate"
+              delete ruleset "Required status checks"
+            warning: ruleset "trunk: merge gate" will be created on refs that "Required status checks" also target. Each applies until it's deleted, which policy apply --prune does for undeclared rulesets, so until then a PR must pass the required checks of all of them, or an admin must bypass a ruleset to merge.
+        "#}
     );
+}
+
+#[test]
+fn the_shared_refs_warning_reads_full_refs_and_the_default_branch() {
+    let mut live = Live::drifted();
+    live.rulesets.get_mut(&2).unwrap()["conditions"]["ref_name"]["include"] =
+        json!(["refs/heads/main"]);
+    let github = github(live);
+
+    assert!(plan(&github, true).contains(
+        r#"warning: ruleset "trunk: merge gate" will be created on refs that "Required status checks" also target."#
+    ));
+}
+
+#[test]
+fn undeclared_rulesets_are_kept_without_prune() {
+    let github = github(Live::drifted());
+
+    assert_eq!(run(&github, &cmd(true, false), None).unwrap(), 0);
+    assert!(
+        !writes(&github)
+            .iter()
+            .any(|(method, _)| *method == WriteMethod::Delete)
+    );
+    assert!(plan(&github, false).starts_with(indoc! {r#"
+        Nothing to change.
+        Rulesets .build-tools/config.toml doesn't declare, kept (pass --prune to delete them):
+          "Required status checks"
+    "#}));
 }
 
 #[test]
@@ -232,6 +334,7 @@ fn dry_run_writes_nothing() {
     let dry_run = ApplyCmd {
         dry_run: true,
         yes: false,
+        prune: true,
     };
 
     assert_eq!(run(&github, &dry_run, None).unwrap(), 0);
@@ -242,7 +345,7 @@ fn dry_run_writes_nothing() {
 fn without_a_terminal_it_refuses_unless_yes_is_passed() {
     let github = github(Live::drifted());
 
-    let error = run(&github, &cmd(false), None).unwrap_err();
+    let error = run(&github, &cmd(false, false), None).unwrap_err();
     assert!(error.to_string().contains("Pass --yes"), "{error}");
     assert!(writes(&github).is_empty());
 }
@@ -251,10 +354,16 @@ fn without_a_terminal_it_refuses_unless_yes_is_passed() {
 fn it_writes_only_once_confirmed() {
     let github = github(Live::drifted());
 
-    assert_eq!(run(&github, &cmd(false), Some(&|| Ok(false))).unwrap(), 1);
+    assert_eq!(
+        run(&github, &cmd(false, false), Some(&|| Ok(false))).unwrap(),
+        1
+    );
     assert!(writes(&github).is_empty());
 
-    assert_eq!(run(&github, &cmd(false), Some(&|| Ok(true))).unwrap(), 0);
+    assert_eq!(
+        run(&github, &cmd(false, false), Some(&|| Ok(true))).unwrap(),
+        0
+    );
     assert!(!writes(&github).is_empty());
 }
 
@@ -264,7 +373,7 @@ fn it_refuses_to_run_in_ci() {
     let mut ctx = context(&github);
     ctx.ci.enabled = true;
 
-    let error = cmd(true).apply(&ctx, None).unwrap_err();
+    let error = cmd(true, true).apply(&ctx, None).unwrap_err();
     assert!(error.to_string().contains("doesn't run in CI"), "{error}");
     assert!(writes(&github).is_empty());
 }
@@ -274,7 +383,7 @@ fn it_refuses_to_write_while_anything_is_unverified() {
     let github =
         github(Live::drifted()).with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 403);
 
-    let error = run(&github, &cmd(true), None).unwrap_err();
+    let error = run(&github, &cmd(true, true), None).unwrap_err();
     assert!(error.to_string().contains("couldn't be read"), "{error}");
     assert!(writes(&github).is_empty());
 }
@@ -289,13 +398,13 @@ fn variable_and_classic_protection_are_left_for_an_admin() {
         )
         .with_api_response(path("/branches/main/protection"), json!({}));
 
-    run(&github, &cmd(true), None).unwrap();
+    run(&github, &cmd(true, true), None).unwrap();
     assert!(
         writes(&github)
             .iter()
             .all(|(_, path)| !path.contains("variables") && !path.contains("protection"))
     );
-    let plan = plan(&github);
+    let plan = plan(&github, true);
     assert!(
         plan.contains(concat!(
             "  drift: classic_protection main\n",
@@ -318,7 +427,7 @@ fn a_refused_write_names_the_change_and_the_permission() {
         "Resource not accessible by integration",
     );
 
-    let error = run(&github, &cmd(true), None).unwrap_err();
+    let error = run(&github, &cmd(true, true), None).unwrap_err();
     let report = format!("{error:?}");
     assert!(report.contains("Couldn't update settings"), "{report}");
     assert!(report.contains("Administration: write"), "{report}");
@@ -334,7 +443,7 @@ fn it_refuses_when_it_cant_read_the_squash_title_github_requires() {
         .remove("squash_merge_commit_title");
     let github = github(live);
 
-    let error = run(&github, &cmd(true), None).unwrap_err();
+    let error = run(&github, &cmd(true, true), None).unwrap_err();
     assert!(
         error
             .to_string()
@@ -353,7 +462,7 @@ fn a_rejected_write_shows_githubs_message_without_the_permission_help() {
         "Validation Failed",
     );
 
-    let error = run(&github, &cmd(true), None).unwrap_err();
+    let error = run(&github, &cmd(true, true), None).unwrap_err();
     let report = format!("{error:?}");
     assert!(report.contains("HTTP 422"), "{report}");
     assert!(report.contains("Validation Failed"), "{report}");

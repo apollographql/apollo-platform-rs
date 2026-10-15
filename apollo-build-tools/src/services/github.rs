@@ -65,7 +65,6 @@ pub(crate) enum ApiResponse {
 
 /// A REST API method that changes something
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
 pub(crate) enum WriteMethod {
     Post,
     Put,
