@@ -494,14 +494,11 @@ mod tests {
     #[test]
     fn test_format_single_message_basic() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,
@@ -528,14 +525,11 @@ mod tests {
     #[test]
     fn test_format_single_message_with_docs_url() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,
@@ -563,14 +557,11 @@ mod tests {
         let changelog = "## 1.0.0\n\n### Added\n- New feature\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
         let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
@@ -597,13 +588,10 @@ mod tests {
     #[test]
     fn test_format_messages_multiple_releases() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![
-                CrateInfo::new("crate-a", Version::new(1, 0, 0), "crate-a"),
-                CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", Version::new(1, 0, 0), "crate-a"),
+            CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
+        ]);
         let release_a = ManifestEntry {
             name: "crate-a".to_string(),
             version: "1.0.0".to_string(),
@@ -642,14 +630,11 @@ mod tests {
         let changelog = "## 1.0.0\n\n### Added\n- Feature one\n- Feature two\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,
@@ -667,14 +652,11 @@ mod tests {
     #[test]
     fn test_get_changelog_file_missing() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,
@@ -691,14 +673,11 @@ mod tests {
     #[test]
     fn test_get_changelog_crate_not_found() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "other-crate",
-                Version::new(1, 0, 0),
-                "other-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "other-crate",
+            Version::new(1, 0, 0),
+            "other-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,
@@ -717,14 +696,11 @@ mod tests {
         let changelog = "## 2.0.0\n\n### Added\n- Feature for 2.0\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
         let cmd = NotifyCmd {
             branch: None,

@@ -33,7 +33,6 @@ impl<'a> WorkspaceLoader<'a> {
             .exec()
             .into_diagnostic()?;
 
-        let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
         let publishable_members = self.get_publishable_members(&metadata);
 
@@ -104,37 +103,8 @@ impl<'a> WorkspaceLoader<'a> {
 
         Ok(Workspace {
             tags: ReleaseSettings::load(&self.workspace_root, self.fs)?.tags,
-            ..Workspace::from_crates(repository, crates)
+            ..Workspace::from_crates(crates)
         })
-    }
-
-    /// Get the repository URL from workspace metadata
-    fn get_repository_url(&self, metadata: &Metadata) -> Result<String> {
-        // Try to get from workspace metadata first
-        if let Some(workspace_meta) = metadata.workspace_metadata.get("release")
-            && let Some(repo) = workspace_meta.get("repository")
-            && let Some(repo_str) = repo.as_str()
-        {
-            return Ok(repo_str.to_string());
-        }
-
-        // Fall back to reading from root Cargo.toml
-        let root_toml_path = self.workspace_root.join("Cargo.toml");
-        let content = self.fs.read(&root_toml_path)?;
-        let doc: toml::Value = toml::from_str(&content).into_diagnostic()?;
-
-        // Try workspace.metadata.release.repository
-        if let Some(workspace) = doc.get("workspace")
-            && let Some(meta) = workspace.get("metadata")
-            && let Some(release) = meta.get("release")
-            && let Some(repo) = release.get("repository")
-            && let Some(repo_str) = repo.as_str()
-        {
-            return Ok(repo_str.to_string());
-        }
-
-        // Default for this workspace
-        Ok("https://github.com/apollographql/apollo-platform-rs".to_string())
     }
 
     /// Get set of workspace member names
@@ -475,10 +445,6 @@ impl Workspace {
         let loader = WorkspaceLoader::new(ctx.workspace_root(), &*ctx.fs);
 
         let crate_metas = ctx.metadata.all_crates()?;
-        let repo_url = ctx
-            .metadata
-            .repository_url()?
-            .unwrap_or_else(|| "https://github.com/test/repo".to_string());
         let tags = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?.tags;
         let crate_names: Vec<String> = crate_metas.iter().map(|meta| meta.name.clone()).collect();
 
@@ -533,7 +499,7 @@ impl Workspace {
 
         Ok(Workspace {
             tags,
-            ..Workspace::from_crates(repo_url, crates)
+            ..Workspace::from_crates(crates)
         })
     }
 }
@@ -624,7 +590,6 @@ mod tests {
     fn test_load_fixture_crates() {
         let workspace = load_fixture();
 
-        assert_eq!(workspace.repository, "https://github.com/example/fixture");
         let mut names: Vec<_> = workspace.crates.keys().map(String::as_str).collect();
         names.sort_unstable();
         assert_eq!(

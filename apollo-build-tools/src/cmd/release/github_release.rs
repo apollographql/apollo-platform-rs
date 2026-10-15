@@ -219,15 +219,12 @@ mod tests {
 
     #[test]
     fn test_run_creates_release_for_single_crate() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .version("0.2.0")
-                    .commit(feat("add feature"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .version("0.2.0")
+                .commit(feat("add feature"))
+                .build(),
+        ]);
 
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
         let manifest = manifest_json("my-crate", "0.2.0");
@@ -244,13 +241,10 @@ mod tests {
     }
 
     fn two_crate_context(github: FakeGithubOps) -> Context {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a").version("0.2.0").build(),
-                CrateBuilder::new("crate-b").version("0.3.0").build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a").version("0.2.0").build(),
+            CrateBuilder::new("crate-b").version("0.3.0").build(),
+        ]);
         let manifest = r#"{"branch":"release/crate-a@0.2.0","primary_crate":"crate-a","version":"0.2.0","releases":[{"name":"crate-a","version":"0.2.0"},{"name":"crate-b","version":"0.3.0"}]}"#;
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest)]);
         test_context_with_workspace(FakeGitOps::new(), github, &workspace, fs)
@@ -297,17 +291,14 @@ mod tests {
 
     #[test]
     fn test_run_excludes_proc_macros() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .version("0.2.0")
-                    .commit(feat("add feature"))
-                    .unpinned_dep("my-macro")
-                    .build(),
-                CrateBuilder::new("my-macro").proc_macro().build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .version("0.2.0")
+                .commit(feat("add feature"))
+                .unpinned_dep("my-macro")
+                .build(),
+            CrateBuilder::new("my-macro").proc_macro().build(),
+        ]);
 
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
         let manifest = manifest_json("my-crate", "0.2.0");
@@ -325,14 +316,11 @@ mod tests {
 
     #[test]
     fn test_run_fails_on_invalid_branch() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .commit(feat("add feature"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .commit(feat("add feature"))
+                .build(),
+        ]);
 
         let git = FakeGitOps::new();
         let ctx =
@@ -355,14 +343,11 @@ mod tests {
 
     #[test]
     fn test_run_fails_on_detached_head() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .commit(feat("add feature"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .commit(feat("add feature"))
+                .build(),
+        ]);
 
         let git = FakeGitOps::new().with_current_branch("HEAD");
         let ctx =
@@ -380,15 +365,12 @@ mod tests {
 
     #[test]
     fn test_run_dry_run_succeeds() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .version("0.2.0")
-                    .commit(feat("add feature"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .version("0.2.0")
+                .commit(feat("add feature"))
+                .build(),
+        ]);
 
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
         let manifest = manifest_json("my-crate", "0.2.0");
@@ -406,15 +388,12 @@ mod tests {
 
     #[test]
     fn test_run_uses_current_branch_when_not_specified() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("my-crate")
-                    .version("0.2.0")
-                    .commit(feat("add feature"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("my-crate")
+                .version("0.2.0")
+                .commit(feat("add feature"))
+                .build(),
+        ]);
 
         let git = FakeGitOps::new().with_current_branch("release/my-crate@0.2.0");
         let manifest = manifest_json("my-crate", "0.2.0");
