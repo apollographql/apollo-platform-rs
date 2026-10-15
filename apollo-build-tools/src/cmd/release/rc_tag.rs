@@ -219,7 +219,7 @@ mod tests {
         let branch = "release/apollo-errors@0.2.0-rc";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
     }

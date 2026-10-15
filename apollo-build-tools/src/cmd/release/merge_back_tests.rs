@@ -187,7 +187,7 @@ mod tests {
 
         repo.git(&["checkout", RELEASE_BRANCH]);
         repo.squash_merge(
-            &format!("{RELEASE_BRANCH}-final"),
+            &format!("{RELEASE_BRANCH}-prep"),
             "release: core v0.2.0 (#5)",
         );
         repo.git(&["tag", "core@0.2.0"]);

@@ -153,7 +153,7 @@ impl RcCmd {
 
         let mut branches: HashSet<String> = HashSet::new();
         for branch in local_branches.into_iter().chain(remote_branches) {
-            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            if !branch.ends_with("-rc") && !branch.ends_with("-prep") {
                 branches.insert(branch);
             }
         }

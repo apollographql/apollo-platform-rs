@@ -52,7 +52,7 @@ use miette::Result;
 pub(crate) enum ReleaseCommands {
     /// Preview the release plan for a crate
     Plan(PlanCmd),
-    /// Start a new release (creates release branch, CI creates final branch and PR)
+    /// Start a new release (creates release branch, CI creates prep branch and PR)
     Start(StartCmd),
     /// Create an RC release for testing
     Rc(RcCmd),
@@ -71,9 +71,9 @@ pub(crate) enum ReleaseCommands {
 /// the workflows in the same repository.
 #[derive(Subcommand)]
 pub(crate) enum CiCommands {
-    /// Update final branch from release branch
+    /// Update prep branch from release branch
     Prep(PrepCmd),
-    /// Read releases from the final PR for a release branch
+    /// Read releases from the prep PR for a release branch
     Manifest(ManifestCmd),
     /// Publish external git dependencies to registry
     ExternalDeps(ExternalDepsCmd),

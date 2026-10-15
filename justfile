@@ -30,7 +30,7 @@ release-plan crate="":
 release-plan-json crate="":
     cargo run -p apollo-build-tools -- release plan {{ if crate != "" { crate } else { "" } }} --format json
 
-# Start a release (creates release branch, CI creates final branch and PR)
+# Start a release (creates release branch, CI creates prep branch and PR)
 release-start crate="":
     cargo run -p apollo-build-tools -- release start {{ if crate != "" { crate } else { "" } }}
 
@@ -42,7 +42,7 @@ release-start-version crate version:
 release-rc branch="":
     cargo run -p apollo-build-tools -- release rc {{ if branch != "" { branch } else { "" } }}
 
-# Ship a release (trigger publish workflow after final PR is merged)
+# Ship a release (trigger publish workflow after prep PR is merged)
 release-ship branch="":
     cargo run -p apollo-build-tools -- release ship {{ if branch != "" { branch } else { "" } }}
 

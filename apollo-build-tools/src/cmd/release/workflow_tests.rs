@@ -293,7 +293,7 @@ mod tests {
     // ─── Manifest lifecycle tests ──────────────────────────────────────────────
 
     /// `release ci prep` (initial run) writes `.release.json` to the release branch
-    /// as a separate commit before creating the final branch.
+    /// as a separate commit before creating the prep branch.
     #[test]
     fn test_update_writes_manifest() {
         let git = FakeGitOps::new()

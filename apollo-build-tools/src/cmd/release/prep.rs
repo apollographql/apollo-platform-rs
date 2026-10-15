@@ -1,7 +1,7 @@
-//! Update final branch from release branch state
+//! Update prep branch from release branch state
 //!
 //! This command is primarily used by CI. When someone pushes to a release branch,
-//! CI calls this command to merge the release branch into the final branch
+//! CI calls this command to merge the release branch into the prep branch
 //! (preserving changelog curation).
 
 use crate::changelog_rollup::{ChangelogCollector, ChangelogRollup};
@@ -27,10 +27,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Update final branch from current release branch state
+/// Update prep branch from current release branch state
 ///
 /// This command is primarily used by CI. When someone pushes to a release branch,
-/// CI calls this command to merge the release branch into the final branch
+/// CI calls this command to merge the release branch into the prep branch
 /// (preserving changelog curation).
 #[derive(Args)]
 pub(crate) struct PrepCmd {
@@ -43,7 +43,7 @@ pub(crate) struct PrepCmd {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Create or update the final PR after updating the branch
+    /// Create or update the prep PR after updating the branch
     #[arg(long)]
     pub create_pr: bool,
 }
@@ -129,17 +129,17 @@ impl PrepCmd {
         let info = ReleaseBranchInfo::parse(&branch_name)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch_name))?;
 
-        // Ask GitHub whether the final PR merged. The release branch alone can't
+        // Ask GitHub whether the prep PR merged. The release branch alone can't
         // tell: the merge commit's title depends on the merge method and squash
         // settings, and a crate's first release keeps its current version, so
-        // the release versions can be on the branch before the final PR exists.
+        // the release versions can be on the branch before the prep PR exists.
         let merged_pr = ctx
             .github
-            .pr_list_by_head(&info.final_branch_name(), "merged")?;
+            .pr_list_by_head(&info.prep_branch_name(), "merged")?;
         if merged_pr.is_some_and(|pr| pr.merged_at.is_some()) {
             println!(
                 "{}",
-                "Final PR has been merged. Run 'release ship' to complete the release.".green()
+                "Prep PR has been merged. Run 'release ship' to complete the release.".green()
             );
             return Ok(());
         }
@@ -157,7 +157,7 @@ impl PrepCmd {
             bail!("Working directory has uncommitted changes. Commit or stash them first.");
         }
 
-        println!("Updating final branch for: {}", branch_name.cyan());
+        println!("Updating prep branch for: {}", branch_name.cyan());
         println!();
 
         // Store the current branch to return to it later
@@ -218,12 +218,12 @@ impl PrepCmd {
             )
         });
 
-        // On the initial run (before the final branch exists), write/update the
+        // On the initial run (before the prep branch exists), write/update the
         // manifest so it's available on the branch for subsequent steps.
         if !self.dry_run {
-            let final_branch = info.final_branch_name();
-            let is_initial = !ctx.git.branch_exists(&final_branch)?
-                && !ctx.git.remote_branch_exists(&final_branch)?;
+            let prep_branch = info.prep_branch_name();
+            let is_initial = !ctx.git.branch_exists(&prep_branch)?
+                && !ctx.git.remote_branch_exists(&prep_branch)?;
             if is_initial {
                 manifest.write(ctx)?;
                 if git::has_uncommitted_changes(&*ctx.git)? {
@@ -234,8 +234,8 @@ impl PrepCmd {
             }
         }
 
-        // Update final branch (merge to preserve changelog curation)
-        self.update_final_branch(ctx, &info, &manifest, &workspace, &plan, &crate_list)?;
+        // Update prep branch (merge to preserve changelog curation)
+        self.update_prep_branch(ctx, &info, &manifest, &workspace, &plan, &crate_list)?;
 
         // Create or update the PR if requested
         if self.create_pr {
@@ -250,12 +250,12 @@ impl PrepCmd {
         }
 
         println!();
-        println!("{}", "Final branch updated successfully!".green().bold());
+        println!("{}", "Prep branch updated successfully!".green().bold());
 
         Ok(())
     }
 
-    /// Create or update the final PR
+    /// Create or update the prep PR
     fn create_or_update_pr(
         &self,
         ctx: &Context,
@@ -264,21 +264,21 @@ impl PrepCmd {
         plan: &crate::release_plan::ReleasePlan,
     ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
-        let final_branch = info.final_branch_name();
+        let prep_branch = info.prep_branch_name();
 
         println!();
-        println!("{}", "Managing final PR:".bold());
+        println!("{}", "Managing prep PR:".bold());
 
         // Generate the PR body
         let pr_body = self.generate_pr_body(manifest, plan);
         let pr_title = format!("release: {} v{}", manifest.primary_crate, manifest.version);
 
         // Check if PR already exists
-        if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &final_branch)? {
+        if let Some(pr_number) = ctx.github.pr_list(&info.branch_name, &prep_branch)? {
             println!(
                 "  PR #{} exists for {} → {}",
                 pr_number.to_string().cyan(),
-                final_branch,
+                prep_branch,
                 info.branch_name
             );
 
@@ -298,23 +298,23 @@ impl PrepCmd {
             println!(
                 "  {} Would create PR: {} → {}",
                 "[dry-run]".yellow(),
-                final_branch,
+                prep_branch,
                 info.branch_name
             );
             return Ok(());
         }
 
         // Create the PR
-        println!("  Creating PR: {} → {}", final_branch, info.branch_name);
+        println!("  Creating PR: {} → {}", prep_branch, info.branch_name);
 
         let pr_url = ctx
             .github
-            .pr_create(&info.branch_name, &final_branch, &pr_title, &pr_body)?;
+            .pr_create(&info.branch_name, &prep_branch, &pr_title, &pr_body)?;
         println!("  Created: {}", pr_url.cyan());
 
         // Push an empty commit to trigger CI on the new PR
         println!("  Triggering CI with empty commit...");
-        ctx.git.checkout(&final_branch)?;
+        ctx.git.checkout(&prep_branch)?;
         git::ensure_git_user_configured(&*ctx.git)?;
 
         let commit_output = Command::new("git")
@@ -394,8 +394,8 @@ The Release Publish workflow will:
         )
     }
 
-    /// Update the final branch by merging the release branch into it
-    fn update_final_branch(
+    /// Update the prep branch by merging the release branch into it
+    fn update_prep_branch(
         &self,
         ctx: &Context,
         info: &ReleaseBranchInfo,
@@ -405,27 +405,24 @@ The Release Publish workflow will:
         crate_list: &str,
     ) -> Result<()> {
         let workspace_root = ctx.workspace_root();
-        println!("{}", "Updating final branch (merge):".bold());
+        println!("{}", "Updating prep branch (merge):".bold());
 
-        let final_branch = info.final_branch_name();
-        println!("  Branch: {}", final_branch.cyan());
+        let prep_branch = info.prep_branch_name();
+        println!("  Branch: {}", prep_branch.cyan());
 
-        let local_exists = ctx.git.branch_exists(&final_branch)?;
-        let remote_exists = ctx.git.remote_branch_exists(&final_branch)?;
+        let local_exists = ctx.git.branch_exists(&prep_branch)?;
+        let remote_exists = ctx.git.remote_branch_exists(&prep_branch)?;
 
         if !local_exists && !remote_exists {
             // Branch doesn't exist anywhere - create it fresh
-            println!(
-                "  {} Final branch does not exist, creating...",
-                "!".yellow()
-            );
+            println!("  {} Prep branch does not exist, creating...", "!".yellow());
             if self.dry_run {
-                println!("  {} Would create final branch", "[dry-run]".yellow());
+                println!("  {} Would create prep branch", "[dry-run]".yellow());
                 return Ok(());
             }
 
-            // Create final branch from release branch
-            ctx.git.create_branch(&final_branch)?;
+            // Create prep branch from release branch
+            ctx.git.create_branch(&prep_branch)?;
             let pending = pending_changesets(ctx, workspace, plan)?;
 
             // Load publish config for dependency updates
@@ -545,20 +542,20 @@ The Release Publish workflow will:
                     "  {} Would merge {} into {}",
                     "[dry-run]".yellow(),
                     info.branch_name,
-                    final_branch
+                    prep_branch
                 );
                 return Ok(());
             }
 
-            // Fetch and checkout final branch
+            // Fetch and checkout prep branch
             if !local_exists && remote_exists {
                 // Branch only exists on remote - fetch it
-                ctx.git.fetch_branch(&final_branch)?;
+                ctx.git.fetch_branch(&prep_branch)?;
             }
-            ctx.git.checkout(&final_branch)?;
+            ctx.git.checkout(&prep_branch)?;
 
-            // Merge release branch into final (regular merge, not squash)
-            let merge_msg = format!("merge: {} into {}", info.branch_name, final_branch);
+            // Merge release branch into prep (regular merge, not squash)
+            let merge_msg = format!("merge: {} into {}", info.branch_name, prep_branch);
             match ctx.git.merge(&info.branch_name, &merge_msg) {
                 Ok(_) => {
                     // After merge, smart-merge any new changesets into changelog
@@ -584,7 +581,7 @@ The Release Publish workflow will:
                         ctx.git.commit("chore: merge changesets after merge")?;
                     }
 
-                    // Push final branch
+                    // Push prep branch
                     ctx.git.push(self.dry_run)?;
                 }
                 Err(e) => {
@@ -596,16 +593,16 @@ The Release Publish workflow will:
                         .output();
                     bail!(
                         "Failed to merge {} into {}: {}. Resolve the conflicts on the \
-                         final branch manually, then re-run this command.",
+                         prep branch manually, then re-run this command.",
                         info.branch_name,
-                        final_branch,
+                        prep_branch,
                         e
                     );
                 }
             }
         }
 
-        println!("  {} Final branch updated", "✓".green());
+        println!("  {} Prep branch updated", "✓".green());
 
         Ok(())
     }
@@ -629,7 +626,7 @@ fn pending_changesets(
     Ok(pending)
 }
 
-/// Update the final branch's manifest with what the release now contains: the
+/// Update the prep branch's manifest with what the release now contains: the
 /// `pending` changesets the rollup consumed, and the main commits whose change
 /// the release branch carries, however they were cherry-picked.
 fn record_release_contents(
@@ -732,7 +729,7 @@ mod tests {
     }
 
     const RELEASE_BRANCH: &str = "release/my-crate@1.0.0";
-    const FINAL_BRANCH: &str = "release/my-crate@1.0.0-final";
+    const PREP_BRANCH: &str = "release/my-crate@1.0.0-prep";
 
     #[test]
     fn test_prep_invalid_releases_format() {
@@ -772,10 +769,10 @@ mod tests {
     }
 
     const SLUG_BRANCH: &str = "release/quiet-lagoon";
-    const SLUG_FINAL_BRANCH: &str = "release/quiet-lagoon-final";
+    const SLUG_PREP_BRANCH: &str = "release/quiet-lagoon-prep";
     const TWO_CRATE_MANIFEST: &str = r#"{"branch":"release/quiet-lagoon","primary_crate":"alpha","version":"0.2.0","releases":[{"name":"alpha","version":"0.2.0"},{"name":"beta","version":"0.2.0"}]}"#;
 
-    fn final_pr(state: &str, merged_at: Option<&str>) -> PrState {
+    fn prep_pr(state: &str, merged_at: Option<&str>) -> PrState {
         PrState {
             number: 7,
             state: state.to_string(),
@@ -784,14 +781,14 @@ mod tests {
     }
 
     /// Runs `prep` on a two-crate release branch whose crates are at `version`,
-    /// with the final branch present and GitHub reporting `pr` for it, and returns
+    /// with the prep branch present and GitHub reporting `pr` for it, and returns
     /// the commits it made.
     fn run_two_crate_update(version: &str, pr: PrState) -> Vec<String> {
         let git = FakeGitOps::new()
             .with_current_branch(SLUG_BRANCH)
-            .with_branches([SLUG_BRANCH, SLUG_FINAL_BRANCH]);
+            .with_branches([SLUG_BRANCH, SLUG_PREP_BRANCH]);
         let git_ref = git.clone();
-        let github = FakeGithubOps::new().with_pr_state_for_head(SLUG_FINAL_BRANCH, pr);
+        let github = FakeGithubOps::new().with_pr_state_for_head(SLUG_PREP_BRANCH, pr);
         let fs = FakeFileOps::with_files([("/test/workspace/.release.json", TWO_CRATE_MANIFEST)]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("alpha", "alpha").with_version(version))
@@ -808,28 +805,28 @@ mod tests {
     }
 
     #[test]
-    fn test_prep_stops_once_multi_crate_final_pr_merged() {
-        // A single-commit final PR squashed under its commit title lands as
+    fn test_prep_stops_once_multi_crate_prep_pr_merged() {
+        // A single-commit prep PR squashed under its commit title lands as
         // `release: alpha, beta v0.2.0`, never `release: alpha v0.2.0`, so only
         // the PR's state shows that it merged.
         let commits =
-            run_two_crate_update("0.2.0", final_pr("MERGED", Some("2026-10-07T00:00:00Z")));
+            run_two_crate_update("0.2.0", prep_pr("MERGED", Some("2026-10-07T00:00:00Z")));
         assert!(commits.is_empty(), "expected no commits, got: {commits:?}");
     }
 
     #[test]
-    fn test_prep_continues_while_final_pr_open() {
-        let commits = run_two_crate_update("0.1.0", final_pr("OPEN", None));
+    fn test_prep_continues_while_prep_pr_open() {
+        let commits = run_two_crate_update("0.1.0", prep_pr("OPEN", None));
         assert_eq!(
             commits,
-            ["merge: release/quiet-lagoon into release/quiet-lagoon-final"]
+            ["merge: release/quiet-lagoon into release/quiet-lagoon-prep"]
         );
     }
 
     #[test]
     fn test_prep_starts_first_release_already_at_its_version() {
         // A crate's first release keeps its current version, so the release
-        // branch carries the release version before any final PR exists.
+        // branch carries the release version before any prep PR exists.
         let git = FakeGitOps::new()
             .with_current_branch(SLUG_BRANCH)
             .with_branches([SLUG_BRANCH]);
@@ -848,7 +845,7 @@ mod tests {
         assert!(
             git_ref
                 .branches_snapshot()
-                .contains(&SLUG_FINAL_BRANCH.to_string())
+                .contains(&SLUG_PREP_BRANCH.to_string())
         );
         assert!(
             fs_ref
@@ -877,8 +874,8 @@ mod tests {
     }
 
     #[test]
-    fn test_prep_creates_new_final_branch() {
-        // Final branch does not exist — command creates it and commits the version bumps.
+    fn test_prep_creates_new_prep_branch() {
+        // Prep branch does not exist — command creates it and commits the version bumps.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
             .with_branches([RELEASE_BRANCH]);
@@ -925,16 +922,16 @@ mod tests {
         assert!(
             !git_ref
                 .branches_snapshot()
-                .contains(&FINAL_BRANCH.to_string())
+                .contains(&PREP_BRANCH.to_string())
         );
     }
 
     #[test]
-    fn test_prep_merges_into_existing_final_branch() {
-        // Final branch already exists — command merges the release branch into it.
+    fn test_prep_merges_into_existing_prep_branch() {
+        // Prep branch already exists — command merges the release branch into it.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+            .with_branches([RELEASE_BRANCH, PREP_BRANCH]);
 
         let ctx = full_test_context(
             git,
@@ -955,7 +952,7 @@ mod tests {
 
     #[test]
     fn test_prep_dry_run_with_new_branch() {
-        // Dry run with no final branch — returns Ok without touching files.
+        // Dry run with no prep branch — returns Ok without touching files.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
             .with_branches([RELEASE_BRANCH]);
@@ -979,10 +976,10 @@ mod tests {
 
     #[test]
     fn test_prep_dry_run_with_existing_branch() {
-        // Dry run with final branch present — returns Ok without performing the merge.
+        // Dry run with prep branch present — returns Ok without performing the merge.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+            .with_branches([RELEASE_BRANCH, PREP_BRANCH]);
 
         let ctx = full_test_context(
             git,
@@ -1003,10 +1000,10 @@ mod tests {
     #[test]
     fn test_prep_merge_conflict_returns_error() {
         // A merge conflict must propagate as an error so CI fails visibly rather
-        // than silently continuing with a broken final branch.
+        // than silently continuing with a broken prep branch.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH, FINAL_BRANCH])
+            .with_branches([RELEASE_BRANCH, PREP_BRANCH])
             .with_merge_failure();
 
         let ctx = full_test_context(
@@ -1036,7 +1033,7 @@ mod tests {
         // When a PR already exists, update its body rather than creating a new one.
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
-            .with_branches([RELEASE_BRANCH, FINAL_BRANCH]);
+            .with_branches([RELEASE_BRANCH, PREP_BRANCH]);
         let github = FakeGithubOps::new().with_pr_list_result(42);
 
         let ctx = full_test_context(git, github, FakeFileOps::new(), single_crate_metadata());

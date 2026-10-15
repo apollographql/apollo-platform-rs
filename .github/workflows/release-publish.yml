@@ -1,7 +1,7 @@
 name: Release Publish
 run-name: "Publish ${{ inputs.branch }}"
 
-# Manual trigger to publish a release after the final PR is merged
+# Manual trigger to publish a release after the prep PR is merged
 # Flow:
 # 1. Create release tags locally and run CI with git redirected to local workspace
 # 2. If CI passes, push tags to public repo

@@ -206,7 +206,7 @@ impl RcBuildCmd {
 }
 
 /// An RC previews a final release, so refuse once that release has been tagged or its
-/// final PR merged: another RC would publish a prerelease of a version that already shipped.
+/// prep PR merged: another RC would publish a prerelease of a version that already shipped.
 fn ensure_not_finalised(
     ctx: &Context,
     info: &ReleaseBranchInfo,
@@ -221,12 +221,12 @@ fn ensure_not_finalised(
         }
     }
 
-    let final_branch = info.final_branch_name();
-    if let Some(pr) = ctx.github.pr_list_by_head(&final_branch, "all")?
+    let prep_branch = info.prep_branch_name();
+    if let Some(pr) = ctx.github.pr_list_by_head(&prep_branch, "all")?
         && pr.merged_at.is_some()
     {
         bail!(
-            "Refusing to create an RC: final PR #{} ({final_branch}) has been merged.",
+            "Refusing to create an RC: prep PR #{} ({prep_branch}) has been merged.",
             pr.number
         );
     }
@@ -419,9 +419,9 @@ mod tests {
     }
 
     #[test]
-    fn test_rc_build_refuses_when_final_pr_merged() {
+    fn test_rc_build_refuses_when_prep_pr_merged() {
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            format!("{RELEASE_BRANCH}-final"),
+            format!("{RELEASE_BRANCH}-prep"),
             PrState {
                 number: 42,
                 state: "MERGED".to_string(),
@@ -435,16 +435,16 @@ mod tests {
         let err = run_rc_build(&ctx).unwrap_err().to_string();
 
         assert!(
-            err.contains("final PR #42 (release/my-crate@1.0.0-final) has been merged"),
+            err.contains("prep PR #42 (release/my-crate@1.0.0-prep) has been merged"),
             "got: {err}"
         );
         assert!(git_ref.commits().is_empty());
     }
 
     #[test]
-    fn test_rc_build_proceeds_while_final_pr_open() {
+    fn test_rc_build_proceeds_while_prep_pr_open() {
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            format!("{RELEASE_BRANCH}-final"),
+            format!("{RELEASE_BRANCH}-prep"),
             PrState {
                 number: 42,
                 state: "OPEN".to_string(),
@@ -455,7 +455,7 @@ mod tests {
         let git_ref = git.clone();
         let ctx = release_branch_context(git, github);
 
-        run_rc_build(&ctx).expect("an RC can be cut while the final PR is open");
+        run_rc_build(&ctx).expect("an RC can be cut while the prep PR is open");
 
         assert_eq!(git_ref.commits(), ["release: my-crate v1.0.0-rc.2"]);
     }
@@ -477,15 +477,15 @@ mod tests {
         let branch = "release/apollo-errors@0.2.0-rc";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
 
-        // Test -final suffix normalization
-        let branch = "release/apollo-errors@0.2.0-final";
+        // Test -prep suffix normalization
+        let branch = "release/apollo-errors@0.2.0-prep";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
     }

@@ -1,7 +1,7 @@
 //! Publish external git dependencies to private registry
 //!
 //! This command is used by CI to publish external git dependencies before
-//! updating the final branch. It reads the release plan and publishes any
+//! updating the prep branch. It reads the release plan and publishes any
 //! external dependencies that haven't been published yet.
 
 use crate::cmd::publish_external::publish_external_dependency;

@@ -1,7 +1,7 @@
 //! Start a release
 //!
 //! Creates the main release branch and pushes it to origin. CI will then
-//! automatically create the final branch and open the PR.
+//! automatically create the prep branch and open the PR.
 
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
@@ -32,10 +32,10 @@ pub(crate) struct ReleaseBranchInfo {
 
 impl ReleaseBranchInfo {
     /// Validates a `release/{slug}` branch name. Returns `None` if the name
-    /// has a `-rc` or `-final` suffix, or no `release/` prefix.
+    /// has a `-rc` or `-prep` suffix, or no `release/` prefix.
     pub(crate) fn parse(branch_name: &str) -> Option<Self> {
         let slug = branch_name.strip_prefix("release/")?;
-        if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-final") {
+        if slug.is_empty() || slug.ends_with("-rc") || slug.ends_with("-prep") {
             return None;
         }
         Some(Self {
@@ -43,14 +43,14 @@ impl ReleaseBranchInfo {
         })
     }
 
-    /// Like [`Self::parse`], but strips a trailing `-rc` or `-final` suffix first.
+    /// Like [`Self::parse`], but strips a trailing `-rc` or `-prep` suffix first.
     pub(crate) fn from_any_branch(branch: &str) -> Option<Self> {
-        Self::parse(Self::strip_rc_final(branch))
+        Self::parse(Self::strip_rc_prep(branch))
     }
 
-    fn strip_rc_final(branch: &str) -> &str {
+    fn strip_rc_prep(branch: &str) -> &str {
         branch
-            .strip_suffix("-final")
+            .strip_suffix("-prep")
             .or_else(|| branch.strip_suffix("-rc"))
             .unwrap_or(branch)
     }
@@ -59,8 +59,8 @@ impl ReleaseBranchInfo {
         format!("{}-rc", self.branch_name)
     }
 
-    pub(crate) fn final_branch_name(&self) -> String {
-        format!("{}-final", self.branch_name)
+    pub(crate) fn prep_branch_name(&self) -> String {
+        format!("{}-prep", self.branch_name)
     }
 
     /// The branch the merge-back PR into main is opened from (e.g. `reconcile/jolly-farmer`).
@@ -97,7 +97,7 @@ pub(crate) fn next_rc_number(
 /// Start a release
 ///
 /// This creates the main release branch and pushes it to origin.
-/// CI will automatically create the RC and final branches and open the PR.
+/// CI will automatically create the prep branch and open the PR.
 #[derive(Args)]
 pub(crate) struct StartCmd {
     /// Primary crate to release (interactive selection if not specified)
@@ -529,12 +529,12 @@ impl StartCmd {
 
         // Show next steps
         log::step(format!("Branch: {}", release_branch)).into_diagnostic()?;
-        log::step(format!("Final:  {}", info.final_branch_name())).into_diagnostic()?;
+        log::step(format!("Prep:   {}", info.prep_branch_name())).into_diagnostic()?;
 
         let next_steps = format!(
             "Next steps:\n\
              │\n\
-             │  1. Wait for CI to create the final branch and PR\n\
+             │  1. Wait for CI to create the prep branch and PR\n\
              │  2. Review and approve the PR\n\
              │  3. Cherry-pick fixes if needed: git cherry-pick <commit> && git push\n\
              │  4. Create RC: apollo-build-tools release rc {}\n\
@@ -840,8 +840,8 @@ mod tests {
     }
 
     #[test]
-    fn test_release_branch_info_parse_invalid_final_suffix() {
-        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-final").is_none());
+    fn test_release_branch_info_parse_invalid_prep_suffix() {
+        assert!(ReleaseBranchInfo::parse("release/jolly-farmer-prep").is_none());
     }
 
     #[test]
@@ -861,9 +861,9 @@ mod tests {
     }
 
     #[test]
-    fn test_final_branch_name() {
+    fn test_prep_branch_name() {
         let info = ReleaseBranchInfo::parse("release/jolly-farmer").unwrap();
-        assert_eq!(info.final_branch_name(), "release/jolly-farmer-final");
+        assert_eq!(info.prep_branch_name(), "release/jolly-farmer-prep");
     }
 
     #[test]
@@ -914,8 +914,8 @@ mod tests {
     }
 
     #[test]
-    fn test_from_any_branch_final_suffix() {
-        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-final").unwrap();
+    fn test_from_any_branch_prep_suffix() {
+        let info = ReleaseBranchInfo::from_any_branch("release/jolly-farmer-prep").unwrap();
         assert_eq!(info.branch_name, "release/jolly-farmer");
     }
 

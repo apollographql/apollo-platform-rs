@@ -6,7 +6,7 @@ use crate::services::Context;
 use clap::Args;
 use miette::{Result, bail};
 
-/// Read releases from the final PR body and write them to GITHUB_OUTPUT (CI only)
+/// Read releases from the prep PR body and write them to GITHUB_OUTPUT (CI only)
 #[derive(Args)]
 pub(crate) struct ManifestCmd {
     /// Release branch name (e.g., release/apollo-errors@0.1.0)
@@ -29,14 +29,14 @@ impl ManifestCmd {
             return Ok(());
         }
 
-        // Fall back to extracting releases from the final PR body for branches
+        // Fall back to extracting releases from the prep PR body for branches
         // created before manifests were introduced.
-        let final_branch = format!("{}-final", self.branch);
+        let prep_branch = format!("{}-prep", self.branch);
 
-        let Some(pr_number) = ctx.github.pr_list(&self.branch, &final_branch)? else {
+        let Some(pr_number) = ctx.github.pr_list(&self.branch, &prep_branch)? else {
             eprintln!(
                 "No PR found for {} → {}, skipping",
-                final_branch, self.branch
+                prep_branch, self.branch
             );
             write_github_output(&ctx.ci, &*ctx.fs, "skip", "true")?;
             return Ok(());

@@ -246,7 +246,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     /// Smart merge changeset entries into an existing CHANGELOG.md
     ///
-    /// This method is used when updating the final branch. It:
+    /// This method is used when updating the prep branch. It:
     /// 1. Parses the existing CHANGELOG.md to find the version section
     /// 2. Collects new entries from the changesets/ directory
     /// 3. Adds new entries to the appropriate section (sorted by type)

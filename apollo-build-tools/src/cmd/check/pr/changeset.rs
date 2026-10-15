@@ -382,10 +382,10 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 
 /// Validate that no unprocessed changesets remain (for release PRs)
 ///
-/// When a release PR is created (from -final branch to release branch),
+/// When a release PR is created (from -prep branch to release branch),
 /// all changesets should have been rolled up into CHANGELOG.md.
 /// If any changesets remain, it means someone accidentally cherry-picked
-/// a commit directly onto the final branch instead of the release branch.
+/// a commit directly onto the prep branch instead of the release branch.
 pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Validating no unprocessed changesets...");
@@ -448,9 +448,9 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
         let error_msg = format!(
             "Release PR has unprocessed changesets in: {}\n\n\
             These changesets should have been rolled up into CHANGELOG.md.\n\n\
-            This usually means a commit was cherry-picked directly onto the -final branch \
+            This usually means a commit was cherry-picked directly onto the -prep branch \
             instead of the release branch. Cherry-pick onto the release branch instead, \
-            and CI will automatically update the -final branch with the rolled-up changelog.",
+            and CI will automatically update the -prep branch with the rolled-up changelog.",
             crates_with_changesets
                 .iter()
                 .map(|(name, _)| name.as_str())
@@ -466,11 +466,11 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
             &format!(
                 "The following crates have changeset files that should have been rolled up:\n\n{}\n\n\
                 **How this happens:**\n\
-                A commit was cherry-picked directly onto the `-final` branch instead of the release branch.\n\n\
+                A commit was cherry-picked directly onto the `-prep` branch instead of the release branch.\n\n\
                 **How to fix:**\n\
                 1. Cherry-pick the commit onto the release branch (e.g., `release/crate@1.0.0`)\n\
-                2. CI will automatically update the `-final` branch with the rolled-up changelog\n\
-                3. The `-final` branch should never be modified directly",
+                2. CI will automatically update the `-prep` branch with the rolled-up changelog\n\
+                3. The `-prep` branch should never be modified directly",
                 details.join("\n\n")
             ),
             None,
