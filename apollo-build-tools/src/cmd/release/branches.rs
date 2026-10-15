@@ -1,7 +1,26 @@
 //! Deleting a release's branches, locally and on origin
 
 use crate::services::Context;
+use crate::support::refusal::Refusal;
+use crate::support::release_settings::ReleaseSettings;
 use miette::Result;
+
+/// Refuse `branch` when it is under `branches.long_lived_prefix`, so no release
+/// command deletes a long-lived line, even one named on the command line.
+pub(super) fn refuse_long_lived(branch: &str, settings: &ReleaseSettings) -> Result<()> {
+    let prefix = &settings.branches.long_lived_prefix;
+    if branch.starts_with(prefix.as_str()) {
+        return Err(Refusal::new(
+            "long_lived_branch",
+            format!("{branch} is a long-lived line, and release commands never delete one"),
+            format!(
+                "Branches under branches.long_lived_prefix (\"{prefix}\") are never deleted. Name a release branch, such as release/<name>."
+            ),
+        )
+        .into());
+    }
+    Ok(())
+}
 
 /// Deletes each branch that exists locally or remotely, returning how many
 /// were fully deleted and a description of any failures.

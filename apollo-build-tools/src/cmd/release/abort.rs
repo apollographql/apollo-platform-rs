@@ -3,7 +3,7 @@
 //! Deletes all branches associated with a release (main, RC, and prep).
 //! Any open PRs will be automatically closed by GitHub when their branches are deleted.
 
-use crate::cmd::release::branches::{attempt_delete, delete_branches};
+use crate::cmd::release::branches::{attempt_delete, delete_branches, refuse_long_lived};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::release_settings::ReleaseSettings;
@@ -45,6 +45,8 @@ impl AbortCmd {
             },
         };
 
+        let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
+        refuse_long_lived(&branch, &settings)?;
         let info = ReleaseBranchInfo::parse(&branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -60,9 +62,7 @@ impl AbortCmd {
         // Check current branch
         let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == prep_branch {
-            let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
-                .branches
-                .trunk;
+            let trunk = settings.branches.trunk;
             let default_branch = if ctx.git.branch_exists(&trunk)? {
                 trunk
             } else {
@@ -157,6 +157,8 @@ impl AbortCmd {
             .as_ref()
             .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
 
+        let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
+        refuse_long_lived(branch, &settings)?;
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -168,9 +170,7 @@ impl AbortCmd {
         // Check current branch
         let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == prep_branch {
-            let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
-                .branches
-                .trunk;
+            let trunk = settings.branches.trunk;
             let default_branch = if ctx.git.branch_exists(&trunk)? {
                 trunk
             } else {
@@ -270,6 +270,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::support::refusal::Refusal;
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -355,6 +356,23 @@ mod tests {
                 .unwrap()
                 .contains(&"release/my-crate@1.0.0".to_string())
         );
+    }
+
+    #[test]
+    fn test_abort_refuses_a_long_lived_line() {
+        let git = FakeGitOps::new().with_remote_branches(vec!["lts/1.x"]);
+        let git_ref = git.clone();
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: Some("lts/1.x".to_string()),
+            dry_run: false,
+        };
+
+        let error = cmd.run_non_interactive(&ctx).unwrap_err();
+        let refusal = error.downcast_ref::<Refusal>().expect("a refusal");
+        assert_eq!(refusal.code(), "long_lived_branch");
+        assert!(git_ref.remote_branch_exists("lts/1.x").unwrap());
     }
 
     #[test]

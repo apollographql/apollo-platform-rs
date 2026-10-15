@@ -57,6 +57,9 @@ pub(crate) trait GitOps {
     /// compared by patch ID (the change itself, not the commit message)
     fn equivalent_commits(&self, upstream: &str, head: &str) -> Result<Vec<String>>;
 
+    /// Commits reachable from `head` but from none of `excluded`, newest first
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>>;
+
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
 
@@ -80,6 +83,9 @@ pub(crate) trait GitOps {
 
     /// Check if remote branch exists
     fn remote_branch_exists(&self, name: &str) -> Result<bool>;
+
+    /// The commit branch `name` points at on origin, or `None` when origin has no such branch
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>>;
 
     /// Check if tag exists
     fn tag_exists(&self, tag: &str) -> Result<bool>;
