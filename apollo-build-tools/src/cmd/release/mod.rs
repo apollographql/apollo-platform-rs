@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod merge_back_tests;
 #[cfg(test)]
+mod test_repo;
+#[cfg(test)]
 mod workflow_tests;
 
 mod abort;
