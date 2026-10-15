@@ -14,11 +14,11 @@ use crate::services::{Context, GitOps};
 use crate::support::config::{read_crates_io_license, read_crates_io_mit_crates};
 use crate::support::interactive;
 use crate::support::license::validate_licenses;
+use crate::support::release_settings::ReleaseSettings;
 use crate::version::bump_version;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
-use regex::Regex;
 use semver::Version;
 use std::collections::{HashSet, VecDeque};
 use std::io::IsTerminal;
@@ -76,29 +76,30 @@ impl ReleaseBranchInfo {
     }
 }
 
-/// Find the next RC number by scanning existing RC tags for `{primary_crate}@{version}-rc.*`.
+/// The next RC number of `version`: one past the highest RC tagged for `primary_crate`, or
+/// `prerelease.first` when it has none. `crates` are the workspace's crate names, so a tag
+/// of another crate whose name ends with `primary_crate`'s isn't mistaken for its RC.
 pub(crate) fn next_rc_number(
     primary_crate: &str,
     version: &Version,
     git: &dyn GitOps,
+    settings: &ReleaseSettings,
+    crates: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> Result<u32> {
-    let pattern = format!("{}@{}-rc.*", primary_crate, version);
-    let tags = git.tags(&pattern)?;
-    let mut max_rc = 0u32;
-    let rc_re = Regex::new(&format!(
-        r"^{}@{}-rc\.(\d+)$",
-        regex::escape(primary_crate),
-        regex::escape(&version.to_string())
-    ))
-    .map_err(|e| miette::miette!("Invalid regex: {}", e))?;
-    for tag in tags {
-        if let Some(caps) = rc_re.captures(&tag)
-            && let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
-        {
-            max_rc = max_rc.max(num);
-        }
-    }
-    Ok(max_rc + 1)
+    let rc_glob = settings.tags.name(
+        primary_crate,
+        format!("{version}-{}.*", settings.prerelease.identifier),
+    );
+    let crates: Vec<String> = crates.into_iter().map(|c| c.as_ref().to_string()).collect();
+    let highest = git
+        .tags(&rc_glob)?
+        .iter()
+        .filter_map(|tag| settings.tags.version(primary_crate, tag, &crates))
+        .filter_map(|tagged| Version::parse(tagged).ok())
+        .filter(|tagged| Version::new(tagged.major, tagged.minor, tagged.patch) == *version)
+        .filter_map(|tagged| settings.prerelease.number(&tagged))
+        .max();
+    Ok(highest.map_or(settings.prerelease.first, |number| number + 1))
 }
 
 /// Start a release
@@ -115,9 +116,9 @@ pub(crate) struct StartCmd {
     #[arg(long)]
     pub version: Option<String>,
 
-    /// Git ref to create the release from (default: main)
-    #[arg(long, value_name = "REF", default_value = "main")]
-    pub git_ref: String,
+    /// Git ref to create the release from (default: the trunk, `main` unless configured)
+    #[arg(long, value_name = "REF")]
+    pub git_ref: Option<String>,
 
     /// Dry-run mode: create local branch but skip push
     #[arg(long)]
@@ -511,7 +512,8 @@ impl StartCmd {
         if self.dry_run {
             log::warning(format!(
                 "[dry-run] Would trigger workflow to create branch '{}' from '{}'",
-                release_branch, self.git_ref
+                release_branch,
+                self.source_ref(ctx)?
             ))
             .into_diagnostic()?;
         } else {
@@ -611,7 +613,7 @@ impl StartCmd {
                 "[dry-run] Would trigger workflow to create branch: {}",
                 release_branch
             );
-            println!("  Source: {}", self.git_ref);
+            println!("  Source: {}", self.source_ref(ctx)?);
         } else {
             let info = ReleaseBranchInfo::parse(&release_branch).ok_or_else(|| {
                 miette::miette!("Generated invalid branch name: {}", release_branch)
@@ -636,9 +638,19 @@ impl StartCmd {
             &[
                 ("release", info.slug()),
                 ("releases", releases_input),
-                ("ref", &self.git_ref),
+                ("ref", &self.source_ref(ctx)?),
             ],
         )
+    }
+
+    /// The ref the release branch is created from: `--git-ref`, or the trunk.
+    fn source_ref(&self, ctx: &Context) -> Result<String> {
+        match &self.git_ref {
+            Some(git_ref) => Ok(git_ref.clone()),
+            None => Ok(ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+                .branches
+                .trunk),
+        }
     }
 
     /// Print release plan as a formatted table with commits
@@ -796,6 +808,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::support::config::Config;
     use crate::workspace::fixtures;
 
     #[test]
@@ -885,7 +898,14 @@ mod tests {
         let version = Version::new(0, 2, 0);
         let git = FakeGitOps::new();
 
-        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
+        let rc_num = next_rc_number(
+            "apollo-errors",
+            &version,
+            &git,
+            &ReleaseSettings::default(),
+            ["apollo-errors"],
+        )
+        .unwrap();
         assert_eq!(rc_num, 1);
     }
 
@@ -898,7 +918,14 @@ mod tests {
             "apollo-errors@0.2.0-rc.3".to_string(),
         ]);
 
-        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
+        let rc_num = next_rc_number(
+            "apollo-errors",
+            &version,
+            &git,
+            &ReleaseSettings::default(),
+            ["apollo-errors"],
+        )
+        .unwrap();
         assert_eq!(rc_num, 4);
     }
 
@@ -911,8 +938,84 @@ mod tests {
             "apollo-errors@0.3.0-rc.10".to_string(),
         ]);
 
-        let rc_num = next_rc_number("apollo-errors", &version, &git).unwrap();
+        let rc_num = next_rc_number(
+            "apollo-errors",
+            &version,
+            &git,
+            &ReleaseSettings::default(),
+            ["apollo-errors", "other-crate"],
+        )
+        .unwrap();
         assert_eq!(rc_num, 2);
+    }
+
+    #[test]
+    fn test_next_rc_number_under_a_version_first_template_keeps_its_own_crate() {
+        let settings = Config::parse(indoc::indoc! {r#"
+            version = 1
+
+            [tags]
+            template = "v{version}-{crate}"
+        "#})
+        .unwrap()
+        .release_settings();
+        let version = Version::new(0, 2, 0);
+        let crates = ["crate", "my-crate"];
+
+        // "my-crate"'s RC tag also fits the template for "crate", as "0.2.0-rc.1-my". With
+        // the workspace's crate names, it isn't counted as one of "crate"'s RCs.
+        let git = FakeGitOps::new().with_tags(["v0.2.0-rc.1-my-crate"]);
+        assert_eq!(
+            next_rc_number("crate", &version, &git, &settings, crates).unwrap(),
+            1
+        );
+        assert_eq!(
+            next_rc_number("my-crate", &version, &git, &settings, crates).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn test_next_rc_number_follows_the_configured_tags_and_prerelease() {
+        let settings = Config::parse(indoc::indoc! {r#"
+            version = 1
+
+            [tags]
+            template = "v{version}-{crate}"
+
+            [prerelease]
+            identifier = "beta"
+            first = 0
+        "#})
+        .unwrap()
+        .release_settings();
+        let version = Version::new(0, 2, 0);
+
+        let none = FakeGitOps::new().with_tags(["apollo-errors@0.2.0-rc.4"]);
+        assert_eq!(
+            next_rc_number(
+                "apollo-errors",
+                &version,
+                &none,
+                &settings,
+                ["apollo-errors"]
+            )
+            .unwrap(),
+            0
+        );
+
+        let some = FakeGitOps::new().with_tags(["v0.2.0-beta.0-apollo-errors"]);
+        assert_eq!(
+            next_rc_number(
+                "apollo-errors",
+                &version,
+                &some,
+                &settings,
+                ["apollo-errors"]
+            )
+            .unwrap(),
+            1
+        );
     }
 
     #[test]
@@ -1012,7 +1115,7 @@ mod tests {
         StartCmd {
             crate_name: Some(crate_name.to_string()),
             version: None,
-            git_ref: "main".to_string(),
+            git_ref: None,
             dry_run: true,
             force: true,
         }

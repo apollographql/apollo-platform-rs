@@ -1,7 +1,6 @@
 //! Real implementation of semver checking using cargo-semver-checks
 
-use crate::services::{GitOps, SemverCheckResult, SemverOps};
-use crate::support::git;
+use crate::services::{SemverCheckResult, SemverOps};
 use miette::{IntoDiagnostic, Result};
 use std::path::PathBuf;
 use std::process::Command;
@@ -9,33 +8,16 @@ use std::process::Command;
 /// Real implementation using cargo-semver-checks
 pub(crate) struct RealSemverOps {
     workspace_root: PathBuf,
-    git: Box<dyn GitOps>,
 }
 
 impl RealSemverOps {
-    pub(crate) fn new(workspace_root: PathBuf, git: Box<dyn GitOps>) -> Self {
-        Self {
-            workspace_root,
-            git,
-        }
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
+        Self { workspace_root }
     }
 }
 
 impl SemverOps for RealSemverOps {
     fn check_crate(&self, crate_name: &str, base_ref: &str) -> Result<SemverCheckResult> {
-        // A crate without release tags is treated as unreleased
-        if git::get_latest_tag(&*self.git, crate_name)?.is_none() {
-            println!(
-                "No release tags found for {} - skipping semver check",
-                crate_name
-            );
-            return Ok(SemverCheckResult {
-                is_released: false,
-                has_breaking_changes: false,
-                output: None,
-            });
-        }
-
         println!("Running cargo-semver-checks against {}...", base_ref);
 
         let output = Command::new("cargo")

@@ -125,6 +125,7 @@ pub(crate) fn create_release_plan_with_additions(
         external_deps,
         primary_has_changes,
         primary_last_tag,
+        tags: workspace.tags.clone(),
     })
 }
 
@@ -570,7 +571,7 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
                 actions.push(RepinAction {
                     crate_name: crate_name.clone(),
                     dependency: dep_name.clone(),
-                    new_tag: release.tag(),
+                    new_tag: workspace.tags.name(&release.name, &release.new_version),
                 });
             }
         }
@@ -599,9 +600,7 @@ fn find_dependency_pins(workspace: &Workspace, releases: &[CrateRelease]) -> Vec
                 if state.is_unpinned()
                     && !releasing.contains(dep_name.as_str())
                     && let Some(dep_info) = workspace.get_crate(dep_name)
-                    && let Some(last_tag) = &dep_info.last_tag
-                    && let Some(version_str) = last_tag.split('@').next_back()
-                    && let Ok(version) = semver::Version::parse(version_str)
+                    && let Some(version) = workspace.last_release(dep_info)
                 {
                     pins.push(DependencyPin {
                         crate_name: release.name.clone(),

@@ -8,6 +8,7 @@ use crate::cmd::info::extract_version_section;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
+use crate::support::release_settings::github_repository;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -77,17 +78,16 @@ impl NotifyCmd {
         }
 
         // Get repo URL for links
-        let repo_url = self
-            .repo_url
-            .clone()
-            .or_else(|| {
-                std::env::var("GITHUB_SERVER_URL").ok().and_then(|server| {
-                    std::env::var("GITHUB_REPOSITORY")
-                        .ok()
-                        .map(|repo| format!("{}/{}", server, repo))
-                })
+        let repo_url = match self.repo_url.clone().or_else(|| {
+            std::env::var("GITHUB_SERVER_URL").ok().and_then(|server| {
+                std::env::var("GITHUB_REPOSITORY")
+                    .ok()
+                    .map(|repo| format!("{}/{}", server, repo))
             })
-            .unwrap_or_else(|| workspace.repository.clone());
+        }) {
+            Some(url) => url,
+            None => format!("https://github.com/{}", github_repository(ctx)?),
+        };
 
         // Get docs URL (derive from repo URL if not specified)
         let docs_url = self.docs_url.clone().or_else(|| {
@@ -185,7 +185,7 @@ impl NotifyCmd {
     ) -> String {
         let mut lines = Vec::new();
 
-        let tag = format!("{}@{}", name, version);
+        let tag = workspace.tags.name(name, version);
         let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
         // Header for this release

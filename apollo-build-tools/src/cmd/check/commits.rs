@@ -2,20 +2,28 @@
 
 use crate::commits::CommitValidator;
 use crate::services::Context;
+use crate::support::release_settings::ReleaseSettings;
 use clap::Args;
 use miette::Result;
 
 #[derive(Args)]
 pub(crate) struct CommitsCmd {
-    /// Base ref to compare against
-    #[arg(long, default_value = "origin/main")]
-    pub base: String,
+    /// Base ref to compare against (default: the trunk on origin, `origin/main` unless configured)
+    #[arg(long)]
+    pub base: Option<String>,
 }
 
 impl CommitsCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
+        let base = match &self.base {
+            Some(base) => base.clone(),
+            None => {
+                let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
+                format!("origin/{}", settings.branches.trunk)
+            }
+        };
         let validator = CommitValidator::with_context(ctx);
-        validator.validate_commits(&self.base)?;
+        validator.validate_commits(&base)?;
         println!("All commits follow conventional commit format.");
         Ok(())
     }
@@ -47,9 +55,7 @@ mod tests {
         ]);
 
         let ctx = test_context(git);
-        let cmd = CommitsCmd {
-            base: "origin/main".to_string(),
-        };
+        let cmd = CommitsCmd { base: None };
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok());
@@ -63,9 +69,7 @@ mod tests {
         ]);
 
         let ctx = test_context(git);
-        let cmd = CommitsCmd {
-            base: "origin/main".to_string(),
-        };
+        let cmd = CommitsCmd { base: None };
 
         let result = cmd.run(&ctx);
         assert!(result.is_err());
@@ -85,9 +89,7 @@ mod tests {
         ]);
 
         let ctx = test_context(git);
-        let cmd = CommitsCmd {
-            base: "origin/main".to_string(),
-        };
+        let cmd = CommitsCmd { base: None };
 
         // Merge commits should be skipped
         let result = cmd.run(&ctx);
@@ -99,9 +101,7 @@ mod tests {
         let git = FakeGitOps::new().with_log_commits(Vec::<(&str, &str)>::new());
 
         let ctx = test_context(git);
-        let cmd = CommitsCmd {
-            base: "origin/main".to_string(),
-        };
+        let cmd = CommitsCmd { base: None };
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok());
@@ -112,9 +112,7 @@ mod tests {
         let git = FakeGitOps::new().with_log_commits(vec![("abc123", "feat!: breaking change")]);
 
         let ctx = test_context(git);
-        let cmd = CommitsCmd {
-            base: "origin/main".to_string(),
-        };
+        let cmd = CommitsCmd { base: None };
 
         let result = cmd.run(&ctx);
         assert!(result.is_ok());

@@ -18,9 +18,9 @@ pub(crate) struct SemverCheckResult {
 /// This trait abstracts cargo-semver-checks calls, enabling testing without
 /// the actual tool.
 pub(crate) trait SemverOps {
-    /// Check a crate for semver violations against a baseline ref.
+    /// Check a released crate for semver violations against a baseline ref.
     ///
     /// The `base_ref` is the git ref to compare against (e.g., "origin/main").
-    /// Returns `is_released: false` if the crate has no release tags.
+    /// [`crate::support::semver::check_crate`] decides whether the crate is released first.
     fn check_crate(&self, crate_name: &str, base_ref: &str) -> Result<SemverCheckResult>;
 }

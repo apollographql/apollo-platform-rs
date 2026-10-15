@@ -4,7 +4,7 @@ mod api;
 mod apply;
 mod check;
 mod file;
-mod pattern;
+pub(crate) mod pattern;
 mod preflight;
 mod report;
 mod request;

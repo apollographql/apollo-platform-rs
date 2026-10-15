@@ -336,9 +336,7 @@ impl PlanCmd {
                     if state.is_unpinned()
                         && !version_map.contains_key(dep_name)
                         && let Some(dep_info) = workspace.get_crate(dep_name)
-                        && let Some(last_tag) = &dep_info.last_tag
-                        && let Some(version_str) = last_tag.split('@').next_back()
-                        && let Ok(version) = Version::parse(version_str)
+                        && let Some(version) = workspace.last_release(dep_info)
                     {
                         version_map.insert(dep_name.clone(), version);
                     }

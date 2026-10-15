@@ -79,7 +79,7 @@ impl GithubReleaseCmd {
 
         println!("{}", "Crates to release:".bold());
         for entry in &releases_for_github {
-            let tag = format!("{}@{}", entry.name, entry.version);
+            let tag = workspace.tags.name(&entry.name, &entry.version);
             println!("  {} ({})", entry.name.cyan(), tag.dimmed());
         }
         println!();
@@ -87,7 +87,7 @@ impl GithubReleaseCmd {
         println!("{}", "Creating releases:".bold());
         let mut failed = Vec::new();
         for entry in &releases_for_github {
-            let tag = format!("{}@{}", entry.name, entry.version);
+            let tag = workspace.tags.name(&entry.name, &entry.version);
             let changelog = self.get_changelog(ctx, &entry.name, &entry.version);
             let release_notes = if changelog.is_empty() {
                 format!("Release {} v{}", entry.name, entry.version)

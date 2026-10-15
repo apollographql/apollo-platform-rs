@@ -59,10 +59,7 @@ impl Context {
         github_repo: Option<String>,
     ) -> Self {
         Self {
-            semver: Box::new(RealSemverOps::new(
-                workspace_root.clone(),
-                Box::new(RealGitOps::new(workspace_root.clone())),
-            )),
+            semver: Box::new(RealSemverOps::new(workspace_root.clone())),
             git: Box::new(RealGitOps::new(workspace_root.clone())),
             cargo: Box::new(RealCargoOps::new(workspace_root.clone())),
             github: Box::new(RealGithubOps::new(workspace_root.clone())),

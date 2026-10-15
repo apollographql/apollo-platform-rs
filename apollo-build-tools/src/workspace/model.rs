@@ -2,6 +2,7 @@
 
 use super::{DependencyState, ExternalGitDep};
 use crate::commits::BumpLevel;
+use crate::support::release_settings::Tags;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -107,18 +108,32 @@ impl CrateInfo {
 pub(crate) struct Workspace {
     /// Repository URL for pinned dependencies
     pub repository: String,
+    /// How the crates' release tags are named
+    #[serde(skip)]
+    pub tags: Tags,
     /// All crates in the workspace, keyed by name
     pub crates: HashMap<String, CrateInfo>,
 }
 
 impl Workspace {
-    /// Create a workspace from a list of crates
+    /// Create a workspace from a list of crates, with the default tag names
     pub(crate) fn from_crates(repository: impl Into<String>, crates: Vec<CrateInfo>) -> Self {
         let crates_map = crates.into_iter().map(|c| (c.name.clone(), c)).collect();
         Self {
             repository: repository.into(),
+            tags: Tags::default(),
             crates: crates_map,
         }
+    }
+
+    /// The version `crate_info` was last released at, read from its last release tag
+    pub(crate) fn last_release(&self, crate_info: &CrateInfo) -> Option<Version> {
+        let tag = crate_info.last_tag.as_deref()?;
+        Version::parse(
+            self.tags
+                .version(&crate_info.name, tag, self.crates.keys())?,
+        )
+        .ok()
     }
 
     /// Get a crate by name

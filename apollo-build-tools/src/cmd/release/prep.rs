@@ -13,6 +13,7 @@ use crate::release_plan::{ReleasePlan, create_release_plan_with_additions};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
 use crate::support::git;
+use crate::support::release_settings::ReleaseSettings;
 use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
     normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
@@ -113,7 +114,9 @@ impl PrepCmd {
             };
 
         // Check if release is already complete (tag exists)
-        let release_tag = format!("{}@{}", primary_name, primary_version);
+        let release_tag = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+            .tags
+            .name(&primary_name, &primary_version);
         if ctx.git.tag_exists(&release_tag)? {
             println!(
                 "{}",
@@ -444,9 +447,7 @@ The Release Ship workflow will:
                         if state.is_unpinned()
                             && !version_map.contains_key(dep_name)
                             && let Some(dep_info) = workspace.get_crate(dep_name)
-                            && let Some(last_tag) = &dep_info.last_tag
-                            && let Some(version_str) = last_tag.split('@').next_back()
-                            && let Ok(version) = Version::parse(version_str)
+                            && let Some(version) = workspace.last_release(dep_info)
                         {
                             version_map.insert(dep_name.clone(), version);
                         }
@@ -472,7 +473,7 @@ The Release Ship workflow will:
             let workspace_toml = workspace_root.join("Cargo.toml");
 
             // Update versions to final, normalize dependencies, and roll up changelogs
-            let rollup = ChangelogRollup::new(ctx);
+            let rollup = ChangelogRollup::new(ctx)?;
             for release in &plan.releases {
                 let crate_info = workspace.get_crate(&release.name).unwrap();
                 let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
@@ -560,7 +561,7 @@ The Release Ship workflow will:
                 Ok(_) => {
                     // After merge, smart-merge any new changesets into changelog
                     let pending = pending_changesets(ctx, workspace, plan)?;
-                    let rollup = ChangelogRollup::new(ctx);
+                    let rollup = ChangelogRollup::new(ctx)?;
                     for release in &plan.releases {
                         let crate_info = workspace.get_crate(&release.name).unwrap();
 
@@ -649,10 +650,13 @@ fn record_release_contents(
             }),
     );
 
+    let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+        .branches
+        .trunk;
     let parser = CommitParser::new();
     let picks = ctx
         .git
-        .equivalent_commits(&info.branch_name, "origin/main")?
+        .equivalent_commits(&info.branch_name, &format!("origin/{trunk}"))?
         .into_iter()
         .map(|source_sha| {
             let subject = ctx.git.log_commit_subject(&source_sha)?;

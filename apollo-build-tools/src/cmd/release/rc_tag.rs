@@ -8,7 +8,6 @@ use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
 use crate::support::self_dependency::validate_no_self_dependencies;
-use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -80,7 +79,7 @@ impl RcTagCmd {
             for name in &crate_names {
                 // Read version from Cargo.toml (it's already the RC version)
                 let crate_info = workspace.get_crate(name).unwrap();
-                let tag = tag_name(name, &crate_info.version);
+                let tag = workspace.tags.name(name, &crate_info.version);
                 println!("  {}", tag.cyan());
             }
             return Ok(());
@@ -90,7 +89,7 @@ impl RcTagCmd {
         println!("{}", "Creating and pushing tags:".bold());
         for name in &crate_names {
             let crate_info = workspace.get_crate(name).unwrap();
-            let tag = tag_name(name, &crate_info.version);
+            let tag = workspace.tags.name(name, &crate_info.version);
             println!("  {}", tag.cyan());
             git::create_and_push_tag(&*ctx.git, &tag, false)?;
         }
@@ -110,7 +109,6 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::version::tag_name;
 
     const FAKE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -222,22 +220,6 @@ mod tests {
             .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
-    }
-
-    #[test]
-    fn test_tag_name_format() {
-        let version = semver::Version::parse("0.2.0-rc.1").unwrap();
-        let tag = tag_name("apollo-errors", &version);
-
-        assert_eq!(tag, "apollo-errors@0.2.0-rc.1");
-    }
-
-    #[test]
-    fn test_tag_name_final_version() {
-        let version = semver::Version::new(1, 0, 0);
-        let tag = tag_name("my-crate", &version);
-
-        assert_eq!(tag, "my-crate@1.0.0");
     }
 
     #[test]
