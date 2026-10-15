@@ -64,10 +64,6 @@ impl MetadataOps for FakeMetadataOps {
     fn all_crates(&self) -> Result<Vec<CrateMeta>> {
         Ok(self.state.borrow().crates.clone())
     }
-
-    fn repository_url(&self) -> Result<Option<String>> {
-        Ok(None)
-    }
 }
 
 /// Helper constructors for building `CrateMeta` in tests.

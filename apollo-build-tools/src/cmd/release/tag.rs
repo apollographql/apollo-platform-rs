@@ -6,8 +6,8 @@ use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
+use crate::support::release_settings::ReleaseSettings;
 use crate::support::self_dependency::validate_no_self_dependencies;
-use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -44,18 +44,24 @@ impl TagCmd {
             None => ctx.git.current_branch()?,
         };
 
+        let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
         // Determine if this is an RC or final tag based on branch name
         if branch.ends_with("-rc") {
-            self.tag_rc(ctx, &branch)
+            self.tag_rc(ctx, &settings, &branch)
         } else if branch.ends_with("-prep") {
-            self.tag_prep_branch(ctx, &branch)
+            self.tag_prep_branch(ctx, &settings, &branch)
         } else {
-            self.tag_final(ctx, &branch)
+            self.tag_final(ctx, &settings, &branch)
         }
     }
 
     /// Tag from a prep branch
-    fn tag_prep_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
+    fn tag_prep_branch(
+        &self,
+        ctx: &Context,
+        settings: &ReleaseSettings,
+        branch: &str,
+    ) -> Result<()> {
         let base_branch = branch
             .strip_suffix("-prep")
             .ok_or_else(|| miette::miette!("Invalid prep branch name: {}", branch))?;
@@ -74,13 +80,13 @@ impl TagCmd {
         let tags: Vec<String> = manifest
             .releases
             .iter()
-            .map(|e| format!("{}@{}", e.name, e.version))
+            .map(|e| settings.tags.name(&e.name, &e.version))
             .collect();
         self.handle_tags(ctx, &tags)
     }
 
     /// Tag an RC release
-    fn tag_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
+    fn tag_rc(&self, ctx: &Context, settings: &ReleaseSettings, branch: &str) -> Result<()> {
         let base_branch = branch
             .strip_suffix("-rc")
             .ok_or_else(|| miette::miette!("Invalid RC branch name: {}", branch))?;
@@ -107,7 +113,7 @@ impl TagCmd {
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
         let primary_crate = manifest.primary_crate.clone();
 
-        let current_rc = self.get_current_rc_number(ctx, &workspace, &primary_crate)?;
+        let current_rc = self.get_current_rc_number(ctx, settings, &workspace, &primary_crate)?;
 
         println!("Tagging RC.{} for release '{}'...", current_rc, base_branch);
         println!();
@@ -118,8 +124,8 @@ impl TagCmd {
             .map(|entry| {
                 let final_version =
                     Version::parse(&entry.version).unwrap_or_else(|_| Version::new(0, 0, 0));
-                let rc_version = crate::version::make_rc_version(&final_version, current_rc);
-                tag_name(&entry.name, &rc_version)
+                let rc_version = settings.prerelease.version(&final_version, current_rc);
+                settings.tags.name(&entry.name, rc_version)
             })
             .collect();
 
@@ -127,7 +133,7 @@ impl TagCmd {
     }
 
     /// Tag a final release
-    fn tag_final(&self, ctx: &Context, branch: &str) -> Result<()> {
+    fn tag_final(&self, ctx: &Context, settings: &ReleaseSettings, branch: &str) -> Result<()> {
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -153,14 +159,17 @@ impl TagCmd {
         let tags: Vec<String> = manifest
             .releases
             .iter()
-            .map(|e| format!("{}@{}", e.name, e.version))
+            .map(|e| settings.tags.name(&e.name, &e.version))
             .collect();
         self.handle_tags(ctx, &tags)?;
 
         if self.push {
             println!();
             println!("Next steps:");
-            println!("  1. Merge {} to main (merge-back)", info.branch_name);
+            println!(
+                "  1. Merge {} to {} (merge-back)",
+                info.branch_name, settings.branches.trunk
+            );
             println!("  2. Delete release branches after the merge-back");
         }
 
@@ -218,6 +227,7 @@ impl TagCmd {
     fn get_current_rc_number(
         &self,
         ctx: &Context,
+        settings: &ReleaseSettings,
         workspace: &Workspace,
         primary_crate: &str,
     ) -> Result<u32> {
@@ -238,17 +248,14 @@ impl TagCmd {
             .map(|m| m.as_str())
             .ok_or_else(|| miette::miette!("Could not find version in Cargo.toml"))?;
 
-        let rc_re =
-            Regex::new(r"-rc\.(\d+)$").map_err(|e| miette::miette!("Invalid regex: {}", e))?;
-
-        rc_re
-            .captures(version_str)
-            .and_then(|caps| caps.get(1))
-            .and_then(|m| m.as_str().parse::<u32>().ok())
+        Version::parse(version_str)
+            .ok()
+            .and_then(|version| settings.prerelease.number(&version))
             .ok_or_else(|| {
                 miette::miette!(
-                    "Version '{}' does not appear to be an RC version (expected -rc.N suffix)",
-                    version_str
+                    "Version '{}' does not appear to be an RC version (expected -{}.N suffix)",
+                    version_str,
+                    settings.prerelease.identifier
                 )
             })
     }

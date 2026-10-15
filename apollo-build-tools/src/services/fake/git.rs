@@ -1,5 +1,6 @@
 //! Fake git operations for testing
 
+use crate::policy::pattern::matches;
 use crate::services::GitOps;
 use miette::{IntoDiagnostic, Result, miette};
 use std::cell::RefCell;
@@ -77,6 +78,10 @@ impl FakeGitOps {
         Self {
             state: Rc::new(RefCell::new(FakeGitState {
                 current_branch: "main".to_string(),
+                config: HashMap::from([(
+                    "remote.origin.url".to_string(),
+                    "https://github.com/test/repo".to_string(),
+                )]),
                 ..Default::default()
             })),
         }
@@ -326,11 +331,10 @@ impl GitOps for FakeGitOps {
 
     fn tags(&self, pattern: &str) -> Result<Vec<String>> {
         let state = self.state.borrow();
-        let prefix = pattern.replace('*', "");
         Ok(state
             .tags
             .iter()
-            .filter(|t| t.contains(&prefix))
+            .filter(|tag| matches(pattern, tag))
             .cloned()
             .collect())
     }

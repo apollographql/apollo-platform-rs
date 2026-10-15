@@ -5,6 +5,7 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
+use crate::support::release_settings::ReleaseSettings;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
@@ -58,10 +59,11 @@ impl AbortCmd {
         // Check current branch
         let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == prep_branch {
-            let default_branch = if ctx.git.branch_exists("main")? {
-                "main"
-            } else if ctx.git.branch_exists("master")? {
-                "master"
+            let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+                .branches
+                .trunk;
+            let default_branch = if ctx.git.branch_exists(&trunk)? {
+                trunk
             } else {
                 outro_cancel(format!(
                     "Currently on release branch '{}'. Please checkout a different branch first.",
@@ -74,7 +76,7 @@ impl AbortCmd {
             if !self.dry_run {
                 let sp = spinner();
                 sp.start(format!("Switching to {}...", default_branch));
-                ctx.git.checkout(default_branch)?;
+                ctx.git.checkout(&default_branch)?;
                 sp.stop(format!("Switched to {}", default_branch));
             }
         }
@@ -165,10 +167,11 @@ impl AbortCmd {
         // Check current branch
         let current = ctx.git.current_branch()?;
         if current == info.branch_name || current == rc_branch || current == prep_branch {
-            let default_branch = if ctx.git.branch_exists("main")? {
-                "main"
-            } else if ctx.git.branch_exists("master")? {
-                "master"
+            let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+                .branches
+                .trunk;
+            let default_branch = if ctx.git.branch_exists(&trunk)? {
+                trunk
             } else {
                 bail!(
                     "Currently on release branch '{}'. Please checkout a different branch first.",
@@ -177,7 +180,7 @@ impl AbortCmd {
             };
 
             if !self.dry_run {
-                ctx.git.checkout(default_branch)?;
+                ctx.git.checkout(&default_branch)?;
             }
         }
 

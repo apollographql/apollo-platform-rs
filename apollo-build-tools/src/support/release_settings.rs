@@ -77,7 +77,6 @@ impl Tags {
 
     /// A glob matching every tag of `krate`, for example `my-crate@*`. It can also match
     /// another crate's tags, so read each match back with [`version`](Self::version).
-    #[allow(dead_code)]
     pub(crate) fn glob(&self, krate: &str) -> String {
         self.name(krate, "*")
     }
@@ -87,7 +86,6 @@ impl Tags {
     /// `crates` are the workspace's crate names. A tag that also fits a longer one of them
     /// is that crate's: under `v{version}-{crate}`, `v1.2.0-my-crate` is version `1.2.0`
     /// of `my-crate`, not version `1.2.0-my` of `crate`.
-    #[allow(dead_code)]
     pub(crate) fn version<'a>(
         &self,
         krate: &str,
@@ -131,7 +129,6 @@ impl Default for Prerelease {
 
 impl Prerelease {
     /// RC `number` of `base`, for example `1.2.0-rc.3`.
-    #[allow(dead_code)]
     pub(crate) fn version(&self, base: &Version, number: u32) -> Version {
         let mut rc = base.clone();
         rc.pre = SemverPrerelease::new(&format!("{}.{number}", self.identifier))
@@ -140,7 +137,6 @@ impl Prerelease {
     }
 
     /// The RC number of `version`, or `None` when it isn't one of this tool's RCs.
-    #[allow(dead_code)]
     pub(crate) fn number(&self, version: &Version) -> Option<u32> {
         version
             .pre
@@ -158,7 +154,6 @@ impl ReleaseSettings {
     /// # Errors
     ///
     /// When [`Config::load`] refuses the file.
-    #[allow(dead_code)]
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         Ok(Config::load(workspace_root, fs)?
             .map(|config| config.release_settings())
@@ -232,7 +227,6 @@ impl ReleaseSettings {
 /// # Errors
 ///
 /// When none of those names a GitHub repository, or the file can't be read.
-#[allow(dead_code)]
 pub(crate) fn github_repository(ctx: &Context) -> Result<String> {
     if let Some(repository) = &ctx.github_repo {
         return Ok(repository.clone());
@@ -255,7 +249,6 @@ pub(crate) fn github_repository(ctx: &Context) -> Result<String> {
 }
 
 /// `owner/name` from a GitHub HTTPS or SSH remote URL.
-#[allow(dead_code)]
 fn repository_from_remote(url: &str) -> Option<String> {
     let path = [
         "https://github.com/",

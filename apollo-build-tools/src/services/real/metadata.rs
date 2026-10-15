@@ -148,20 +148,6 @@ impl MetadataOps for RealMetadataOps {
 
         Ok(crates)
     }
-
-    fn repository_url(&self) -> Result<Option<String>> {
-        let metadata = self.load_metadata()?;
-
-        // Try workspace.metadata.release.repository
-        if let Some(workspace_meta) = metadata.workspace_metadata.get("release")
-            && let Some(repo) = workspace_meta.get("repository")
-            && let Some(repo_str) = repo.as_str()
-        {
-            return Ok(Some(repo_str.to_string()));
-        }
-
-        Ok(None)
-    }
 }
 
 /// The manifest table a dependency is declared in, as written in `Cargo.toml`
@@ -256,14 +242,6 @@ mod tests {
     fn test_proc_macro_crates() {
         let proc_macros = fixture().proc_macro_crates().unwrap();
         assert_eq!(proc_macros, HashSet::from(["fixture-macros".to_string()]));
-    }
-
-    #[test]
-    fn test_repository_url() {
-        assert_eq!(
-            fixture().repository_url().unwrap().as_deref(),
-            Some("https://github.com/example/fixture")
-        );
     }
 
     #[test]

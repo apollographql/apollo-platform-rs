@@ -13,6 +13,11 @@ pub(super) struct TestRepo {
 
 impl TestRepo {
     pub(super) fn new() -> Self {
+        Self::with_trunk("main")
+    }
+
+    /// A repository whose default branch is `trunk`.
+    pub(super) fn with_trunk(trunk: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "apollo-release-{}-{}",
             std::process::id(),
@@ -22,7 +27,12 @@ impl TestRepo {
         let repo = Self { root };
         repo.git_in(
             &repo.root,
-            &["init", "--bare", "--initial-branch=main", "origin"],
+            &[
+                "init",
+                "--bare",
+                &format!("--initial-branch={trunk}"),
+                "origin",
+            ],
         );
         repo.git_in(&repo.root, &["clone", "origin", "work"]);
         for (key, value) in [
@@ -104,7 +114,9 @@ impl TestRepo {
     /// A context that drives real git and files in `work`, faking cargo,
     /// GitHub and crate metadata.
     pub(super) fn context(&self) -> Context {
-        let mut ctx = Context::test().with_workspace_root(self.work());
+        let mut ctx = Context::test()
+            .with_workspace_root(self.work())
+            .with_github_repo("test/repo");
         ctx.git = Box::new(RealGitOps::new(self.work()));
         ctx.fs = Box::new(RealFileOps);
         ctx.metadata =

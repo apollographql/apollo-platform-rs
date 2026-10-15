@@ -1,12 +1,12 @@
-//! Create the merge-back PR that merges the release branch into main
+//! Create the merge-back PR that merges the release branch into the trunk
 //!
 //! After a release is published, this command creates a PR to merge
-//! the release branch back into main, bringing version bumps and
+//! the release branch back into the trunk, bringing version bumps and
 //! changelog updates.
 //!
-//! The PR comes from `reconcile/{slug}`: the release branch with main merged
+//! The PR comes from `reconcile/{slug}`: the release branch with the trunk merged
 //! in and the release's consumed changesets removed. A squash merge of the
-//! release branch alone would keep any changeset main gained after the fork,
+//! release branch alone would keep any changeset the trunk gained after the fork,
 //! such as the original of a cherry-picked fix, and the next release would
 //! ship it again.
 
@@ -14,14 +14,15 @@ use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
+use crate::support::release_settings::ReleaseSettings;
 use clap::Args;
 use colored::Colorize;
 use miette::{Result, bail, miette};
 
-/// Create the merge-back PR that merges the release branch into main (CI only)
+/// Create the merge-back PR that merges the release branch into the trunk (CI only)
 ///
 /// After tags are pushed and GitHub releases created, this command
-/// creates a PR to merge the release branch back into main.
+/// creates a PR to merge the release branch back into the trunk.
 #[derive(Args)]
 pub(crate) struct MergeBackCmd {
     /// Release branch name (e.g. release/jolly-farmer)
@@ -43,6 +44,9 @@ impl MergeBackCmd {
         let info = ReleaseBranchInfo::parse(&branch)
             .ok_or_else(|| miette!("Invalid release branch name: {}", branch))?;
         let reconcile_branch = info.reconcile_branch_name();
+        let trunk = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?
+            .branches
+            .trunk;
 
         if self.dry_run {
             println!(
@@ -56,7 +60,7 @@ impl MergeBackCmd {
         println!();
 
         // Check if PR already exists
-        if let Some(pr_number) = ctx.github.pr_list("main", &reconcile_branch)? {
+        if let Some(pr_number) = ctx.github.pr_list(&trunk, &reconcile_branch)? {
             println!(
                 "{} Merge-back PR #{} already exists",
                 "✓".green(),
@@ -67,7 +71,7 @@ impl MergeBackCmd {
 
         if self.dry_run {
             println!(
-                "{} Would create PR: {} → main",
+                "{} Would create PR: {} → {trunk}",
                 "[dry-run]".yellow(),
                 reconcile_branch
             );
@@ -88,8 +92,8 @@ impl MergeBackCmd {
         // re-run resumes from the pushed reconcile branch.
         git::ensure_git_user_configured(&*ctx.git)?;
         if let Err(merge_error) = ctx.git.merge(
-            "origin/main",
-            &format!("merge: origin/main into {reconcile_branch}"),
+            &format!("origin/{trunk}"),
+            &format!("merge: origin/{trunk} into {reconcile_branch}"),
         ) {
             let conflicts = ctx.git.conflicted_paths()?;
             if conflicts.is_empty() {
@@ -101,11 +105,11 @@ impl MergeBackCmd {
             ctx.git.merge_abort()?;
             leave_reconcile_branch(ctx, &info, &reconcile_branch, created)?;
             bail!(
-                "Merging origin/main into {reconcile_branch} conflicts in:\n  {files}\n\
+                "Merging origin/{trunk} into {reconcile_branch} conflicts in:\n  {files}\n\
                  The release is published; only its merge-back PR is missing. From any checkout:\n\
                  \n  git fetch origin\
                  \n  git switch -c {reconcile_branch} origin/{release}\
-                 \n  git merge origin/main      # resolve the conflicts, then commit\
+                 \n  git merge origin/{trunk}      # resolve the conflicts, then commit\
                  \n  git push -u origin {reconcile_branch}\
                  \n\nThen re-run `apollo-build-tools release ci merge-back {release}`, or the merge-back job.",
                 files = conflicts.join("\n  "),
@@ -115,7 +119,7 @@ impl MergeBackCmd {
 
         remove_consumed_changesets(ctx, &manifest)?;
 
-        // Remove the release manifest so it doesn't land on main — it was
+        // Remove the release manifest so it doesn't land on the trunk — it was
         // only needed during the release.
         ReleaseManifest::delete(ctx)?;
 
@@ -146,24 +150,24 @@ impl MergeBackCmd {
         let body = format!(
             r#"## Summary
 
-Merge-back PR that brings the release branch back into main after publishing.
+Merge-back PR that brings the release branch back into {trunk} after publishing.
 
 This brings:
 - Version bumps to {}
 - Updated CHANGELOG.md with rolled-up entries
 - Any hotfixes applied during the release
 
-Main is already merged into this branch, and the changesets the release consumed are removed.
+{trunk} is already merged into this branch, and the changesets the release consumed are removed.
 
 ## Review
 
-Squash-merge this PR. If main has moved on and the PR conflicts, merge main into this branch again and resolve the conflicts there."#,
+Squash-merge this PR. If {trunk} has moved on and the PR conflicts, merge {trunk} into this branch again and resolve the conflicts there."#,
             manifest.version
         );
 
         let pr_url = ctx
             .github
-            .pr_create("main", &reconcile_branch, &title, &body)?;
+            .pr_create(&trunk, &reconcile_branch, &title, &body)?;
 
         // Push an empty commit to trigger CI on the new PR
         println!("  Triggering CI with empty commit...");
@@ -215,7 +219,7 @@ fn leave_reconcile_branch(
     Ok(())
 }
 
-/// Delete the release's consumed changesets that the merge brought back from main.
+/// Delete the release's consumed changesets that the merge brought back from the trunk.
 fn remove_consumed_changesets(ctx: &Context, manifest: &ReleaseManifest) -> Result<()> {
     for changeset in &manifest.consumed_changesets {
         let path = ctx.workspace_root().join(changeset);

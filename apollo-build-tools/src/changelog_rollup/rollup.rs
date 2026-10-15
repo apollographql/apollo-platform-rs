@@ -5,6 +5,7 @@ use super::entry::ChangelogEntry;
 use super::markdown::{extract_heading_text, extract_list_items, node_to_markdown};
 use crate::services::{Context, FileOps};
 use crate::support::commit_types::ChangeType;
+use crate::support::release_settings::github_repository;
 use miette::{Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,16 +30,16 @@ pub(crate) struct ChangelogRollup<'a> {
 
 impl<'a> ChangelogRollup<'a> {
     /// Create a new ChangelogRollup from a Context
-    pub(crate) fn new(ctx: &'a Context) -> Self {
-        let github_repo = ctx
-            .github_repo
-            .clone()
-            .unwrap_or_else(|| "unknown/unknown".to_string());
-        ChangelogRollup {
+    ///
+    /// # Errors
+    ///
+    /// When the repository its links point to can't be determined.
+    pub(crate) fn new(ctx: &'a Context) -> Result<Self> {
+        Ok(ChangelogRollup {
             workspace_root: ctx.workspace_root().to_path_buf(),
             collector: ChangelogCollector::with_context(ctx),
-            github_repo,
-        }
+            github_repo: github_repository(ctx)?,
+        })
     }
 
     /// Get the GitHub URL base for this repository
