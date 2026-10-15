@@ -5,14 +5,13 @@ expression: schema
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "InMemoryConfig_256",
+  "description": "Configuration for the in-memory cache.",
   "type": "object",
   "properties": {
     "limit": {
-      "description": "Maximum number of responses to keep in the cache. When not set, defaults to 256",
-      "type": [
-        "integer",
-        "null"
-      ],
+      "description": "Maximum number of responses to keep in the cache.",
+      "type": "integer",
+      "format": "uint64",
       "default": 256,
       "minimum": 0
     }

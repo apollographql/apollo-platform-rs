@@ -164,8 +164,6 @@ dependencies = [
  "moka",
  "opentelemetry",
  "schemars 1.2.2",
- "serde",
- "serde_json",
  "tokio",
  "tower",
  "tower-test",
