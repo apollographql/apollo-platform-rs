@@ -2,7 +2,7 @@
 
 use crate::services::FileOps;
 use crate::support::config::{CONFIG_FILE, Config};
-use miette::{Result, WrapErr, bail};
+use miette::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -304,15 +304,15 @@ impl RepositoryFile {
     ///
     /// # Errors
     ///
-    /// When [`Config::load`] refuses the file, or the file is missing, has no
-    /// `[policy]` table, or breaks a rule on the rules as a whole.
+    /// When [`Config::load`] refuses the file, or the file is missing or has no
+    /// `[policy]` table.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Self> {
         let Some(config) = Config::load(workspace_root, fs)? else {
             bail!(
                 "{CONFIG_FILE} not found. Create it to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
             );
         };
-        let file = Self::validated(config).wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
+        let file = Self::from(config);
         if !file.has_policy {
             bail!(
                 "{CONFIG_FILE} has no [policy] section. Add one to declare the repository's GitHub rules; see the build-tools specification for its format. `policy check` compares the live rules against it."
@@ -328,29 +328,17 @@ impl RepositoryFile {
     ///
     /// # Errors
     ///
-    /// When [`Config::load`] refuses the file, or [`load`](Self::load) refuses a
-    /// file with `[policy]`.
+    /// When [`Config::load`] refuses the file.
     pub(crate) fn load_declared(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
         match Config::load(workspace_root, fs)? {
-            Some(config) if config.policy.is_some() => Self::validated(config)
-                .wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))
-                .map(Some),
+            Some(config) if config.policy.is_some() => Ok(Some(Self::from(config))),
             _ => Ok(None),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        Self::validated(Config::parse(text)?)
-    }
-
-    fn validated(config: Config) -> Result<Self> {
-        let file = Self::from(config);
-        let problems = file.problems();
-        if !problems.is_empty() {
-            bail!("{}", problems.join("\n"));
-        }
-        Ok(file)
+        Config::parse(text).map(Self::from)
     }
 
     pub(crate) fn release_app_login(&self) -> &str {
@@ -359,8 +347,12 @@ impl RepositoryFile {
             .as_deref()
             .expect("validated on load")
     }
+}
 
-    fn problems(&self) -> Vec<String> {
+impl Policy {
+    /// Problems with the rules taken together, such as a bypass that names an undeclared
+    /// actor or a ruleset declared twice. `actors` are the file's top-level actors.
+    pub(crate) fn problems(&self, actors: &BTreeMap<String, Actor>) -> Vec<String> {
         let mut problems = Vec::new();
         let mut problem = |message: String| problems.push(message);
 
@@ -373,7 +365,7 @@ impl RepositoryFile {
             }
         }
 
-        for (name, actor) in &self.actors {
+        for (name, actor) in actors {
             if !name
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -390,8 +382,7 @@ impl RepositoryFile {
                 ));
             }
         }
-        if self
-            .actors
+        if actors
             .get(RELEASE_APP)
             .is_none_or(|actor| actor.login.is_none())
         {
@@ -406,7 +397,7 @@ impl RepositoryFile {
 
         let mut names = BTreeSet::new();
         for ruleset in &self.rulesets {
-            self.ruleset_problems(ruleset, &mut problem);
+            self.ruleset_problems(ruleset, actors, &mut problem);
             if !names.insert(&ruleset.name) {
                 problem(format!("ruleset \"{}\" is declared twice", ruleset.name));
             }
@@ -414,7 +405,12 @@ impl RepositoryFile {
         problems
     }
 
-    fn ruleset_problems(&self, ruleset: &RulesetDecl, problem: &mut impl FnMut(String)) {
+    fn ruleset_problems(
+        &self,
+        ruleset: &RulesetDecl,
+        actors: &BTreeMap<String, Actor>,
+        problem: &mut impl FnMut(String),
+    ) {
         let mut problem =
             |message: &str| problem(format!("ruleset \"{}\": {message}", ruleset.name));
 
@@ -441,7 +437,7 @@ impl RepositoryFile {
             }
         }
         for entry in &ruleset.bypass {
-            match self.actors.get(&entry.actor) {
+            match actors.get(&entry.actor) {
                 None => problem(&format!("bypass names no actor \"{}\"", entry.actor)),
                 Some(actor) if actor.bypass.is_none() => problem(&format!(
                     "bypass actor \"{}\" has no bypass table",
@@ -685,7 +681,7 @@ mod tests {
 
     #[test]
     fn requires_release_app_login() {
-        let error = RepositoryFile::parse("version = 1\n")
+        let error = RepositoryFile::parse("version = 1\n[policy]\n")
             .unwrap_err()
             .to_string();
         assert!(error.contains("actors.release-app.login is required"));

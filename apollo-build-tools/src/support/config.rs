@@ -73,7 +73,8 @@ impl Config {
     ///
     /// When `.release.toml`, `build/build-tools/release.toml` or
     /// `build/build-tools/repository.toml` still exists, or the file
-    /// can't be read or doesn't match the schema.
+    /// can't be read, doesn't match the schema, or has `[policy]` rules that are
+    /// invalid taken together, such as a bypass that names an undeclared actor.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
         for (leftover, how) in LEFTOVER_FILES {
             if fs.exists(&workspace_root.join(leftover)) {
@@ -91,7 +92,8 @@ impl Config {
             .map(Some)
     }
 
-    /// Parse the file's text, naming the path of any key that doesn't match the schema.
+    /// Parse the file's text, naming the path of any key that doesn't match the schema, and
+    /// check the `[policy]` rules taken together when the file has them.
     pub(crate) fn parse(text: &str) -> Result<Self> {
         let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
         let config: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
@@ -109,6 +111,12 @@ impl Config {
                 "version {} is not supported; the supported version is 1",
                 config.version
             );
+        }
+        if let Some(policy) = &config.policy {
+            let problems = policy.problems(&config.actors);
+            if !problems.is_empty() {
+                bail!("{}", problems.join("\n"));
+            }
         }
         Ok(config)
     }
@@ -131,13 +139,12 @@ impl ReleaseConfig {
         cli_config: &PublishConfig,
         fs: &dyn FileOps,
     ) -> Result<Self> {
-        let strategy = match cli_config.strategy {
-            Some(strategy) => Some(strategy),
-            None => Config::load(workspace_root, fs)?
-                .and_then(|config| config.strategy)
-                .map(|strategy| strategy.publish),
-        };
-        let strategy = strategy.ok_or_else(|| {
+        // Loaded even when the CLI sets the strategy, so a broken file or a leftover
+        // `.release.toml` is refused by every command that reads it.
+        let file_strategy = Config::load(workspace_root, fs)?
+            .and_then(|config| config.strategy)
+            .map(|strategy| strategy.publish);
+        let strategy = cli_config.strategy.or(file_strategy).ok_or_else(|| {
             miette!(
                 "Publish strategy not configured. Use --publish-strategy or add [strategy] to {CONFIG_FILE}"
             )
@@ -467,5 +474,57 @@ mod tests {
             ),
             "{error}"
         );
+    }
+
+    #[test]
+    fn test_refuses_a_leftover_release_toml_when_the_cli_sets_the_strategy() {
+        let fs = FakeFileOps::with_files([(workspace().join(".release.toml"), "[strategy]\n")]);
+        let cli = PublishConfig {
+            strategy: Some(PublishStrategy::CratesIo),
+            ..Default::default()
+        };
+
+        let error = ReleaseConfig::load(&workspace(), &cli, &fs)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.starts_with(".release.toml is no longer read"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn test_release_commands_refuse_policy_rules_that_break_a_whole_file_rule() {
+        let fs = with_config(indoc! {r#"
+            version = 1
+
+            [strategy]
+            publish = "crates-io"
+
+            [actors.release-app]
+            login = "apollo-marvin[bot]"
+            bypass = { app = "apollo-marvin" }
+
+            [policy]
+
+            [[policy.ruleset]]
+            name = "release tags"
+            tags = ["*@*"]
+            bypass = [{ actor = "undeclared-bot", mode = "always" }]
+        "#});
+        let cli = PublishConfig {
+            strategy: Some(PublishStrategy::CratesIo),
+            ..Default::default()
+        };
+
+        let error = ReleaseConfig::load(&workspace(), &cli, &fs).unwrap_err();
+
+        assert_eq!(error.to_string(), "Invalid .build-tools/config.toml");
+        assert_eq!(
+            error.chain().nth(1).unwrap().to_string(),
+            "ruleset \"release tags\": bypass names no actor \"undeclared-bot\""
+        );
+        assert!(read_dependency_bot(&workspace(), &fs).is_err());
     }
 }
