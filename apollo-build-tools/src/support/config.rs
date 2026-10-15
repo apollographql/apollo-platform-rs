@@ -16,12 +16,22 @@ use std::path::Path;
 /// Location of the build tools' configuration, relative to the workspace root.
 pub(crate) const CONFIG_FILE: &str = ".build-tools/config.toml";
 
-/// Files whose contents moved into [`CONFIG_FILE`], each with how to move it. They are
+/// Files whose contents belong in [`CONFIG_FILE`], each with how to move it. They are
 /// refused rather than read, so a repository can't keep settings the tools ignore.
-const LEFTOVER_FILES: [(&str, &str); 1] = [(
-    "build/build-tools/repository.toml",
-    "Keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]].",
-)];
+const LEFTOVER_FILES: [(&str, &str); 3] = [
+    (
+        ".release.toml",
+        "Move [strategy] and [crates_io] into it unchanged (a new file also needs `version = 1` at the top), and put [pr_checks] dependency_bot in [actors.dependency-bot] as login.",
+    ),
+    (
+        "build/build-tools/release.toml",
+        "Move its sections into it unchanged.",
+    ),
+    (
+        "build/build-tools/repository.toml",
+        "Keep [actors.*] at the top level, and put the rest under [policy] as [policy.settings], [policy.checks.<group>] and [[policy.ruleset]].",
+    ),
+];
 
 /// The actor whose PRs `check pr` exempts from changesets when they only update dependencies.
 const DEPENDENCY_BOT: &str = "dependency-bot";
@@ -61,7 +71,8 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// When `build/build-tools/repository.toml` still exists, or the file
+    /// When `.release.toml`, `build/build-tools/release.toml` or
+    /// `build/build-tools/repository.toml` still exists, or the file
     /// can't be read or doesn't match the schema.
     pub(crate) fn load(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
         for (leftover, how) in LEFTOVER_FILES {
@@ -384,6 +395,57 @@ mod tests {
         assert_eq!(
             error,
             "version 2 is not supported; the supported version is 1"
+        );
+    }
+
+    #[test]
+    fn test_refuses_a_leftover_release_toml_and_names_the_new_path() {
+        let fs = FakeFileOps::with_files([
+            (workspace().join(".release.toml"), "[strategy]\n"),
+            (workspace().join(CONFIG_FILE), "version = 1\n"),
+        ]);
+
+        let error = Config::load(&workspace(), &fs).unwrap_err().to_string();
+
+        assert_eq!(
+            error,
+            ".release.toml is no longer read; its settings belong in .build-tools/config.toml. Move [strategy] and [crates_io] into it unchanged (a new file also needs `version = 1` at the top), and put [pr_checks] dependency_bot in [actors.dependency-bot] as login. Then delete .release.toml."
+        );
+        let error = read_dependency_bot(&workspace(), &fs)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(".release.toml is no longer read"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn test_refuses_a_leftover_release_toml_without_a_config_file() {
+        let fs = FakeFileOps::with_files([(workspace().join(".release.toml"), "[strategy]\n")]);
+
+        let error = ReleaseConfig::load(&workspace(), &PublishConfig::default(), &fs)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.starts_with(".release.toml is no longer read"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn test_refuses_a_misplaced_release_toml() {
+        let fs = FakeFileOps::with_files([(
+            workspace().join("build/build-tools/release.toml"),
+            "[strategy]\n",
+        )]);
+
+        let error = Config::load(&workspace(), &fs).unwrap_err().to_string();
+
+        assert_eq!(
+            error,
+            "build/build-tools/release.toml is no longer read; its settings belong in .build-tools/config.toml. Move its sections into it unchanged. Then delete build/build-tools/release.toml."
         );
     }
 
