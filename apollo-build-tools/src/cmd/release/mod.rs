@@ -10,6 +10,7 @@ mod test_repo;
 mod workflow_tests;
 
 mod abort;
+mod branches;
 mod crates_publish;
 mod external_deps;
 mod github_output;
