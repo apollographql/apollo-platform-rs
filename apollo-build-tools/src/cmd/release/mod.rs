@@ -1,6 +1,8 @@
 //! Release management commands
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod merge_back_tests;
 #[cfg(test)]
 mod test_repo;

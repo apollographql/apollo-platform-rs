@@ -118,7 +118,7 @@ impl ShipCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
         let branch = self
             .branch
             .as_ref()

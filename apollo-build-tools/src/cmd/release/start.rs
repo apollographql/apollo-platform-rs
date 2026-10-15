@@ -548,7 +548,7 @@ impl StartCmd {
     }
 
     /// Non-interactive release flow for CI/scripts
-    fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
         let crate_name = self
             .crate_name
             .as_ref()
