@@ -4,11 +4,50 @@
 //! CLI arguments take precedence when set.
 
 use crate::PublishStrategy;
+use crate::policy::{Actor, Policy};
 use crate::services::{FileOps, PublishConfig};
 use crate::version::ResolvedPublish;
-use miette::{IntoDiagnostic, Result};
+use miette::{IntoDiagnostic, Result, bail, miette};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::Path;
+
+/// Location of the build tools' configuration, relative to the workspace root.
+pub(crate) const CONFIG_FILE: &str = ".build-tools/config.toml";
+
+/// `.build-tools/config.toml` as written. Unknown keys are refused at every level.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Config {
+    version: u32,
+    #[serde(default)]
+    pub actors: BTreeMap<String, Actor>,
+    pub policy: Option<Policy>,
+}
+
+impl Config {
+    /// Parse the file's text, naming the path of any key that doesn't match the schema.
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
+        let config: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
+            let path = error.path().to_string();
+            let error = error.into_inner();
+            // The top level's path is ".", which tells the reader nothing.
+            if path == "." {
+                miette!("{error}")
+            } else {
+                miette!("{path}: {error}")
+            }
+        })?;
+        if config.version != 1 {
+            bail!(
+                "version {} is not supported; the supported version is 1",
+                config.version
+            );
+        }
+        Ok(config)
+    }
+}
 
 /// Strategy configuration (from file)
 #[derive(Debug, Deserialize)]

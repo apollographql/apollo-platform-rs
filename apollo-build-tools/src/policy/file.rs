@@ -1,14 +1,12 @@
 //! The repository rules in `config.toml` and the checks on them as a whole
 
 use crate::services::FileOps;
-use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
+use crate::support::config::{CONFIG_FILE, Config};
+use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
-
-/// Location of the build tools' configuration, relative to the workspace root.
-pub(crate) const CONFIG_FILE: &str = ".build-tools/config.toml";
 
 /// Where the rules used to live. Its contents moved into [`CONFIG_FILE`].
 const OLD_REPOSITORY_FILE: &str = "build/build-tools/repository.toml";
@@ -33,10 +31,8 @@ pub(crate) fn release_contract() -> [(&'static str, serde_json::Value); 3] {
 const TRUNK_NAME: &str = "main";
 
 /// The declared repository rules: the top-level actors and the `[policy]` table.
-#[derive(Debug, Deserialize)]
-#[serde(from = "ConfigFile")]
+#[derive(Debug)]
 pub(crate) struct RepositoryFile {
-    version: u32,
     /// Whether the file has a `[policy]` table at all.
     has_policy: bool,
     pub settings: Settings,
@@ -45,19 +41,10 @@ pub(crate) struct RepositoryFile {
     pub rulesets: Vec<RulesetDecl>,
 }
 
-/// `config.toml` as written.
-#[derive(Deserialize)]
+/// The `[policy]` table as written.
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ConfigFile {
-    version: u32,
-    #[serde(default)]
-    actors: BTreeMap<String, Actor>,
-    policy: Option<Policy>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Policy {
+pub(crate) struct Policy {
     #[serde(default)]
     settings: Settings,
     #[serde(default)]
@@ -66,17 +53,12 @@ struct Policy {
     rulesets: Vec<RulesetDecl>,
 }
 
-impl From<ConfigFile> for RepositoryFile {
-    fn from(file: ConfigFile) -> Self {
-        let ConfigFile {
-            version,
-            actors,
-            policy,
-        } = file;
+impl From<Config> for RepositoryFile {
+    fn from(config: Config) -> Self {
+        let Config { actors, policy, .. } = config;
         let has_policy = policy.is_some();
         let policy = policy.unwrap_or_default();
         Self {
-            version,
             has_policy,
             settings: policy.settings,
             actors,
@@ -374,17 +356,11 @@ impl RepositoryFile {
     }
 
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
-        let file: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
-            let path = error.path().to_string();
-            let error = error.into_inner();
-            // The top level's path is ".", which tells the reader nothing.
-            if path == "." {
-                miette!("{error}")
-            } else {
-                miette!("{path}: {error}")
-            }
-        })?;
+        Self::validated(Config::parse(text)?)
+    }
+
+    fn validated(config: Config) -> Result<Self> {
+        let file = Self::from(config);
         let problems = file.problems();
         if !problems.is_empty() {
             bail!("{}", problems.join("\n"));
@@ -402,13 +378,6 @@ impl RepositoryFile {
     fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         let mut problem = |message: String| problems.push(message);
-
-        if self.version != 1 {
-            problem(format!(
-                "version {} is not supported; the supported version is 1",
-                self.version
-            ));
-        }
 
         // Release planning reads squash commit titles, so a file that declares any other value
         // for a contract setting is refused.
