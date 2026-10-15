@@ -1,3 +1,4 @@
+use quote::ToTokens as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
@@ -10,25 +11,37 @@ use crate::serde_name::RenameRule;
 
 fn generate_serde_default_attribute(
     field: &FieldDefinition,
-    default_fn: Option<&syn::Ident>,
+    default_fn: Option<&syn::Path>,
 ) -> Option<syn::Attribute> {
     match field.default_value()? {
         DefaultValue::Default => Some(parse_quote! {
             #[serde(default)]
         }),
         DefaultValue::Value(_value) => {
-            let ident = default_fn.expect("custom value means an auxiliary function was defined");
-            let ident_ref = format!("{ident}");
+            let default_fn = default_fn
+                .expect("custom value means an auxiliary function was defined")
+                .to_token_stream()
+                .to_string();
 
-            Some(parse_quote! { #[serde(default = #ident_ref)] })
+            Some(parse_quote! { #[serde(default = #default_fn)] })
         }
     }
 }
 
+/// Returns the path serde calls to get a field's custom default, passing the struct's generic
+/// arguments along.
+fn default_fn_path(ident: &syn::Ident, generics: &syn::Generics) -> syn::Path {
+    let (_, ty_generics, _) = generics.split_for_impl();
+    let turbofish = ty_generics.as_turbofish();
+    parse_quote!(#ident #turbofish)
+}
+
 fn generate_default_impl<'a>(
     ty: &syn::Ident,
+    generics: &syn::Generics,
     fields: impl Iterator<Item = &'a FieldDefinition>,
 ) -> proc_macro2::TokenStream {
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let fields = fields.flat_map(|field| {
         let name = &field.name;
         let default_value = field.default_value()?;
@@ -41,7 +54,7 @@ fn generate_default_impl<'a>(
 
     quote! {
         #[automatically_derived]
-        impl ::core::default::Default for #ty {
+        impl #impl_generics ::core::default::Default for #ty #ty_generics #where_clause {
             fn default() -> Self {
                 Self {
                     #( #fields ),*
@@ -53,10 +66,13 @@ fn generate_default_impl<'a>(
 
 fn generate_validate_impl<'a>(
     ty: &syn::Ident,
+    generics: &syn::Generics,
     fields: impl Iterator<Item = &'a FieldDefinition>,
     struct_validator: Option<syn::Path>,
     rename_all: Option<RenameRule>,
 ) -> proc_macro2::TokenStream {
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+
     let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
         let cfg_attrs = &field.cfg_attrs;
@@ -95,7 +111,7 @@ fn generate_validate_impl<'a>(
 
     quote! {
         #[automatically_derived]
-        impl ::apollo_configuration::Validate for #ty {
+        impl #impl_generics ::apollo_configuration::Validate for #ty #ty_generics #where_clause {
             fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
                 #body
             }
@@ -104,7 +120,7 @@ fn generate_validate_impl<'a>(
 }
 
 /// Returns a field definition with serde attributes applied.
-fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
+fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Path>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&parsed_field, default_fn);
 
     // Combine cfg_attrs with other attrs - cfg_attrs go first so they apply to the field
@@ -165,7 +181,7 @@ pub(crate) fn generate_configuration_struct(
                 let ident =
                     format_ident!("_apollo_configuration_default_value_{name}_{field_name}");
                 Some(parse_quote! {
-                    fn #ident() -> #field_ty {
+                    fn #ident #impl_generics () -> #field_ty #where_clause {
                         #value
                     }
                 })
@@ -178,12 +194,13 @@ pub(crate) fn generate_configuration_struct(
 
     // Only generate a `Default` impl if there are no required fields in the type
     let default_impl = if field_defaults.fields.len() == fields.len() {
-        generate_default_impl(&name, fields.iter())
+        generate_default_impl(&name, &generics, fields.iter())
     } else {
         Default::default()
     };
 
-    let validate_impl = generate_validate_impl(&name, fields.iter(), validator, rename_all);
+    let validate_impl =
+        generate_validate_impl(&name, &generics, fields.iter(), validator, rename_all);
 
     let mut output_fields = vec![];
     for def in fields {
@@ -192,8 +209,8 @@ pub(crate) fn generate_configuration_struct(
             .iter()
             .find(|(field_name, _)| *field_name == def.name)
             .and_then(|(_, default_fn)| default_fn.as_ref())
-            .map(|default_fn| &default_fn.sig.ident);
-        output_fields.push(generate_field(def, default_fn));
+            .map(|default_fn| default_fn_path(&default_fn.sig.ident, &generics));
+        output_fields.push(generate_field(def, default_fn.as_ref()));
     }
 
     let output_fields = syn::Fields::Named(syn::FieldsNamed {

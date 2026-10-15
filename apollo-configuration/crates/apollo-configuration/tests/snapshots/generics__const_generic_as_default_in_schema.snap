@@ -1,0 +1,48 @@
+---
+source: apollo-configuration/crates/apollo-configuration/tests/generics.rs
+expression: "export_json_schema::<Caches>()"
+---
+{
+  "$defs": {
+    "CacheConfig": {
+      "additionalProperties": false,
+      "description": "Cache settings.",
+      "properties": {
+        "limit": {
+          "default": 512,
+          "description": "Maximum number of entries to keep.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "CacheConfig2": {
+      "additionalProperties": false,
+      "description": "Cache settings.",
+      "properties": {
+        "limit": {
+          "default": 128,
+          "description": "Maximum number of entries to keep.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "parse": {
+      "$ref": "#/$defs/CacheConfig"
+    },
+    "plan": {
+      "$ref": "#/$defs/CacheConfig2"
+    }
+  },
+  "title": "Caches",
+  "type": "object"
+}
