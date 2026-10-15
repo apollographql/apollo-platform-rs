@@ -500,7 +500,7 @@ fn empty_span() -> SourceSpan {
 }
 
 /// Returns `None` for NaN and infinities, which JSON cannot represent.
-fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number> {
+fn yaml_number_to_json(number: &yaml_serde::Number) -> Option<serde_json::Number> {
     if let Some(integer) = number.as_i64() {
         Some(integer.into())
     } else if let Some(integer) = number.as_u64() {
@@ -518,7 +518,7 @@ fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number
 fn yaml_to_json<'a, 'b>(
     location_data: &YamlLocationData,
     location: LazyLocation<'a, 'b>,
-    yaml: serde_yaml::Value,
+    yaml: yaml_serde::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
     let source_code = location_data.source_code.clone();
     let make_span = || {
@@ -528,9 +528,9 @@ fn yaml_to_json<'a, 'b>(
     };
 
     Ok(match yaml {
-        serde_yaml::Value::Null => serde_json::Value::Null,
-        serde_yaml::Value::Bool(value) => serde_json::Value::Bool(value),
-        serde_yaml::Value::Number(value) => {
+        yaml_serde::Value::Null => serde_json::Value::Null,
+        yaml_serde::Value::Bool(value) => serde_json::Value::Bool(value),
+        yaml_serde::Value::Number(value) => {
             serde_json::Value::Number(yaml_number_to_json(&value).ok_or_else(|| {
                 YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
@@ -538,9 +538,9 @@ fn yaml_to_json<'a, 'b>(
                 }
             })?)
         }
-        serde_yaml::Value::String(value) => serde_json::Value::String(value),
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
-        serde_yaml::Value::Mapping(value) => serde_json::Value::Object(
+        yaml_serde::Value::String(value) => serde_json::Value::String(value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
+        yaml_serde::Value::Mapping(value) => serde_json::Value::Object(
             value
                 .into_iter()
                 .map(|(key, value)| {
@@ -557,7 +557,7 @@ fn yaml_to_json<'a, 'b>(
                 })
                 .collect::<Result<_, _>>()?,
         ),
-        serde_yaml::Value::Sequence(value) => serde_json::Value::Array(
+        yaml_serde::Value::Sequence(value) => serde_json::Value::Array(
             value
                 .into_iter()
                 .enumerate()
@@ -870,7 +870,7 @@ mod tests {
 
     #[test]
     fn integers_above_i64_max_keep_their_precision() {
-        let number: serde_yaml::Number = serde_yaml::from_str("18446744073709551615").unwrap();
+        let number: yaml_serde::Number = yaml_serde::from_str("18446744073709551615").unwrap();
         assert_eq!(crate::yaml_number_to_json(&number), Some(u64::MAX.into()));
     }
 

@@ -74,14 +74,14 @@ struct SerializableGrpcConfig {
 
 #[test]
 fn grpc_types_serialize() {
-    let config: SerializableGrpcConfig = serde_yaml::from_str(
+    let config: SerializableGrpcConfig = yaml_serde::from_str(
         r#"
         metadata_key: x-custom-header
         metadata_value: some-value
         "#,
     )
     .unwrap();
-    let yaml = serde_yaml::to_string(&config).unwrap();
+    let yaml = yaml_serde::to_string(&config).unwrap();
     insta::assert_snapshot!(yaml, @r"
     metadata_key: x-custom-header
     metadata_value: some-value

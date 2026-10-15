@@ -47,7 +47,7 @@ fn url_as_ref_str() {
 #[test]
 fn url_serializes() {
     let config: SerializableUrlConfig =
-        serde_yaml::from_str("url: https://example.com/path").unwrap();
-    let yaml = serde_yaml::to_string(&config).unwrap();
+        yaml_serde::from_str("url: https://example.com/path").unwrap();
+    let yaml = yaml_serde::to_string(&config).unwrap();
     insta::assert_snapshot!(yaml, @"url: https://example.com/path");
 }

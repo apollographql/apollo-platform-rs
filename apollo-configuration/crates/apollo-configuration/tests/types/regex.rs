@@ -42,7 +42,7 @@ struct SerializableRegexConfig {
 
 #[test]
 fn regex_serializes() {
-    let config: SerializableRegexConfig = serde_yaml::from_str(r#"pattern: "^[a-z]+$""#).unwrap();
-    let yaml = serde_yaml::to_string(&config).unwrap();
+    let config: SerializableRegexConfig = yaml_serde::from_str(r#"pattern: "^[a-z]+$""#).unwrap();
+    let yaml = yaml_serde::to_string(&config).unwrap();
     insta::assert_snapshot!(yaml, @"pattern: ^[a-z]+$");
 }

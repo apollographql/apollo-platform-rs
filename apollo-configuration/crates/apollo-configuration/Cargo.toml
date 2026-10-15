@@ -20,8 +20,8 @@ saphyr = { workspace = true }
 saphyr-parser = { workspace = true }
 schemars = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 shellexpand = { workspace = true }
+yaml_serde = { workspace = true }
 derive_more = { workspace = true, features = ["deref", "from", "from_str", "display"] }
 serde_path_to_error = { workspace = true }
 

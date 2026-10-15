@@ -158,7 +158,7 @@ pub enum ConfigError {
     #[diagnostic(code(apollo::configuration::parse))]
     ParseError {
         #[from]
-        error: serde_yaml::Error,
+        error: yaml_serde::Error,
     },
 
     #[error("{error}")]
