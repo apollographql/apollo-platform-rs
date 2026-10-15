@@ -5,14 +5,16 @@ mod apply;
 mod check;
 mod file;
 mod pattern;
+mod preflight;
 mod report;
 mod request;
 mod ruleset;
 
-pub(crate) use api::Api;
+pub(crate) use api::{Api, repo};
 pub(crate) use apply::Plan;
 pub(crate) use check::{check, compare};
 pub(crate) use file::RepositoryFile;
+pub(crate) use preflight::{PolicyDrift, release_preflight};
 pub(crate) use report::{Outcome, Report};
 
 #[cfg(test)]

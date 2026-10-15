@@ -18,6 +18,17 @@ pub(crate) const RELEASE_APP: &str = "release-app";
 
 const TRUNK: &str = "~DEFAULT_BRANCH";
 
+/// The merge settings release planning depends on, with the value each must
+/// have whatever the file says: every PR is squash-merged with its title as the
+/// commit title, the subject planning reads.
+pub(crate) fn release_contract() -> [(&'static str, serde_json::Value); 3] {
+    [
+        ("allow_merge_commit", false.into()),
+        ("allow_rebase_merge", false.into()),
+        ("squash_merge_commit_title", "PR_TITLE".into()),
+    ]
+}
+
 /// The trunk's name, which rulesets must spell [`TRUNK`] so the trunk checks apply.
 const TRUNK_NAME: &str = "main";
 
@@ -339,6 +350,29 @@ impl RepositoryFile {
         Ok(file)
     }
 
+    /// The rules as [`load`](Self::load) reads them, or `None` when
+    /// `.build-tools/config.toml` or its `[policy]` table is missing. A file
+    /// without `[policy]` isn't validated, since it may hold only other tools'
+    /// configuration.
+    ///
+    /// # Errors
+    ///
+    /// When `build/build-tools/repository.toml` still exists, the file isn't
+    /// valid TOML, or [`load`](Self::load) refuses a file with `[policy]`.
+    pub(crate) fn load_declared(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<Self>> {
+        let path = workspace_root.join(CONFIG_FILE);
+        let declared = fs.exists(&path) && {
+            let table: toml::Table = toml::from_str(&fs.read(&path)?)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("Invalid {CONFIG_FILE}"))?;
+            table.contains_key("policy")
+        };
+        if !declared && !fs.exists(&workspace_root.join(OLD_REPOSITORY_FILE)) {
+            return Ok(None);
+        }
+        Self::load(workspace_root, fs).map(Some)
+    }
+
     pub(crate) fn parse(text: &str) -> Result<Self> {
         let deserializer = toml::Deserializer::parse(text).into_diagnostic()?;
         let file: Self = serde_path_to_error::deserialize(deserializer).map_err(|error| {
@@ -376,20 +410,13 @@ impl RepositoryFile {
             ));
         }
 
-        // Release planning reads squash commit titles, so a file that allows any other merge
-        // setting is refused.
-        let settings = &self.settings;
-        if settings.allow_merge_commit == Some(true) {
-            problem("policy.settings.allow_merge_commit must be false".into());
-        }
-        if settings.allow_rebase_merge == Some(true) {
-            problem("policy.settings.allow_rebase_merge must be false".into());
-        }
-        if settings
-            .squash_merge_commit_title
-            .is_some_and(|title| title != SquashTitle::PrTitle)
-        {
-            problem("policy.settings.squash_merge_commit_title must be \"PR_TITLE\"".into());
+        // Release planning reads squash commit titles, so a file that declares any other value
+        // for a contract setting is refused.
+        let settings = serde_json::to_value(&self.settings).expect("settings serialise to JSON");
+        for (key, want) in release_contract() {
+            if settings.get(key).is_some_and(|have| *have != want) {
+                problem(format!("policy.settings.{key} must be {want}"));
+            }
         }
 
         for (name, actor) in &self.actors {

@@ -4,7 +4,7 @@ use super::api::{
     ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
     STATUSES_READ, VARIABLES_READ, actor_type, lookup_needs,
 };
-use super::file::{BypassActor, RepositoryFile, RulesetDecl};
+use super::file::{BypassActor, RepositoryFile, RulesetDecl, release_contract};
 use super::pattern::matches;
 use super::report::{DriftKind, Report};
 use super::request;
@@ -295,10 +295,9 @@ fn settings(file: &RepositoryFile, repository: &Value, report: &mut Report) -> R
             Some(have) if have != want => {
                 report
                     .drift(DriftKind::Setting, key, want.clone(), have.clone())
-                    .critical = matches!(
-                    key.as_str(),
-                    "allow_merge_commit" | "allow_rebase_merge" | "squash_merge_commit_title"
-                );
+                    .critical = release_contract()
+                    .iter()
+                    .any(|(contract, _)| contract == key);
             }
             Some(_) => {}
         }

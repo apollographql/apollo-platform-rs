@@ -1,7 +1,7 @@
 //! The GitHub REST API calls `policy` makes, and the actor IDs rulesets refer to
 
 use super::file::BypassActor;
-use crate::services::{ApiResponse, GithubOps, WriteMethod};
+use crate::services::{ApiResponse, Context, GithubOps, WriteMethod};
 use miette::{Result, bail, miette};
 use serde_json::Value;
 
@@ -34,6 +34,12 @@ impl ActorRef {
             id: entry["actor_id"].as_u64(),
         }
     }
+}
+
+/// The repository the `policy` commands act on: `--github-repo` when given.
+pub(crate) fn repo(ctx: &Context) -> &str {
+    // gh fills in {owner}/{repo} from the checkout's remote.
+    ctx.github_repo.as_deref().unwrap_or("{owner}/{repo}")
 }
 
 /// GitHub reads scoped to one repository.

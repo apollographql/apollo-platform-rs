@@ -1,7 +1,6 @@
 //! `policy apply`
 
-use super::repo;
-use crate::policy::{self, Api, Plan, RepositoryFile};
+use crate::policy::{self, Api, Plan, RepositoryFile, repo};
 use crate::services::Context;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
