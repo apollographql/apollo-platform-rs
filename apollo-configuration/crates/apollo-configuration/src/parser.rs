@@ -213,7 +213,7 @@ impl<T: Configuration> ConfigParser<T> {
         let redaction = Redaction::lazy(&location_data, Arc::clone(&self.schema));
 
         let instance = yaml_serde::from_str(text)
-            .map_err(|error| errors::YamlReadError::from_yaml_serde(error, text))?;
+            .map_err(|error| errors::YamlReadError::from_yaml_serde(error, text, &redaction))?;
         let mut raw_instance: serde_json::Value = if matches!(instance, yaml_serde::Value::Null) {
             serde_json::Value::Object(Default::default())
         } else {

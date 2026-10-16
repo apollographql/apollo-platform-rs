@@ -2,6 +2,8 @@
 
 use std::sync::LazyLock;
 
+mod common;
+
 use apollo_configuration::ConfigError;
 use apollo_configuration::ConfigParser;
 use apollo_configuration::Configuration;
@@ -370,4 +372,35 @@ fn parse_errors_label_where_reading_stopped() {
     assert_eq!(labelled_offset("a: 1\na: 2\n"), None);
     assert_eq!(labelled_offset("v: \"é\u{7}\"\n"), None);
     assert_eq!(labelled_offset("v: é\n---\nb: 2\n"), None);
+}
+
+/// Parse errors stop reading before these fields are used.
+#[allow(dead_code)]
+#[derive(Debug, Deserialize, JsonSchema)]
+struct WithSecret {
+    password: apollo_redaction::Redacted<String>,
+    outer: serde_json::Value,
+}
+
+impl Validate for WithSecret {}
+impl Configuration for WithSecret {}
+
+#[test]
+fn parse_errors_show_the_document_with_secrets_hidden() {
+    let text = "password: hunter2-private\nouter: {a: 1, a: 2}\n";
+    let error = ConfigParser::<WithSecret>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(text)
+        .unwrap_err();
+    let ConfigError::ParseError(_) = &error else {
+        panic!("{error:?}");
+    };
+    let report = common::print_miette(&error);
+    assert!(!report.contains("hunter2-private"), "{report}");
+    assert!(report.contains("password: [REDACTED]"), "{report}");
+    // The label is carried over to the redacted copy, where the mapping starts earlier.
+    let redacted = "password: [REDACTED]\nouter: {a: 1, a: 2}\n";
+    let label = error.labels().unwrap().next().unwrap();
+    assert_eq!(label.offset(), redacted.find('{').unwrap());
 }
