@@ -1,13 +1,13 @@
 //! Generate release plan
 
 use crate::cmd::publish_external::build_version;
+use crate::cmd::release::choices::{ChoiceArgs, Choices, TerminalAsk};
 use crate::commits::BumpLevel;
-use crate::release_plan::{ReleaseReason, create_release_plan, create_release_plan_with_additions};
+use crate::release_plan::ReleaseReason;
 use crate::services::{Context, FakeFileOps};
 use crate::support::interactive::{self, Interactivity, MissingAnswers};
 use crate::version::{
-    bump_version, normalize_internal_dependencies, update_cargo_toml_version,
-    update_git_deps_to_registry,
+    normalize_internal_dependencies, update_cargo_toml_version, update_git_deps_to_registry,
 };
 use crate::workspace::Workspace;
 use clap::Args;
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 #[derive(Args)]
 pub(crate) struct PlanCmd {
-    /// The crate to release (interactive selection if not specified)
+    /// The crate to release (asked for in a terminal if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
 
@@ -30,29 +30,27 @@ pub(crate) struct PlanCmd {
     #[arg(long)]
     pub diff: bool,
 
-    /// Target version (uses calculated version if not specified)
-    #[arg(long)]
-    pub version: Option<String>,
+    #[command(flatten)]
+    pub choices: ChoiceArgs,
 }
 
 impl PlanCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        if self.format == "text" && Interactivity::detect(ctx, false).can_prompt() {
+        let interactivity = Interactivity::detect(ctx, self.choices.yes.yes);
+        if self.format == "text" && interactivity.can_prompt() {
             self.run_interactive(ctx)
         } else {
-            self.run_non_interactive(ctx)
+            self.run_non_interactive(ctx, interactivity)
         }
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{intro, log, multiselect, outro, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
-        let workspace_root = ctx.workspace_root();
-
-        // Get crate name
+        let interactivity = Interactivity::Prompt;
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => interactive::select_crate(Interactivity::Prompt, workspace_root, &*ctx.fs)?,
+            None => interactive::select_crate(interactivity, ctx.workspace_root(), &*ctx.fs)?,
         };
 
         intro(format!("Release Plan: {}", crate_name)).into_diagnostic()?;
@@ -63,47 +61,12 @@ impl PlanCmd {
         let workspace = Workspace::load_from_metadata(ctx)?;
         sp.stop(format!("Found {} crates", workspace.crates.len()));
 
-        // Check for related crates with changes
-        let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
-
-        // Multi-select for related crates
-        let additional: Vec<String> = if related.is_empty() {
-            vec![]
-        } else {
-            let mut ms = multiselect(format!(
-                "Include related crates? ({} found with changes)",
-                related.len()
-            ));
-
-            let initial: Vec<String> = related.iter().map(|rc| rc.name.clone()).collect();
-
-            for rc in &related {
-                let commit_summary = if rc.commits.len() == 1 {
-                    format!("1 commit: {}", rc.commits[0])
-                } else {
-                    format!("{} commits", rc.commits.len())
-                };
-                ms = ms.item(rc.name.clone(), &rc.name, commit_summary);
-            }
-
-            ms.initial_values(initial)
-                .required(false)
-                .interact()
-                .into_diagnostic()?
-        };
-
-        // Create release plan
-        let sp = spinner();
-        sp.start("Analyzing changes...");
-        let release_plan = if additional.is_empty() {
-            create_release_plan(&workspace, &crate_name)?
-        } else {
-            create_release_plan_with_additions(&workspace, &crate_name, &additional)?
-        };
+        let mut ask = TerminalAsk;
+        let mut choices = Choices::new(&self.choices, interactivity, &mut ask);
+        let mut release_plan = choices.plan(&workspace, &crate_name)?;
 
         // Validate that the crate has changes
         if !release_plan.primary_has_changes {
-            sp.stop("No changes found");
             log::warning(format!(
                 "Crate '{}' has no changes since last release ({})",
                 crate_name,
@@ -113,85 +76,8 @@ impl PlanCmd {
             return Ok(());
         }
 
-        let commit_count: usize = release_plan
-            .releases
-            .iter()
-            .map(|r| {
-                workspace
-                    .get_crate(&r.name)
-                    .map(|c| c.commits_since_tag.len())
-                    .unwrap_or(0)
-            })
-            .sum();
-        sp.stop(format!(
-            "Found {} commits across {} crates",
-            commit_count,
-            release_plan.releases.len()
-        ));
-
-        let mut release_plan = release_plan;
-
-        // Override version if specified via CLI
-        if let Some(version_str) = &self.version {
-            let version = Version::parse(version_str)
-                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
-            release_plan.override_primary_version(version);
-        } else {
-            // Prompt for version bump for each crate
-            let release_names: Vec<String> = release_plan
-                .releases
-                .iter()
-                .map(|r| r.name.clone())
-                .collect();
-
-            for crate_name in &release_names {
-                let release = release_plan
-                    .releases
-                    .iter()
-                    .find(|r| &r.name == crate_name)
-                    .expect("crate should be in releases");
-                let suggested_bump = release.actual_bump();
-                let current_version = release.current_version.clone();
-                let is_primary = crate_name == &release_plan.primary_crate;
-
-                let bump_options: Vec<(BumpLevel, String, String)> =
-                    [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major]
-                        .into_iter()
-                        .map(|level| {
-                            let new_ver = bump_version(&current_version, level);
-                            let label = match level {
-                                BumpLevel::Major => "Major",
-                                BumpLevel::Minor => "Minor",
-                                BumpLevel::Patch => "Patch",
-                                BumpLevel::None => "None",
-                            };
-                            let hint = format!("{} → {}", current_version, new_ver);
-                            (level, label.to_string(), hint)
-                        })
-                        .collect();
-
-                let prompt = if is_primary {
-                    format!("{} (primary)", crate_name)
-                } else {
-                    crate_name.clone()
-                };
-
-                let mut selector = cliclack::select(prompt);
-                for (level, label, hint) in &bump_options {
-                    selector = selector.item(*level, label, hint);
-                }
-
-                let selected_bump: BumpLevel = selector
-                    .initial_value(suggested_bump)
-                    .interact()
-                    .into_diagnostic()?;
-
-                if selected_bump != suggested_bump {
-                    let new_version = bump_version(&current_version, selected_bump);
-                    release_plan.override_crate_version(crate_name, new_version);
-                }
-            }
-        }
+        choices.versions(&workspace, &mut release_plan)?;
+        choices.finish()?;
 
         // Display release plan
         log::info("Release Plan").into_diagnostic()?;
@@ -207,14 +93,16 @@ impl PlanCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    fn run_non_interactive(&self, ctx: &Context, interactivity: Interactivity) -> Result<()> {
         let crate_name = self
             .crate_name
             .as_ref()
             .ok_or_else(|| MissingAnswers::required("<CRATE>"))?;
 
         let workspace = Workspace::load_from_metadata(ctx)?;
-        let release_plan = create_release_plan(&workspace, crate_name)?;
+        let mut ask = TerminalAsk;
+        let mut choices = Choices::new(&self.choices, interactivity, &mut ask);
+        let mut release_plan = choices.plan(&workspace, crate_name)?;
 
         if !release_plan.primary_has_changes {
             bail!(
@@ -224,13 +112,8 @@ impl PlanCmd {
             );
         }
 
-        let mut release_plan = release_plan;
-
-        if let Some(version_str) = &self.version {
-            let version = Version::parse(version_str)
-                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
-            release_plan.override_primary_version(version);
-        }
+        choices.versions(&workspace, &mut release_plan)?;
+        choices.finish()?;
 
         match self.format.as_str() {
             "json" => {
