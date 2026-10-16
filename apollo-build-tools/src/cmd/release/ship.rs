@@ -1,6 +1,6 @@
-//! Finish a release
+//! Ship a release
 //!
-//! Triggers the release-publish workflow after the final PR has been merged.
+//! Triggers the release-ship workflow after the prep PR has been merged.
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::policy;
@@ -10,10 +10,10 @@ use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
 use std::io::IsTerminal;
 
-/// Finish a release by triggering the publish workflow
+/// Ship a release by triggering the ship workflow
 #[derive(Args)]
-pub(crate) struct FinishCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+pub(crate) struct ShipCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would happen without triggering the workflow
@@ -21,7 +21,7 @@ pub(crate) struct FinishCmd {
     pub dry_run: bool,
 }
 
-impl FinishCmd {
+impl ShipCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         if std::io::stdin().is_terminal() {
             self.run_interactive(ctx)
@@ -35,10 +35,10 @@ impl FinishCmd {
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
-            None => match self.select_finishable_release(ctx)? {
+            None => match self.select_shippable_release(ctx)? {
                 Some(b) => b,
                 None => {
-                    bail!("No branch specified. Usage: release finish <BRANCH>");
+                    bail!("No branch specified. Usage: release ship <BRANCH>");
                 }
             },
         };
@@ -47,18 +47,18 @@ impl FinishCmd {
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
         policy::release_preflight(ctx, &info.branch_name)?;
 
-        intro(format!("Finish Release: {}", info.branch_name)).into_diagnostic()?;
+        intro(format!("Ship Release: {}", info.branch_name)).into_diagnostic()?;
 
         if self.dry_run {
             log::warning("[dry-run] No changes will be made").into_diagnostic()?;
         }
 
-        // Check if the final PR exists and is merged
+        // Check if the prep PR exists and is merged
         let sp = spinner();
         sp.start("Checking PR status...");
 
-        let final_branch = info.final_branch_name();
-        let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;
+        let prep_branch = info.prep_branch_name();
+        let pr_state = ctx.github.pr_list_by_head(&prep_branch, "all")?;
 
         match pr_state {
             Some(pr) => {
@@ -67,18 +67,16 @@ impl FinishCmd {
 
                     if self.dry_run {
                         log::info(format!(
-                            "[dry-run] Would trigger release-publish workflow for {}",
+                            "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         ))
                         .into_diagnostic()?;
                         outro("Dry run complete").into_diagnostic()?;
                     } else {
                         let sp = spinner();
-                        sp.start("Triggering publish workflow...");
-                        ctx.github.workflow_run(
-                            "release-publish.yml",
-                            &[("branch", &info.branch_name)],
-                        )?;
+                        sp.start("Triggering ship workflow...");
+                        ctx.github
+                            .workflow_run("release-ship.yml", &[("release", info.slug())])?;
                         sp.stop("Workflow triggered");
 
                         let actions_url = ctx
@@ -93,7 +91,7 @@ impl FinishCmd {
                             "Next steps:\n\
                              │\n\
                              │  1. Monitor the workflow: {}\n\
-                             │  2. After completion, merge the reconciliation PR",
+                             │  2. After completion, merge the merge-back PR",
                             actions_url
                         );
 
@@ -102,7 +100,7 @@ impl FinishCmd {
                 } else {
                     sp.stop(format!("PR #{} is {}", pr.number, pr.state));
                     outro_cancel(format!(
-                        "Final PR #{} is not merged yet. Please merge it first.",
+                        "Prep PR #{} is not merged yet. Please merge it first.",
                         pr.number
                     ))
                     .into_diagnostic()?;
@@ -111,8 +109,8 @@ impl FinishCmd {
             None => {
                 sp.stop("No PR found");
                 outro_cancel(format!(
-                    "No PR found for final branch '{}'. The release may not have been properly started.",
-                    final_branch
+                    "No PR found for prep branch '{}'. The release may not have been properly started.",
+                    prep_branch
                 )).into_diagnostic()?;
             }
         }
@@ -120,7 +118,7 @@ impl FinishCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
         let branch = self
             .branch
             .as_ref()
@@ -130,29 +128,27 @@ impl FinishCmd {
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
         policy::release_preflight(ctx, &info.branch_name)?;
 
-        let final_branch = info.final_branch_name();
-        let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;
+        let prep_branch = info.prep_branch_name();
+        let pr_state = ctx.github.pr_list_by_head(&prep_branch, "all")?;
 
         match pr_state {
             Some(pr) => {
                 if pr.merged_at.is_some() {
-                    println!("Final PR #{} has been merged", pr.number);
+                    println!("Prep PR #{} has been merged", pr.number);
 
                     if self.dry_run {
                         println!(
-                            "[dry-run] Would trigger release-publish workflow for {}",
+                            "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         );
                     } else {
-                        ctx.github.workflow_run(
-                            "release-publish.yml",
-                            &[("branch", &info.branch_name)],
-                        )?;
-                        println!("Release publish workflow triggered!");
+                        ctx.github
+                            .workflow_run("release-ship.yml", &[("release", info.slug())])?;
+                        println!("Release ship workflow triggered!");
                     }
                 } else {
                     bail!(
-                        "Final PR #{} is {} (not merged yet). \
+                        "Prep PR #{} is {} (not merged yet). \
                          Merge it first, then run this command again.",
                         pr.number,
                         pr.state
@@ -161,9 +157,9 @@ impl FinishCmd {
             }
             None => {
                 bail!(
-                    "No PR found for final branch '{}'. \
+                    "No PR found for prep branch '{}'. \
                      The release may not have been properly started.",
-                    final_branch
+                    prep_branch
                 );
             }
         }
@@ -171,8 +167,8 @@ impl FinishCmd {
         Ok(())
     }
 
-    /// Select a release branch that is ready to finish (has merged final PR)
-    fn select_finishable_release(&self, ctx: &Context) -> Result<Option<String>> {
+    /// Select a release branch that is ready to ship (has merged prep PR)
+    fn select_shippable_release(&self, ctx: &Context) -> Result<Option<String>> {
         use cliclack::spinner;
 
         let sp = spinner();
@@ -185,7 +181,7 @@ impl FinishCmd {
 
         let mut branches: HashSet<String> = HashSet::new();
         for branch in local_branches.into_iter().chain(remote_branches) {
-            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            if !branch.ends_with("-rc") && !branch.ends_with("-prep") {
                 branches.insert(branch);
             }
         }
@@ -200,8 +196,8 @@ impl FinishCmd {
 
         for branch in &branches {
             if let Some(info) = ReleaseBranchInfo::parse(branch) {
-                let final_branch = info.final_branch_name();
-                let pr_state = ctx.github.pr_list_by_head(&final_branch, "all")?;
+                let prep_branch = info.prep_branch_name();
+                let pr_state = ctx.github.pr_list_by_head(&prep_branch, "all")?;
 
                 let (is_merged, pr_num) = match &pr_state {
                     Some(pr) => (pr.merged_at.is_some(), Some(pr.number)),
@@ -222,7 +218,7 @@ impl FinishCmd {
         sp.stop(format!("Found {} releases", release_statuses.len()));
 
         // Build select options
-        let mut selector = cliclack::select("Select a release to finish");
+        let mut selector = cliclack::select("Select a release to ship");
 
         for (branch, is_merged, pr_num) in &release_statuses {
             let hint = if *is_merged {
@@ -261,11 +257,11 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_invalid_branch_name() {
+    fn test_ship_invalid_branch_name() {
         let git = FakeGitOps::new();
         let ctx = test_context(git, FakeGithubOps::new());
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("not-a-release-branch".to_string()),
             dry_run: false,
         };
@@ -281,12 +277,12 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_no_pr_found() {
+    fn test_ship_no_pr_found() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new();
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
         };
@@ -297,10 +293,10 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_fails_when_final_pr_not_merged() {
+    fn test_ship_fails_when_prep_pr_not_merged() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            "release/my-crate@1.0.0-final",
+            "release/my-crate@1.0.0-prep",
             PrState {
                 number: 42,
                 state: "open".to_string(),
@@ -310,24 +306,24 @@ mod tests {
         let github_ref = github.clone();
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
         };
 
         let err = cmd.run_non_interactive(&ctx).unwrap_err().to_string();
         assert!(
-            err.contains("Final PR #42 is open (not merged yet)"),
+            err.contains("Prep PR #42 is open (not merged yet)"),
             "got: {err}"
         );
         assert!(github_ref.triggered_workflows().is_empty());
     }
 
     #[test]
-    fn test_finish_dry_run_merged_pr() {
+    fn test_ship_dry_run_merged_pr() {
         let git = FakeGitOps::new();
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            "release/my-crate@1.0.0-final",
+            "release/my-crate@1.0.0-prep",
             PrState {
                 number: 42,
                 state: "closed".to_string(),
@@ -336,7 +332,7 @@ mod tests {
         );
         let ctx = test_context(git, github);
 
-        let cmd = FinishCmd {
+        let cmd = ShipCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: true,
         };
@@ -346,8 +342,8 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_cmd_parses_branch() {
-        let cmd = FinishCmd {
+    fn test_ship_cmd_parses_branch() {
+        let cmd = ShipCmd {
             branch: Some("release/apollo-errors@0.2.0".to_string()),
             dry_run: false,
         };
@@ -357,10 +353,10 @@ mod tests {
     }
 
     #[test]
-    fn test_finish_cmd_final_branch_name() {
+    fn test_ship_cmd_prep_branch_name() {
         let info = ReleaseBranchInfo::parse("release/apollo-errors@0.2.0").unwrap();
-        let final_branch = info.final_branch_name();
-        assert_eq!(final_branch, "release/apollo-errors@0.2.0-final");
+        let prep_branch = info.prep_branch_name();
+        assert_eq!(prep_branch, "release/apollo-errors@0.2.0-prep");
     }
 
     #[test]
@@ -388,7 +384,7 @@ mod tests {
     #[test]
     fn test_fake_github_pr_list_by_head() {
         let github = FakeGithubOps::new().with_pr_state_for_head(
-            "release/apollo-errors@0.2.0-final",
+            "release/apollo-errors@0.2.0-prep",
             PrState {
                 number: 42,
                 state: "closed".to_string(),
@@ -397,7 +393,7 @@ mod tests {
         );
 
         let result = github
-            .pr_list_by_head("release/apollo-errors@0.2.0-final", "all")
+            .pr_list_by_head("release/apollo-errors@0.2.0-prep", "all")
             .unwrap();
         assert!(result.is_some());
 
@@ -411,7 +407,7 @@ mod tests {
         let github = FakeGithubOps::new();
 
         let result = github
-            .pr_list_by_head("release/nonexistent@1.0.0-final", "all")
+            .pr_list_by_head("release/nonexistent@1.0.0-prep", "all")
             .unwrap();
         assert!(result.is_none());
     }

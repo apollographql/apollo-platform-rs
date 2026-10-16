@@ -109,11 +109,11 @@ When checked, changeset validation is skipped with a note explaining why.
 
 ### Dependency Bot Updates
 
-PRs opened by the dependency bot skip changeset validation when every changed file is a `Cargo.toml`, `Cargo.lock` or `.github/workflows/` file and the title isn't marked breaking. Name the bot's GitHub login in `.release.toml`:
+PRs opened by the dependency bot skip changeset validation when every changed file is a `Cargo.toml`, `Cargo.lock` or `.github/workflows/` file and the title isn't marked breaking. Name the bot's GitHub login in `.build-tools/config.toml`:
 
 ```toml
-[pr_checks]
-dependency_bot = "svc-secops"
+[actors.dependency-bot]
+login = "svc-secops"
 ```
 
 Use the login GitHub shows as the PR author, not the bot's display name. Any other author, a change to source files, or a `!` in the title needs a changeset as usual.

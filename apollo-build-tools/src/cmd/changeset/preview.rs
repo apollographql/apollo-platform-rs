@@ -38,7 +38,7 @@ impl PreviewCmd {
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
-        let rollup = ChangelogRollup::new(ctx);
+        let rollup = ChangelogRollup::new(ctx)?;
         let preview = rollup.preview(&full_crate_path, &self.version, &*ctx.fs)?;
         println!("{preview}");
         Ok(())

@@ -323,6 +323,21 @@ impl GitOps for RealGitOps {
         Ok(!output.stdout.is_empty())
     }
 
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>> {
+        // The full ref name, because ls-remote also matches `name` as a suffix of longer ones.
+        let output = self.run(&["ls-remote", "origin", &format!("refs/heads/{name}")])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read '{name}' on origin: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .next()
+            .map(String::from))
+    }
+
     fn tag_exists(&self, tag: &str) -> Result<bool> {
         let output = self.run(&["tag", "-l", tag])?;
         Ok(!output.stdout.is_empty())
@@ -446,6 +461,22 @@ impl GitOps for RealGitOps {
             .collect())
     }
 
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>> {
+        let mut args = vec!["rev-list", head, "--not"];
+        args.extend(excluded.iter().map(String::as_str));
+        let output = self.run(&args)?;
+        if !output.status.success() {
+            bail!(
+                "Failed to list the commits on '{head}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(String::from)
+            .collect())
+    }
+
     fn merge_abort(&self) -> Result<()> {
         self.run_check(&["merge", "--abort"], "Failed to abort merge")
     }
@@ -538,41 +569,6 @@ impl GitOps for RealGitOps {
             if !stderr.contains("remote ref does not exist") {
                 bail!("Failed to delete remote branch '{}': {}", name, stderr);
             }
-        }
-        Ok(())
-    }
-
-    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()> {
-        let output = Command::new("git")
-            .args(["worktree", "add", "--detach"])
-            .arg(path)
-            .arg(ref_name)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-        if !output.status.success() {
-            bail!(
-                "Failed to add worktree at '{}': {}",
-                path.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-        Ok(())
-    }
-
-    fn worktree_remove(&self, path: &Path) -> Result<()> {
-        let output = Command::new("git")
-            .args(["worktree", "remove", "--force"])
-            .arg(path)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-        if !output.status.success() {
-            bail!(
-                "Failed to remove worktree at '{}': {}",
-                path.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
         }
         Ok(())
     }

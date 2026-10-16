@@ -290,11 +290,11 @@ mod tests {
     }
 
     #[test]
-    fn test_is_reconciliation_pr() {
-        assert!(body::is_reconciliation_pr(
+    fn test_is_merge_back_pr() {
+        assert!(body::is_merge_back_pr(
             "chore(reconcile): apollo-errors v0.1.0 release"
         ));
-        assert!(!body::is_reconciliation_pr("chore: reconcile something"));
-        assert!(!body::is_reconciliation_pr("feat: add new feature"));
+        assert!(!body::is_merge_back_pr("chore: reconcile something"));
+        assert!(!body::is_merge_back_pr("feat: add new feature"));
     }
 }

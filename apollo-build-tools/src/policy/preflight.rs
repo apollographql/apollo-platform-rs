@@ -1,10 +1,11 @@
-//! The check `release start` and `release finish` make before they change anything
+//! The check `release start` and `release ship` make before they change anything
 
 use super::api::{ADMINISTRATION_READ, Api, Read, repo};
 use super::check::check;
-use super::file::{CONFIG_FILE, MergeMethod, RepositoryFile, release_contract};
+use super::file::{MergeMethod, RepositoryFile, release_contract};
 use super::report::DriftKind;
 use crate::services::Context;
+use crate::support::config::CONFIG_FILE;
 use miette::{Diagnostic, Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

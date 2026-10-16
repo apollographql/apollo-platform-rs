@@ -48,14 +48,14 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         return Ok(());
     }
 
-    // Skip changeset validation for reconciliation PRs
-    if super::body::is_reconciliation_pr(&pr_info.title) {
-        println!("  Skipping changeset validation for reconciliation PR");
+    // Skip changeset validation for merge-back PRs
+    if super::body::is_merge_back_pr(&pr_info.title) {
+        println!("  Skipping changeset validation for merge-back PR");
         ci::write_success_summary(
             &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
-            "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
+            "Merge-back PRs merge released changes back to main and are exempt from changeset requirements.",
         );
         return Ok(());
     }
@@ -382,10 +382,10 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 
 /// Validate that no unprocessed changesets remain (for release PRs)
 ///
-/// When a release PR is created (from -final branch to release branch),
+/// When a release PR is created (from -prep branch to release branch),
 /// all changesets should have been rolled up into CHANGELOG.md.
 /// If any changesets remain, it means someone accidentally cherry-picked
-/// a commit directly onto the final branch instead of the release branch.
+/// a commit directly onto the prep branch instead of the release branch.
 pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Validating no unprocessed changesets...");
@@ -448,9 +448,9 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
         let error_msg = format!(
             "Release PR has unprocessed changesets in: {}\n\n\
             These changesets should have been rolled up into CHANGELOG.md.\n\n\
-            This usually means a commit was cherry-picked directly onto the -final branch \
+            This usually means a commit was cherry-picked directly onto the -prep branch \
             instead of the release branch. Cherry-pick onto the release branch instead, \
-            and CI will automatically update the -final branch with the rolled-up changelog.",
+            and CI will automatically update the -prep branch with the rolled-up changelog.",
             crates_with_changesets
                 .iter()
                 .map(|(name, _)| name.as_str())
@@ -466,11 +466,11 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
             &format!(
                 "The following crates have changeset files that should have been rolled up:\n\n{}\n\n\
                 **How this happens:**\n\
-                A commit was cherry-picked directly onto the `-final` branch instead of the release branch.\n\n\
+                A commit was cherry-picked directly onto the `-prep` branch instead of the release branch.\n\n\
                 **How to fix:**\n\
-                1. Cherry-pick the commit onto the release branch (e.g., `release/crate@1.0.0`)\n\
-                2. CI will automatically update the `-final` branch with the rolled-up changelog\n\
-                3. The `-final` branch should never be modified directly",
+                1. Cherry-pick the commit onto the release branch (e.g. `release/jolly-farmer`)\n\
+                2. CI will automatically update the `-prep` branch with the rolled-up changelog\n\
+                3. The `-prep` branch should never be modified directly",
                 details.join("\n\n")
             ),
             None,
@@ -521,8 +521,8 @@ pub(super) fn has_behavioral_breaking_checkbox_present(body: &str) -> bool {
         || body.contains(BEHAVIORAL_BREAKING_CHECKBOX_UNCHECKED)
 }
 
-/// Check if the PR was opened by the dependency bot configured in `.release.toml`
-/// and changes only dependency manifests, lockfiles and workflows.
+/// Check if the PR was opened by the dependency bot, `[actors.dependency-bot]` in
+/// `.build-tools/config.toml`, and changes only dependency manifests, lockfiles and workflows.
 fn is_dependency_bot_update(ctx: &Context, pr_info: &PrInfo) -> Result<bool> {
     let Some(bot) = config::read_dependency_bot(ctx.workspace_root(), &*ctx.fs)? else {
         return Ok(false);
@@ -728,12 +728,12 @@ mod tests {
     }
 
     /// Run changeset validation for a PR opened by `author` that changes `changed_files`
-    /// in a workspace whose `.release.toml` names `dependency-bot` as the dependency bot.
+    /// in a workspace whose config names `dependency-bot` as the dependency bot.
     fn validate_dependency_pr(title: &str, author: &str, changed_files: &[&str]) -> Result<()> {
         let git = FakeGitOps::new().with_changed_files(changed_files.iter().copied());
         let fs = FakeFileOps::with_files([(
-            "/test/workspace/.release.toml",
-            "[pr_checks]\ndependency_bot = \"dependency-bot\"\n",
+            "/test/workspace/.build-tools/config.toml",
+            "version = 1\n[actors.dependency-bot]\nlogin = \"dependency-bot\"\n",
         )]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
@@ -796,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_skips_reconciliation_pr() {
+    fn test_validate_skips_merge_back_pr() {
         let ctx = full_test_context(
             FakeGitOps::new(),
             FakeFileOps::new(),
@@ -808,7 +808,7 @@ mod tests {
         );
 
         let result = validate(&ctx, &pr);
-        assert!(result.is_ok(), "Reconciliation PRs should be skipped");
+        assert!(result.is_ok(), "Merge-back PRs should be skipped");
     }
 
     #[test]

@@ -514,6 +514,15 @@ mod tests {
     };
     use crate::support::workspace_dependencies::fixture::*;
 
+    /// A release tag for each crate the tests use, so the fake semver result decides the outcome
+    const RELEASE_TAGS: [&str; 5] = [
+        "my-crate@0.1.0",
+        "foo@0.1.0",
+        "bar@0.1.0",
+        "inherits-http@0.1.0",
+        "other@0.1.0",
+    ];
+
     fn make_pr_info(title: &str) -> PrInfo {
         PrInfo {
             number: 123,
@@ -598,7 +607,9 @@ mod tests {
 
     #[test]
     fn test_breaking_flag_matches_semver_no_error() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_breaking("my-crate");
@@ -613,7 +624,9 @@ mod tests {
 
     #[test]
     fn test_breaking_flag_without_breaking_changes_errors() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");
@@ -634,7 +647,9 @@ mod tests {
 
     #[test]
     fn test_missing_breaking_flag_with_breaking_changes_errors() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_breaking("my-crate");
@@ -650,7 +665,9 @@ mod tests {
 
     #[test]
     fn test_multiple_crates_changed_without_scope_errors() {
-        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
@@ -671,7 +688,9 @@ mod tests {
 
     #[test]
     fn test_multiple_crates_with_scope_uses_scope() {
-        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["foo/src/lib.rs", "bar/src/lib.rs"]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
@@ -689,7 +708,9 @@ mod tests {
 
     /// Context where `foo` and `bar` both changed and were released before
     fn two_changed_crates_context(semver: FakeSemverOps) -> Context {
-        let git = FakeGitOps::new().with_changed_files(["foo/Cargo.toml", "bar/Cargo.toml"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["foo/Cargo.toml", "bar/Cargo.toml"]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
@@ -700,6 +721,7 @@ mod tests {
     /// workspace dependency that `inherits-http` uses and `other` doesn't
     fn workspace_dependency_bump_context(semver: FakeSemverOps) -> Context {
         let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
             .with_changed_files(["Cargo.toml", "Cargo.lock"])
             .with_file_content("origin/main", "Cargo.toml", BASE_ROOT_MANIFEST);
         let fs = FakeFileOps::with_files([
@@ -757,7 +779,9 @@ mod tests {
 
     #[test]
     fn test_non_crate_scope_without_changed_crates_passes() {
-        let git = FakeGitOps::new().with_changed_files([".github/workflows/ci.yml"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files([".github/workflows/ci.yml"]);
         let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
         let semver = FakeSemverOps::new();
         let recorder = semver.recorder();
@@ -833,7 +857,9 @@ mod tests {
 
     #[test]
     fn test_crate_path_overrides_scope() {
-        let git = FakeGitOps::new().with_changed_files(["foo/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["foo/src/lib.rs"]);
         let metadata = FakeMetadataOps::new()
             .with_crate(CrateMeta::library("foo", "foo"))
             .with_crate(CrateMeta::library("bar", "bar"));
@@ -854,7 +880,9 @@ mod tests {
 
     #[test]
     fn test_no_changed_crates_warns_but_passes() {
-        let git = FakeGitOps::new().with_changed_files(["README.md"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["README.md"]);
         let metadata = FakeMetadataOps::new().with_crate(CrateMeta::library("foo", "foo"));
         let semver = FakeSemverOps::new();
 
@@ -868,7 +896,9 @@ mod tests {
 
     #[test]
     fn test_auto_detection_with_single_changed_crate() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");
@@ -883,7 +913,9 @@ mod tests {
 
     #[test]
     fn test_non_breaking_commit_with_released_crate_passes() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");
@@ -898,7 +930,9 @@ mod tests {
 
     #[test]
     fn test_semver_check_uses_pr_base_ref() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");
@@ -929,7 +963,9 @@ mod tests {
 
     #[test]
     fn test_semver_bypass_checkbox_skips_breaking_check() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_breaking("my-crate");
@@ -951,7 +987,9 @@ mod tests {
 
     #[test]
     fn test_semver_bypass_checkbox_unchecked_still_fails() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_breaking("my-crate");
@@ -975,7 +1013,9 @@ mod tests {
 
     #[test]
     fn test_behavioral_breaking_checkbox_skips_breaking_check() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");
@@ -1000,7 +1040,9 @@ mod tests {
 
     #[test]
     fn test_behavioral_breaking_checkbox_unchecked_still_fails() {
-        let git = FakeGitOps::new().with_changed_files(["my-crate/src/lib.rs"]);
+        let git = FakeGitOps::new()
+            .with_tags(RELEASE_TAGS)
+            .with_changed_files(["my-crate/src/lib.rs"]);
         let metadata =
             FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
         let semver = FakeSemverOps::new().with_released("my-crate");

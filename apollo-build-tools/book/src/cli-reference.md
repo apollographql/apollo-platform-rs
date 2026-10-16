@@ -45,8 +45,9 @@ apollo-build-tools release plan <CRATE> [OPTIONS]
 
 ### release start
 
-Start a release by creating the main release branch and pushing it to origin.
-CI will automatically create the final branch and open the PR.
+Start a release. The command picks the release's name, `release/<adjective>-<noun>`,
+and dispatches the `release-prep.yml` workflow with its slug, which creates the release
+branch, the prep branch and the prep PR.
 It runs the [release preflight](#release-preflight) first.
 
 ```bash
@@ -59,14 +60,12 @@ apollo-build-tools release start <CRATE> [OPTIONS]
 **Options:**
 - `--dry-run` - Create local branch but skip push
 - `--version <VERSION>` - Create the release branch with a specific version (calculated from commits if not specified)
-- `--git-ref <REF>` - Git ref to create the release from (default: main)
+- `--git-ref <REF>` - Git ref to create the release from (default: the trunk, [`branches.trunk`](configuration.md#release-settings-build-toolsconfigtoml))
 
-**What it creates:**
-- `release/{crate}@{version}` - Main release branch (pushed to origin)
-
-**What CI creates automatically:**
-- `release/{crate}@{version}-final` - Final branch with rollup changelog and version bump
-- PR from `release/{crate}@{version}-final` to `release/{crate}@{version}`
+**What the workflow creates:**
+- `release/jolly-farmer` - Main release branch
+- `release/jolly-farmer-prep` - Prep branch with rollup changelog and version bump
+- PR from `release/jolly-farmer-prep` to `release/jolly-farmer`
 
 **Example - releasing from a specific tag:**
 ```bash
@@ -84,7 +83,7 @@ apollo-build-tools release rc [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). The `-rc` suffix is handled automatically. Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). The `-rc` suffix is handled automatically. Interactive selection if not specified.
 
 **Options:**
 - `--dry-run` - Show what would happen without triggering the workflow
@@ -92,12 +91,12 @@ apollo-build-tools release rc [BRANCH] [OPTIONS]
 **Interactive selection:**
 
 When run without arguments, shows all release branches with their RC status:
-- `release/apollo-errors@1.0.0 (rc.2 exists)` - Has existing RC releases
-- `release/apollo-errors@1.0.0 (no RC yet)` - No RC created yet
+- `release/jolly-farmer (rc.2 exists)` - Has existing RC releases
+- `release/jolly-farmer (no RC yet)` - No RC created yet
 
-**What the workflow does:**
+**What the `release-rc.yml` workflow does:**
 1. Creates (or recreates) the RC branch from the release branch
-2. Updates Cargo.toml versions to -rc.N
+2. Updates Cargo.toml versions to the next RC, `-rc.N` by default ([`[prerelease]`](configuration.md#release-settings-build-toolsconfigtoml))
 3. Rolls up changelogs
 4. Runs CI on the RC branch
 5. **Only if CI passes**: Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`)
@@ -108,37 +107,37 @@ When run without arguments, shows all release branches with their RC status:
 apollo-build-tools release rc
 
 # Trigger RC for a specific release
-apollo-build-tools release rc release/apollo-errors@0.1.0
+apollo-build-tools release rc release/jolly-farmer
 ```
 
 ---
 
-### release finish
+### release ship
 
-Finish a release by triggering the publish workflow after the final PR is merged.
+Ship a release by triggering the ship workflow after the prep PR is merged.
 It runs the [release preflight](#release-preflight) first.
 
 ```bash
-apollo-build-tools release finish [BRANCH] [OPTIONS]
+apollo-build-tools release ship [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Interactive selection if not specified.
 
 **Options:**
 - `--dry-run` - Show what would happen without triggering the workflow
 
 **What it does:**
-1. Checks if the final PR has been merged
-2. If merged, triggers the `release-publish` workflow via `gh workflow run`
+1. Checks if the prep PR has been merged
+2. If merged, dispatches the `release-ship.yml` workflow with the release's slug
 3. The workflow will create tags, run CI, and create GitHub releases
 
 **Interactive selection:**
 
 When run without arguments, shows all release branches with their status:
-- `✓ merged` - Final PR merged, ready to finish
-- `○ PR open` - Final PR still open, needs to be merged first
-- `? no PR` - No PR found for the final branch
+- `✓ merged` - Prep PR merged, ready to ship
+- `○ PR open` - Prep PR still open, needs to be merged first
+- `? no PR` - No PR found for the prep branch
 
 ---
 
@@ -146,7 +145,7 @@ When run without arguments, shows all release branches with their status:
 
 Release planning reads the conventional commit subjects on the trunk, and CI validates
 PR titles, so they agree only when every PR is squash-merged with its title as the commit
-title. Before `release start` and `release finish` change anything, they check the
+title. Before `release start` and `release ship` change anything, they check the
 repository's GitHub rules with your `gh` login, as `policy check --partial-ok` would.
 
 They refuse, with exit code 2 and the guard code `policy_drift`, when:
@@ -158,7 +157,8 @@ Anything else that differs from `config.toml`'s `[policy]` section, or that your
 can't read, is a warning, and the command carries on. The scheduled `policy check` in CI
 can read everything, so it catches drift in the settings a maintainer's token can't read.
 Without `config.toml` or its `[policy]` section, the preflight is skipped with a warning.
-A leftover `build/build-tools/repository.toml` is still an error, as it is for `policy check`.
+A leftover `.release.toml` or `build/build-tools/repository.toml` is still an error, as it
+is for `policy check`.
 
 To fix a refusal, change the setting in the repository's settings, or have an admin run
 [`policy apply`](#policy-apply).
@@ -174,54 +174,148 @@ apollo-build-tools release abort [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/apollo-errors@0.2.0`). Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Interactive selection if not specified.
 
 **Options:**
 - `--dry-run` - Show what would be deleted without making changes
 
 **What it does:**
-1. Deletes the main release branch (`release/{crate}@{version}`)
-2. Deletes the RC branch (`release/{crate}@{version}-rc`)
-3. Deletes the final branch (`release/{crate}@{version}-final`)
+1. Deletes the main release branch (`release/jolly-farmer`)
+2. Deletes the RC branch (`release/jolly-farmer-rc`)
+3. Deletes the prep branch (`release/jolly-farmer-prep`)
 4. Any open PRs associated with these branches are automatically closed by GitHub
+
+A branch under [`branches.long_lived_prefix`](configuration.md) (`lts/` by default) is a
+long-lived line: `release abort` refuses it with exit code 2 (`long_lived_branch`) and
+deletes nothing.
 
 ---
 
-### release update (CI only)
+### release ci (CI only)
 
-Update the final branch from current release branch state. **Used by CI.**
+The steps the release workflows run are grouped under `release ci`, which
+`release --help` doesn't list. They have no stability promise beyond the workflows in
+the same repository.
+
+| Command | Run by | Does |
+|---|---|---|
+| `release ci prep` | `release-prep.yml` | Writes the manifest, then creates or updates the prep branch and PR |
+| `release ci manifest` | `release-prep.yml` | Outputs the release's crate list for the workflow |
+| `release ci external-deps` | `release-prep.yml` | Publishes external git dependencies to the private registry |
+| `release ci rc-build` | `release-rc.yml` | Builds the RC branch and outputs the commit it pushed |
+| `release ci rc-tag --commit SHA` | `release-rc.yml` | Tags exactly that commit |
+| `release ci tag [--push]` | `release-ship.yml` | Creates the final tags |
+| `release ci crates-publish` | `release-rc.yml`, `release-ship.yml` | Publishes the release's crates, skipping versions already published |
+| `release ci github-release` | `release-ship.yml` | Creates the GitHub releases |
+| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk, and records the commit it pushed |
+| `release ci land BRANCH` | `release-merge-back.yml` | Merges the merge-back PR once the trunk's required checks pass on that commit |
+| `release ci notify` | `release-ship.yml` | Posts the Slack notification |
+| `release ci cleanup BRANCH` | `release-cleanup.yml` | Deletes a finished release's branches |
+
+---
+
+### release ci land (CI only)
+
+Merge the merge-back PR once the trunk's required checks pass on the commit the
+release app pushed. `release-merge-back.yml` runs it whenever a check finishes on a
+`reconcile/<name>` branch, and it can be dispatched by hand.
 
 ```bash
-apollo-build-tools release update <BRANCH> [OPTIONS]
+apollo-build-tools release ci land release/jolly-farmer
 ```
 
-**Arguments:**
-- `<BRANCH>` - Release branch name (e.g., `release/apollo-errors@0.2.0`)
+`release ci merge-back` records the commit it pushes with a `Release: merge-back` check
+run. Only the app that created a check run can change it, so the record shows which
+commit the release app vouches for. `land` merges only that commit, squashing it with the
+PR title and pinning the merge to it, so GitHub refuses the merge if anything was pushed
+after `land` read the head.
+
+| Situation | What `land` does | Exit |
+|---|---|---|
+| Required checks passed on the release app's commit | merges the PR | 0 |
+| A required check is still running | waits; the next finished check runs `land` again | 0 |
+| The head isn't the release app's commit: a person pushed | leaves the PR for normal review | 0 |
+| The head moved while `land` checked it | merges nothing; the run for the new head decides | 0 |
+| No open merge-back PR | nothing | 0 |
+| A required check failed | names the failed checks and what to do next | 2 (`checks_failed`) |
+| The PR conflicts with the trunk | says how to resolve it | 2 (`merge_back_conflicted`) |
+| GitHub refuses the merge for another reason | prints GitHub's message | 1 |
+
+The release app's token needs Checks: write to record the commit. The app needs the trunk's
+review bypass, but not a bypass of its required checks: `land` waits for those.
+
+`merge-back` records only commits it built from the release branch. When it resumes a
+`reconcile/<name>` branch someone else pushed, such as after resolving a conflict by hand,
+it opens the PR without a record, and the PR needs normal review.
+
+---
+
+### release ci cleanup (CI only)
+
+Delete a finished release's branches on origin once its merge-back PR has merged.
+`release-cleanup.yml` runs it when a PR from `reconcile/<name>` merges.
+
+```bash
+apollo-build-tools release ci cleanup release/jolly-farmer
+```
+
+It deletes the release branch, its `-prep` and `-rc` branches and the merge-back branch
+`reconcile/jolly-farmer`, but only those whose commits nothing would lose:
+
+| Branch | Deleted when |
+|---|---|
+| `release/jolly-farmer` | every commit on it is reachable from one of the release's final tags or the trunk |
+| `release/jolly-farmer-rc` | every commit on it is reachable from one of the release's RC or final tags or the trunk |
+| `release/jolly-farmer-prep`, `reconcile/jolly-farmer` | its most recent PR merged, and the branch hasn't moved since; otherwise as for the release branch |
+
+The release's tags are the ones named in the release branch's `.release.json`, or the RC
+branch's when the release branch is already gone.
+
+- **Kept branches.** Any other branch is kept. Cleanup deletes the rest, then exits 2
+  (`unreleased_commits`), listing each kept branch with the commits no tag covers, such as
+  a fix pushed after the release shipped. Ship those commits in a release, or discard them
+  with `release abort`. If a delete also fails, cleanup exits 1 with an error naming the
+  branches it couldn't delete, followed by the same list of kept branches.
+- **Running it again.** A branch that is already gone counts as deleted, so a second run
+  deletes nothing and succeeds.
+- **Long-lived lines.** It never deletes a branch under `branches.long_lived_prefix`, even
+  when named, and exits 2 (`long_lived_branch`) instead.
+
+---
+
+### release ci prep (CI only)
+
+Update the prep branch from the release branch's current state, run from the release branch.
+**Used by CI.**
+
+```bash
+apollo-build-tools release ci prep [OPTIONS]
+```
 
 **Options:**
+- `--releases <RELEASES>` - Crates to release, as comma-separated `crate@version` with the
+  primary first. Needed on the first run; later runs read the manifest on the branch
+- `--create-pr` - Create or update the prep PR after updating the branch
 - `--dry-run` - Preview changes without making them
-- `--publish-strategy <STRATEGY>` - How to publish: `git` (default), `crates-io`, or `registry`
-- `--repo-url <URL>` - Repository URL for git strategy
-- `--registry-name <NAME>` - Registry name for registry strategy
 
 **What it does:**
-1. Creates or updates the final branch from the release branch
+1. Creates or updates the prep branch from the release branch
 2. Bumps versions to final (removes any `-rc` suffix)
 3. Rolls up changesets into CHANGELOG.md
 4. Converts path dependencies based on publish strategy:
    - `git`: Uses git+tag format (requires `--repo-url`)
    - `crates-io`: Uses version-only format
    - `registry`: Uses registry format (requires `--registry-name`)
-5. Smart-merges changelog if the final branch already exists (preserves edits)
+5. Smart-merges changelog if the prep branch already exists (preserves edits)
 
 ---
 
-### release tag (CI only)
+### release ci tag (CI only)
 
 Create git tags for a release. **Used by CI.**
 
 ```bash
-apollo-build-tools release tag [BRANCH] [OPTIONS]
+apollo-build-tools release ci tag [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
@@ -296,7 +390,7 @@ apollo-build-tools check commits [OPTIONS]
 ```
 
 **Options:**
-- `--base <REF>` - Base ref to compare against (default: origin/main)
+- `--base <REF>` - Base ref to compare against (default: the trunk on `origin`, such as `origin/main`)
 
 ---
 
@@ -510,10 +604,9 @@ It compares patterns after removing `refs/heads/` or `refs/tags/` and reading
 `~DEFAULT_BRANCH` as the default branch's name. Patterns that overlap only as globs,
 such as `release/*` and `release/**`, aren't detected; check those yourself.
 
-**apollo-platform-rs:** its `.build-tools/config.toml` already excludes `release/*-prep`
-and `release/*-rc` from "release branches" and declares the "release scratch branches"
-ruleset, but the release workflow still creates `-final` branches. Check those two
-rulesets in `policy apply --dry-run`'s plan before you apply it.
+**apollo-platform-rs:** its `.build-tools/config.toml` excludes `release/*-prep` and
+`release/*-rc` from "release branches" and declares the "release scratch branches" ruleset
+on the same patterns, which match the prep and RC branches the release workflows create.
 
 **When it refuses:**
 - When any item can't be read, because a change could undo something it didn't see.
@@ -601,13 +694,17 @@ apollo-build-tools info select-path
 
 ## Justfile Commands
 
-For convenience, common commands are wrapped in the justfile:
+For convenience, common commands are wrapped in the justfile. The release recipes pass
+their arguments to the command of the same name, so `just release-start apollo-cache
+--version 1.0.0` runs `release start apollo-cache --version 1.0.0`.
 
 | Just Command | Description |
 |--------------|-------------|
 | `just release-plan <crate>` | Generate release plan |
-| `just release-start <crate>` | Create release branch |
-| `just release-finish` | Trigger publish workflow |
+| `just release-start <crate>` | Start a release |
+| `just release-rc [branch]` | Cut the next RC |
+| `just release-ship [branch]` | Ship a release once its prep PR has merged |
+| `just release-abort [branch]` | Abort a release |
 | `just lint-commits` | Validate commit messages |
 | `just list-crates` | List workspace crates |
 | `just dep-graph` | Show dependency graph |

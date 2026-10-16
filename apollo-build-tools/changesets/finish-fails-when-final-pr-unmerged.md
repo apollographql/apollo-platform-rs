@@ -1,6 +1,6 @@
 ---
 type: fix
-description: fail non-interactive `release finish` when the final PR is not merged
+description: fail non-interactive `release ship` when the prep PR is not merged
 ---
 
-Run without a terminal, `release finish` now exits non-zero with a message saying the final PR isn't merged, instead of exiting successfully without triggering the publish workflow.
+Run without a terminal, `release ship` now exits non-zero with a message saying the prep PR isn't merged, instead of exiting successfully without triggering the ship workflow.

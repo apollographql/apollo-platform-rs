@@ -1,14 +1,13 @@
 //! Create RC tags (CI only)
 //!
 //! This command creates and pushes RC tags after CI has passed.
-//! It tags the commit `rc-create` produced and reads the RC versions from it.
+//! It tags the commit `ci rc-build` produced and reads the RC versions from it.
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
 use crate::support::self_dependency::validate_no_self_dependencies;
-use crate::version::tag_name;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -23,7 +22,7 @@ pub(crate) struct RcTagCmd {
     /// Release branch name (optional, detected from current checkout)
     pub branch: Option<String>,
 
-    /// Commit to tag: the `rc_sha` reported by `rc-create`, which CI has tested
+    /// Commit to tag: the `rc_sha` reported by `ci rc-build`, which CI has tested
     #[arg(long, value_name = "SHA")]
     pub commit: String,
 
@@ -80,7 +79,7 @@ impl RcTagCmd {
             for name in &crate_names {
                 // Read version from Cargo.toml (it's already the RC version)
                 let crate_info = workspace.get_crate(name).unwrap();
-                let tag = tag_name(name, &crate_info.version);
+                let tag = workspace.tags.name(name, &crate_info.version);
                 println!("  {}", tag.cyan());
             }
             return Ok(());
@@ -90,7 +89,7 @@ impl RcTagCmd {
         println!("{}", "Creating and pushing tags:".bold());
         for name in &crate_names {
             let crate_info = workspace.get_crate(name).unwrap();
-            let tag = tag_name(name, &crate_info.version);
+            let tag = workspace.tags.name(name, &crate_info.version);
             println!("  {}", tag.cyan());
             git::create_and_push_tag(&*ctx.git, &tag, false)?;
         }
@@ -110,7 +109,6 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::version::tag_name;
 
     const FAKE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -219,25 +217,9 @@ mod tests {
         let branch = "release/apollo-errors@0.2.0-rc";
         let base = branch
             .strip_suffix("-rc")
-            .or_else(|| branch.strip_suffix("-final"))
+            .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
-    }
-
-    #[test]
-    fn test_tag_name_format() {
-        let version = semver::Version::parse("0.2.0-rc.1").unwrap();
-        let tag = tag_name("apollo-errors", &version);
-
-        assert_eq!(tag, "apollo-errors@0.2.0-rc.1");
-    }
-
-    #[test]
-    fn test_tag_name_final_version() {
-        let version = semver::Version::new(1, 0, 0);
-        let tag = tag_name("my-crate", &version);
-
-        assert_eq!(tag, "my-crate@1.0.0");
     }
 
     #[test]

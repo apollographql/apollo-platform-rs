@@ -43,7 +43,4 @@ pub(crate) trait MetadataOps {
 
     /// Get full metadata for all workspace crates
     fn all_crates(&self) -> Result<Vec<CrateMeta>>;
-
-    /// Get repository URL from workspace metadata
-    fn repository_url(&self) -> Result<Option<String>>;
 }

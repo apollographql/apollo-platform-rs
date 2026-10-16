@@ -8,6 +8,7 @@ use crate::cmd::info::extract_version_section;
 use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
+use crate::support::release_settings::github_repository;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
@@ -17,8 +18,8 @@ use miette::{IntoDiagnostic, Result, bail};
 /// By default, posts messages directly to Slack using the SLACK_WEBHOOK_URL
 /// environment variable. Use --dry-run to print messages without posting.
 #[derive(Args)]
-pub(crate) struct SlackMessageCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+pub(crate) struct NotifyCmd {
+    /// Release branch name (e.g. release/jolly-farmer)
     /// If not specified, detects from current git branch.
     pub branch: Option<String>,
 
@@ -39,7 +40,7 @@ pub(crate) struct SlackMessageCmd {
     pub dry_run: bool,
 }
 
-impl SlackMessageCmd {
+impl NotifyCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -77,17 +78,16 @@ impl SlackMessageCmd {
         }
 
         // Get repo URL for links
-        let repo_url = self
-            .repo_url
-            .clone()
-            .or_else(|| {
-                std::env::var("GITHUB_SERVER_URL").ok().and_then(|server| {
-                    std::env::var("GITHUB_REPOSITORY")
-                        .ok()
-                        .map(|repo| format!("{}/{}", server, repo))
-                })
+        let repo_url = match self.repo_url.clone().or_else(|| {
+            std::env::var("GITHUB_SERVER_URL").ok().and_then(|server| {
+                std::env::var("GITHUB_REPOSITORY")
+                    .ok()
+                    .map(|repo| format!("{}/{}", server, repo))
             })
-            .unwrap_or_else(|| workspace.repository.clone());
+        }) {
+            Some(url) => url,
+            None => format!("https://github.com/{}", github_repository(ctx)?),
+        };
 
         // Get docs URL (derive from repo URL if not specified)
         let docs_url = self.docs_url.clone().or_else(|| {
@@ -185,7 +185,7 @@ impl SlackMessageCmd {
     ) -> String {
         let mut lines = Vec::new();
 
-        let tag = format!("{}@{}", name, version);
+        let tag = workspace.tags.name(name, version);
         let release_url = format!("{}/releases/tag/{}", repo_url, urlencoding::encode(&tag));
 
         // Header for this release
@@ -494,16 +494,13 @@ mod tests {
     #[test]
     fn test_format_single_message_basic() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -528,16 +525,13 @@ mod tests {
     #[test]
     fn test_format_single_message_with_docs_url() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: Some("https://docs.example.com".to_string()),
@@ -563,15 +557,12 @@ mod tests {
         let changelog = "## 1.0.0\n\n### Added\n- New feature\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
-        let cmd = SlackMessageCmd {
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -597,13 +588,10 @@ mod tests {
     #[test]
     fn test_format_messages_multiple_releases() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![
-                CrateInfo::new("crate-a", Version::new(1, 0, 0), "crate-a"),
-                CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", Version::new(1, 0, 0), "crate-a"),
+            CrateInfo::new("crate-b", Version::new(2, 0, 0), "crate-b"),
+        ]);
         let release_a = ManifestEntry {
             name: "crate-a".to_string(),
             version: "1.0.0".to_string(),
@@ -614,7 +602,7 @@ mod tests {
         };
         let releases: Vec<&ManifestEntry> = vec![&release_a, &release_b];
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -642,16 +630,13 @@ mod tests {
         let changelog = "## 1.0.0\n\n### Added\n- Feature one\n- Feature two\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -667,16 +652,13 @@ mod tests {
     #[test]
     fn test_get_changelog_file_missing() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -691,16 +673,13 @@ mod tests {
     #[test]
     fn test_get_changelog_crate_not_found() {
         let ctx = test_context(FakeFileOps::new());
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "other-crate",
-                Version::new(1, 0, 0),
-                "other-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "other-crate",
+            Version::new(1, 0, 0),
+            "other-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,
@@ -717,16 +696,13 @@ mod tests {
         let changelog = "## 2.0.0\n\n### Added\n- Feature for 2.0\n";
         let fs = FakeFileOps::with_files([("/test/workspace/my-crate/CHANGELOG.md", changelog)]);
         let ctx = test_context(fs);
-        let workspace = Workspace::from_crates(
-            "https://github.com/org/repo",
-            vec![CrateInfo::new(
-                "my-crate",
-                Version::new(1, 0, 0),
-                "my-crate",
-            )],
-        );
+        let workspace = Workspace::from_crates(vec![CrateInfo::new(
+            "my-crate",
+            Version::new(1, 0, 0),
+            "my-crate",
+        )]);
 
-        let cmd = SlackMessageCmd {
+        let cmd = NotifyCmd {
             branch: None,
             repo_url: None,
             docs_url: None,

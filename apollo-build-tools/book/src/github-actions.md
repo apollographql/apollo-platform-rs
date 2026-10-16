@@ -9,9 +9,11 @@ This page documents the GitHub Actions workflows used for CI/CD.
 | `main.yml` | Push to main | Run CI on main branch |
 | `pr-validate.yml` | Pull Request (incl. edits) | Validate commits, title, body, changesets |
 | `pr.yml` | Pull Request (code changes) | Build & test |
-| `release-branch-update.yml` | Push to release branch | Auto-update final branch and create PR |
-| `release-rc.yml` | Manual dispatch | Create RC branch and tags |
-| `release-publish.yml` | Manual dispatch | Publish final release (tags + GitHub releases) |
+| `release-prep.yml` | Dispatched by `release start`; push to release branch | Create the release branch, then keep its prep branch and PR up to date |
+| `release-rc.yml` | Dispatched by `release rc` | Create RC branch and tags |
+| `release-ship.yml` | Dispatched by `release ship` | Publish final release (tags + GitHub releases) |
+| `release-merge-back.yml` | A check finishes on a `reconcile/` branch; manual dispatch | Merge the merge-back PR with `release ci land` |
+| `release-cleanup.yml` | A merge-back PR merges; manual dispatch | Delete the release's branches with `release ci cleanup` |
 
 ## Workflow Files
 
@@ -21,9 +23,11 @@ This page documents the GitHub Actions workflows used for CI/CD.
     ├── main.yml                  # CI on main branch
     ├── pr-validate.yml           # PR validation (triggers on edits)
     ├── pr.yml                    # PR CI (does not trigger on edits)
-    ├── release-branch-update.yml # Auto-update final branch (push-triggered)
-    ├── release-rc.yml            # Create RC release (manual)
-    └── release-publish.yml       # Publish final release (manual)
+    ├── release-prep.yml          # Create the release branch; update its prep branch
+    ├── release-rc.yml            # Create RC release
+    ├── release-ship.yml          # Publish final release
+    ├── release-merge-back.yml    # Merge the merge-back PR once checks pass
+    └── release-cleanup.yml       # Delete a finished release's branches
 ```
 
 ## PR Workflows
@@ -51,26 +55,26 @@ Runs the full CI suite:
 
 By excluding `edited` from PR CI triggers, changing the PR title or description won't invalidate CI status.
 
-## Release Branch Update Workflow (`release-branch-update.yml`)
+## Prep Workflow (`release-prep.yml`)
 
-**This is the key CI automation for the release workflow.** It runs automatically when someone pushes to a release branch, creating/updating the final branch and opening the release PR.
+**This is the key CI automation for the release workflow.** `release start` dispatches it with the release's slug in its `release` input to create the release branch, and it runs again whenever someone pushes to a release branch, creating or updating the prep branch and opening the prep PR.
 
 ### Trigger Configuration
 
 ```yaml
-name: Update Release Branches
+name: Release Prep
 on:
   push:
     branches:
       - 'release/**'
       - '!release/**-rc'
-      - '!release/**-final'
+      - '!release/**-prep'
 ```
 
 **Branch pattern explanation:**
-- Matches `release/apollo-errors@0.2.0` (main release branch)
-- Does NOT match `release/apollo-errors@0.2.0-rc` (excluded)
-- Does NOT match `release/apollo-errors@0.2.0-final` (excluded)
+- Matches `release/jolly-farmer` (main release branch)
+- Does NOT match `release/jolly-farmer-rc` (excluded)
+- Does NOT match `release/jolly-farmer-prep` (excluded)
 
 **Infinite loop prevention:**
 - Skips if the release is already complete (commit message starts with `release:`)
@@ -88,34 +92,34 @@ sequenceDiagram
     participant Tool as apollo-build-tools
     participant Git as Git
 
-    Dev->>GH: Push to release/foo@0.1.0
+    Dev->>GH: Push to release/jolly-farmer
     GH->>CI: Trigger workflow
     CI->>CI: Check not already released
     CI->>CI: Check actor != RELEASE_BOT_LOGIN
 
-    CI->>Tool: release update release/foo@0.1.0
+    CI->>Tool: release ci prep --create-pr
 
-    Note over Tool,Git: Update Final Branch
-    Tool->>Git: Create or checkout final branch
+    Note over Tool,Git: Update Prep Branch
+    Tool->>Git: Create or checkout prep branch
     Tool->>Tool: Bump versions to final
     Tool->>Tool: Roll up changelog entries
     Tool->>Tool: Convert path deps to git+tag
-    Tool->>Git: Commit and push final branch
+    Tool->>Git: Commit and push prep branch
 
-    CI->>GH: Create/update PR (final → release)
+    CI->>GH: Create/update PR (prep → release)
 ```
 
-### Final Branch Update
+### Prep Branch Update
 
-The final branch is created or updated on each push:
+The prep branch is created or updated on each push:
 
-1. **Create/checkout final branch** from release branch
+1. **Create/checkout prep branch** from release branch
 2. **Bump versions** to final (no `-rc` suffix)
 3. **Roll up changesets** from `changesets/` directory into CHANGELOG.md
 4. **Convert dependencies** from path to git+tag format
 5. **Commit and push**
 
-If the final branch already exists, changes are merged (preserving changelog curation).
+If the prep branch already exists, changes are merged (preserving changelog curation).
 
 ## RC Workflow (`release-rc.yml`)
 
@@ -125,8 +129,8 @@ Manually triggered to create an RC release with tags.
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
       dry_run:
         description: 'Preview mode (no actual changes)'
@@ -135,7 +139,7 @@ on:
 
 ### What It Does
 
-1. Refuses if the release's final PR has merged or a final tag exists, naming which
+1. Refuses if the release's prep PR has merged or a final tag exists, naming which
 2. Creates/resets the RC branch from the release branch
 3. Bumps versions to `-rc.N` (N determined from existing RC tags)
 4. Rolls up changelog entries and pushes the RC commit
@@ -143,16 +147,16 @@ on:
 6. Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`) on that commit,
    even if the RC branch has moved since, then publishes it
 
-## Publish Workflow (`release-publish.yml`)
+## Ship Workflow (`release-ship.yml`)
 
-Manually triggered to publish a final release after the final PR is merged.
+Dispatched by `release ship` to publish a final release after the prep PR is merged.
 
 ```yaml
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch to publish (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
 ```
 
@@ -174,8 +178,8 @@ flowchart TD
 
     subgraph Release["Release Flow"]
         Prepare[release prepare] --> RelBranch[release branch created]
-        RelBranch --> AutoCI[release-branch-update.yml]
-        AutoCI --> FinalBranch[final branch + PR created]
+        RelBranch --> AutoCI[release-prep.yml]
+        AutoCI --> FinalBranch[prep branch + PR created]
 
         FinalBranch --> NeedRC{Need RC?}
         NeedRC -->|Yes| RCWorkflow[release-rc.yml]
@@ -186,8 +190,8 @@ flowchart TD
         CherryPick --> AutoCI
         MoreFixes -->|No| MergeFinal
 
-        NeedRC -->|No| MergeFinal[Merge Final PR]
-        MergeFinal --> Publish[release-publish.yml]
+        NeedRC -->|No| MergeFinal[Merge Prep PR]
+        MergeFinal --> Publish[release-ship.yml]
         Publish --> Done[Tags + GitHub Releases]
     end
 ```
@@ -235,7 +239,7 @@ Both workflows use caching to speed up builds:
 
 ### Infinite Loop in Update Workflow
 
-**Symptom**: `release-branch-update.yml` runs repeatedly
+**Symptom**: `release-prep.yml` runs repeatedly
 
 **Cause**: The `RELEASE_BOT_LOGIN` repository variable doesn't match the account that pushes release commits
 
@@ -260,13 +264,13 @@ Both workflows use caching to speed up builds:
 
 **Fix**: Ensure entry titles are consistent. The merge algorithm matches by the first line (entry title).
 
-### Final PR Conflicts
+### Prep PR Conflicts
 
-**Symptom**: Final PR has merge conflicts
+**Symptom**: Prep PR has merge conflicts
 
-**Cause**: Final branch was manually modified in a way that conflicts with release branch changes
+**Cause**: Prep branch was manually modified in a way that conflicts with release branch changes
 
-**Fix**: Resolve conflicts manually, or delete final branch and let CI recreate it
+**Fix**: Resolve conflicts manually, or delete prep branch and let CI recreate it
 
 ## Customizing Workflows
 

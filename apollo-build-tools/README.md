@@ -74,7 +74,7 @@ Or see the [book/src](./book/src/) directory.
 |--------------|-------------|
 | `just release-plan <crate>` | Preview release plan |
 | `just release-start <crate>` | Start a release |
-| `just release-finish` | Finish a release (trigger publish) |
+| `just release-ship` | Ship a release (trigger publish) |
 
 ## Changeset Format
 
@@ -96,9 +96,9 @@ Add `!` for breaking changes: `type: feat!`
 ## Release Workflow
 
 1. **Start release**: `just release-start apollo-errors`
-2. **CI creates**: Final branch + PR with changelog
+2. **CI creates**: Prep branch + PR with changelog
 3. **(Optional) RC**: `apollo-build-tools release rc` for testing
-4. **Merge PR**: Then run Release Publish workflow
-5. **Reconcile**: Merge reconciliation PR to main
+4. **Merge PR**: Then run the Release Ship workflow
+5. **Merge back**: Merge the merge-back PR to main
 
 See [Release Branches](./book/src/release-branches.md) for detailed documentation.

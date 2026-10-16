@@ -1,14 +1,37 @@
 //! Semver checking using cargo-semver-checks
 
 use crate::services::Context;
+use crate::support::release_settings::ReleaseSettings;
 use miette::Result;
 
 // Re-export the result type from services
 pub(crate) use crate::services::SemverCheckResult as SemverResult;
 
-/// Check a crate for semver violations against a baseline ref
+/// Check a crate for semver violations against a baseline ref. A crate with no release tag
+/// is unreleased and isn't checked.
 pub(crate) fn check_crate(ctx: &Context, crate_name: &str, base_ref: &str) -> Result<SemverResult> {
+    if !is_released(ctx, crate_name)? {
+        println!("No release tags found for {crate_name} - skipping semver check");
+        return Ok(SemverResult::default());
+    }
     ctx.semver.check_crate(crate_name, base_ref)
+}
+
+/// Whether `crate_name` has a tag named by `tags.template`, read back the same way the
+/// workspace loader reads it.
+fn is_released(ctx: &Context, crate_name: &str) -> Result<bool> {
+    let tags = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?.tags;
+    let crates: Vec<String> = ctx
+        .metadata
+        .all_crates()?
+        .into_iter()
+        .map(|meta| meta.name)
+        .collect();
+    Ok(ctx
+        .git
+        .tags(&tags.glob(crate_name))?
+        .iter()
+        .any(|tag| tags.version(crate_name, tag, &crates).is_some()))
 }
 
 /// Detect changed crates from diff using metadata
@@ -37,34 +60,45 @@ mod tests {
     use super::*;
     use crate::services::{Context, CrateMeta, FakeGitOps, FakeMetadataOps, FakeSemverOps};
 
-    #[test]
-    fn test_check_crate_unreleased() {
-        let semver = FakeSemverOps::new().with_unreleased("my-crate");
-        let ctx = Context::test_with_all_fakes(
-            FakeGitOps::new(),
+    fn tagged_context(tags: &[&str], config: Option<&str>, semver: FakeSemverOps) -> Context {
+        let fs = match config {
+            Some(text) => crate::services::FakeFileOps::with_files([(
+                "/test/workspace/.build-tools/config.toml",
+                text,
+            )]),
+            None => crate::services::FakeFileOps::new(),
+        };
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("crate", "crate"))
+            .with_crate(CrateMeta::library("my-crate", "my-crate"));
+        Context::test_with_all_fakes(
+            FakeGitOps::new().with_tags(tags.iter().copied()),
             crate::services::FakeCargoOps::new(),
             crate::services::FakeGithubOps::new(),
-            crate::services::FakeFileOps::new(),
-            FakeMetadataOps::new(),
+            fs,
+            metadata,
             semver,
-        );
+        )
+    }
+
+    const VERSION_FIRST: &str = "version = 1\n[tags]\ntemplate = \"v{version}-{crate}\"\n";
+
+    #[test]
+    fn test_check_crate_without_a_release_tag_is_unreleased_and_unchecked() {
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
+        let recorder = semver.recorder();
+        let ctx = tagged_context(&["other@1.0.0"], None, semver);
 
         let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(!result.is_released);
         assert!(!result.has_breaking_changes);
+        assert!(recorder.calls().is_empty());
     }
 
     #[test]
     fn test_check_crate_released_no_breaking() {
         let semver = FakeSemverOps::new().with_released("my-crate");
-        let ctx = Context::test_with_all_fakes(
-            FakeGitOps::new(),
-            crate::services::FakeCargoOps::new(),
-            crate::services::FakeGithubOps::new(),
-            crate::services::FakeFileOps::new(),
-            FakeMetadataOps::new(),
-            semver,
-        );
+        let ctx = tagged_context(&["my-crate@1.0.0"], None, semver);
 
         let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(result.is_released);
@@ -74,18 +108,39 @@ mod tests {
     #[test]
     fn test_check_crate_with_breaking_changes() {
         let semver = FakeSemverOps::new().with_breaking("my-crate");
-        let ctx = Context::test_with_all_fakes(
-            FakeGitOps::new(),
-            crate::services::FakeCargoOps::new(),
-            crate::services::FakeGithubOps::new(),
-            crate::services::FakeFileOps::new(),
-            FakeMetadataOps::new(),
-            semver,
-        );
+        let ctx = tagged_context(&["my-crate@1.0.0"], None, semver);
 
         let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
         assert!(result.is_released);
         assert!(result.has_breaking_changes);
+    }
+
+    #[test]
+    fn test_check_crate_finds_release_tags_named_by_the_template() {
+        let semver = FakeSemverOps::new().with_breaking("my-crate");
+        let recorder = semver.recorder();
+        let ctx = tagged_context(&["v1.0.0-my-crate"], Some(VERSION_FIRST), semver);
+
+        let result = check_crate(&ctx, "my-crate", "origin/main").unwrap();
+        assert!(result.is_released);
+        assert!(result.has_breaking_changes);
+        assert_eq!(recorder.calls().len(), 1);
+    }
+
+    #[test]
+    fn test_check_crate_ignores_another_crates_tags_and_the_default_names() {
+        // `v1.0.0-my-crate` fits `crate`'s glob, but it's `my-crate`'s tag.
+        let semver = FakeSemverOps::new().with_breaking("crate");
+        let recorder = semver.recorder();
+        let ctx = tagged_context(
+            &["v1.0.0-my-crate", "crate@1.0.0"],
+            Some(VERSION_FIRST),
+            semver,
+        );
+
+        let result = check_crate(&ctx, "crate", "origin/main").unwrap();
+        assert!(!result.is_released);
+        assert!(recorder.calls().is_empty());
     }
 
     #[test]

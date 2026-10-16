@@ -18,7 +18,7 @@ use std::io::IsTerminal;
 /// 3. If CI passes, creates and pushes RC tags
 #[derive(Args)]
 pub(crate) struct RcCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would happen without triggering the workflow
@@ -83,7 +83,7 @@ impl RcCmd {
         let sp = spinner();
         sp.start("Triggering workflow...");
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
         sp.stop("Workflow triggered");
 
         let actions_url = ctx
@@ -108,7 +108,7 @@ impl RcCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
         let branch = self
             .branch
             .as_ref()
@@ -133,7 +133,7 @@ impl RcCmd {
         }
 
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
         println!("RC workflow triggered!");
 
         Ok(())
@@ -153,7 +153,7 @@ impl RcCmd {
 
         let mut branches: HashSet<String> = HashSet::new();
         for branch in local_branches.into_iter().chain(remote_branches) {
-            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            if !branch.ends_with("-rc") && !branch.ends_with("-prep") {
                 branches.insert(branch);
             }
         }
