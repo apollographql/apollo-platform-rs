@@ -35,7 +35,8 @@ bypass = { app = "apollo-marvin", id = 2990044 }
 login = "svc-secops"
 bypass = { user = "svc-secops" }
 
-# Repository admins, who can merge a PR past a broken required check.
+# Repository admins, who can merge a PR past a broken required check or a
+# missing approval, but can't push to the trunk or release branches directly.
 [actors.admins]
 bypass = { role = "admin" }
 
@@ -82,7 +83,7 @@ block_deletion = true
 bypass = [{ actor = "admins", mode = "pull_request" }]
 
 # Separate from the merge gate because a bypass covers a whole ruleset: these
-# actors skip review only.
+# actors skip review only. Admins can merge a PR without an approval.
 [[policy.ruleset]]
 name = "trunk: review"
 branches = ["~DEFAULT_BRANCH"]
@@ -93,11 +94,13 @@ copilot_extra_approval = true
 bypass = [
   { actor = "release-app", mode = "pull_request" },
   { actor = "dependency-bot", mode = "exempt" },
+  { actor = "admins", mode = "pull_request" },
 ]
 
 # Deletable, because cleanup and `release abort` delete them. The release
 # app bypasses to push the manifest commit and direct picks. Admins can merge
-# a PR past a broken check; everyone else merges a reviewed PR.
+# a PR past a broken check or without an approval; everyone else merges a
+# reviewed PR.
 [[policy.ruleset]]
 name = "release branches"
 branches = ["release/*"]
