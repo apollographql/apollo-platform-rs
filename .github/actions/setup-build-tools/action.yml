@@ -1,6 +1,15 @@
 name: 'Setup Build Tools'
 description: 'Install cargo-binstall, mise, and build apollo-build-tools with caching'
 
+inputs:
+  source:
+    description: >-
+      Where to build apollo-build-tools from: `main` (origin/main) or `checkout`
+      (the commit checked out in the workspace). Use `checkout` only in jobs that
+      already run the checked-out code without secrets or a write token.
+    required: false
+    default: main
+
 runs:
   using: 'composite'
   steps:
@@ -24,11 +33,22 @@ runs:
     - name: Get build-tools cache key
       id: build-tools-hash
       shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
       run: |
+        case "$SOURCE" in
+          main) REV=origin/main ;;
+          checkout) REV=$(git rev-parse HEAD) ;;
+          *) echo "::error::Unknown source '$SOURCE': expected main or checkout"; exit 1 ;;
+        esac
+
         # Fetch main (with tags) so release tooling can compute diffs and changelogs
         git fetch origin main --tags
-        HASH=$(git ls-tree origin/main apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
+        # The key covers only the tool's sources, so a checkout whose tool matches
+        # main's reuses main's binary.
+        HASH=$(git ls-tree "$REV" apollo-build-tools Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)
         echo "hash=$HASH" >> $GITHUB_OUTPUT
+        echo "rev=$REV" >> $GITHUB_OUTPUT
 
     - name: Restore apollo-build-tools binary
       id: build-tools-cache
@@ -37,13 +57,15 @@ runs:
         path: ~/.local/apollo-build-tools
         key: ${{ runner.os }}-build-tools-${{ steps.build-tools-hash.outputs.hash }}
 
-    - name: Build apollo-build-tools from main
+    - name: Build apollo-build-tools from ${{ inputs.source }}
       if: steps.build-tools-cache.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        REV: ${{ steps.build-tools-hash.outputs.rev }}
       run: |
         # Build in a separate worktree to avoid contaminating the main workspace
         BUILD_TOOLS_DIR=$(mktemp -d)
-        git worktree add "$BUILD_TOOLS_DIR" origin/main --detach
+        git worktree add "$BUILD_TOOLS_DIR" "$REV" --detach
 
         cd "$BUILD_TOOLS_DIR"
         cargo build -p apollo-build-tools --release
