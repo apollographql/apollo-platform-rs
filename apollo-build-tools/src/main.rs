@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use crate::services::CiConfig;
 use crate::services::Context;
 use crate::services::PublishConfig;
+use crate::support::refusal::Refusal;
 
 /// Publishing strategy for crate dependencies
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
@@ -136,7 +137,10 @@ fn main() -> Result<()> {
         Commands::PublishExternal(cmd) => cmd.run(&ctx),
         Commands::Release(cmd) => match cmd.run(&ctx) {
             // A guard's refusal exits 2, so a script can tell it from an error.
-            Err(refusal) if refusal.downcast_ref::<policy::PolicyDrift>().is_some() => {
+            Err(refusal)
+                if refusal.downcast_ref::<policy::PolicyDrift>().is_some()
+                    || Refusal::exit_code(&refusal) == 2 =>
+            {
                 eprintln!("{refusal:?}");
                 std::process::exit(2)
             }

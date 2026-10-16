@@ -10,6 +10,8 @@ mod test_repo;
 mod workflow_tests;
 
 mod abort;
+mod branches;
+mod cleanup;
 mod crates_publish;
 mod external_deps;
 mod github_output;
@@ -29,6 +31,7 @@ mod start;
 mod tag;
 
 use abort::AbortCmd;
+use cleanup::CleanupCmd;
 use crates_publish::CratesPublishCmd;
 use external_deps::ExternalDepsCmd;
 use github_release::GithubReleaseCmd;
@@ -91,6 +94,8 @@ pub(crate) enum CiCommands {
     MergeBack(MergeBackCmd),
     /// Generate Slack notification message for a release
     Notify(NotifyCmd),
+    /// Delete a finished release's branches once its merge-back PR has merged
+    Cleanup(CleanupCmd),
 }
 
 impl ReleaseCommands {
@@ -119,6 +124,7 @@ impl CiCommands {
             Self::GithubRelease(cmd) => cmd.run(ctx),
             Self::MergeBack(cmd) => cmd.run(ctx),
             Self::Notify(cmd) => cmd.run(ctx),
+            Self::Cleanup(cmd) => cmd.run(ctx),
         }
     }
 }

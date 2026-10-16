@@ -185,6 +185,10 @@ apollo-build-tools release abort [BRANCH] [OPTIONS]
 3. Deletes the prep branch (`release/jolly-farmer-prep`)
 4. Any open PRs associated with these branches are automatically closed by GitHub
 
+A branch under [`branches.long_lived_prefix`](configuration.md) (`lts/` by default) is a
+long-lived line: `release abort` refuses it with exit code 2 (`long_lived_branch`) and
+deletes nothing.
+
 ---
 
 ### release ci (CI only)
@@ -205,6 +209,40 @@ the same repository.
 | `release ci github-release` | `release-ship.yml` | Creates the GitHub releases |
 | `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk |
 | `release ci notify` | `release-ship.yml` | Posts the Slack notification |
+| `release ci cleanup BRANCH` | `release-cleanup.yml` | Deletes a finished release's branches |
+
+---
+
+### release ci cleanup (CI only)
+
+Delete a finished release's branches on origin once its merge-back PR has merged.
+`release-cleanup.yml` runs it when a PR from `reconcile/<name>` merges.
+
+```bash
+apollo-build-tools release ci cleanup release/jolly-farmer
+```
+
+It deletes the release branch, its `-prep` and `-rc` branches and the merge-back branch
+`reconcile/jolly-farmer`, but only those whose commits nothing would lose:
+
+| Branch | Deleted when |
+|---|---|
+| `release/jolly-farmer` | every commit on it is reachable from one of the release's final tags or the trunk |
+| `release/jolly-farmer-rc` | every commit on it is reachable from one of the release's RC or final tags or the trunk |
+| `release/jolly-farmer-prep`, `reconcile/jolly-farmer` | its most recent PR merged, and the branch hasn't moved since; otherwise as for the release branch |
+
+The release's tags are the ones named in the release branch's `.release.json`, or the RC
+branch's when the release branch is already gone.
+
+- **Kept branches.** Any other branch is kept. Cleanup deletes the rest, then exits 2
+  (`unreleased_commits`), listing each kept branch with the commits no tag covers, such as
+  a fix pushed after the release shipped. Ship those commits in a release, or discard them
+  with `release abort`. If a delete also fails, cleanup exits 1 with an error naming the
+  branches it couldn't delete, followed by the same list of kept branches.
+- **Running it again.** A branch that is already gone counts as deleted, so a second run
+  deletes nothing and succeeds.
+- **Long-lived lines.** It never deletes a branch under `branches.long_lived_prefix`, even
+  when named, and exits 2 (`long_lived_branch`) instead.
 
 ---
 

@@ -231,6 +231,10 @@ changesets removed, so a fix cherry-picked into the release doesn't leave its ch
 The next release plan skips `main` commits the release cherry-picked, so a fix that already
 shipped doesn't trigger another release.
 
+Once the merge-back PR merges, `release-cleanup.yml` deletes the release's branches. If a
+branch holds commits no release tag covers, it's kept and the run fails, listing them; see
+[`release ci cleanup`](cli-reference.md#release-ci-cleanup-ci-only).
+
 ### If the merge-back conflicts
 
 The merge-back PR is opened by the ship workflow's **Merge Back** job, after the GitHub

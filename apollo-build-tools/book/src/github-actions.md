@@ -12,6 +12,7 @@ This page documents the GitHub Actions workflows used for CI/CD.
 | `release-prep.yml` | Dispatched by `release start`; push to release branch | Create the release branch, then keep its prep branch and PR up to date |
 | `release-rc.yml` | Dispatched by `release rc` | Create RC branch and tags |
 | `release-ship.yml` | Dispatched by `release ship` | Publish final release (tags + GitHub releases) |
+| `release-cleanup.yml` | A merge-back PR merges; manual dispatch | Delete the release's branches with `release ci cleanup` |
 
 ## Workflow Files
 
@@ -23,7 +24,8 @@ This page documents the GitHub Actions workflows used for CI/CD.
     ├── pr.yml                    # PR CI (does not trigger on edits)
     ├── release-prep.yml          # Create the release branch; update its prep branch
     ├── release-rc.yml            # Create RC release
-    └── release-ship.yml          # Publish final release
+    ├── release-ship.yml          # Publish final release
+    └── release-cleanup.yml       # Delete a finished release's branches
 ```
 
 ## PR Workflows

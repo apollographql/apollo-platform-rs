@@ -38,7 +38,6 @@ pub(crate) struct Branches {
     /// The branch releases start from and merge back into.
     pub trunk: String,
     /// The prefix of long-lived release lines, which release cleanup never deletes.
-    #[allow(dead_code)]
     pub long_lived_prefix: String,
 }
 
