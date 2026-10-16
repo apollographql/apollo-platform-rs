@@ -1,12 +1,12 @@
 //! Turning drift into the GitHub writes that remove it
 
-use super::api::{ADMINISTRATION_READ, Api, Read};
+use super::api::{ADMINISTRATION_READ, ADMINISTRATION_WRITE, Api, Read, VARIABLES_WRITE};
 use super::check::{Comparison, LiveRuleset};
 use super::file::{RepositoryFile, RulesetDecl};
 use super::report::{Drift, DriftKind, Report, ShownValue};
 use crate::services::WriteMethod;
 use miette::{Result, WrapErr, bail, miette};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -15,8 +15,8 @@ pub(crate) struct Plan {
     writes: Vec<Write>,
     /// Undeclared rulesets left in place because pruning wasn't asked for.
     kept: Vec<String>,
-    /// Drift no write fixes: classic branch protection, the release bot
-    /// variable, and required checks that haven't reported.
+    /// Drift no write fixes: classic branch protection and required checks
+    /// that haven't reported.
     manual: Vec<Drift>,
     /// Each declared ruleset to be created, with the undeclared ones that share
     /// one of its patterns, as [`undeclared_on_same_refs`] compares them.
@@ -31,6 +31,9 @@ enum Write {
         /// does, with their live values.
         companions: Map<String, Value>,
     },
+    /// Create or update a repository Actions variable. `actual` is null when
+    /// the variable isn't set.
+    Variable(Drift),
     UpdateRuleset {
         name: String,
         id: u64,
@@ -53,8 +56,10 @@ const SQUASH_COMMIT: [&str; 2] = ["squash_merge_commit_title", "squash_merge_com
 
 impl Plan {
     /// The writes that make the repository match `file`, from what `compare`
-    /// found. Declared rulesets are updated and created before any undeclared
-    /// one is deleted, and undeclared ones are deleted only when `prune` is set.
+    /// found: settings, then rulesets, then variables. Declared rulesets are
+    /// updated and created before any undeclared one is deleted, and undeclared
+    /// ones are deleted only when `prune` is set. Variables come last so that a
+    /// token without Variables: write still gets every rule change made.
     ///
     /// # Errors
     ///
@@ -84,15 +89,15 @@ impl Plan {
         }
 
         let mut changes = Vec::new();
+        let mut variables = Vec::new();
         let mut rulesets: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut manual = Vec::new();
         for drift in report.items {
             match drift.kind {
                 DriftKind::Setting => changes.push(drift),
+                DriftKind::Variable => variables.push(Write::Variable(drift)),
                 DriftKind::Ruleset => rulesets.entry(drift.name).or_default().extend(drift.field),
-                DriftKind::ClassicProtection | DriftKind::Variable | DriftKind::RequiredCheck => {
-                    manual.push(drift);
-                }
+                DriftKind::ClassicProtection | DriftKind::RequiredCheck => manual.push(drift),
             }
         }
 
@@ -147,6 +152,7 @@ impl Plan {
                 _ => kept.push(name),
             }
         }
+        writes.extend(variables);
 
         Ok(Self {
             writes,
@@ -242,7 +248,7 @@ fn undeclared_on_same_refs<'a>(
 
 impl Write {
     fn send(&self, api: &Api) -> Result<()> {
-        match self {
+        let (method, path, body) = match self {
             Self::Settings {
                 changes,
                 companions,
@@ -253,18 +259,34 @@ impl Write {
                         .iter()
                         .map(|drift| (drift.name.clone(), drift.expected.clone())),
                 );
-                api.write(WriteMethod::Patch, "", Some(&body.into()))
+                (WriteMethod::Patch, String::new(), Some(body.into()))
             }
-            Self::UpdateRuleset { id, body, .. } => {
-                api.write(WriteMethod::Put, &format!("/rulesets/{id}"), Some(body))
+            Self::Variable(drift) => {
+                let body = json!({ "name": drift.name, "value": drift.expected });
+                if drift.actual.is_null() {
+                    (WriteMethod::Post, "/actions/variables".into(), Some(body))
+                } else {
+                    let path = format!("/actions/variables/{}", drift.name);
+                    (WriteMethod::Patch, path, Some(body))
+                }
             }
+            Self::UpdateRuleset { id, body, .. } => (
+                WriteMethod::Put,
+                format!("/rulesets/{id}"),
+                Some(body.clone()),
+            ),
             Self::CreateRuleset { body, .. } => {
-                api.write(WriteMethod::Post, "/rulesets", Some(body))
+                (WriteMethod::Post, "/rulesets".into(), Some(body.clone()))
             }
             Self::DeleteRuleset { id, .. } => {
-                api.write(WriteMethod::Delete, &format!("/rulesets/{id}"), None)
+                (WriteMethod::Delete, format!("/rulesets/{id}"), None)
             }
-        }
+        };
+        let permission = match self {
+            Self::Variable(_) => VARIABLES_WRITE,
+            _ => ADMINISTRATION_WRITE,
+        };
+        api.write(method, &path, body.as_ref(), permission)
     }
 }
 
@@ -295,6 +317,19 @@ impl fmt::Display for Write {
                 }
                 Ok(())
             }
+            Self::Variable(drift) if drift.actual.is_null() => write!(
+                f,
+                "create variable {} as {}",
+                drift.name,
+                ShownValue(&drift.expected)
+            ),
+            Self::Variable(drift) => write!(
+                f,
+                "update variable {} from {} to {}",
+                drift.name,
+                ShownValue(&drift.actual),
+                ShownValue(&drift.expected)
+            ),
             Self::UpdateRuleset { name, fields, .. } => {
                 write!(f, "update ruleset \"{name}\": {}", fields.join(", "))
             }

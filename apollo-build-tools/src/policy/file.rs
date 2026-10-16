@@ -33,6 +33,7 @@ pub(crate) struct RepositoryFile {
     pub actors: BTreeMap<String, Actor>,
     pub checks: BTreeMap<String, CheckGroup>,
     pub rulesets: Vec<RulesetDecl>,
+    variables: BTreeMap<String, Variable>,
 }
 
 /// The `[policy]` table as written.
@@ -45,6 +46,8 @@ pub(crate) struct Policy {
     checks: BTreeMap<String, CheckGroup>,
     #[serde(default, rename = "ruleset")]
     rulesets: Vec<RulesetDecl>,
+    #[serde(default)]
+    variables: BTreeMap<String, Variable>,
 }
 
 impl From<Config> for RepositoryFile {
@@ -58,6 +61,7 @@ impl From<Config> for RepositoryFile {
             actors,
             checks: policy.checks,
             rulesets: policy.rulesets,
+            variables: policy.variables,
         }
     }
 }
@@ -170,6 +174,21 @@ impl fmt::Display for BypassActor {
         };
         write!(f, "{kind} \"{name}\"")
     }
+}
+
+/// The value of a repository Actions variable in `[policy.variables]`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, expecting = "a string, or { actor = \"<actor name>\" }")]
+enum Variable {
+    Text(String),
+    /// The `login` of the named actor.
+    Actor(ActorLogin),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActorLogin {
+    actor: String,
 }
 
 /// Check names that must be reported, as check runs or commit statuses,
@@ -338,12 +357,29 @@ impl RepositoryFile {
         Config::parse(text).map(Self::from)
     }
 
-    pub(crate) fn release_app_login(&self) -> &str {
-        self.actors[RELEASE_APP]
-            .login
-            .as_deref()
-            .expect("validated on load")
+    /// Each repository Actions variable `[policy.variables]` declares, by name,
+    /// with the value it must have.
+    pub(crate) fn variables(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.variables.iter().map(|(name, value)| {
+            let value = match value {
+                Variable::Text(text) => text,
+                Variable::Actor(ActorLogin { actor }) => self.actors[actor]
+                    .login
+                    .as_deref()
+                    .expect("validated on load"),
+            };
+            (name.as_str(), value)
+        })
     }
+}
+
+/// Whether GitHub accepts `name` for an Actions variable: letters, digits and
+/// underscores, not starting with a digit or `GITHUB_`.
+fn is_variable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && !name.to_ascii_uppercase().starts_with("GITHUB_")
 }
 
 impl Policy {
@@ -385,6 +421,36 @@ impl Policy {
             .is_none_or(|actor| actor.login.is_none())
         {
             problem(format!("actors.{RELEASE_APP}.login is required"));
+        }
+
+        // GitHub stores variable names in upper case, so names differing only in case clash.
+        let mut variable_names = BTreeSet::new();
+        for (name, value) in &self.variables {
+            if !is_variable_name(name) {
+                problem(format!(
+                    "policy.variables.{name}: names use letters, digits and underscores, and can't start with a digit or GITHUB_"
+                ));
+            }
+            if !variable_names.insert(name.to_ascii_uppercase()) {
+                problem(format!(
+                    "policy.variables.{name}: another variable has the same name in a different case"
+                ));
+            }
+            match value {
+                Variable::Text(text) if text.is_empty() => {
+                    problem(format!("policy.variables.{name} must not be empty"));
+                }
+                Variable::Text(_) => {}
+                Variable::Actor(ActorLogin { actor }) => match actors.get(actor) {
+                    None => problem(format!(
+                        "policy.variables.{name} names no actor \"{actor}\""
+                    )),
+                    Some(declared) if declared.login.is_none() => problem(format!(
+                        "policy.variables.{name}: actor \"{actor}\" has no login"
+                    )),
+                    Some(_) => {}
+                },
+            }
         }
 
         for (name, group) in &self.checks {
@@ -510,7 +576,10 @@ mod tests {
         let text = include_str!("../../../.build-tools/config.toml");
         let file = load(&[(CONFIG_FILE, text)]).unwrap();
 
-        assert_eq!(file.release_app_login(), "apollo-marvin[bot]");
+        assert_eq!(
+            file.variables().collect::<Vec<_>>(),
+            [("RELEASE_BOT_LOGIN", "apollo-marvin[bot]")]
+        );
         assert_eq!(
             file.actors[RELEASE_APP].bypass,
             Some(BypassActor::App {
@@ -667,6 +736,56 @@ mod tests {
         .to_string();
         assert!(error.contains("allow_merge_commit must be false"));
         assert!(error.contains("squash_merge_commit_title must be \"PR_TITLE\""));
+    }
+
+    #[test]
+    fn variables_take_text_or_an_actors_login() {
+        let file = RepositoryFile::parse(&format!(
+            "{ACTORS}\n[policy.variables]\nRELEASE_BOT_LOGIN = {{ actor = \"release-app\" }}\nREGION = \"eu\"\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            file.variables().collect::<Vec<_>>(),
+            [
+                ("REGION", "eu"),
+                ("RELEASE_BOT_LOGIN", "apollo-marvin[bot]")
+            ]
+        );
+    }
+
+    #[test]
+    fn invalid_variables_are_refused() {
+        let error = RepositoryFile::parse(&format!(
+            "{ACTORS}\n[actors.admins]\nbypass = {{ role = \"admin\" }}\n[policy.variables]\n\"1ST\" = \"x\"\nGITHUB_TOKEN = \"x\"\n\"BAD-NAME\" = \"x\"\nOWNER = {{ actor = \"nobody\" }}\nADMIN = {{ actor = \"admins\" }}\nEMPTY = \"\"\nREGION = \"eu\"\nregion = \"us\"\n"
+        ))
+        .unwrap_err()
+        .to_string();
+        for name in ["1ST", "GITHUB_TOKEN", "BAD-NAME"] {
+            assert!(
+                error.contains(&format!(
+                    "policy.variables.{name}: names use letters, digits and underscores, and can't start with a digit or GITHUB_"
+                )),
+                "{error}"
+            );
+        }
+        assert!(
+            error.contains("policy.variables.OWNER names no actor \"nobody\""),
+            "{error}"
+        );
+        assert!(
+            error.contains("policy.variables.ADMIN: actor \"admins\" has no login"),
+            "{error}"
+        );
+        assert!(
+            error.contains("policy.variables.EMPTY must not be empty"),
+            "{error}"
+        );
+        assert!(
+            error.contains(
+                "policy.variables.region: another variable has the same name in a different case"
+            ),
+            "{error}"
+        );
     }
 
     #[test]

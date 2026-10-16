@@ -13,9 +13,6 @@ use miette::{Result, bail};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The repository variable the release workflows use to skip the release app's pushes.
-const RELEASE_BOT_VARIABLE: &str = "RELEASE_BOT_LOGIN";
-
 /// How many of the newest PRs into a branch pattern to search. A required check
 /// passes if it reported on the head of any one of them.
 const RECENT_PRS: usize = 10;
@@ -73,7 +70,7 @@ pub(crate) fn compare(file: &RepositoryFile, api: &Api) -> Result<Comparison> {
     settings(file, &repository, &mut report)?;
     let live = rulesets(file, api, &resolved, &mut report)?;
     classic_protection(file, api, &default_branch, &mut report)?;
-    release_bot_variable(file, api, &mut report)?;
+    variables(file, api, &mut report)?;
     required_checks_run(file, api, &resolved, &default_branch, &mut report)?;
     let requests = file
         .rulesets
@@ -423,18 +420,21 @@ fn classic_protection(
     Ok(())
 }
 
-fn release_bot_variable(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<()> {
-    let want = file.release_app_login();
-    let have = match api.repo(&format!("/actions/variables/{RELEASE_BOT_VARIABLE}"))? {
-        Read::Found(variable) => variable["value"].clone(),
-        Read::NotFound => Value::Null,
-        Read::Forbidden => {
-            report.unverified(format!("variable {RELEASE_BOT_VARIABLE}"), VARIABLES_READ);
-            return Ok(());
+/// Compare each variable `[policy.variables]` declares. One that isn't set
+/// differs with a null value. Undeclared variables aren't read.
+fn variables(file: &RepositoryFile, api: &Api, report: &mut Report) -> Result<()> {
+    for (name, want) in file.variables() {
+        let have = match api.repo(&format!("/actions/variables/{name}"))? {
+            Read::Found(variable) => variable["value"].clone(),
+            Read::NotFound => Value::Null,
+            Read::Forbidden => {
+                report.unverified(format!("variable {name}"), VARIABLES_READ);
+                continue;
+            }
+        };
+        if have != want {
+            report.drift(DriftKind::Variable, name, want, have);
         }
-    };
-    if have != want {
-        report.drift(DriftKind::Variable, RELEASE_BOT_VARIABLE, want, have);
     }
     Ok(())
 }

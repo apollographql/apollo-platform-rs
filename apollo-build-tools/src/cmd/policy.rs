@@ -95,9 +95,12 @@ mod tests {
 
         [actors.release-app]
         login = "apollo-marvin[bot]"
+
+        [policy.variables]
+        RELEASE_BOT_LOGIN = { actor = "release-app" }
     "#};
 
-    /// A repository whose settings are `settings` and whose release bot variable matches `FILE`.
+    /// A repository whose settings are `settings` and whose `RELEASE_BOT_LOGIN` matches `FILE`.
     fn repository(settings: Value) -> FakeGithubOps {
         FakeGithubOps::new()
             .with_api_response("repos/acme/widgets", settings)

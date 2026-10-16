@@ -21,6 +21,9 @@ const FILE: &str = indoc! {r#"
     allow_merge_commit = false
     squash_merge_commit_message = "COMMIT_MESSAGES"
 
+    [policy.variables]
+    RELEASE_BOT_LOGIN = { actor = "release-app" }
+
     [policy.checks.actions]
     app = "github-actions"
     names = ["Test (linux)"]
@@ -42,23 +45,28 @@ const FILE: &str = indoc! {r#"
 "#};
 
 const REPO: &str = "repos/acme/widgets";
+const VARIABLE: &str = "/actions/variables/RELEASE_BOT_LOGIN";
 const GITHUB_ACTIONS_ID: u64 = 15368;
 
 fn path(suffix: &str) -> String {
     format!("{REPO}{suffix}")
 }
 
-/// The repository's settings and rulesets as GitHub serves them, changed by
-/// the writes `policy apply` sends as GitHub would change them.
+/// The repository's settings, rulesets and `RELEASE_BOT_LOGIN` as GitHub
+/// serves them, changed by the writes `policy apply` sends as GitHub would
+/// change them.
 struct Live {
     settings: Value,
     rulesets: BTreeMap<u64, Value>,
+    /// `RELEASE_BOT_LOGIN`'s value, or `None` when it isn't set.
+    release_bot_login: Option<String>,
 }
 
 impl Live {
     /// A repository whose squash commit message, "release branches" exclude
     /// and bypass list differ from `FILE`, that lacks "trunk: merge gate", and
     /// that has an undeclared ruleset requiring checks on the trunk.
+    /// `RELEASE_BOT_LOGIN` is already right.
     fn drifted() -> Self {
         let release_branches = json!({
             "name": "release branches",
@@ -98,6 +106,7 @@ impl Live {
                 "squash_merge_commit_message": "BLANK",
             }),
             rulesets: BTreeMap::from([(1, release_branches), (2, old_checks)]),
+            release_bot_login: Some("apollo-marvin[bot]".into()),
         }
     }
 
@@ -118,6 +127,13 @@ impl Live {
             detail["id"] = json!(id);
             github = github.with_api_response(path(&format!("/rulesets/{id}")), detail);
         }
+        match &self.release_bot_login {
+            Some(value) => github.with_api_response(
+                path(VARIABLE),
+                json!({ "name": "RELEASE_BOT_LOGIN", "value": value }),
+            ),
+            None => github.with_api_status(path(VARIABLE), 404),
+        };
     }
 
     fn write(&mut self, method: WriteMethod, path: &str, body: Option<&Value>) {
@@ -128,6 +144,15 @@ impl Live {
                 for (key, value) in body.as_object().unwrap() {
                     self.settings[key] = value.clone();
                 }
+            }
+            (WriteMethod::Post, "/actions/variables") => {
+                assert_eq!(body["name"], "RELEASE_BOT_LOGIN");
+                assert!(self.release_bot_login.is_none(), "variable already exists");
+                self.release_bot_login = Some(body["value"].as_str().unwrap().into());
+            }
+            (WriteMethod::Patch, VARIABLE) => {
+                assert!(self.release_bot_login.is_some(), "variable doesn't exist");
+                self.release_bot_login = Some(body["value"].as_str().unwrap().into());
             }
             (WriteMethod::Post, "/rulesets") => {
                 let id = self.rulesets.keys().max().unwrap_or(&0) + 1;
@@ -149,10 +174,6 @@ fn github(live: Live) -> FakeGithubOps {
     let github = FakeGithubOps::new()
         .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
         .with_api_response(path("/branches?protected=true&per_page=100"), json!([]))
-        .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" }),
-        )
         .with_api_response(path("/pulls?state=all&per_page=100"), json!([]));
     live.serve(&github);
     let live = RefCell::new(live);
@@ -380,8 +401,7 @@ fn it_refuses_to_run_in_ci() {
 
 #[test]
 fn it_refuses_to_write_while_anything_is_unverified() {
-    let github =
-        github(Live::drifted()).with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 403);
+    let github = github(Live::drifted()).with_api_status(path(VARIABLE), 403);
 
     let error = run(&github, &cmd(true, true), None).unwrap_err();
     assert!(error.to_string().contains("couldn't be read"), "{error}");
@@ -389,9 +409,8 @@ fn it_refuses_to_write_while_anything_is_unverified() {
 }
 
 #[test]
-fn variable_and_classic_protection_are_left_for_an_admin() {
+fn classic_protection_is_left_for_an_admin() {
     let github = github(Live::drifted())
-        .with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 404)
         .with_api_response(
             path("/branches?protected=true&per_page=100"),
             json!([{ "name": "main" }]),
@@ -402,20 +421,117 @@ fn variable_and_classic_protection_are_left_for_an_admin() {
     assert!(
         writes(&github)
             .iter()
-            .all(|(_, path)| !path.contains("variables") && !path.contains("protection"))
+            .all(|(_, path)| !path.contains("protection"))
     );
     let plan = plan(&github, true);
     assert!(
         plan.contains(concat!(
+            "To fix by hand, because policy apply doesn't change them:\n",
             "  drift: classic_protection main\n",
             "    expected: \"none: rulesets only\"\n",
             "    actual:   \"classic branch protection\"\n",
-            "  drift: variable RELEASE_BOT_LOGIN\n",
-            "    expected: \"apollo-marvin[bot]\"\n",
-            "    actual:   not set\n",
         )),
         "{plan}"
     );
+}
+
+/// [`Live::drifted`] with `RELEASE_BOT_LOGIN` set to `value`, or unset.
+fn release_bot_login(value: Option<&str>) -> FakeGithubOps {
+    let mut live = Live::drifted();
+    live.release_bot_login = value.map(str::to_string);
+    github(live)
+}
+
+/// The writes `policy apply --prune` makes to [`Live::drifted`], in order,
+/// ending with the create of a missing `RELEASE_BOT_LOGIN`.
+fn writes_with_the_variable_last() -> Vec<(WriteMethod, String)> {
+    vec![
+        (WriteMethod::Patch, REPO.to_string()),
+        (WriteMethod::Put, path("/rulesets/1")),
+        (WriteMethod::Post, path("/rulesets")),
+        (WriteMethod::Delete, path("/rulesets/2")),
+        (WriteMethod::Post, path("/actions/variables")),
+    ]
+}
+
+#[test]
+fn a_missing_release_bot_login_is_created_after_every_rule_change() {
+    let github = release_bot_login(None);
+    let plan = plan(&github, true);
+    assert!(
+        plan.contains(concat!(
+            "  delete ruleset \"Required status checks\"\n",
+            "  create variable RELEASE_BOT_LOGIN as \"apollo-marvin[bot]\"\n",
+        )),
+        "{plan}"
+    );
+
+    assert_eq!(run(&github, &cmd(true, true), None).unwrap(), 0);
+    assert_eq!(writes(&github), writes_with_the_variable_last());
+    assert_eq!(
+        github.api_writes()[4].2,
+        Some(json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" }))
+    );
+
+    assert_eq!(run(&github, &cmd(true, true), None).unwrap(), 0);
+    assert_eq!(writes(&github).len(), 5);
+}
+
+#[test]
+fn a_wrong_release_bot_login_is_updated() {
+    let github = release_bot_login(Some("someone-else[bot]"));
+    assert!(plan(&github, true).contains(
+        r#"  update variable RELEASE_BOT_LOGIN from "someone-else[bot]" to "apollo-marvin[bot]""#
+    ));
+
+    run(&github, &cmd(true, true), None).unwrap();
+    let variable_writes: Vec<_> = github
+        .api_writes()
+        .into_iter()
+        .filter(|(_, path, _)| path.contains("/actions/variables"))
+        .collect();
+    assert_eq!(
+        variable_writes,
+        [(
+            WriteMethod::Patch,
+            path(VARIABLE),
+            Some(json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" })),
+        )]
+    );
+}
+
+#[test]
+fn a_right_release_bot_login_is_left_alone() {
+    let github = release_bot_login(Some("apollo-marvin[bot]"));
+
+    assert!(!plan(&github, true).contains("variable"));
+    run(&github, &cmd(true, true), None).unwrap();
+    assert!(
+        writes(&github)
+            .iter()
+            .all(|(_, path)| !path.contains("/actions/variables"))
+    );
+}
+
+#[test]
+fn a_refused_variable_write_names_variables_write_and_stops() {
+    let github = release_bot_login(None).with_api_write_error(
+        WriteMethod::Post,
+        path("/actions/variables"),
+        403,
+        "Resource not accessible by integration",
+    );
+
+    let error = run(&github, &cmd(true, true), None).unwrap_err();
+    let report = format!("{error:?}");
+    assert!(
+        report.contains("Couldn't create variable RELEASE_BOT_LOGIN"),
+        "{report}"
+    );
+    assert!(report.contains("Variables: write"), "{report}");
+    assert!(!report.contains("Administration: write"), "{report}");
+    // Every rule change was made before the refused variable write.
+    assert_eq!(writes(&github), writes_with_the_variable_last());
 }
 
 #[test]

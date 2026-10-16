@@ -509,15 +509,15 @@ Add `- [x] No changeset required` to PR description to skip changeset validation
 Compare the repository's live GitHub rules with the rules declared in
 `.build-tools/config.toml` and list every difference. It reads the merge
 settings, the repository rulesets and who may bypass them, classic branch
-protection, the `RELEASE_BOT_LOGIN` variable, and the check runs and commit
-statuses on recent PRs. It changes nothing.
+protection, the repository Actions variables the file declares, and the check
+runs and commit statuses on recent PRs. It changes nothing.
 
 The rules live under `[policy]`: `[policy.settings]` for the merge settings,
-`[policy.checks.<group>]` for check groups and `[[policy.ruleset]]` for each
-ruleset. The accounts the rules name are in `[actors.*]` at the top level.
-`policy check` fails if the file or its `[policy]` section is missing. An
-unknown key is an error that names its full path, such as
-`policy.ruleset[1].foo`. The tool refuses to run while
+`[policy.checks.<group>]` for check groups, `[[policy.ruleset]]` for each
+ruleset and `[policy.variables]` for repository Actions variables. The accounts
+the rules name are in `[actors.*]` at the top level. `policy check` fails if the
+file or its `[policy]` section is missing. An unknown key is an error that names
+its full path, such as `policy.ruleset[1].foo`. The tool refuses to run while
 `build/build-tools/repository.toml`, where the rules used to live, still exists.
 
 ```bash
@@ -535,8 +535,21 @@ apollo-build-tools policy check [--json] [--partial-ok]
 3. A rule or rule option in a live ruleset that the file has no key for, such as required signatures
 4. A repository ruleset the file doesn't declare, listed with everything it turns on and everyone who may bypass it
 5. Classic branch protection on a branch a declared ruleset covers
-6. `RELEASE_BOT_LOGIN` differing from the release app's `login`
+6. A variable in `[policy.variables]` that isn't set or has a different value
 7. A required check that hasn't reported, from its app, on any of the last 10 PR heads into a branch pattern that requires it
+
+**Variables:** each key in `[policy.variables]` is a repository Actions variable,
+and its value is the text to set, or `{ actor = "<name>" }` for that actor's `login`.
+Variable names use letters, digits and underscores, and can't start with a digit or
+`GITHUB_`. GitHub ignores their case, so two names that differ only in case are an
+error. A text value can't be empty, and an actor it names must be declared with a
+`login`. Variables the file doesn't declare are never read or changed.
+
+```toml
+[policy.variables]
+# release-prep.yml skips pushes from this account.
+RELEASE_BOT_LOGIN = { actor = "release-app" }
+```
 
 **Required checks:** a ruleset's `required_checks` names one check group, or a
 list of them when its checks come from more than one app:
@@ -671,11 +684,16 @@ apollo-build-tools policy apply [--dry-run] [--yes] [--prune]
 2. Each declared ruleset that differs, replaced with the declared one
 3. Each declared ruleset that's missing, created
 4. With `--prune`, each repository ruleset the file doesn't declare, deleted
+5. Each variable in `[policy.variables]` that isn't set, created, and each that differs, updated
 
-Declared rulesets are written before any is deleted, so a ruleset that replaces another
-is in force before the old one goes. It lists the rest of what `policy check` reports
-for an admin to fix by hand: classic branch protection, the `RELEASE_BOT_LOGIN`
-variable, and required checks that haven't reported, which clear once a PR runs them.
+It stops at the first change GitHub refuses; the changes before it stay made. Declared
+rulesets are written before any is deleted, so a ruleset that replaces another is in
+force before the old one goes. Variables come last, so a token without
+Variables: write still makes every rule change; once the permission is granted, a
+second run sets only the variables. It never changes a variable the file doesn't
+declare. It lists the rest of what `policy check` reports for an admin to fix by hand:
+classic branch protection, and required checks that haven't reported, which clear once
+a PR runs them.
 
 **Renaming a ruleset:** rulesets are matched by name, so `policy apply` sees a renamed
 ruleset as a new one to create and the old one as undeclared. It creates the new one,
@@ -694,7 +712,8 @@ such as `release/*` and `release/**`, aren't detected; check those yourself.
 on the same patterns, which match the prep and RC branches the release workflows create.
 
 **When it refuses:**
-- When any item can't be read, because a change could undo something it didn't see.
+- When any item can't be read, because a change could undo something it didn't see. It
+  changes nothing, `--dry-run` included, and names each item with the permission it needs.
 - In CI, when `CI` is set or `--ci` is passed, so no CI credential can change the rules.
 
 After making the changes it compares the repository again, and fails if anything it
@@ -704,7 +723,8 @@ changed still differs. Running it a second time changes nothing.
 after `--dry-run`; 1 on an error, an item that can't be read, a refusal, or when you
 decline the confirmation.
 
-**Permissions:** what `policy check` needs, plus Administration: write. Enabling
+**Permissions:** what `policy check` needs, plus Administration: write for settings
+and rulesets, and Variables: write for variables. Enabling
 `delete_branch_on_merge` also needs an organization owner. Run it with an admin's
 `gh` login.
 

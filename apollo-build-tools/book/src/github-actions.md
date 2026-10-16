@@ -80,7 +80,9 @@ on:
 - Skips if the release is already complete (commit message starts with `release:`)
 - Skips if the push was made by the release app, whose login is set in the
   `RELEASE_BOT_LOGIN` repository variable (for example `my-app[bot]`). The job
-  fails with an error naming the variable when it is unset.
+  fails with an error naming the variable when it is unset. `policy apply` sets
+  it from `[policy.variables]` in `.build-tools/config.toml`, which gives it the
+  release app's `login`.
 
 ### What It Does
 
@@ -243,7 +245,7 @@ Both workflows use caching to speed up builds:
 
 **Cause**: The `RELEASE_BOT_LOGIN` repository variable doesn't match the account that pushes release commits
 
-**Fix**: Set `RELEASE_BOT_LOGIN` to the release app's login, as shown as the pusher in the workflow run (for example `my-app[bot]`)
+**Fix**: Check that `RELEASE_BOT_LOGIN` in `[policy.variables]` of `.build-tools/config.toml` resolves to the pusher shown in the workflow run (for example `my-app[bot]`), then run `apollo-build-tools policy apply` to set it
 
 ### RC Branch Not Updated
 

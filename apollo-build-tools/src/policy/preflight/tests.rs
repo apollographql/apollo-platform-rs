@@ -15,6 +15,9 @@ const FILE: &str = indoc! {r#"
 
     [policy.settings]
     squash_merge_commit_message = "COMMIT_MESSAGES"
+
+    [policy.variables]
+    RELEASE_BOT_LOGIN = { actor = "release-app" }
 "#};
 
 const REPO: &str = "repos/acme/widgets";
