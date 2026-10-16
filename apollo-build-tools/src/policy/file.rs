@@ -457,9 +457,6 @@ impl Policy {
         }
 
         if ruleset.targets_trunk() {
-            if !ruleset.required_checks.is_empty() && !ruleset.bypass.is_empty() {
-                problem("a trunk ruleset with required_checks can't have a bypass entry");
-            }
             let release_app_merges = ruleset
                 .bypass
                 .iter()
@@ -533,6 +530,8 @@ mod tests {
             .find(|ruleset| ruleset.name == "trunk: merge gate")
             .unwrap();
         assert_eq!(merge_gate.required_checks, ["actions", "codecov"]);
+        assert_eq!(merge_gate.bypass[0].actor, "admins");
+        assert_eq!(merge_gate.bypass[0].mode, BypassMode::PullRequest);
     }
 
     #[test]
@@ -552,19 +551,14 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_check_group_must_exist_and_the_trunk_list_has_no_bypass() {
+    fn every_listed_check_group_must_exist() {
         let error = errors(indoc! {r#"
             [[policy.ruleset]]
             name = "trunk: merge gate"
             branches = ["~DEFAULT_BRANCH"]
             required_checks = ["actions", "coverage"]
-            bypass = [{ actor = "dependency-bot", mode = "exempt" }]
         "#});
         assert!(error.contains("no check group \"coverage\""), "{error}");
-        assert!(
-            error.contains("with required_checks can't have a bypass entry"),
-            "{error}"
-        );
     }
 
     #[test]
@@ -697,20 +691,6 @@ mod tests {
     }
 
     #[test]
-    fn trunk_checks_have_no_bypass() {
-        let error = errors(indoc! {r#"
-            [[policy.ruleset]]
-            name = "trunk: merge gate"
-            branches = ["~DEFAULT_BRANCH"]
-            merge_methods = ["squash", "merge"]
-            required_checks = "actions"
-            bypass = [{ actor = "dependency-bot", mode = "exempt" }]
-        "#});
-        assert!(error.contains("with required_checks can't have a bypass entry"));
-        assert!(error.contains("only \"squash\" may be allowed"));
-    }
-
-    #[test]
     fn rejects_the_trunk_by_name() {
         let error = errors(indoc! {r#"
             [[policy.ruleset]]
@@ -739,10 +719,6 @@ mod tests {
             ));
             assert!(
                 error.contains("only \"squash\" may be allowed"),
-                "{pattern}: {error}"
-            );
-            assert!(
-                error.contains("can't have a bypass entry"),
                 "{pattern}: {error}"
             );
             assert!(

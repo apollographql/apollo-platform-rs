@@ -35,6 +35,10 @@ bypass = { app = "apollo-marvin", id = 2990044 }
 login = "svc-secops"
 bypass = { user = "svc-secops" }
 
+# Repository admins, who can merge a PR past a broken required check.
+[actors.admins]
+bypass = { role = "admin" }
+
 # GitHub rules for this repository. `apollo-build-tools policy check` reports
 # where the live settings and rulesets differ from [policy].
 [policy.settings]
@@ -58,7 +62,8 @@ names = ["Test (linux)", "Test (macos)", "Validate PR"]
 app = "codecov"
 names = ["codecov/patch", "codecov/project"]
 
-# Nobody skips CI on the trunk, the release app and dependency bot included.
+# Only an admin can skip CI on the trunk, and only by merging a PR, so a broken
+# check can't block every merge. The release app and dependency bot can't.
 [[policy.ruleset]]
 name = "trunk: merge gate"
 branches = ["~DEFAULT_BRANCH"]
@@ -67,6 +72,7 @@ required_checks = ["actions", "codecov"]
 linear_history = true
 block_force_push = true
 block_deletion = true
+bypass = [{ actor = "admins", mode = "pull_request" }]
 
 # Separate from the merge gate because a bypass covers a whole ruleset: these
 # actors skip review only.
@@ -81,9 +87,9 @@ bypass = [
   { actor = "dependency-bot", mode = "exempt" },
 ]
 
-# Deletable, because cleanup and `release abort` delete them. Only the
-# release app bypasses, to push the manifest commit and direct picks;
-# everyone else merges a reviewed PR.
+# Deletable, because cleanup and `release abort` delete them. The release
+# app bypasses to push the manifest commit and direct picks. Admins can merge
+# a PR past a broken check; everyone else merges a reviewed PR.
 [[policy.ruleset]]
 name = "release branches"
 branches = ["release/*"]
@@ -91,7 +97,10 @@ exclude = ["release/*-prep", "release/*-rc"]
 merge_methods = ["squash"]
 required_checks = "actions"
 required_approvals = 1
-bypass = [{ actor = "release-app", mode = "always" }]
+bypass = [
+  { actor = "release-app", mode = "always" },
+  { actor = "admins", mode = "pull_request" },
+]
 
 # Only the release app writes prep and RC branches.
 [[policy.ruleset]]
