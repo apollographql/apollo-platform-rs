@@ -19,8 +19,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Built from the PR so a PR that adds a config key validates with the loader
+      # that knows it. This job runs PR code with a read-only token and no
+      # secrets, like the test jobs in ci.yml.
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+        with:
+          source: checkout
 
       - name: Validate PR (title, changesets)
         if: "!startsWith(github.base_ref, 'release/')"
