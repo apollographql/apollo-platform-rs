@@ -1,5 +1,6 @@
 # Configuration for apollo-build-tools.
 version = 1
+ci_proof = true
 
 [strategy]
 publish = "crates-io"

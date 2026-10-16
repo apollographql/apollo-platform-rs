@@ -59,6 +59,8 @@ pub(crate) struct Config {
     tags: Tags,
     #[serde(default)]
     prerelease: Prerelease,
+    #[serde(default, rename = "ci_proof")]
+    _ci_proof: bool,
 }
 
 /// `[strategy]`
