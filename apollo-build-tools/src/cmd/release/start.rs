@@ -138,7 +138,7 @@ impl StartCmd {
 
     /// Interactive release flow with beautiful CLI UI
     fn run_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let interactivity = Interactivity::Prompt;
         let crate_name = match &self.crate_name {
@@ -183,13 +183,11 @@ impl StartCmd {
                 ))
                 .into_diagnostic()?;
             } else {
-                outro_cancel(format!(
+                bail!(
                     "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
                     crate_name,
                     plan.primary_last_tag.as_ref().unwrap()
-                ))
-                .into_diagnostic()?;
-                return Ok(());
+                );
             }
         }
 
@@ -245,20 +243,14 @@ impl StartCmd {
                 .map(|d| &d.dependency)
                 .collect();
             let dep_list: Vec<_> = unique_deps.into_iter().collect();
-            outro_cancel(format!(
+            bail!(
                 "Release the following crate(s) first: {}",
                 dep_list.into_iter().cloned().collect::<Vec<_>>().join(", ")
-            ))
-            .into_diagnostic()?;
-            return Ok(());
+            );
         }
 
         // Check licenses (blocking issue)
-        if let Err(err) = validate_plan_licenses(ctx, &workspace, &plan) {
-            log::error(format!("{err}")).into_diagnostic()?;
-            outro_cancel("Fix the licenses above before starting the release").into_diagnostic()?;
-            return Ok(());
-        }
+        validate_plan_licenses(ctx, &workspace, &plan)?;
 
         let mut plan = plan;
         choices.versions(&workspace, &mut plan)?;
@@ -276,8 +268,7 @@ impl StartCmd {
         };
 
         if !proceed {
-            outro_cancel("Release cancelled").into_diagnostic()?;
-            return Ok(());
+            bail!("Release cancelled. Nothing was changed.");
         }
 
         let info = ReleaseBranchInfo::parse(&release_branch)

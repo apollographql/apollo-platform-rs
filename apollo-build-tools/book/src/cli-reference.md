@@ -177,7 +177,8 @@ apollo-build-tools release ship [BRANCH] [OPTIONS]
 - `--dry-run` - Show what would happen without triggering the workflow
 
 **What it does:**
-1. Checks if the prep PR has been merged
+1. Checks if the prep PR has been merged. If it hasn't, it refuses with exit code 2 and
+   the guard code `prep_not_merged`.
 2. If merged, dispatches the `release-ship.yml` workflow with the release's slug
 3. The workflow will create tags, run CI, and create GitHub releases
 
@@ -768,6 +769,23 @@ their arguments to the command of the same name, so `just release-start apollo-c
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success |
-| 1 | Error (invalid input, validation failure, etc.) |
-| 2 | Drift (`policy check`: the live rules differ from `config.toml`) |
+| 0 | Done, including a dry run or a run with nothing to do |
+| 1 | Error: invalid arguments, a missing flag in a run that can't ask, a declined confirmation, or a failed Git, GitHub or registry call |
+| 2 | Refused by a guard, or drift found by `policy check` |
+
+A command never exits 0 after a failure: a release whose branches can't all be deleted,
+or a release branch that doesn't exist, exits 1.
+
+A refusal means the action would be unsafe in the current state. Its message names the
+guard and the way forward:
+
+| Guard | Command | Refused when |
+|---|---|---|
+| `policy_drift` | `release start`, `release ship` | the merge settings don't match what releases need ([preflight](#release-preflight)) |
+| `prep_not_merged` | `release ship` | the prep PR is open, or was closed without merging |
+| `release_shipped` | `release ci rc-build` | a final tag for the release exists |
+| `prep_merged` | `release ci rc-build` | the prep PR has merged |
+| `long_lived_branch` | `release abort`, `release ci cleanup` | the branch is under `branches.long_lived_prefix` |
+| `unreleased_commits` | `release ci cleanup` | a release branch has commits no tag or the trunk covers |
+| `checks_failed` | `release ci land` | a required check failed on the merge-back PR |
+| `merge_back_conflicted` | `release ci land` | the merge-back PR conflicts with the trunk |

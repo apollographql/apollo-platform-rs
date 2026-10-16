@@ -1,8 +1,9 @@
-use super::{Findings, PolicyDrift, findings, preflight_findings, release_preflight};
+use super::{Findings, findings, preflight_findings, release_preflight};
 use crate::policy::{Api, RepositoryFile};
 use crate::services::{
     Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
 };
+use crate::support::refusal::Refusal;
 use indoc::indoc;
 use serde_json::{Value, json};
 
@@ -237,7 +238,8 @@ fn refusal_is_policy_drift() {
     );
 
     let error = release_preflight(&ctx, RELEASE_BRANCH).unwrap_err();
-    assert!(error.downcast_ref::<PolicyDrift>().is_some(), "{error:?}");
+    let refusal = error.downcast_ref::<Refusal>().expect("a refusal");
+    assert_eq!(refusal.code(), "policy_drift");
 }
 
 #[test]

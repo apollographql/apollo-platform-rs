@@ -36,7 +36,7 @@ impl RcCmd {
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -64,12 +64,10 @@ impl RcCmd {
 
         if !ctx.git.remote_branch_exists(&info.branch_name)? {
             sp.stop("Branch not found");
-            outro_cancel(format!(
+            bail!(
                 "Release branch '{}' does not exist. Run `release start` first.",
                 info.branch_name
-            ))
-            .into_diagnostic()?;
-            return Ok(());
+            );
         }
 
         sp.stop("Found branch");

@@ -109,8 +109,15 @@ enum Commands {
     Release(cmd::release::ReleaseCommands),
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+/// Exits 0 on success, 1 on an error (including bad arguments) and 2 when a
+/// guard refuses. `policy check` also exits 2 on drift.
+fn main() {
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        // Printing help or the version isn't an error.
+        let code = if error.use_stderr() { 1 } else { 0 };
+        let _ = error.print();
+        std::process::exit(code)
+    });
 
     let workspace_root = cli
         .workspace
@@ -129,22 +136,16 @@ fn main() -> Result<()> {
 
     let ctx = Context::with_config(workspace_root, ci_config, publish_config, cli.github_repo);
 
-    match cli.command {
-        Commands::Changeset(cmd) => cmd.run(&ctx),
-        Commands::Check(cmd) => cmd.run(&ctx),
-        Commands::Info(cmd) => cmd.run(&ctx),
-        Commands::Policy(cmd) => std::process::exit(cmd.run(&ctx)?),
-        Commands::PublishExternal(cmd) => cmd.run(&ctx),
-        Commands::Release(cmd) => match cmd.run(&ctx) {
-            // A guard's refusal exits 2, so a script can tell it from an error.
-            Err(refusal)
-                if refusal.downcast_ref::<policy::PolicyDrift>().is_some()
-                    || Refusal::exit_code(&refusal) == 2 =>
-            {
-                eprintln!("{refusal:?}");
-                std::process::exit(2)
-            }
-            result => result,
-        },
-    }
+    let outcome: Result<i32> = match cli.command {
+        Commands::Changeset(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Check(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Info(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Policy(cmd) => cmd.run(&ctx),
+        Commands::PublishExternal(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Release(cmd) => cmd.run(&ctx).map(|()| 0),
+    };
+    std::process::exit(outcome.unwrap_or_else(|error| {
+        eprintln!("Error: {error:?}");
+        Refusal::exit_code(&error)
+    }))
 }
