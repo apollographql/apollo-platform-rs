@@ -38,7 +38,7 @@ impl AbortCmd {
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -71,12 +71,10 @@ impl AbortCmd {
             let default_branch = if ctx.git.branch_exists(&trunk)? {
                 trunk
             } else {
-                outro_cancel(format!(
+                bail!(
                     "Currently on release branch '{}'. Please checkout a different branch first.",
                     current
-                ))
-                .into_diagnostic()?;
-                return Ok(());
+                );
             };
 
             if !self.dry_run {
@@ -101,7 +99,7 @@ impl AbortCmd {
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
-                println!("   {} ({}) - not found", branch, description);
+                eprintln!("   {} ({}) - not found", branch, description);
             } else {
                 let location = match (local_exists, remote_exists) {
                     (true, true) => "local + remote",
@@ -109,10 +107,10 @@ impl AbortCmd {
                     (false, true) => "remote only",
                     _ => "",
                 };
-                println!("   {} ({}) - {}", branch, description, location);
+                eprintln!("   {} ({}) - {}", branch, description, location);
             }
         }
-        println!();
+        eprintln!();
 
         if self.dry_run {
             outro("Dry run complete - no branches were deleted").into_diagnostic()?;
@@ -123,8 +121,7 @@ impl AbortCmd {
         let proceed = Interactivity::Prompt.confirm("Delete these branches?", false)?;
 
         if !proceed {
-            outro_cancel("Abort cancelled").into_diagnostic()?;
-            return Ok(());
+            bail!("Abort cancelled. Nothing was deleted.");
         }
 
         // Delete branches
@@ -139,17 +136,14 @@ impl AbortCmd {
             log::warning(format!("Failed to delete {}: {}", branch, reason)).into_diagnostic()?;
         }
 
-        if failures.is_empty() {
-            outro("Release aborted. Any open PRs have been automatically closed by GitHub.")
-                .into_diagnostic()?;
-        } else {
-            outro_cancel(format!(
+        if !failures.is_empty() {
+            bail!(
                 "Release partially aborted: {} branch(es) could not be deleted (see warnings above).",
                 failures.len()
-            ))
-            .into_diagnostic()?;
+            );
         }
-
+        outro("Release aborted. Any open PRs have been automatically closed by GitHub.")
+            .into_diagnostic()?;
         Ok(())
     }
 
@@ -174,7 +168,7 @@ impl AbortCmd {
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        println!("Aborting release: {}", info.branch_name);
+        eprintln!("Aborting release: {}", info.branch_name);
 
         let rc_branch = info.rc_branch_name();
         let prep_branch = info.prep_branch_name();
@@ -203,32 +197,37 @@ impl AbortCmd {
             (&prep_branch, "prep branch"),
         ];
 
+        let mut failed = 0;
         for (branch, description) in &branches_to_delete {
             let local_exists = ctx.git.branch_exists(branch)?;
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
-                println!("  {} ({}) - not found", branch, description);
+                eprintln!("  {} ({}) - not found", branch, description);
                 continue;
             }
 
             if self.dry_run {
-                println!("[dry-run] Would delete {} ({})", branch, description);
+                eprintln!("[dry-run] Would delete {} ({})", branch, description);
             } else {
-                print!("  {} ({})... ", branch, description);
+                eprint!("  {} ({})... ", branch, description);
 
                 let errors = attempt_delete(ctx, branch, local_exists, remote_exists);
                 if errors.is_empty() {
-                    println!("deleted");
+                    eprintln!("deleted");
                 } else {
-                    println!("failed ({})", errors.join("; "));
+                    eprintln!("failed ({})", errors.join("; "));
+                    failed += 1;
                 }
             }
         }
 
+        if failed > 0 {
+            bail!("Release partially aborted: {failed} branch(es) could not be deleted.");
+        }
         if !self.dry_run {
-            println!();
-            println!("Release aborted!");
+            eprintln!();
+            eprintln!("Release aborted!");
         }
 
         Ok(())
@@ -363,8 +362,13 @@ mod tests {
             yes: YesArg { yes: true },
         };
 
-        let result = cmd.run_non_interactive(&ctx, Interactivity::AcceptDefaults);
-        assert!(result.is_ok());
+        let error = cmd
+            .run_non_interactive(&ctx, Interactivity::AcceptDefaults)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Release partially aborted: 1 branch(es) could not be deleted."
+        );
         // The branch protection rejected the delete, so it must still be there.
         assert!(
             git_ref

@@ -440,7 +440,7 @@ fn show_remaining(plan: &ReleasePlan) -> Result<()> {
         return Ok(());
     }
 
-    println!();
+    eprintln!();
     cliclack::log::remark(format!(
         "Release includes {} additional crate(s):",
         remaining.len()
@@ -458,18 +458,18 @@ fn show_remaining(plan: &ReleasePlan) -> Result<()> {
                 format!("pre-1.0 cascade: {dependency}")
             }
         };
-        println!(
+        eprintln!(
             "   • {} {} → {} ({})",
             release.name, release.current_version, release.new_version, reason
         );
     }
-    println!();
+    eprintln!();
     Ok(())
 }
 
 /// Show feedback about crates added due to pre-1.0 minor cascade
 fn show_cascade_feedback(plan: &ReleasePlan, crate_names: &[String]) -> Result<()> {
-    println!();
+    eprintln!();
     cliclack::log::remark(format!(
         "Pre-1.0 minor bump cascades to {} additional crate(s):",
         crate_names.len()
@@ -482,15 +482,15 @@ fn show_cascade_feedback(plan: &ReleasePlan, crate_names: &[String]) -> Result<(
                 ReleaseReason::Pre1MinorDependency { dependency } => dependency.as_str(),
                 _ => "unknown",
             };
-            println!(
+            eprintln!(
                 "   • {} {} → {} (via {})",
                 name, release.current_version, release.new_version, trigger
             );
         } else {
-            println!("   • {}", name);
+            eprintln!("   • {}", name);
         }
     }
-    println!();
+    eprintln!();
 
     Ok(())
 }
@@ -498,7 +498,7 @@ fn show_cascade_feedback(plan: &ReleasePlan, crate_names: &[String]) -> Result<(
 /// Show feedback about crates dropped because a downgraded bump no longer
 /// requires them to release alongside their dependency
 fn show_shrink_feedback(crate_names: &[String]) -> Result<()> {
-    println!();
+    eprintln!();
     cliclack::log::remark(format!(
         "No longer required, removed from the release ({} crate(s)):",
         crate_names.len()
@@ -506,9 +506,9 @@ fn show_shrink_feedback(crate_names: &[String]) -> Result<()> {
     .into_diagnostic()?;
 
     for name in crate_names {
-        println!("   • {}", name);
+        eprintln!("   • {}", name);
     }
-    println!();
+    eprintln!();
 
     Ok(())
 }

@@ -40,6 +40,15 @@ Can't ask here, so pass --include apollo-cache-derive or --exclude apollo-cache-
   help: Or pass --yes to accept the answer each question suggests.
 ```
 
+## Output
+
+Progress and errors go to stderr. Commands that only read (`release plan`, `policy check`
+and `info crates`) print their result on stdout. With `--json`, stdout carries exactly one JSON
+document and nothing else, so it can be piped into another tool. Commands that change
+something (`release start`, `release rc`, `release ship`, `release abort` and
+`policy apply`) write nothing to stdout. `--json` is available on `release plan`,
+`policy check` and `info crates`.
+
 ## Commands Overview
 
 | Command | Description |
@@ -67,12 +76,14 @@ apollo-build-tools release plan <CRATE> [OPTIONS]
 - `<CRATE>` - The crate to release (asked for in a terminal if not specified)
 
 **Options:**
-- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
-- `--diff` - Show the `Cargo.toml` changes the release would make
+- `--json` - Print the plan as one JSON document on stdout. Its shape may change between versions.
+- `--diff` - Show the `Cargo.toml` changes the release would make. Can't be combined with `--json`.
 - `--version`, `--bump`, `--include`, `--exclude`, `--yes` - Answer the plan's
   [questions](#questions-and-the-flags-that-answer-them), as for `release start`
 
 It asks the same questions as `release start` and shows the plan those answers give.
+When the crate has no changes since its last release, it says so and exits 0; with
+`--json` it still prints the plan, with `primary_has_changes` set to `false`.
 
 ---
 
@@ -177,7 +188,8 @@ apollo-build-tools release ship [BRANCH] [OPTIONS]
 - `--dry-run` - Show what would happen without triggering the workflow
 
 **What it does:**
-1. Checks if the prep PR has been merged
+1. Checks if the prep PR has been merged. If it hasn't, it refuses with exit code 2 and
+   the guard code `prep_not_merged`.
 2. If merged, dispatches the `release-ship.yml` workflow with the release's slug
 3. The workflow will create tags, run CI, and create GitHub releases
 
@@ -686,7 +698,7 @@ apollo-build-tools info crates [OPTIONS]
 ```
 
 **Options:**
-- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
+- `--json` - Print the crates as one JSON document on stdout
 
 ---
 
@@ -768,6 +780,23 @@ their arguments to the command of the same name, so `just release-start apollo-c
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success |
-| 1 | Error (invalid input, validation failure, etc.) |
-| 2 | Drift (`policy check`: the live rules differ from `config.toml`) |
+| 0 | Done, including a dry run or a run with nothing to do |
+| 1 | Error: invalid arguments, a missing flag in a run that can't ask, a declined confirmation, or a failed Git, GitHub or registry call |
+| 2 | Refused by a guard, or drift found by `policy check` |
+
+A command never exits 0 after a failure: a release whose branches can't all be deleted,
+or a release branch that doesn't exist, exits 1.
+
+A refusal means the action would be unsafe in the current state. Its message names the
+guard and the way forward:
+
+| Guard | Command | Refused when |
+|---|---|---|
+| `policy_drift` | `release start`, `release ship` | the merge settings don't match what releases need ([preflight](#release-preflight)) |
+| `prep_not_merged` | `release ship` | the prep PR is open, or was closed without merging |
+| `release_shipped` | `release ci rc-build` | a final tag for the release exists |
+| `prep_merged` | `release ci rc-build` | the prep PR has merged |
+| `long_lived_branch` | `release abort`, `release ci cleanup` | the branch is under `branches.long_lived_prefix` |
+| `unreleased_commits` | `release ci cleanup` | a release branch has commits no tag or the trunk covers |
+| `checks_failed` | `release ci land` | a required check failed on the merge-back PR |
+| `merge_back_conflicted` | `release ci land` | the merge-back PR conflicts with the trunk |

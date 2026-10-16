@@ -4,8 +4,9 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::policy;
-use crate::services::Context;
+use crate::services::{Context, PrState};
 use crate::support::interactive::{Interactivity, MissingAnswers};
+use crate::support::refusal::Refusal;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
@@ -31,7 +32,7 @@ impl ShipCmd {
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -99,19 +100,15 @@ impl ShipCmd {
                     }
                 } else {
                     sp.stop(format!("PR #{} is {}", pr.number, pr.state));
-                    outro_cancel(format!(
-                        "Prep PR #{} is not merged yet. Please merge it first.",
-                        pr.number
-                    ))
-                    .into_diagnostic()?;
+                    return Err(prep_not_merged(&pr).into());
                 }
             }
             None => {
                 sp.stop("No PR found");
-                outro_cancel(format!(
+                bail!(
                     "No PR found for prep branch '{}'. The release may not have been properly started.",
                     prep_branch
-                )).into_diagnostic()?;
+                );
             }
         }
 
@@ -134,25 +131,20 @@ impl ShipCmd {
         match pr_state {
             Some(pr) => {
                 if pr.merged_at.is_some() {
-                    println!("Prep PR #{} has been merged", pr.number);
+                    eprintln!("Prep PR #{} has been merged", pr.number);
 
                     if self.dry_run {
-                        println!(
+                        eprintln!(
                             "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         );
                     } else {
                         ctx.github
                             .workflow_run("release-ship.yml", &[("release", info.slug())])?;
-                        println!("Release ship workflow triggered!");
+                        eprintln!("Release ship workflow triggered!");
                     }
                 } else {
-                    bail!(
-                        "Prep PR #{} is {} (not merged yet). \
-                         Merge it first, then run this command again.",
-                        pr.number,
-                        pr.state
-                    );
+                    return Err(prep_not_merged(&pr).into());
                 }
             }
             None => {
@@ -236,6 +228,15 @@ impl ShipCmd {
     }
 }
 
+/// Refuse to ship while the prep PR is open or was closed without merging.
+fn prep_not_merged(pr: &PrState) -> Refusal {
+    Refusal::new(
+        "prep_not_merged",
+        format!("Prep PR #{} is {} (not merged yet).", pr.number, pr.state),
+        "Merge it first, then run this command again.",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,11 +312,9 @@ mod tests {
             dry_run: false,
         };
 
-        let err = cmd.run_non_interactive(&ctx).unwrap_err().to_string();
-        assert!(
-            err.contains("Prep PR #42 is open (not merged yet)"),
-            "got: {err}"
-        );
+        let error = cmd.run_non_interactive(&ctx).unwrap_err();
+        assert_eq!(error.to_string(), "Prep PR #42 is open (not merged yet).");
+        assert_eq!(Refusal::exit_code(&error), 2);
         assert!(github_ref.triggered_workflows().is_empty());
     }
 

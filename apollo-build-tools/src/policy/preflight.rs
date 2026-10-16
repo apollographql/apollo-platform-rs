@@ -6,22 +6,10 @@ use super::file::{MergeMethod, RepositoryFile, release_contract};
 use super::report::DriftKind;
 use crate::services::Context;
 use crate::support::config::CONFIG_FILE;
-use miette::{Diagnostic, Result, bail};
+use crate::support::refusal::Refusal;
+use miette::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use thiserror::Error;
-
-/// The repository allows merges that would put commit subjects no check
-/// validated into release planning. The release commands exit 2 on it.
-#[derive(Debug, Error, Diagnostic)]
-#[error("The repository's merge settings don't match what releases need:\n{}", .0.join("\n"))]
-#[diagnostic(
-    code(policy_drift),
-    help(
-        "Fix these in the repository's settings, or have an admin run `apollo-build-tools policy apply`."
-    )
-)]
-pub(crate) struct PolicyDrift(Vec<String>);
 
 /// What the preflight found.
 #[derive(Debug, Default, PartialEq)]
@@ -39,16 +27,25 @@ struct Findings {
 ///
 /// # Errors
 ///
-/// [`PolicyDrift`] when the trunk or `release_branch` allows a merge other
-/// than a squash with the PR title, and an error when GitHub or the file
-/// can't be read.
+/// A `policy_drift` [`Refusal`] when the trunk or `release_branch` allows a
+/// merge other than a squash with the PR title, because that would put commit
+/// subjects no check validated into release planning. An error when GitHub or
+/// the file can't be read.
 pub(crate) fn release_preflight(ctx: &Context, release_branch: &str) -> Result<()> {
     let findings = preflight_findings(ctx, release_branch)?;
     for warning in &findings.warnings {
         eprintln!("warning: {warning}");
     }
     if !findings.refusals.is_empty() {
-        return Err(PolicyDrift(findings.refusals).into());
+        return Err(Refusal::new(
+            "policy_drift",
+            format!(
+                "The repository's merge settings don't match what releases need:\n{}",
+                findings.refusals.join("\n")
+            ),
+            "Fix these in the repository's settings, or have an admin run `apollo-build-tools policy apply`.",
+        )
+        .into());
     }
     Ok(())
 }

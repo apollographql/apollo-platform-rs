@@ -138,7 +138,7 @@ impl StartCmd {
 
     /// Interactive release flow with beautiful CLI UI
     fn run_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let interactivity = Interactivity::Prompt;
         let crate_name = match &self.crate_name {
@@ -183,13 +183,11 @@ impl StartCmd {
                 ))
                 .into_diagnostic()?;
             } else {
-                outro_cancel(format!(
+                bail!(
                     "Crate '{}' has no changes since last release ({}). Use --force to release anyway.",
                     crate_name,
                     plan.primary_last_tag.as_ref().unwrap()
-                ))
-                .into_diagnostic()?;
-                return Ok(());
+                );
             }
         }
 
@@ -218,47 +216,41 @@ impl StartCmd {
                     .filter(|c| c.bump_type > BumpLevel::None)
                     .collect();
                 if !commits.is_empty() {
-                    println!();
-                    println!("   {}:", release.name);
+                    eprintln!();
+                    eprintln!("   {}:", release.name);
                     for commit in commits {
-                        println!("      • {}", commit.message);
+                        eprintln!("      • {}", commit.message);
                     }
                 }
             }
         }
-        println!();
+        eprintln!();
 
         // Check for unpublished dependencies (blocking issue)
         if plan.has_unpublished_deps() {
             log::error("Cannot proceed: unpublished dependencies detected").into_diagnostic()?;
-            println!();
+            eprintln!();
             for dep in &plan.unpublished_deps {
-                println!(
+                eprintln!(
                     "   {} depends on {} (never published)",
                     dep.crate_name, dep.dependency
                 );
             }
-            println!();
+            eprintln!();
             let unique_deps: std::collections::HashSet<_> = plan
                 .unpublished_deps
                 .iter()
                 .map(|d| &d.dependency)
                 .collect();
             let dep_list: Vec<_> = unique_deps.into_iter().collect();
-            outro_cancel(format!(
+            bail!(
                 "Release the following crate(s) first: {}",
                 dep_list.into_iter().cloned().collect::<Vec<_>>().join(", ")
-            ))
-            .into_diagnostic()?;
-            return Ok(());
+            );
         }
 
         // Check licenses (blocking issue)
-        if let Err(err) = validate_plan_licenses(ctx, &workspace, &plan) {
-            log::error(format!("{err}")).into_diagnostic()?;
-            outro_cancel("Fix the licenses above before starting the release").into_diagnostic()?;
-            return Ok(());
-        }
+        validate_plan_licenses(ctx, &workspace, &plan)?;
 
         let mut plan = plan;
         choices.versions(&workspace, &mut plan)?;
@@ -276,8 +268,7 @@ impl StartCmd {
         };
 
         if !proceed {
-            outro_cancel("Release cancelled").into_diagnostic()?;
-            return Ok(());
+            bail!("Release cancelled. Nothing was changed.");
         }
 
         let info = ReleaseBranchInfo::parse(&release_branch)
@@ -394,17 +385,17 @@ impl StartCmd {
             .join(",");
 
         if self.dry_run {
-            println!(
+            eprintln!(
                 "[dry-run] Would trigger workflow to create branch: {}",
                 release_branch
             );
-            println!("  Source: {}", self.source_ref(ctx)?);
+            eprintln!("  Source: {}", self.source_ref(ctx)?);
         } else {
             let info = ReleaseBranchInfo::parse(&release_branch).ok_or_else(|| {
                 miette::miette!("Generated invalid branch name: {}", release_branch)
             })?;
             self.dispatch_prep(ctx, &info, &releases_input)?;
-            println!("Release workflow triggered: {}", release_branch);
+            eprintln!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())
@@ -442,7 +433,7 @@ impl StartCmd {
     fn print_plan_table(&self, plan: &crate::release_plan::ReleasePlan) {
         use crate::release_plan::ReleaseReason;
 
-        println!();
+        eprintln!();
 
         for release in &plan.releases {
             let bump_str = match release.actual_bump() {
@@ -455,7 +446,7 @@ impl StartCmd {
             let marker = if is_primary { " ◀" } else { "" };
 
             // Crate header with version info
-            println!(
+            eprintln!(
                 "   {} {} → {} ({}){}",
                 release.name, release.current_version, release.new_version, bump_str, marker
             );
@@ -464,24 +455,24 @@ impl StartCmd {
             match &release.reason {
                 ReleaseReason::HasChanges { commits } | ReleaseReason::FirstRelease { commits } => {
                     if commits.is_empty() {
-                        println!("      • initial release");
+                        eprintln!("      • initial release");
                     } else {
                         for commit in commits {
-                            println!("      • {}", commit.message);
+                            eprintln!("      • {}", commit.message);
                         }
                     }
                 }
                 ReleaseReason::UnpinnedDependency { dependency } => {
-                    println!("      • dependency update: {}", dependency);
+                    eprintln!("      • dependency update: {}", dependency);
                 }
                 ReleaseReason::Pre1MinorDependency { dependency } => {
-                    println!("      • pre-1.0 minor bump: {}", dependency);
+                    eprintln!("      • pre-1.0 minor bump: {}", dependency);
                 }
             }
-            println!();
+            eprintln!();
         }
 
-        println!();
+        eprintln!();
     }
 }
 

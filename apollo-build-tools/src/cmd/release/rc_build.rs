@@ -11,6 +11,7 @@ use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
+use crate::support::refusal::Refusal;
 use crate::support::release_settings::{ReleaseSettings, Tags};
 use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
@@ -226,7 +227,12 @@ fn ensure_not_finalised(
             .map_err(|e| miette::miette!("Invalid version for {} in manifest: {e}", entry.name))?;
         let tag = tags.name(&entry.name, &version);
         if ctx.git.tag_exists(&tag)? {
-            bail!("Refusing to create an RC: final tag '{tag}' already exists.");
+            return Err(Refusal::new(
+                "release_shipped",
+                format!("Refusing to create an RC: final tag '{tag}' already exists."),
+                "The release has shipped. Start a new release for further changes.",
+            )
+            .into());
         }
     }
 
@@ -234,10 +240,15 @@ fn ensure_not_finalised(
     if let Some(pr) = ctx.github.pr_list_by_head(&prep_branch, "all")?
         && pr.merged_at.is_some()
     {
-        bail!(
-            "Refusing to create an RC: prep PR #{} ({prep_branch}) has been merged.",
-            pr.number
-        );
+        return Err(Refusal::new(
+            "prep_merged",
+            format!(
+                "Refusing to create an RC: prep PR #{} ({prep_branch}) has been merged.",
+                pr.number
+            ),
+            "Ship the release, or start a new one for further changes.",
+        )
+        .into());
     }
     Ok(())
 }
@@ -412,7 +423,10 @@ mod tests {
         let git_ref = git.clone();
         let ctx = release_branch_context(git, FakeGithubOps::new());
 
-        let err = run_rc_build(&ctx).unwrap_err().to_string();
+        let error = run_rc_build(&ctx).unwrap_err();
+        let refusal = error.downcast_ref::<Refusal>().expect("a refusal");
+        assert_eq!(refusal.code(), "release_shipped");
+        let err = error.to_string();
 
         assert!(
             err.contains("final tag 'my-crate@1.0.0' already exists"),
@@ -440,7 +454,10 @@ mod tests {
         let git_ref = git.clone();
         let ctx = release_branch_context(git, github);
 
-        let err = run_rc_build(&ctx).unwrap_err().to_string();
+        let error = run_rc_build(&ctx).unwrap_err();
+        let refusal = error.downcast_ref::<Refusal>().expect("a refusal");
+        assert_eq!(refusal.code(), "prep_merged");
+        let err = error.to_string();
 
         assert!(
             err.contains("prep PR #42 (release/my-crate@1.0.0-prep) has been merged"),
