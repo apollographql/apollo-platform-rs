@@ -673,21 +673,20 @@ Setting the key requires `merge_methods`.
 read without `--partial-ok`, and 2 on drift.
 
 **Permissions:** Administration: read (rulesets, bypass lists, classic protection and
-some merge settings), Variables: read, Checks: read, Commit statuses: read,
-Pull requests: read, Metadata: read, and the organization permission Members: read to look up teams.
+some merge settings), Contents: read (to list protected branches), Variables: read,
+Checks: read, Commit statuses: read, Pull requests: read, Metadata: read, and the
+organization permission Members: read to look up teams.
 `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an app token. A
 check group app the token can't look up is listed as unverified, along with the
 required checks of every ruleset that uses it.
 
 **Running it in CI:** the `Repository rules` workflow runs `policy check` on
 weekdays, on demand, and on PRs into `main` that change `config.toml` or a
-workflow. An admin sets it up once:
-
-1. Create a GitHub App installed on the repository with the read-only permissions above.
-2. Create an environment named `repository-rules`, with deployment branches limited to
-   `main`, and store the app's private key in it as the secret
-   `REPOSITORY_RULES_APP_PRIVATE_KEY`.
-3. Set the repository variable `REPOSITORY_RULES_APP_CLIENT_ID` to the app's client ID.
+workflow. It uses the release app, through the repository variable
+`AUTOMATION_APP_CLIENT_ID` and the repository secret `AUTOMATION_APP_PRIVATE_KEY`
+that the release workflows also use. The token it mints is limited to the read
+permissions above, without Members: read, so add `permission-members: read` to
+the workflow's token step if `config.toml` names a team.
 
 Until the variable is set, the job skips the check, passes, and leaves a warning
 naming what's missing.
