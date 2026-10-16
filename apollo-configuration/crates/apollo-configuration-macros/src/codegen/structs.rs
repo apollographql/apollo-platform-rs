@@ -28,8 +28,7 @@ fn generate_serde_default_attribute(
     }
 }
 
-/// Returns the path serde calls to get a field's custom default, passing the struct's generic
-/// arguments along.
+/// Returns the path to a field's custom default value function.
 fn default_fn_path(ident: &syn::Ident, generics: &syn::Generics) -> syn::Path {
     let (_, ty_generics, _) = generics.split_for_impl();
     let turbofish = ty_generics.as_turbofish();
