@@ -3,8 +3,7 @@
 //! Provides utilities for interactive crate selection when running in a TTY.
 
 use crate::services::FileOps;
-use crate::workspace::Workspace;
-use dialoguer::FuzzySelect;
+use crate::workspace::{CrateInfo, Workspace};
 use miette::{Result, bail};
 use std::io::IsTerminal;
 use std::path::Path;
@@ -25,44 +24,9 @@ pub(crate) fn is_interactive() -> bool {
 /// Excludes proc macro crates since they are implementation details.
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
-    if !is_interactive() {
-        return Ok(None);
-    }
-
-    let workspace = Workspace::load(workspace_root, fs)?;
-
-    if workspace.crates.is_empty() {
-        bail!("No crates found in workspace");
-    }
-
-    // Filter out proc macro crates - they are implementation details
-    let mut crates: Vec<_> = workspace
-        .crates
-        .values()
-        .filter(|c| !c.is_proc_macro)
-        .collect();
-    crates.sort_by(|a, b| a.name.cmp(&b.name));
-
-    if crates.is_empty() {
-        bail!("No selectable crates found (all crates are proc macros)");
-    }
-
-    let items: Vec<String> = crates
-        .iter()
-        .map(|c| format!("{} (v{})", c.name, c.version))
-        .collect();
-
-    let selection = FuzzySelect::new()
-        .with_prompt("Select a crate")
-        .items(&items)
-        .default(0)
-        .interact_opt()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-
-    match selection {
-        Some(idx) => Ok(Some(crates[idx].name.clone())),
-        None => Ok(None),
-    }
+    select_from_workspace(workspace_root, fs, |c| {
+        (c.name.clone(), format!("v{}", c.version))
+    })
 }
 
 /// Prompt the user to select a crate path from the workspace
@@ -71,6 +35,18 @@ pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Op
 /// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
+    select_from_workspace(workspace_root, fs, |c| {
+        (c.path.to_string_lossy().into_owned(), c.name.clone())
+    })
+}
+
+/// Show a filterable list of the workspace's crates and return the value `item`
+/// gives the chosen one. `item` returns the value and the hint shown beside it.
+fn select_from_workspace(
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+    item: impl Fn(&CrateInfo) -> (String, String),
+) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
@@ -93,29 +69,15 @@ pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Resu
         bail!("No selectable crates found (all crates are proc macros)");
     }
 
-    // Convert paths to relative paths for display
-    let items: Vec<String> = crates
-        .iter()
-        .map(|c| {
-            let rel_path = c.path.to_string_lossy();
-            format!("{} - {}", c.name, rel_path)
-        })
-        .collect();
-
-    let selection = FuzzySelect::new()
-        .with_prompt("Select a crate")
-        .items(&items)
-        .default(0)
-        .interact_opt()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-
-    match selection {
-        Some(idx) => {
-            let rel_path = crates[idx].path.to_string_lossy().to_string();
-            Ok(Some(rel_path))
-        }
-        None => Ok(None),
+    let mut selector = cliclack::select("Select a crate").filter_mode();
+    for crate_info in crates {
+        let (value, hint) = item(crate_info);
+        selector = selector.item(value.clone(), value, hint);
     }
+    let selected = selector
+        .interact()
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+    Ok(Some(selected))
 }
 
 /// Information about a related crate that could be included in a release

@@ -268,7 +268,7 @@ smart_merge(existing_changelog, new_entries, version):
 | `chrono` | Date formatting |
 | `colored` | Terminal output |
 | `miette` | Error handling |
-| `dialoguer` | Interactive prompts |
+| `cliclack` | Interactive prompts |
 
 ## Integration Points
 
