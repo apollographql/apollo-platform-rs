@@ -11,7 +11,7 @@ use crate::version::{
 };
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
+use miette::{IntoDiagnostic, Result};
 use semver::Version;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -22,9 +22,9 @@ pub(crate) struct PlanCmd {
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
 
-    /// Output format (text, json)
-    #[arg(long, default_value = "text")]
-    pub format: String,
+    /// Print the plan as one JSON document on stdout
+    #[arg(long, conflicts_with = "diff")]
+    pub json: bool,
 
     /// Show diff of Cargo.toml changes that would be made
     #[arg(long)]
@@ -37,7 +37,7 @@ pub(crate) struct PlanCmd {
 impl PlanCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         let interactivity = Interactivity::detect(ctx, self.choices.yes.yes);
-        if self.format == "text" && interactivity.can_prompt() {
+        if !self.json && interactivity.can_prompt() {
             self.run_interactive(ctx)
         } else {
             self.run_non_interactive(ctx, interactivity)
@@ -104,28 +104,28 @@ impl PlanCmd {
         let mut choices = Choices::new(&self.choices, interactivity, &mut ask);
         let mut release_plan = choices.plan(&workspace, crate_name)?;
 
-        if !release_plan.primary_has_changes {
-            bail!(
+        if release_plan.primary_has_changes {
+            choices.versions(&workspace, &mut release_plan)?;
+            choices.finish()?;
+        } else {
+            eprintln!(
                 "Crate '{}' has no changes since last release ({})",
                 crate_name,
                 release_plan.primary_last_tag.as_ref().unwrap()
             );
         }
 
-        choices.versions(&workspace, &mut release_plan)?;
-        choices.finish()?;
-
-        match self.format.as_str() {
-            "json" => {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&release_plan).into_diagnostic()?
-                );
-            }
-            _ => {
-                release_plan.print();
-            }
+        if self.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&release_plan).into_diagnostic()?
+            );
+            return Ok(());
         }
+        if !release_plan.primary_has_changes {
+            return Ok(());
+        }
+        release_plan.print();
 
         if self.diff {
             self.show_diff(ctx, &workspace, &release_plan)?;

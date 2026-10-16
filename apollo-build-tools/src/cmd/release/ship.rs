@@ -131,17 +131,17 @@ impl ShipCmd {
         match pr_state {
             Some(pr) => {
                 if pr.merged_at.is_some() {
-                    println!("Prep PR #{} has been merged", pr.number);
+                    eprintln!("Prep PR #{} has been merged", pr.number);
 
                     if self.dry_run {
-                        println!(
+                        eprintln!(
                             "[dry-run] Would trigger release-ship workflow for {}",
                             info.branch_name
                         );
                     } else {
                         ctx.github
                             .workflow_run("release-ship.yml", &[("release", info.slug())])?;
-                        println!("Release ship workflow triggered!");
+                        eprintln!("Release ship workflow triggered!");
                     }
                 } else {
                     return Err(prep_not_merged(&pr).into());

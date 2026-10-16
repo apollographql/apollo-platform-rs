@@ -99,7 +99,7 @@ impl AbortCmd {
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
-                println!("   {} ({}) - not found", branch, description);
+                eprintln!("   {} ({}) - not found", branch, description);
             } else {
                 let location = match (local_exists, remote_exists) {
                     (true, true) => "local + remote",
@@ -107,10 +107,10 @@ impl AbortCmd {
                     (false, true) => "remote only",
                     _ => "",
                 };
-                println!("   {} ({}) - {}", branch, description, location);
+                eprintln!("   {} ({}) - {}", branch, description, location);
             }
         }
-        println!();
+        eprintln!();
 
         if self.dry_run {
             outro("Dry run complete - no branches were deleted").into_diagnostic()?;
@@ -168,7 +168,7 @@ impl AbortCmd {
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
-        println!("Aborting release: {}", info.branch_name);
+        eprintln!("Aborting release: {}", info.branch_name);
 
         let rc_branch = info.rc_branch_name();
         let prep_branch = info.prep_branch_name();
@@ -203,20 +203,20 @@ impl AbortCmd {
             let remote_exists = ctx.git.remote_branch_exists(branch)?;
 
             if !local_exists && !remote_exists {
-                println!("  {} ({}) - not found", branch, description);
+                eprintln!("  {} ({}) - not found", branch, description);
                 continue;
             }
 
             if self.dry_run {
-                println!("[dry-run] Would delete {} ({})", branch, description);
+                eprintln!("[dry-run] Would delete {} ({})", branch, description);
             } else {
-                print!("  {} ({})... ", branch, description);
+                eprint!("  {} ({})... ", branch, description);
 
                 let errors = attempt_delete(ctx, branch, local_exists, remote_exists);
                 if errors.is_empty() {
-                    println!("deleted");
+                    eprintln!("deleted");
                 } else {
-                    println!("failed ({})", errors.join("; "));
+                    eprintln!("failed ({})", errors.join("; "));
                     failed += 1;
                 }
             }
@@ -226,8 +226,8 @@ impl AbortCmd {
             bail!("Release partially aborted: {failed} branch(es) could not be deleted.");
         }
         if !self.dry_run {
-            println!();
-            println!("Release aborted!");
+            eprintln!();
+            eprintln!("Release aborted!");
         }
 
         Ok(())

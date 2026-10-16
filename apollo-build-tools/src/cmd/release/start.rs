@@ -216,27 +216,27 @@ impl StartCmd {
                     .filter(|c| c.bump_type > BumpLevel::None)
                     .collect();
                 if !commits.is_empty() {
-                    println!();
-                    println!("   {}:", release.name);
+                    eprintln!();
+                    eprintln!("   {}:", release.name);
                     for commit in commits {
-                        println!("      • {}", commit.message);
+                        eprintln!("      • {}", commit.message);
                     }
                 }
             }
         }
-        println!();
+        eprintln!();
 
         // Check for unpublished dependencies (blocking issue)
         if plan.has_unpublished_deps() {
             log::error("Cannot proceed: unpublished dependencies detected").into_diagnostic()?;
-            println!();
+            eprintln!();
             for dep in &plan.unpublished_deps {
-                println!(
+                eprintln!(
                     "   {} depends on {} (never published)",
                     dep.crate_name, dep.dependency
                 );
             }
-            println!();
+            eprintln!();
             let unique_deps: std::collections::HashSet<_> = plan
                 .unpublished_deps
                 .iter()
@@ -385,17 +385,17 @@ impl StartCmd {
             .join(",");
 
         if self.dry_run {
-            println!(
+            eprintln!(
                 "[dry-run] Would trigger workflow to create branch: {}",
                 release_branch
             );
-            println!("  Source: {}", self.source_ref(ctx)?);
+            eprintln!("  Source: {}", self.source_ref(ctx)?);
         } else {
             let info = ReleaseBranchInfo::parse(&release_branch).ok_or_else(|| {
                 miette::miette!("Generated invalid branch name: {}", release_branch)
             })?;
             self.dispatch_prep(ctx, &info, &releases_input)?;
-            println!("Release workflow triggered: {}", release_branch);
+            eprintln!("Release workflow triggered: {}", release_branch);
         }
 
         Ok(())
@@ -433,7 +433,7 @@ impl StartCmd {
     fn print_plan_table(&self, plan: &crate::release_plan::ReleasePlan) {
         use crate::release_plan::ReleaseReason;
 
-        println!();
+        eprintln!();
 
         for release in &plan.releases {
             let bump_str = match release.actual_bump() {
@@ -446,7 +446,7 @@ impl StartCmd {
             let marker = if is_primary { " ◀" } else { "" };
 
             // Crate header with version info
-            println!(
+            eprintln!(
                 "   {} {} → {} ({}){}",
                 release.name, release.current_version, release.new_version, bump_str, marker
             );
@@ -455,24 +455,24 @@ impl StartCmd {
             match &release.reason {
                 ReleaseReason::HasChanges { commits } | ReleaseReason::FirstRelease { commits } => {
                     if commits.is_empty() {
-                        println!("      • initial release");
+                        eprintln!("      • initial release");
                     } else {
                         for commit in commits {
-                            println!("      • {}", commit.message);
+                            eprintln!("      • {}", commit.message);
                         }
                     }
                 }
                 ReleaseReason::UnpinnedDependency { dependency } => {
-                    println!("      • dependency update: {}", dependency);
+                    eprintln!("      • dependency update: {}", dependency);
                 }
                 ReleaseReason::Pre1MinorDependency { dependency } => {
-                    println!("      • pre-1.0 minor bump: {}", dependency);
+                    eprintln!("      • pre-1.0 minor bump: {}", dependency);
                 }
             }
-            println!();
+            eprintln!();
         }
 
-        println!();
+        eprintln!();
     }
 }
 

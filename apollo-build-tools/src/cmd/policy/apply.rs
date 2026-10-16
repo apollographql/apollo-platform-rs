@@ -43,7 +43,7 @@ impl ApplyCmd {
         let file = RepositoryFile::load(ctx.workspace_root(), ctx.fs.as_ref())?;
         let api = Api::new(ctx.github.as_ref(), repo(ctx));
         let plan = Plan::new(&file, policy::compare(&file, &api)?, self.prune, &api)?;
-        print!("{plan}");
+        eprint!("{plan}");
         if plan.is_empty() || self.dry_run {
             return Ok(0);
         }
@@ -64,7 +64,7 @@ impl ApplyCmd {
                 "The repository still differs from .build-tools/config.toml after applying:\n{remaining}"
             );
         }
-        println!("Applied.");
+        eprintln!("Applied.");
         Ok(0)
     }
 }

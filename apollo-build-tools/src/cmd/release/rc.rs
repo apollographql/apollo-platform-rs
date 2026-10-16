@@ -124,7 +124,7 @@ impl RcCmd {
             );
         }
 
-        println!("Triggering RC for: {}", info.branch_name);
+        eprintln!("Triggering RC for: {}", info.branch_name);
 
         if self.dry_run {
             return Ok(());
@@ -132,7 +132,7 @@ impl RcCmd {
 
         ctx.github
             .workflow_run("release-rc.yml", &[("release", info.slug())])?;
-        println!("RC workflow triggered!");
+        eprintln!("RC workflow triggered!");
 
         Ok(())
     }

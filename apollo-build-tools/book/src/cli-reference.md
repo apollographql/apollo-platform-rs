@@ -40,6 +40,15 @@ Can't ask here, so pass --include apollo-cache-derive or --exclude apollo-cache-
   help: Or pass --yes to accept the answer each question suggests.
 ```
 
+## Output
+
+Progress and errors go to stderr. Commands that only read (`release plan`, `policy check`
+and `info crates`) print their result on stdout. With `--json`, stdout carries exactly one JSON
+document and nothing else, so it can be piped into another tool. Commands that change
+something (`release start`, `release rc`, `release ship`, `release abort` and
+`policy apply`) write nothing to stdout. `--json` is available on `release plan`,
+`policy check` and `info crates`.
+
 ## Commands Overview
 
 | Command | Description |
@@ -67,12 +76,14 @@ apollo-build-tools release plan <CRATE> [OPTIONS]
 - `<CRATE>` - The crate to release (asked for in a terminal if not specified)
 
 **Options:**
-- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
-- `--diff` - Show the `Cargo.toml` changes the release would make
+- `--json` - Print the plan as one JSON document on stdout. Its shape may change between versions.
+- `--diff` - Show the `Cargo.toml` changes the release would make. Can't be combined with `--json`.
 - `--version`, `--bump`, `--include`, `--exclude`, `--yes` - Answer the plan's
   [questions](#questions-and-the-flags-that-answer-them), as for `release start`
 
 It asks the same questions as `release start` and shows the plan those answers give.
+When the crate has no changes since its last release, it says so and exits 0; with
+`--json` it still prints the plan, with `primary_has_changes` set to `false`.
 
 ---
 
@@ -687,7 +698,7 @@ apollo-build-tools info crates [OPTIONS]
 ```
 
 **Options:**
-- `--format <FORMAT>` - Output format: `text` or `json` (default: text)
+- `--json` - Print the crates as one JSON document on stdout
 
 ---
 
