@@ -24,9 +24,7 @@ pub(crate) fn is_interactive() -> bool {
 /// Excludes proc macro crates since they are implementation details.
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
-    select_from_workspace(workspace_root, fs, |c| {
-        (c.name.clone(), format!("v{}", c.version))
-    })
+    select_from_workspace(workspace_root, fs, name_with_version)
 }
 
 /// Prompt the user to select a crate path from the workspace
@@ -35,24 +33,50 @@ pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Op
 /// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
 /// Returns `None` if not running in an interactive terminal.
 pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
-    select_from_workspace(workspace_root, fs, |c| {
-        (c.path.to_string_lossy().into_owned(), c.name.clone())
-    })
+    select_from_workspace(workspace_root, fs, path_with_name)
 }
 
-/// Show a filterable list of the workspace's crates and return the value `item`
-/// gives the chosen one. `item` returns the value and the hint shown beside it.
+/// A picker row: the value returned when it's chosen, and the hint shown
+/// beside it while it's highlighted.
+type Row = (String, String);
+
+fn name_with_version(crate_info: &CrateInfo) -> Row {
+    (crate_info.name.clone(), format!("v{}", crate_info.version))
+}
+
+fn path_with_name(crate_info: &CrateInfo) -> Row {
+    (
+        crate_info.path.to_string_lossy().into_owned(),
+        crate_info.name.clone(),
+    )
+}
+
+/// Show a filterable list of the workspace's crates and return the value of
+/// the chosen row.
 fn select_from_workspace(
     workspace_root: &Path,
     fs: &dyn FileOps,
-    item: impl Fn(&CrateInfo) -> (String, String),
+    row: fn(&CrateInfo) -> Row,
 ) -> Result<Option<String>> {
     if !is_interactive() {
         return Ok(None);
     }
 
     let workspace = Workspace::load(workspace_root, fs)?;
+    let mut selector = cliclack::select("Select a crate").filter_mode();
+    for (value, hint) in rows(&workspace, row)? {
+        selector = selector.item(value.clone(), value, hint);
+    }
+    let selected = selector
+        .interact()
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
+    Ok(Some(selected))
+}
 
+/// The picker's rows, sorted by crate name.
+///
+/// Errors when the workspace has no crates, or only proc macro crates.
+fn rows(workspace: &Workspace, row: fn(&CrateInfo) -> Row) -> Result<Vec<Row>> {
     if workspace.crates.is_empty() {
         bail!("No crates found in workspace");
     }
@@ -69,15 +93,7 @@ fn select_from_workspace(
         bail!("No selectable crates found (all crates are proc macros)");
     }
 
-    let mut selector = cliclack::select("Select a crate").filter_mode();
-    for crate_info in crates {
-        let (value, hint) = item(crate_info);
-        selector = selector.item(value.clone(), value, hint);
-    }
-    let selected = selector
-        .interact()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-    Ok(Some(selected))
+    Ok(crates.into_iter().map(row).collect())
 }
 
 /// Information about a related crate that could be included in a release
@@ -157,4 +173,70 @@ pub(crate) fn find_related_crates_with_changes(
     related.sort_by(|a, b| a.name.cmp(&b.name));
 
     related
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::fixtures::CrateBuilder;
+
+    fn workspace(crates: Vec<CrateInfo>) -> Workspace {
+        Workspace::from_crates(crates)
+    }
+
+    fn mixed_workspace() -> Workspace {
+        workspace(vec![
+            CrateBuilder::new("zebra").version("2.0.0").build(),
+            CrateBuilder::new("apollo-macros").proc_macro().build(),
+            CrateBuilder::new("apollo-errors").version("1.2.0").build(),
+        ])
+    }
+
+    fn row(value: &str, hint: &str) -> Row {
+        (value.to_string(), hint.to_string())
+    }
+
+    #[test]
+    fn crate_rows_are_sorted_names_with_versions_and_skip_proc_macros() {
+        let rows = rows(&mixed_workspace(), name_with_version).unwrap();
+
+        assert_eq!(
+            rows,
+            vec![row("apollo-errors", "v1.2.0"), row("zebra", "v2.0.0")]
+        );
+    }
+
+    #[test]
+    fn path_rows_are_paths_with_crate_names() {
+        let rows = rows(&mixed_workspace(), path_with_name).unwrap();
+
+        assert_eq!(
+            rows,
+            vec![
+                row("crates/apollo-errors", "apollo-errors"),
+                row("crates/zebra", "zebra")
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_error_for_an_empty_workspace() {
+        let err = rows(&workspace(vec![]), name_with_version).unwrap_err();
+
+        assert_eq!(err.to_string(), "No crates found in workspace");
+    }
+
+    #[test]
+    fn rows_error_when_every_crate_is_a_proc_macro() {
+        let only_macros = workspace(vec![
+            CrateBuilder::new("apollo-macros").proc_macro().build(),
+        ]);
+
+        let err = rows(&only_macros, name_with_version).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "No selectable crates found (all crates are proc macros)"
+        );
+    }
 }
