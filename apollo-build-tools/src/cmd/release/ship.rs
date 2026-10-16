@@ -5,10 +5,10 @@
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::policy;
 use crate::services::Context;
+use crate::support::interactive::{Interactivity, MissingAnswers};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
-use std::io::IsTerminal;
 
 /// Ship a release by triggering the ship workflow
 #[derive(Args)]
@@ -23,7 +23,7 @@ pub(crate) struct ShipCmd {
 
 impl ShipCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        if std::io::stdin().is_terminal() {
+        if Interactivity::detect(ctx, false).can_prompt() {
             self.run_interactive(ctx)
         } else {
             self.run_non_interactive(ctx)
@@ -122,7 +122,7 @@ impl ShipCmd {
         let branch = self
             .branch
             .as_ref()
-            .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
+            .ok_or_else(|| MissingAnswers::required("<BRANCH>"))?;
 
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;

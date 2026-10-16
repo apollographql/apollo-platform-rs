@@ -1,39 +1,137 @@
-//! Interactive terminal prompts
+//! Whether a command may ask questions, and the questions several commands share
 //!
-//! Provides utilities for interactive crate selection when running in a TTY.
+//! Every command decides with [`Interactivity::detect`]. A question it can't ask
+//! fails with [`MissingAnswers`], which names the flags that answer it, so a run
+//! without a terminal never picks an answer the user didn't give.
 
-use crate::services::FileOps;
+use crate::services::{Context, FileOps};
 use crate::workspace::{CrateInfo, Workspace};
-use miette::{Result, bail};
+use clap::Args;
+use miette::{Diagnostic, IntoDiagnostic, Result, bail};
 use std::io::IsTerminal;
 use std::path::Path;
+use thiserror::Error;
 
-/// Check if stdin is an interactive terminal.
-///
-/// Returns `false` in test builds and when the `CI` environment variable is
-/// set, so automated runs never block on terminal prompts.
-pub(crate) fn is_interactive() -> bool {
-    if cfg!(test) || std::env::var("CI").is_ok() {
-        return false;
+/// `--yes`, for commands that ask questions with a default answer or ask for confirmation.
+#[derive(Args, Debug, Default, Clone)]
+pub(crate) struct YesArg {
+    /// Accept each question's default answer and skip the confirmation
+    #[arg(long)]
+    pub yes: bool,
+}
+
+/// How a run answers the questions a command would ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Interactivity {
+    /// Standard input and standard error are terminals: ask.
+    Prompt,
+    /// `--yes`: take each question's default answer and skip confirmations.
+    AcceptDefaults,
+    /// No terminal, or a CI run: every answer must come from a flag.
+    FlagsOnly,
+}
+
+impl Interactivity {
+    /// Decide from `--yes`, CI mode (`CI` or `--ci`) and whether standard input
+    /// and standard error are terminals. Test builds never prompt.
+    pub(crate) fn detect(ctx: &Context, yes: bool) -> Self {
+        let terminal =
+            !cfg!(test) && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+        Self::decide(yes, ctx.ci.enabled, terminal)
     }
-    std::io::stdin().is_terminal()
+
+    fn decide(yes: bool, ci: bool, terminal: bool) -> Self {
+        if yes {
+            Self::AcceptDefaults
+        } else if ci || !terminal {
+            Self::FlagsOnly
+        } else {
+            Self::Prompt
+        }
+    }
+
+    pub(crate) fn can_prompt(self) -> bool {
+        self == Self::Prompt
+    }
+
+    /// Ask the user to confirm `question`, with `default` preselected.
+    ///
+    /// `--yes` confirms. A run that can't ask fails, naming `--yes`.
+    pub(crate) fn confirm(self, question: &str, default: bool) -> Result<bool> {
+        match self {
+            Self::Prompt => cliclack::confirm(question)
+                .initial_value(default)
+                .interact()
+                .into_diagnostic(),
+            Self::AcceptDefaults => Ok(true),
+            Self::FlagsOnly => Err(MissingAnswers::required("--yes").into()),
+        }
+    }
 }
 
-/// Prompt the user to select a crate from the workspace
-///
-/// Excludes proc macro crates since they are implementation details.
-/// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
-    select_from_workspace(workspace_root, fs, name_with_version)
+/// A run that couldn't prompt lacked the answers its questions need.
+#[derive(Debug, Error, Diagnostic, PartialEq)]
+#[error("Can't ask here, so pass {}", .flags.join(", "))]
+#[diagnostic(code(missing_answers), help("{}", self.help()))]
+pub(crate) struct MissingAnswers {
+    /// Each unanswered question, as the flag (or flags) that would answer it.
+    pub flags: Vec<String>,
+    /// Whether every one of those questions has a default `--yes` would accept.
+    pub defaults: bool,
 }
 
-/// Prompt the user to select a crate path from the workspace
+impl MissingAnswers {
+    /// A question with no default, such as which crate to release.
+    pub(crate) fn required(flag: impl Into<String>) -> Self {
+        Self {
+            flags: vec![flag.into()],
+            defaults: false,
+        }
+    }
+
+    /// Fail naming `flags`, questions with no default, unless it is empty.
+    pub(crate) fn check(flags: &[&str]) -> Result<()> {
+        if flags.is_empty() {
+            return Ok(());
+        }
+        Err(Self {
+            flags: flags.iter().map(|flag| flag.to_string()).collect(),
+            defaults: false,
+        }
+        .into())
+    }
+
+    fn help(&self) -> &'static str {
+        if self.defaults {
+            "Or pass --yes to accept the answer each question suggests."
+        } else {
+            "Commands ask only in a terminal, when neither `CI` nor --ci is set and --yes isn't passed."
+        }
+    }
+}
+
+/// Ask which crate to use, or fail naming `<CRATE>` when the run can't prompt.
 ///
 /// Excludes proc macro crates since they are implementation details.
-/// Returns the relative path to the crate directory (e.g., "apollo-errors/crates/apollo-errors").
-/// Returns `None` if not running in an interactive terminal.
-pub(crate) fn select_crate_path(workspace_root: &Path, fs: &dyn FileOps) -> Result<Option<String>> {
-    select_from_workspace(workspace_root, fs, path_with_name)
+pub(crate) fn select_crate(
+    interactivity: Interactivity,
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<String> {
+    select_from_workspace(interactivity, workspace_root, fs, name_with_version)
+}
+
+/// Ask which crate to use and return its directory relative to the workspace
+/// root (e.g. "apollo-errors/crates/apollo-errors"), or fail naming `<CRATE>`
+/// when the run can't prompt.
+///
+/// Excludes proc macro crates since they are implementation details.
+pub(crate) fn select_crate_path(
+    interactivity: Interactivity,
+    workspace_root: &Path,
+    fs: &dyn FileOps,
+) -> Result<String> {
+    select_from_workspace(interactivity, workspace_root, fs, path_with_name)
 }
 
 /// A picker row: the value returned when it's chosen, and the hint shown
@@ -54,12 +152,13 @@ fn path_with_name(crate_info: &CrateInfo) -> Row {
 /// Show a filterable list of the workspace's crates and return the value of
 /// the chosen row.
 fn select_from_workspace(
+    interactivity: Interactivity,
     workspace_root: &Path,
     fs: &dyn FileOps,
     row: fn(&CrateInfo) -> Row,
-) -> Result<Option<String>> {
-    if !is_interactive() {
-        return Ok(None);
+) -> Result<String> {
+    if !interactivity.can_prompt() {
+        return Err(MissingAnswers::required("<CRATE>").into());
     }
 
     let workspace = Workspace::load(workspace_root, fs)?;
@@ -67,10 +166,9 @@ fn select_from_workspace(
     for (value, hint) in rows(&workspace, row)? {
         selector = selector.item(value.clone(), value, hint);
     }
-    let selected = selector
+    selector
         .interact()
-        .map_err(|e| miette::miette!("Selection cancelled: {}", e))?;
-    Ok(Some(selected))
+        .map_err(|e| miette::miette!("Selection cancelled: {}", e))
 }
 
 /// The picker's rows, sorted by crate name.
@@ -237,6 +335,32 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "No selectable crates found (all crates are proc macros)"
+        );
+    }
+
+    #[test]
+    fn a_terminal_in_ci_takes_answers_only_from_flags() {
+        assert_eq!(
+            Interactivity::decide(false, true, true),
+            Interactivity::FlagsOnly
+        );
+        assert_eq!(
+            Interactivity::decide(false, false, true),
+            Interactivity::Prompt
+        );
+        assert_eq!(
+            Interactivity::decide(true, false, true),
+            Interactivity::AcceptDefaults
+        );
+    }
+
+    #[test]
+    fn missing_answers_names_every_reason_a_run_cannot_ask() {
+        let error = MissingAnswers::required("<CRATE>");
+        assert_eq!(error.to_string(), "Can't ask here, so pass <CRATE>");
+        assert_eq!(
+            error.help(),
+            "Commands ask only in a terminal, when neither `CI` nor --ci is set and --yes isn't passed."
         );
     }
 }

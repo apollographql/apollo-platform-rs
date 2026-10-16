@@ -1,10 +1,10 @@
 //! Extract a specific version's section from CHANGELOG.md
 
 use crate::services::Context;
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{Result, bail};
+use miette::Result;
 
 #[derive(Args)]
 pub(crate) struct ChangelogCmd {
@@ -22,12 +22,11 @@ impl ChangelogCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => {
-                    bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>");
-                }
-            },
+            None => interactive::select_crate(
+                Interactivity::detect(ctx, false),
+                workspace_root,
+                &*ctx.fs,
+            )?,
         };
 
         // Get crate path
