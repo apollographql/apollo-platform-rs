@@ -48,6 +48,11 @@ allow_update_branch = true
 squash_merge_commit_title = "PR_TITLE"
 squash_merge_commit_message = "COMMIT_MESSAGES"
 
+# Repository Actions variables. release-prep.yml reads RELEASE_BOT_LOGIN to skip
+# the release app's own pushes.
+[policy.variables]
+RELEASE_BOT_LOGIN = { actor = "release-app" }
+
 [policy.checks.actions]
 app = "github-actions"
 names = ["Test (linux)", "Test (macos)", "Validate PR"]

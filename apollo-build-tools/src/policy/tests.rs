@@ -27,6 +27,9 @@ const FILE: &str = indoc! {r#"
     [actors.maintain-role]
     bypass = { role = "maintain" }
 
+    [policy.variables]
+    RELEASE_BOT_LOGIN = { actor = "release-app" }
+
     [policy.checks.actions]
     app = "github-actions"
     names = ["Test (linux)", "Validate PR"]
@@ -725,7 +728,7 @@ fn check_app_that_cant_be_looked_up_leaves_its_checks_unverified() {
 }
 
 #[test]
-fn missing_release_bot_variable_is_drift() {
+fn a_missing_declared_variable_is_drift() {
     let report =
         run(matching_repository()
             .with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 404));
@@ -742,7 +745,7 @@ fn missing_release_bot_variable_is_drift() {
 }
 
 #[test]
-fn forbidden_release_bot_variable_is_unverified() {
+fn an_unreadable_declared_variable_is_unverified() {
     let report =
         run(matching_repository()
             .with_api_status(path("/actions/variables/RELEASE_BOT_LOGIN"), 403));
@@ -762,6 +765,28 @@ fn forbidden_release_bot_variable_is_unverified() {
             "items": [],
             "unverified": [{"item": "variable RELEASE_BOT_LOGIN", "permission": "Variables: read"}],
         })
+    );
+}
+
+#[test]
+fn each_declared_variable_is_compared_with_its_own_value() {
+    let file = RepositoryFile::parse(&FILE.replace(
+        "[policy.variables]\n",
+        "[policy.variables]\nREGION = \"eu\"\n",
+    ))
+    .unwrap();
+    let github = matching_repository().with_api_response(
+        path("/actions/variables/REGION"),
+        json!({ "name": "REGION", "value": "us" }),
+    );
+    let report = check(&file, &Api::new(&github, "acme/widgets")).unwrap();
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: variable REGION
+              expected: "eu"
+              actual:   "us"
+        "#}
     );
 }
 
@@ -909,10 +934,6 @@ fn required_checks_group_without_an_app_is_not_looked_up() {
             json!({ "default_branch": "main", "allow_merge_commit": false }),
         )
         .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
-        )
-        .with_api_response(
             path("/rulesets?per_page=100"),
             rulesets_list(&[(1, "trunk: merge gate")]),
         )
@@ -966,10 +987,6 @@ fn two_check_groups_can_name_the_same_app() {
             REPO,
             json!({ "default_branch": "main", "allow_merge_commit": false }),
         )
-        .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
-        )
         .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
         .with_api_response(
             path("/rulesets?per_page=100"),
@@ -1014,10 +1031,6 @@ fn tag_targeted_rulesets_strip_the_tag_prefix() {
             json!({ "default_branch": "main", "allow_merge_commit": false }),
         )
         .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
-        )
-        .with_api_response(
             path("/rulesets?per_page=100"),
             rulesets_list(&[(1, "release tags")]),
         )
@@ -1053,10 +1066,6 @@ fn required_check_missing_on_a_named_branch_names_the_pattern() {
         .with_api_response(
             REPO,
             json!({ "default_branch": "main", "allow_merge_commit": false }),
-        )
-        .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
         )
         .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
         .with_api_response(path("/rulesets?per_page=100"), json!([]))
@@ -1129,10 +1138,6 @@ fn rulesets_sharing_a_branch_can_share_a_pr_head() {
         .with_api_response(
             REPO,
             json!({ "default_branch": "main", "allow_merge_commit": false }),
-        )
-        .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
         )
         .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
         .with_api_response(path("/rulesets?per_page=100"), json!([]))
@@ -1210,10 +1215,6 @@ fn codecov_repository() -> FakeGithubOps {
         .with_api_response(
             REPO,
             json!({ "default_branch": "main", "allow_merge_commit": false }),
-        )
-        .with_api_response(
-            path("/actions/variables/RELEASE_BOT_LOGIN"),
-            json!({ "value": "apollo-marvin[bot]" }),
         )
         .with_api_response("apps/github-actions", json!({ "id": GITHUB_ACTIONS_ID }))
         .with_api_response("apps/codecov", json!({ "id": CODECOV_ID }))

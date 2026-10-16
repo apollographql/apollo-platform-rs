@@ -6,11 +6,12 @@ use miette::{Result, bail, miette};
 use serde_json::Value;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
-const ADMINISTRATION_WRITE: &str = "Administration: write";
+pub(crate) const ADMINISTRATION_WRITE: &str = "Administration: write";
 pub(crate) const CHECKS_READ: &str = "Checks: read";
 pub(crate) const PULL_REQUESTS_READ: &str = "Pull requests: read";
 pub(crate) const STATUSES_READ: &str = "Commit statuses: read";
 pub(crate) const VARIABLES_READ: &str = "Variables: read";
+pub(crate) const VARIABLES_WRITE: &str = "Variables: write";
 
 /// The result of one read.
 pub(crate) enum Read {
@@ -78,12 +79,13 @@ impl<'a> Api<'a> {
     /// # Errors
     ///
     /// When GitHub can't be reached or answers with an HTTP error. A 401, 403
-    /// or 404 comes with help naming the permission writes need.
+    /// or 404 comes with help naming `permission`, the one the write needs.
     pub(crate) fn write(
         &self,
         method: WriteMethod,
         path: &str,
         body: Option<&Value>,
+        permission: &str,
     ) -> Result<()> {
         let path = format!("repos/{}{path}", self.repo);
         match self.github.api_write(method, &path, body)? {
@@ -93,7 +95,7 @@ impl<'a> Api<'a> {
                 status: status @ (401 | 403 | 404),
                 message,
             } => Err(miette!(
-                help = format!("Applying the rules needs {ADMINISTRATION_WRITE}."),
+                help = format!("Making this change needs {permission}."),
                 "GitHub answered HTTP {status} to {} {path}: {message}",
                 method.as_str()
             )),

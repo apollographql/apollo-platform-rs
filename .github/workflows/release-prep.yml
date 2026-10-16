@@ -88,6 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     # Only runs on push events; skip pushes from the release app to avoid loops.
     # RELEASE_BOT_LOGIN is a repository variable holding the app's login, e.g. `my-app[bot]`.
+    # `apollo-build-tools policy apply` sets it from [policy.variables] in .build-tools/config.toml.
     if: github.event_name == 'push' && github.actor != vars.RELEASE_BOT_LOGIN
 
     permissions:
@@ -99,7 +100,7 @@ jobs:
       - name: Require release bot login
         if: vars.RELEASE_BOT_LOGIN == ''
         run: |
-          echo "::error::Set the RELEASE_BOT_LOGIN repository variable to the release app's login so its own pushes don't trigger this job."
+          echo "::error::RELEASE_BOT_LOGIN isn't set. Run apollo-build-tools policy apply to set it from [policy.variables] in .build-tools/config.toml."
           exit 1
 
       - name: Generate app token
