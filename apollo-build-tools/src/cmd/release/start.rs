@@ -12,7 +12,7 @@ use crate::release_plan::{
 };
 use crate::services::{Context, GitOps};
 use crate::support::config::{read_crates_io_license, read_crates_io_mit_crates};
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity, MissingAnswers};
 use crate::support::license::validate_licenses;
 use crate::support::release_settings::ReleaseSettings;
 use crate::version::bump_version;
@@ -21,7 +21,6 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
 use std::collections::{HashSet, VecDeque};
-use std::io::IsTerminal;
 
 /// Information about a release branch.
 #[derive(Debug, Clone)]
@@ -134,8 +133,7 @@ impl StartCmd {
         let release_branch = generate_unique_branch_name(ctx)?;
         policy::release_preflight(ctx, &release_branch)?;
 
-        // Use interactive UI only if running in a terminal
-        if std::io::stdin().is_terminal() {
+        if Interactivity::detect(ctx, false).can_prompt() {
             self.run_interactive(ctx, release_branch)
         } else {
             self.run_non_interactive(ctx, release_branch)
@@ -151,12 +149,7 @@ impl StartCmd {
         // Get crate name (from arg or interactive selection)
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => {
-                    bail!("No crate specified. Usage: release start <CRATE>");
-                }
-            },
+            None => interactive::select_crate(Interactivity::Prompt, workspace_root, &*ctx.fs)?,
         };
 
         // Show intro banner
@@ -554,7 +547,7 @@ impl StartCmd {
         let crate_name = self
             .crate_name
             .as_ref()
-            .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
+            .ok_or_else(|| MissingAnswers::required("<CRATE>"))?;
 
         // Fetch latest from origin
         ctx.git.fetch()?;

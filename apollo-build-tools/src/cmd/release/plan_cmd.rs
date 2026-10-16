@@ -4,7 +4,7 @@ use crate::cmd::publish_external::build_version;
 use crate::commits::BumpLevel;
 use crate::release_plan::{ReleaseReason, create_release_plan, create_release_plan_with_additions};
 use crate::services::{Context, FakeFileOps};
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity, MissingAnswers};
 use crate::version::{
     bump_version, normalize_internal_dependencies, update_cargo_toml_version,
     update_git_deps_to_registry,
@@ -14,7 +14,6 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
 use std::collections::{HashMap, HashSet};
-use std::io::IsTerminal;
 use std::path::PathBuf;
 
 #[derive(Args)]
@@ -38,8 +37,7 @@ pub(crate) struct PlanCmd {
 
 impl PlanCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        // Use interactive UI for text format in terminal
-        if self.format == "text" && std::io::stdin().is_terminal() {
+        if self.format == "text" && Interactivity::detect(ctx, false).can_prompt() {
             self.run_interactive(ctx)
         } else {
             self.run_non_interactive(ctx)
@@ -54,12 +52,7 @@ impl PlanCmd {
         // Get crate name
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => {
-                    bail!("No crate specified. Usage: release plan <CRATE>");
-                }
-            },
+            None => interactive::select_crate(Interactivity::Prompt, workspace_root, &*ctx.fs)?,
         };
 
         intro(format!("Release Plan: {}", crate_name)).into_diagnostic()?;
@@ -218,7 +211,7 @@ impl PlanCmd {
         let crate_name = self
             .crate_name
             .as_ref()
-            .ok_or_else(|| miette::miette!("Crate name required in non-interactive mode"))?;
+            .ok_or_else(|| MissingAnswers::required("<CRATE>"))?;
 
         let workspace = Workspace::load_from_metadata(ctx)?;
         let release_plan = create_release_plan(&workspace, crate_name)?;

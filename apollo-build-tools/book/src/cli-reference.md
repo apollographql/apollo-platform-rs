@@ -83,7 +83,7 @@ apollo-build-tools release rc [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). The `-rc` suffix is handled automatically. Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). The `-rc` suffix is handled automatically. Asked for in a terminal if not specified.
 
 **Options:**
 - `--dry-run` - Show what would happen without triggering the workflow
@@ -122,7 +122,7 @@ apollo-build-tools release ship [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Asked for in a terminal if not specified.
 
 **Options:**
 - `--dry-run` - Show what would happen without triggering the workflow
@@ -174,10 +174,11 @@ apollo-build-tools release abort [BRANCH] [OPTIONS]
 ```
 
 **Arguments:**
-- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Interactive selection if not specified.
+- `[BRANCH]` - Release branch name (e.g., `release/jolly-farmer`). Asked for in a terminal if not specified.
 
 **Options:**
 - `--dry-run` - Show what would be deleted without making changes
+- `--yes` - Delete the branches without asking. Without a terminal, or in CI, `release abort` needs it unless `--dry-run` is passed.
 
 **What it does:**
 1. Deletes the main release branch (`release/jolly-farmer`)
@@ -342,7 +343,7 @@ apollo-build-tools changeset list [CRATE]
 ```
 
 **Arguments:**
-- `[CRATE]` - Crate to list changesets for (interactive selection if not specified)
+- `[CRATE]` - Crate to list changesets for (asked for in a terminal if not specified)
 
 ---
 
@@ -355,7 +356,7 @@ apollo-build-tools changeset preview [CRATE] [OPTIONS]
 ```
 
 **Arguments:**
-- `[CRATE]` - Crate to preview (interactive selection if not specified)
+- `[CRATE]` - Crate to preview (asked for in a terminal if not specified)
 
 **Options:**
 - `--version <VERSION>` - Version for the changelog header (default: Unreleased)
@@ -371,7 +372,7 @@ apollo-build-tools changeset rollup [CRATE] [OPTIONS]
 ```
 
 **Arguments:**
-- `[CRATE]` - Crate to rollup (interactive selection if not specified)
+- `[CRATE]` - Crate to rollup (asked for in a terminal if not specified)
 
 **Options:**
 - `--version <VERSION>` - Version for the changelog header (required)
@@ -578,7 +579,7 @@ apollo-build-tools policy apply [--dry-run] [--yes] [--prune]
 
 **Options:**
 - `--dry-run` - Print the changes without making them
-- `--yes` - Make the changes without asking. Without it, `policy apply` asks, and refuses when stdin isn't a terminal.
+- `--yes` - Make the changes without asking. Without it, `policy apply` asks first. Without a terminal, or in CI, it fails naming `--yes`.
 - `--prune` - Also delete repository rulesets the file doesn't declare. Without it they're listed and kept.
 
 **What it changes, in this order:**
@@ -674,7 +675,7 @@ apollo-build-tools info changelog <CRATE> [OPTIONS]
 
 ### info select
 
-Interactively select a crate name (for shell integration).
+Ask which crate, and print its name (for shell integration). Without a terminal, or in CI, it fails.
 
 ```bash
 apollo-build-tools info select
@@ -684,7 +685,7 @@ apollo-build-tools info select
 
 ### info select-path
 
-Interactively select a crate path (for shell integration).
+Ask which crate, and print its path (for shell integration). Without a terminal, or in CI, it fails.
 
 ```bash
 apollo-build-tools info select-path

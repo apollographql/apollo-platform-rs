@@ -346,7 +346,7 @@ fn without_a_terminal_it_refuses_unless_yes_is_passed() {
     let github = github(Live::drifted());
 
     let error = run(&github, &cmd(false, false), None).unwrap_err();
-    assert!(error.to_string().contains("Pass --yes"), "{error}");
+    assert_eq!(error.to_string(), "Can't ask here, so pass --yes");
     assert!(writes(&github).is_empty());
 }
 

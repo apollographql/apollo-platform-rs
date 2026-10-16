@@ -6,14 +6,15 @@
 use crate::cmd::release::branches::{attempt_delete, delete_branches, refuse_long_lived};
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
+use crate::support::interactive::{Interactivity, MissingAnswers, YesArg};
 use crate::support::release_settings::ReleaseSettings;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
-use std::io::IsTerminal;
 
 /// Abort an in-progress release by deleting all associated branches
 #[derive(Args)]
+#[command(mut_arg("yes", |arg| arg.help("Delete the branches without asking")))]
 pub(crate) struct AbortCmd {
     /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
@@ -21,19 +22,23 @@ pub(crate) struct AbortCmd {
     /// Dry-run mode: show what would be deleted without making changes
     #[arg(long)]
     pub dry_run: bool,
+
+    #[command(flatten)]
+    pub yes: YesArg,
 }
 
 impl AbortCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        if std::io::stdin().is_terminal() {
+        let interactivity = Interactivity::detect(ctx, self.yes.yes);
+        if interactivity.can_prompt() {
             self.run_interactive(ctx)
         } else {
-            self.run_non_interactive(ctx)
+            self.run_non_interactive(ctx, interactivity)
         }
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{confirm, intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, outro_cancel, spinner};
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -115,10 +120,7 @@ impl AbortCmd {
         }
 
         // Confirm deletion
-        let proceed = confirm("Delete these branches?")
-            .initial_value(false)
-            .interact()
-            .into_diagnostic()?;
+        let proceed = Interactivity::Prompt.confirm("Delete these branches?", false)?;
 
         if !proceed {
             outro_cancel("Abort cancelled").into_diagnostic()?;
@@ -151,14 +153,24 @@ impl AbortCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
-        let branch = self
-            .branch
-            .as_ref()
-            .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
-
+    /// Abort without asking: `--yes` stands in for the confirmation.
+    fn run_non_interactive(&self, ctx: &Context, interactivity: Interactivity) -> Result<()> {
         let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
-        refuse_long_lived(branch, &settings)?;
+        // Refuse a long-lived line before asking for --yes, which couldn't help.
+        if let Some(branch) = &self.branch {
+            refuse_long_lived(branch, &settings)?;
+        }
+
+        let mut missing = Vec::new();
+        if self.branch.is_none() {
+            missing.push("<BRANCH>");
+        }
+        if !self.dry_run && interactivity == Interactivity::FlagsOnly {
+            missing.push("--yes");
+        }
+        MissingAnswers::check(&missing)?;
+        let branch = self.branch.as_ref().expect("checked above");
+
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -291,9 +303,10 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("not-a-release-branch".to_string()),
             dry_run: false,
+            yes: YesArg { yes: true },
         };
 
-        let result = cmd.run_non_interactive(&ctx);
+        let result = cmd.run_non_interactive(&ctx, Interactivity::AcceptDefaults);
         assert!(result.is_err());
         assert!(
             result
@@ -311,9 +324,10 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: true,
+            yes: YesArg::default(),
         };
 
-        let result = cmd.run_non_interactive(&ctx);
+        let result = cmd.run_non_interactive(&ctx, Interactivity::FlagsOnly);
         assert!(result.is_ok());
     }
 
@@ -327,9 +341,10 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: true,
+            yes: YesArg::default(),
         };
 
-        let result = cmd.run_non_interactive(&ctx);
+        let result = cmd.run_non_interactive(&ctx, Interactivity::FlagsOnly);
         assert!(result.is_ok());
     }
 
@@ -345,9 +360,10 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
+            yes: YesArg { yes: true },
         };
 
-        let result = cmd.run_non_interactive(&ctx);
+        let result = cmd.run_non_interactive(&ctx, Interactivity::AcceptDefaults);
         assert!(result.is_ok());
         // The branch protection rejected the delete, so it must still be there.
         assert!(
@@ -367,9 +383,12 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("lts/1.x".to_string()),
             dry_run: false,
+            yes: YesArg::default(),
         };
 
-        let error = cmd.run_non_interactive(&ctx).unwrap_err();
+        let error = cmd
+            .run_non_interactive(&ctx, Interactivity::FlagsOnly)
+            .unwrap_err();
         let refusal = error.downcast_ref::<Refusal>().expect("a refusal");
         assert_eq!(refusal.code(), "long_lived_branch");
         assert!(git_ref.remote_branch_exists("lts/1.x").unwrap());
@@ -385,9 +404,34 @@ mod tests {
         let cmd = AbortCmd {
             branch: Some("release/my-crate@1.0.0".to_string()),
             dry_run: false,
+            yes: YesArg { yes: true },
         };
 
-        let result = cmd.run_non_interactive(&ctx);
+        let result = cmd.run_non_interactive(&ctx, Interactivity::AcceptDefaults);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn without_a_terminal_abort_needs_yes_and_a_branch() {
+        let git = FakeGitOps::new()
+            .with_current_branch("main")
+            .with_remote_branches(vec!["release/jolly-farmer"]);
+        let git_ref = git.clone();
+        let ctx = test_context(git);
+
+        let cmd = AbortCmd {
+            branch: None,
+            dry_run: false,
+            yes: YesArg::default(),
+        };
+
+        let error = cmd
+            .run_non_interactive(&ctx, Interactivity::FlagsOnly)
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Can't ask here, so pass <BRANCH>, --yes");
+        assert_eq!(
+            git_ref.remote_branches("release/*").unwrap(),
+            ["release/jolly-farmer"]
+        );
     }
 }

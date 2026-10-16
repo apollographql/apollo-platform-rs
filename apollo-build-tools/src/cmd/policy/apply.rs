@@ -2,9 +2,9 @@
 
 use crate::policy::{self, Api, Plan, RepositoryFile, repo};
 use crate::services::Context;
+use crate::support::interactive::{Interactivity, MissingAnswers};
 use clap::Args;
-use miette::{IntoDiagnostic, Result, bail};
-use std::io::IsTerminal;
+use miette::{Result, bail};
 
 #[derive(Args)]
 pub(crate) struct ApplyCmd {
@@ -26,17 +26,14 @@ type Confirm<'a> = &'a dyn Fn() -> Result<bool>;
 
 impl ApplyCmd {
     pub(super) fn run(&self, ctx: &Context) -> Result<i32> {
-        let confirm = || {
-            cliclack::confirm("Make these changes?")
-                .initial_value(false)
-                .interact()
-                .into_diagnostic()
-        };
-        let confirm: Option<Confirm> = std::io::stdin().is_terminal().then_some(&confirm);
+        let confirm = || Interactivity::Prompt.confirm("Make these changes?", false);
+        let confirm: Option<Confirm> = Interactivity::detect(ctx, self.yes)
+            .can_prompt()
+            .then_some(&confirm);
         self.apply(ctx, confirm)
     }
 
-    /// `confirm` is `None` when there is no terminal to ask on.
+    /// `confirm` is `None` when the run can't ask.
     fn apply(&self, ctx: &Context, confirm: Option<Confirm>) -> Result<i32> {
         if ctx.ci.enabled {
             bail!(
@@ -52,9 +49,7 @@ impl ApplyCmd {
         }
         if !self.yes {
             let Some(confirm) = confirm else {
-                bail!(
-                    "policy apply asks before changing anything, and stdin isn't a terminal. Pass --yes to make the changes without asking."
-                );
+                return Err(MissingAnswers::required("--yes").into());
             };
             if !confirm()? {
                 eprintln!("Nothing was changed.");
