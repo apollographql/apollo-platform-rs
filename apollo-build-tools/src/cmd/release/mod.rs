@@ -11,6 +11,7 @@ mod workflow_tests;
 
 mod abort;
 mod branches;
+mod choices;
 mod cleanup;
 mod crates_publish;
 mod external_deps;
