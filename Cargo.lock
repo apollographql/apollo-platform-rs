@@ -211,7 +211,7 @@ dependencies = [
  "referencing",
  "regex",
  "saphyr",
- "saphyr-parser 0.1.0",
+ "saphyr-parser",
  "schemars 1.2.2",
  "serde",
  "serde_json",
@@ -4629,17 +4629,7 @@ dependencies = [
  "encoding_rs",
  "hashlink",
  "ordered-float",
- "saphyr-parser 0.2.2",
- "thiserror",
-]
-
-[[package]]
-name = "saphyr-parser"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7429158804c36e705d9423b7848018e535b3e92d439a763e364ee12670ef473b"
-dependencies = [
- "arraydeque",
+ "saphyr-parser",
  "thiserror",
 ]
 
