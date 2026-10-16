@@ -12,6 +12,34 @@ Options:
   -h, --help          Print help
 ```
 
+## Questions and the flags that answer them
+
+A command asks its questions only when standard input and standard error are both
+terminals, `CI` isn't set and `--ci` isn't passed. Every question has a flag or
+argument that answers it, so a script gets exactly what a person giving the same
+answers would:
+
+| Question | Answered by |
+|---|---|
+| Which crate | `<CRATE>` |
+| Which release | `<BRANCH>` |
+| Include a related crate with unreleased changes | `--include <CRATE>` or `--exclude <CRATE>` |
+| Each crate's version bump | `--bump [CRATE=]LEVEL` (`patch`, `minor` or `major`), `--exclude <CRATE>` to leave an optional crate out, or `--version X.Y.Z` for the crate being released |
+| Confirm before changing anything | `--yes` |
+
+`--yes` also takes the default answer to every question that has one: the bump each crate
+suggests, every related crate included, and crates never released before left out. It
+never answers a question without a default, such as which crate or which release.
+
+When a command can't ask (no terminal, `CI` set or `--ci` passed), each question needs
+its flag, or `--yes` for one with a default. Otherwise it fails with exit code 1 and lists
+the missing flags, for example:
+
+```text
+Can't ask here, so pass --include apollo-cache-derive or --exclude apollo-cache-derive, --bump apollo-cache-derive=<patch|minor|major> or --exclude apollo-cache-derive, --bump apollo-cache=<patch|minor|major>
+  help: Or pass --yes to accept the answer each question suggests.
+```
+
 ## Commands Overview
 
 | Command | Description |
@@ -36,10 +64,15 @@ apollo-build-tools release plan <CRATE> [OPTIONS]
 ```
 
 **Arguments:**
-- `<CRATE>` - The crate to release (interactive selection if not specified)
+- `<CRATE>` - The crate to release (asked for in a terminal if not specified)
 
 **Options:**
 - `--format <FORMAT>` - Output format: `text` or `json` (default: text)
+- `--diff` - Show the `Cargo.toml` changes the release would make
+- `--version`, `--bump`, `--include`, `--exclude`, `--yes` - Answer the plan's
+  [questions](#questions-and-the-flags-that-answer-them), as for `release start`
+
+It asks the same questions as `release start` and shows the plan those answers give.
 
 ---
 
@@ -55,12 +88,28 @@ apollo-build-tools release start <CRATE> [OPTIONS]
 ```
 
 **Arguments:**
-- `<CRATE>` - The crate to release (interactive selection if not specified)
+- `<CRATE>` - The crate to release (asked for in a terminal if not specified)
 
 **Options:**
-- `--dry-run` - Create local branch but skip push
-- `--version <VERSION>` - Create the release branch with a specific version (calculated from commits if not specified)
+- `--dry-run` - Show what would be released without dispatching the workflow
+- `--version <X.Y.Z>` - Release the crate at this version instead of asking for each crate's bump
 - `--git-ref <REF>` - Git ref to create the release from (default: the trunk, [`branches.trunk`](configuration.md#release-settings-build-toolsconfigtoml))
+- `--force` - Release even if the crate has no changes since its last release
+- `--bump <[CRATE=]LEVEL>` - Bump a crate by `patch`, `minor` or `major`. Without `CRATE=`, the crate being released. Repeat for each crate.
+- `--include <CRATE>` - Include a related crate that has unreleased changes. Repeat for each crate.
+- `--exclude <CRATE>` - Leave out a related crate, or a crate the release could otherwise skip. Repeat for each crate.
+- `--yes` - Accept each question's default answer and start without asking for confirmation
+
+**Questions it asks:** which related crates (crates the release depends on, or whose
+names start with `<CRATE>-`) to include, then the bump for each crate in the release.
+A bump can add or remove crates: a pre-1.0 minor bump brings in the crates that depend
+on it. Without a terminal, or in CI, every question needs its flag, and starting needs `--yes`
+unless `--dry-run` is passed:
+
+```bash
+apollo-build-tools release start apollo-cache \
+  --include apollo-cache-derive --bump minor --bump apollo-cache-derive=patch --yes
+```
 
 **What the workflow creates:**
 - `release/jolly-farmer` - Main release branch

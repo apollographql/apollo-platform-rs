@@ -8,6 +8,7 @@
 
 #[cfg(test)]
 mod tests {
+    use crate::cmd::release::choices::ChoiceArgs;
     use crate::cmd::release::test_repo::TestRepo;
     use crate::cmd::release::{
         crates_publish::CratesPublishCmd, github_release::GithubReleaseCmd,
@@ -16,6 +17,7 @@ mod tests {
     };
     use crate::services::fake::{FakeCargoOps, FakeGithubOps};
     use crate::services::{Context, PrState, RealMetadataOps};
+    use crate::support::interactive::Interactivity;
 
     const RELEASE_BRANCH: &str = "release/quiet-lagoon";
     const PREP_BRANCH: &str = "release/quiet-lagoon-prep";
@@ -122,12 +124,16 @@ mod tests {
         let github = FakeGithubOps::new();
         StartCmd {
             crate_name: Some("core".to_string()),
-            version: None,
             git_ref: None,
             dry_run: false,
             force: false,
+            choices: ChoiceArgs::default(),
         }
-        .run_non_interactive(&context(&repo, &github, &cargo), RELEASE_BRANCH.into())
+        .run_non_interactive(
+            &context(&repo, &github, &cargo),
+            Interactivity::AcceptDefaults,
+            RELEASE_BRANCH.into(),
+        )
         .expect("release start failed");
         let (workflow, inputs) = dispatched(&github);
         assert_eq!(workflow, "release-prep.yml");

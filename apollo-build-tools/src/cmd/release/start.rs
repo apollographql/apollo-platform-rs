@@ -3,24 +3,20 @@
 //! Creates the main release branch and pushes it to origin. CI will then
 //! automatically create the prep branch and open the PR.
 
+use crate::cmd::release::choices::{ChoiceArgs, Choices, TerminalAsk};
 use crate::cmd::release::names;
 use crate::commits::BumpLevel;
 use crate::policy;
-use crate::release_plan::{
-    ReleasePlan, create_release_plan, create_release_plan_with_additions,
-    expand_plan_for_version_override,
-};
+use crate::release_plan::ReleasePlan;
 use crate::services::{Context, GitOps};
 use crate::support::config::{read_crates_io_license, read_crates_io_mit_crates};
 use crate::support::interactive::{self, Interactivity, MissingAnswers};
 use crate::support::license::validate_licenses;
 use crate::support::release_settings::ReleaseSettings;
-use crate::version::bump_version;
 use crate::workspace::Workspace;
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use semver::Version;
-use std::collections::{HashSet, VecDeque};
 
 /// Information about a release branch.
 #[derive(Debug, Clone)]
@@ -107,13 +103,9 @@ pub(crate) fn next_rc_number(
 /// CI will automatically create the prep branch and open the PR.
 #[derive(Args)]
 pub(crate) struct StartCmd {
-    /// Primary crate to release (interactive selection if not specified)
+    /// Primary crate to release (asked for in a terminal if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
-
-    /// Specific version to release (calculated from commits if not specified)
-    #[arg(long)]
-    pub version: Option<String>,
 
     /// Git ref to create the release from (default: the trunk, `main` unless configured)
     #[arg(long, value_name = "REF")]
@@ -126,6 +118,9 @@ pub(crate) struct StartCmd {
     /// Force release even if there are no changes since the last release
     #[arg(long)]
     pub force: bool,
+
+    #[command(flatten)]
+    pub choices: ChoiceArgs,
 }
 
 impl StartCmd {
@@ -133,23 +128,22 @@ impl StartCmd {
         let release_branch = generate_unique_branch_name(ctx)?;
         policy::release_preflight(ctx, &release_branch)?;
 
-        if Interactivity::detect(ctx, false).can_prompt() {
+        let interactivity = Interactivity::detect(ctx, self.choices.yes.yes);
+        if interactivity.can_prompt() {
             self.run_interactive(ctx, release_branch)
         } else {
-            self.run_non_interactive(ctx, release_branch)
+            self.run_non_interactive(ctx, interactivity, release_branch)
         }
     }
 
     /// Interactive release flow with beautiful CLI UI
     fn run_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
-        use cliclack::{intro, log, multiselect, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, outro_cancel, spinner};
 
-        let workspace_root = ctx.workspace_root();
-
-        // Get crate name (from arg or interactive selection)
+        let interactivity = Interactivity::Prompt;
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => interactive::select_crate(Interactivity::Prompt, workspace_root, &*ctx.fs)?,
+            None => interactive::select_crate(interactivity, ctx.workspace_root(), &*ctx.fs)?,
         };
 
         // Show intro banner
@@ -172,45 +166,12 @@ impl StartCmd {
         let crate_count = workspace.crates.len();
         sp.stop(format!("Found {} crates", crate_count));
 
-        // Check for related crates (e.g., derive macros) with changes
-        let related = interactive::find_related_crates_with_changes(&workspace, &crate_name);
+        let mut ask = TerminalAsk;
+        let mut choices = Choices::new(&self.choices, interactivity, &mut ask);
+        let plan = choices.plan(&workspace, &crate_name)?;
 
-        // Multi-select for related crates (if any)
-        let additional: Vec<String> = if related.is_empty() {
-            vec![]
-        } else {
-            let mut ms = multiselect(format!(
-                "Include related crates? ({} found with changes)",
-                related.len()
-            ));
-
-            // Collect names for initial values
-            let initial: Vec<String> = related.iter().map(|rc| rc.name.clone()).collect();
-
-            for rc in &related {
-                let commit_summary = if rc.commits.len() == 1 {
-                    format!("1 commit: {}", rc.commits[0])
-                } else {
-                    format!("{} commits", rc.commits.len())
-                };
-                ms = ms.item(rc.name.clone(), &rc.name, commit_summary);
-            }
-
-            ms.initial_values(initial)
-                .required(false)
-                .interact()
-                .into_diagnostic()?
-        };
-
-        // Create release plan with any additional crates the user confirmed
         let sp = spinner();
         sp.start("Analyzing changes...");
-        let plan = if additional.is_empty() {
-            create_release_plan(&workspace, &crate_name)?
-        } else {
-            create_release_plan_with_additions(&workspace, &crate_name, &additional)?
-        };
-
         // Validate that the crate has changes (unless --force is used)
         if !plan.primary_has_changes {
             sp.stop("No changes found");
@@ -300,178 +261,8 @@ impl StartCmd {
         }
 
         let mut plan = plan;
-
-        // Override version if specified
-        if let Some(version_str) = &self.version {
-            let version = Version::parse(version_str)
-                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
-            plan.override_primary_version(version);
-        }
-
-        // Prompt for version bump for each crate (only if not already specified via CLI)
-        if self.version.is_none() {
-            // Use a dynamic queue to handle cascades from version overrides
-            let mut pending: VecDeque<String> =
-                plan.releases.iter().map(|r| r.name.clone()).collect();
-            let mut processed: HashSet<String> = HashSet::new();
-
-            while let Some(crate_name) = pending.pop_front() {
-                if processed.contains(&crate_name) {
-                    continue;
-                }
-                processed.insert(crate_name.clone());
-
-                let release = plan
-                    .releases
-                    .iter()
-                    .find(|r| r.name == crate_name)
-                    .expect("crate should be in releases");
-                let suggested_bump = release.actual_bump();
-                let current_version = release.current_version.clone();
-                let is_primary = crate_name == plan.primary_crate;
-
-                // Build options with version previews
-                // Use Option<BumpLevel> to allow Skip (None) for non-primary crates
-                let prompt = if is_primary {
-                    format!("{} (primary)", crate_name)
-                } else {
-                    crate_name.clone()
-                };
-
-                let is_first_release = matches!(
-                    release.reason,
-                    crate::release_plan::ReleaseReason::FirstRelease { .. }
-                );
-
-                let is_mandatory = is_mandatory_reason(&release.reason);
-
-                let mut selector = cliclack::select(prompt);
-
-                // For first releases of non-primary crates, show Skip first as the default
-                if !is_primary && is_first_release {
-                    selector = selector.item(None, "Skip", "Don't release this crate");
-                }
-
-                for level in [BumpLevel::Patch, BumpLevel::Minor, BumpLevel::Major] {
-                    let new_ver = bump_version(&current_version, level);
-                    let label = match level {
-                        BumpLevel::Major => "Major",
-                        BumpLevel::Minor => "Minor",
-                        BumpLevel::Patch => "Patch",
-                        BumpLevel::None => "None",
-                    };
-                    let hint = format!("{} → {}", current_version, new_ver);
-                    selector = selector.item(Some(level), label, hint);
-                }
-
-                // Add Skip option at the end for non-primary crates that have been
-                // released before and aren't mandatory prerequisites/dependents
-                if !is_primary && !is_first_release && !is_mandatory {
-                    selector = selector.item(None, "Skip", "Don't release this crate");
-                }
-
-                // Default to Skip for first releases, otherwise use suggested bump
-                let default_value = if !is_primary && is_first_release {
-                    None
-                } else {
-                    Some(suggested_bump)
-                };
-
-                let selected: Option<BumpLevel> = selector
-                    .initial_value(default_value)
-                    .interact()
-                    .into_diagnostic()?;
-
-                // Handle Skip selection
-                let Some(selected_bump) = selected else {
-                    // Remove from release plan
-                    plan.releases.retain(|r| r.name != crate_name);
-                    log::info(format!("Skipped {} (removed from release)", crate_name))
-                        .into_diagnostic()?;
-                    continue;
-                };
-
-                // Apply version and reconcile the cascade in both directions
-                // expand_plan_for_version_override updates the version, adds dependents
-                // that are newly required, and drops ones that are no longer needed
-                let new_version = bump_version(&current_version, selected_bump);
-                let (new_crates, removed_crates) = expand_plan_for_version_override(
-                    &workspace,
-                    &mut plan,
-                    &crate_name,
-                    new_version,
-                )?;
-
-                // Drop crates that are no longer part of the plan from the queue so
-                // we don't prompt for a bump on something that won't be released
-                if !removed_crates.is_empty() {
-                    show_shrink_feedback(&removed_crates)?;
-                    pending.retain(|name| !removed_crates.contains(name));
-                }
-
-                // Show feedback for newly expanded crates
-                if !new_crates.is_empty() {
-                    show_cascade_feedback(&plan, &new_crates)?;
-
-                    // Add newly cascaded crates to the pending queue
-                    for name in new_crates {
-                        pending.push_back(name);
-                    }
-                }
-
-                // For primary crate: show remaining crates in release plan
-                // This helps the user understand what's included and why
-                if is_primary && plan.releases.len() > 1 {
-                    let remaining: Vec<_> = plan
-                        .releases
-                        .iter()
-                        .filter(|r| r.name != plan.primary_crate)
-                        .collect();
-
-                    if !remaining.is_empty() {
-                        println!();
-                        log::remark(format!(
-                            "Release includes {} additional crate(s):",
-                            remaining.len()
-                        ))
-                        .into_diagnostic()?;
-
-                        for release in &remaining {
-                            let reason_str = match &release.reason {
-                                crate::release_plan::ReleaseReason::HasChanges { commits } => {
-                                    if commits.is_empty() {
-                                        "has changes".to_string()
-                                    } else {
-                                        format!("{} commit(s)", commits.len())
-                                    }
-                                }
-                                crate::release_plan::ReleaseReason::FirstRelease { .. } => {
-                                    "first release".to_string()
-                                }
-                                crate::release_plan::ReleaseReason::UnpinnedDependency {
-                                    dependency,
-                                } => {
-                                    format!("unpinned dep: {}", dependency)
-                                }
-                                crate::release_plan::ReleaseReason::Pre1MinorDependency {
-                                    dependency,
-                                } => {
-                                    format!("pre-1.0 cascade: {}", dependency)
-                                }
-                            };
-                            println!(
-                                "   • {} {} → {} ({})",
-                                release.name,
-                                release.current_version,
-                                release.new_version,
-                                reason_str
-                            );
-                        }
-                        println!();
-                    }
-                }
-            }
-        }
+        choices.versions(&workspace, &mut plan)?;
+        choices.finish()?;
 
         // Display final release plan
         log::info("Final Release Plan").into_diagnostic()?;
@@ -481,10 +272,7 @@ impl StartCmd {
         let proceed = if self.dry_run {
             true // Skip confirmation in dry-run
         } else {
-            cliclack::confirm("Proceed with release?")
-                .initial_value(true)
-                .interact()
-                .into_diagnostic()?
+            interactivity.confirm("Proceed with release?", true)?
         };
 
         if !proceed {
@@ -542,8 +330,13 @@ impl StartCmd {
         Ok(())
     }
 
-    /// Non-interactive release flow for CI/scripts
-    pub(super) fn run_non_interactive(&self, ctx: &Context, release_branch: String) -> Result<()> {
+    /// Release flow that takes every answer from flags, or their defaults under `--yes`
+    pub(super) fn run_non_interactive(
+        &self,
+        ctx: &Context,
+        interactivity: Interactivity,
+        release_branch: String,
+    ) -> Result<()> {
         let crate_name = self
             .crate_name
             .as_ref()
@@ -555,8 +348,9 @@ impl StartCmd {
         // Load workspace
         let workspace = Workspace::load_from_metadata(ctx)?;
 
-        // Create release plan (no interactive prompts for related crates)
-        let plan = create_release_plan(&workspace, crate_name)?;
+        let mut ask = TerminalAsk;
+        let mut choices = Choices::new(&self.choices, interactivity, &mut ask);
+        let plan = choices.plan(&workspace, crate_name)?;
 
         // Validate that the crate has changes (unless --force is used)
         if !plan.primary_has_changes && !self.force {
@@ -586,13 +380,11 @@ impl StartCmd {
         validate_plan_licenses(ctx, &workspace, &plan)?;
 
         let mut plan = plan;
-
-        // Override version if specified
-        if let Some(version_str) = &self.version {
-            let version = Version::parse(version_str)
-                .map_err(|e| miette::miette!("Invalid version '{}': {}", version_str, e))?;
-            plan.override_primary_version(version);
+        choices.versions(&workspace, &mut plan)?;
+        if !self.dry_run {
+            choices.require_confirmation();
         }
+        choices.finish()?;
 
         let releases_input = plan
             .releases
@@ -715,19 +507,6 @@ fn validate_plan_licenses(ctx: &Context, workspace: &Workspace, plan: &ReleasePl
     )
 }
 
-/// Whether a release entry is a hard requirement rather than an optional inclusion
-///
-/// Crates pulled in as a prerequisite that must publish, or a dependent needed
-/// for pre-1.0 semver compatibility, can't be skipped without leaving the
-/// release in a broken/inconsistent state.
-fn is_mandatory_reason(reason: &crate::release_plan::ReleaseReason) -> bool {
-    matches!(
-        reason,
-        crate::release_plan::ReleaseReason::Pre1MinorDependency { .. }
-            | crate::release_plan::ReleaseReason::UnpinnedDependency { .. }
-    )
-}
-
 /// Generate a unique release branch name that doesn't yet exist on the remote.
 fn generate_unique_branch_name(ctx: &Context) -> Result<String> {
     for _ in 0..20 {
@@ -739,108 +518,16 @@ fn generate_unique_branch_name(ctx: &Context) -> Result<String> {
     bail!("Could not generate a unique release branch name after 20 attempts");
 }
 
-/// Show feedback about crates added due to pre-1.0 minor cascade
-fn show_cascade_feedback(
-    plan: &crate::release_plan::ReleasePlan,
-    crate_names: &[String],
-) -> Result<()> {
-    use cliclack::log;
-
-    println!();
-    log::remark(format!(
-        "Pre-1.0 minor bump cascades to {} additional crate(s):",
-        crate_names.len()
-    ))
-    .into_diagnostic()?;
-
-    for name in crate_names {
-        if let Some(release) = plan.releases.iter().find(|r| &r.name == name) {
-            let trigger = match &release.reason {
-                crate::release_plan::ReleaseReason::Pre1MinorDependency { dependency } => {
-                    dependency.as_str()
-                }
-                _ => "unknown",
-            };
-            println!(
-                "   • {} {} → {} (via {})",
-                name, release.current_version, release.new_version, trigger
-            );
-        } else {
-            println!("   • {}", name);
-        }
-    }
-    println!();
-
-    Ok(())
-}
-
-/// Show feedback about crates dropped because a downgraded bump no longer
-/// requires them to release alongside their dependency
-fn show_shrink_feedback(crate_names: &[String]) -> Result<()> {
-    use cliclack::log;
-
-    println!();
-    log::remark(format!(
-        "No longer required, removed from the release ({} crate(s)):",
-        crate_names.len()
-    ))
-    .into_diagnostic()?;
-
-    for name in crate_names {
-        println!("   • {}", name);
-    }
-    println!();
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::release_plan::create_release_plan;
     use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::support::config::Config;
     use crate::workspace::fixtures;
-
-    #[test]
-    fn test_is_mandatory_reason_pre1_cascade() {
-        assert!(is_mandatory_reason(
-            &crate::release_plan::ReleaseReason::Pre1MinorDependency {
-                dependency: "dep".to_string(),
-            }
-        ));
-    }
-
-    #[test]
-    fn test_is_mandatory_reason_unpinned_dependency() {
-        assert!(is_mandatory_reason(
-            &crate::release_plan::ReleaseReason::UnpinnedDependency {
-                dependency: "dep".to_string(),
-            }
-        ));
-    }
-
-    #[test]
-    fn test_is_mandatory_reason_has_changes_is_optional() {
-        assert!(!is_mandatory_reason(
-            &crate::release_plan::ReleaseReason::HasChanges { commits: vec![] }
-        ));
-    }
-
-    #[test]
-    fn test_is_mandatory_reason_first_release_is_optional() {
-        assert!(!is_mandatory_reason(
-            &crate::release_plan::ReleaseReason::FirstRelease { commits: vec![] }
-        ));
-    }
-
-    #[test]
-    fn test_show_shrink_feedback_does_not_error() {
-        let result = show_shrink_feedback(&["crate-a".to_string(), "crate-b".to_string()]);
-        assert!(result.is_ok());
-    }
 
     #[test]
     fn test_release_branch_info_parse_random_format() {
@@ -1107,10 +794,10 @@ mod tests {
     fn start_cmd(crate_name: &str) -> StartCmd {
         StartCmd {
             crate_name: Some(crate_name.to_string()),
-            version: None,
             git_ref: None,
             dry_run: true,
             force: true,
+            choices: ChoiceArgs::default(),
         }
     }
 
@@ -1133,6 +820,7 @@ mod tests {
         let err = start_cmd("my-crate")
             .run_non_interactive(
                 &start_context(license_files()),
+                Interactivity::AcceptDefaults,
                 "release/jolly-farmer".into(),
             )
             .unwrap_err()
@@ -1148,8 +836,44 @@ mod tests {
             "Elastic License 2.0 text",
         ));
 
-        let result = start_cmd("my-crate")
-            .run_non_interactive(&start_context(files), "release/jolly-farmer".into());
+        let result = start_cmd("my-crate").run_non_interactive(
+            &start_context(files),
+            Interactivity::AcceptDefaults,
+            "release/jolly-farmer".into(),
+        );
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn test_start_without_a_terminal_suggests_yes() {
+        let mut files = license_files();
+        files.push((
+            "/test/workspace/crates/my-crate/LICENSE",
+            "Elastic License 2.0 text",
+        ));
+        let cmd = StartCmd {
+            dry_run: false,
+            ..start_cmd("my-crate")
+        };
+
+        let error = cmd
+            .run_non_interactive(
+                &start_context(files),
+                Interactivity::FlagsOnly,
+                "release/jolly-farmer".into(),
+            )
+            .unwrap_err();
+
+        let missing = error
+            .downcast_ref::<MissingAnswers>()
+            .expect("missing answers");
+        assert_eq!(
+            missing.flags,
+            ["--bump my-crate=<patch|minor|major>", "--yes"]
+        );
+        assert_eq!(
+            miette::Diagnostic::help(missing).unwrap().to_string(),
+            "Or pass --yes to accept the answer each question suggests."
+        );
     }
 }
