@@ -60,7 +60,7 @@ apollo-build-tools release start <CRATE> [OPTIONS]
 **Options:**
 - `--dry-run` - Create local branch but skip push
 - `--version <VERSION>` - Create the release branch with a specific version (calculated from commits if not specified)
-- `--git-ref <REF>` - Git ref to create the release from (default: main)
+- `--git-ref <REF>` - Git ref to create the release from (default: the trunk, [`branches.trunk`](configuration.md#release-settings-build-toolsconfigtoml))
 
 **What the workflow creates:**
 - `release/jolly-farmer` - Main release branch
@@ -96,7 +96,7 @@ When run without arguments, shows all release branches with their RC status:
 
 **What the `release-rc.yml` workflow does:**
 1. Creates (or recreates) the RC branch from the release branch
-2. Updates Cargo.toml versions to -rc.N
+2. Updates Cargo.toml versions to the next RC, `-rc.N` by default ([`[prerelease]`](configuration.md#release-settings-build-toolsconfigtoml))
 3. Rolls up changelogs
 4. Runs CI on the RC branch
 5. **Only if CI passes**: Creates and pushes RC tags (e.g., `apollo-errors@0.1.0-rc.1`)
@@ -185,6 +185,10 @@ apollo-build-tools release abort [BRANCH] [OPTIONS]
 3. Deletes the prep branch (`release/jolly-farmer-prep`)
 4. Any open PRs associated with these branches are automatically closed by GitHub
 
+A branch under [`branches.long_lived_prefix`](configuration.md) (`lts/` by default) is a
+long-lived line: `release abort` refuses it with exit code 2 (`long_lived_branch`) and
+deletes nothing.
+
 ---
 
 ### release ci (CI only)
@@ -203,8 +207,42 @@ the same repository.
 | `release ci tag [--push]` | `release-ship.yml` | Creates the final tags |
 | `release ci crates-publish` | `release-rc.yml`, `release-ship.yml` | Publishes the release's crates, skipping versions already published |
 | `release ci github-release` | `release-ship.yml` | Creates the GitHub releases |
-| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into `main` |
+| `release ci merge-back` | `release-ship.yml` | Opens the PR that merges the release back into the trunk |
 | `release ci notify` | `release-ship.yml` | Posts the Slack notification |
+| `release ci cleanup BRANCH` | `release-cleanup.yml` | Deletes a finished release's branches |
+
+---
+
+### release ci cleanup (CI only)
+
+Delete a finished release's branches on origin once its merge-back PR has merged.
+`release-cleanup.yml` runs it when a PR from `reconcile/<name>` merges.
+
+```bash
+apollo-build-tools release ci cleanup release/jolly-farmer
+```
+
+It deletes the release branch, its `-prep` and `-rc` branches and the merge-back branch
+`reconcile/jolly-farmer`, but only those whose commits nothing would lose:
+
+| Branch | Deleted when |
+|---|---|
+| `release/jolly-farmer` | every commit on it is reachable from one of the release's final tags or the trunk |
+| `release/jolly-farmer-rc` | every commit on it is reachable from one of the release's RC or final tags or the trunk |
+| `release/jolly-farmer-prep`, `reconcile/jolly-farmer` | its most recent PR merged, and the branch hasn't moved since; otherwise as for the release branch |
+
+The release's tags are the ones named in the release branch's `.release.json`, or the RC
+branch's when the release branch is already gone.
+
+- **Kept branches.** Any other branch is kept. Cleanup deletes the rest, then exits 2
+  (`unreleased_commits`), listing each kept branch with the commits no tag covers, such as
+  a fix pushed after the release shipped. Ship those commits in a release, or discard them
+  with `release abort`. If a delete also fails, cleanup exits 1 with an error naming the
+  branches it couldn't delete, followed by the same list of kept branches.
+- **Running it again.** A branch that is already gone counts as deleted, so a second run
+  deletes nothing and succeeds.
+- **Long-lived lines.** It never deletes a branch under `branches.long_lived_prefix`, even
+  when named, and exits 2 (`long_lived_branch`) instead.
 
 ---
 
@@ -315,7 +353,7 @@ apollo-build-tools check commits [OPTIONS]
 ```
 
 **Options:**
-- `--base <REF>` - Base ref to compare against (default: origin/main)
+- `--base <REF>` - Base ref to compare against (default: the trunk on `origin`, such as `origin/main`)
 
 ---
 

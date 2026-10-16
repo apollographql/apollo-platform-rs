@@ -1,7 +1,7 @@
 //! Create RC branch (CI only)
 //!
 //! This command creates the RC branch from the release branch,
-//! updates versions to -rc.N, and rolls up changelogs.
+//! updates versions to the next RC (`-rc.N` by default), and rolls up changelogs.
 //! It does NOT create tags - that's done by `rc-tag` after CI passes,
 //! on the commit this command reports as `rc_sha`.
 
@@ -11,10 +11,10 @@ use crate::cmd::release::manifest::{ManifestEntry, ReleaseManifest};
 use crate::cmd::release::start::{ReleaseBranchInfo, next_rc_number};
 use crate::services::Context;
 use crate::support::config::ReleaseConfig;
+use crate::support::release_settings::{ReleaseSettings, Tags};
 use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::version::{
-    make_rc_version, normalize_internal_dependencies, tag_name, update_cargo_toml_version,
-    update_workspace_dependency_version,
+    normalize_internal_dependencies, update_cargo_toml_version, update_workspace_dependency_version,
 };
 use crate::workspace::Workspace;
 use clap::Args;
@@ -80,8 +80,16 @@ impl RcBuildCmd {
         })?;
         let version = Version::parse(&manifest.version)
             .map_err(|e| miette::miette!("Invalid version in manifest: {e}"))?;
-        ensure_not_finalised(ctx, &base_info, &manifest.releases)?;
-        let rc_number = next_rc_number(&manifest.primary_crate, &version, &*ctx.git)?;
+        let settings = ReleaseSettings::load(workspace_root, &*ctx.fs)?;
+        ensure_not_finalised(ctx, &settings.tags, &base_info, &manifest.releases)?;
+        let rc_number = next_rc_number(
+            &manifest.primary_crate,
+            &version,
+            &*ctx.git,
+            &settings,
+            workspace.crates.keys(),
+        )?;
+        let primary_rc_version = settings.prerelease.version(&version, rc_number);
         let releases: Vec<ManifestEntry> = manifest.releases;
         let crate_names: Vec<String> = releases.iter().map(|e| e.name.clone()).collect();
         let crate_list = crate_names.join(", ");
@@ -113,9 +121,9 @@ impl RcBuildCmd {
                 rc_branch
             );
             println!(
-                "  {} Would bump versions to -rc.{}",
+                "  {} Would bump versions to -{}",
                 "[dry-run]".yellow(),
-                rc_number
+                primary_rc_version.pre
             );
             return Ok(());
         }
@@ -132,7 +140,7 @@ impl RcBuildCmd {
                     Version::parse(&entry.version).expect("manifest version is valid semver");
                 (
                     entry.name.clone(),
-                    make_rc_version(&final_version, rc_number),
+                    settings.prerelease.version(&final_version, rc_number),
                 )
             })
             .collect();
@@ -142,12 +150,12 @@ impl RcBuildCmd {
         // Update versions to -rc.N
         println!("{}", "Updating versions...".bold());
         let config = ReleaseConfig::load(workspace_root, &ctx.publish, &*ctx.fs)?;
-        let rollup = ChangelogRollup::new(ctx);
+        let rollup = ChangelogRollup::new(ctx)?;
         for entry in &releases {
             let final_version =
                 Version::parse(&entry.version).expect("manifest version is valid semver");
             let name = &entry.name;
-            let rc_version = make_rc_version(&final_version, rc_number);
+            let rc_version = settings.prerelease.version(&final_version, rc_number);
             let crate_info = workspace.get_crate(name).unwrap();
             let cargo_toml = workspace_root.join(&crate_info.path).join("Cargo.toml");
 
@@ -179,7 +187,7 @@ impl RcBuildCmd {
 
         // Commit and push RC branch
         println!("{}", "Committing and pushing...".bold());
-        let rc_msg = format!("release: {} v{}-rc.{}", crate_list, version, rc_number);
+        let rc_msg = format!("release: {} v{}", crate_list, primary_rc_version);
         ctx.git.add_all()?;
         ctx.git.commit(&rc_msg)?;
         ctx.git.force_push(false)?;
@@ -209,13 +217,14 @@ impl RcBuildCmd {
 /// prep PR merged: another RC would publish a prerelease of a version that already shipped.
 fn ensure_not_finalised(
     ctx: &Context,
+    tags: &Tags,
     info: &ReleaseBranchInfo,
     releases: &[ManifestEntry],
 ) -> Result<()> {
     for entry in releases {
         let version = Version::parse(&entry.version)
             .map_err(|e| miette::miette!("Invalid version for {} in manifest: {e}", entry.name))?;
-        let tag = tag_name(&entry.name, &version);
+        let tag = tags.name(&entry.name, &version);
         if ctx.git.tag_exists(&tag)? {
             bail!("Refusing to create an RC: final tag '{tag}' already exists.");
         }
@@ -240,7 +249,6 @@ mod tests {
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
     use crate::services::{CrateMeta, PrState};
-    use crate::version::make_rc_version;
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -488,25 +496,6 @@ mod tests {
             .or_else(|| branch.strip_suffix("-prep"))
             .unwrap_or(branch);
         assert_eq!(base, "release/apollo-errors@0.2.0");
-    }
-
-    #[test]
-    fn test_make_rc_version() {
-        let version = semver::Version::new(0, 2, 0);
-        let rc_version = make_rc_version(&version, 1);
-
-        assert_eq!(rc_version.major, 0);
-        assert_eq!(rc_version.minor, 2);
-        assert_eq!(rc_version.patch, 0);
-        assert_eq!(rc_version.pre.to_string(), "rc.1");
-    }
-
-    #[test]
-    fn test_make_rc_version_higher_number() {
-        let version = semver::Version::new(1, 0, 0);
-        let rc_version = make_rc_version(&version, 5);
-
-        assert_eq!(rc_version.to_string(), "1.0.0-rc.5");
     }
 
     #[test]

@@ -3,7 +3,8 @@
 //! Runs the maintainer commands as a maintainer would and, for each workflow they
 //! dispatch, the `release ci` steps that workflow runs, in its order: start, prep, rc,
 //! ship and merge-back. GitHub and publishing are faked; git and `cargo metadata` are real,
-//! so each step sees the versions the branch it runs on carries.
+//! so each step sees the versions the branch it runs on carries. It runs once with the
+//! default release settings and once with a different trunk, tag template and RC naming.
 
 #[cfg(test)]
 mod tests {
@@ -19,6 +20,30 @@ mod tests {
     const RELEASE_BRANCH: &str = "release/quiet-lagoon";
     const PREP_BRANCH: &str = "release/quiet-lagoon-prep";
     const RC_BRANCH: &str = "release/quiet-lagoon-rc";
+
+    /// The release settings a run uses, and the names they give `core`'s branches and tags.
+    struct Names {
+        trunk: &'static str,
+        settings: &'static str,
+        tag: fn(&str) -> String,
+        first_rc: &'static str,
+    }
+
+    const DEFAULT_NAMES: Names = Names {
+        trunk: "main",
+        settings: "",
+        tag: |version| format!("core@{version}"),
+        first_rc: "0.2.0-rc.1",
+    };
+
+    const CONFIGURED_NAMES: Names = Names {
+        trunk: "dev",
+        settings: "[branches]\ntrunk = \"dev\"\n\
+                   [tags]\ntemplate = \"v{version}-{crate}\"\n\
+                   [prerelease]\nidentifier = \"beta\"\nfirst = 0\n",
+        tag: |version| format!("v{version}-core"),
+        first_rc: "0.2.0-beta.0",
+    };
 
     fn context(repo: &TestRepo, github: &FakeGithubOps, cargo: &FakeCargoOps) -> Context {
         let mut ctx = repo.context();
@@ -52,12 +77,15 @@ mod tests {
         repo.git(&["rev-parse", &format!("{tag}^{{commit}}")])
     }
 
-    /// `core@0.1.0` is released, and main has gained a feature with a changeset since.
-    fn workspace_with_a_change(repo: &TestRepo) {
+    /// `core` 0.1.0 is released, and the trunk has gained a feature with a changeset since.
+    fn workspace_with_a_change(repo: &TestRepo, names: &Names) {
         repo.write("Cargo.toml", "[workspace]\nmembers = [\"core\"]\n");
         repo.write(
             ".build-tools/config.toml",
-            "version = 1\n[strategy]\npublish = \"crates-io\"\n",
+            &format!(
+                "version = 1\n[strategy]\npublish = \"crates-io\"\n{}",
+                names.settings
+            ),
         );
         repo.write(
             "core/Cargo.toml",
@@ -65,20 +93,29 @@ mod tests {
         );
         repo.write("core/src/lib.rs", "");
         repo.commit("feat(core): initial release (#1)");
-        repo.git(&["tag", "core@0.1.0"]);
+        repo.git(&["tag", &(names.tag)("0.1.0")]);
         repo.write("core/src/thing.rs", "pub fn thing() {}\n");
         repo.write(
             "core/changesets/add-thing.md",
             "---\ntype: feat\ndescription: add thing\n---\n",
         );
         repo.commit("feat(core): add thing (#2)");
-        repo.git(&["push", "origin", "main", "--tags"]);
+        repo.git(&["push", "origin", names.trunk, "--tags"]);
     }
 
     #[test]
     fn a_release_runs_from_start_to_merge_back() {
-        let repo = TestRepo::new();
-        workspace_with_a_change(&repo);
+        release_from_start_to_merge_back(&DEFAULT_NAMES);
+    }
+
+    #[test]
+    fn a_release_follows_the_configured_trunk_tags_and_rc_names() {
+        release_from_start_to_merge_back(&CONFIGURED_NAMES);
+    }
+
+    fn release_from_start_to_merge_back(names: &Names) {
+        let repo = TestRepo::with_trunk(names.trunk);
+        workspace_with_a_change(&repo, names);
         let cargo = FakeCargoOps::new();
 
         // `release start core` dispatches release-prep.yml with the release's slug.
@@ -86,7 +123,7 @@ mod tests {
         StartCmd {
             crate_name: Some("core".to_string()),
             version: None,
-            git_ref: "main".to_string(),
+            git_ref: None,
             dry_run: false,
             force: false,
         }
@@ -96,7 +133,7 @@ mod tests {
         assert_eq!(workflow, "release-prep.yml");
         assert_eq!(input(&inputs, "release"), "quiet-lagoon");
         assert_eq!(input(&inputs, "releases"), "core@0.2.0");
-        assert_eq!(input(&inputs, "ref"), "main");
+        assert_eq!(input(&inputs, "ref"), names.trunk);
 
         // release-prep.yml: branch from the ref, then `release ci prep --create-pr`.
         let github = FakeGithubOps::new();
@@ -146,7 +183,10 @@ mod tests {
         }
         .run(&ctx)
         .expect("release ci rc-tag failed");
-        assert_eq!(tagged_commit_on_origin(&repo, "core@0.2.0-rc.1"), rc_sha);
+        assert_eq!(
+            tagged_commit_on_origin(&repo, &(names.tag)(names.first_rc)),
+            rc_sha
+        );
 
         // The prep PR is squash-merged into the release branch.
         repo.git(&["checkout", RELEASE_BRANCH]);
@@ -203,7 +243,7 @@ mod tests {
         .expect("release ci merge-back failed");
 
         assert_eq!(
-            tagged_commit_on_origin(&repo, "core@0.2.0"),
+            tagged_commit_on_origin(&repo, &(names.tag)("0.2.0")),
             repo.git(&["rev-parse", &format!("origin/{RELEASE_BRANCH}")])
         );
         assert_eq!(cargo.published_crates_io(), ["core"]);
@@ -213,12 +253,12 @@ mod tests {
                 .into_iter()
                 .map(|(tag, ..)| tag)
                 .collect::<Vec<_>>(),
-            ["core@0.2.0"]
+            [(names.tag)("0.2.0")]
         );
         let merge_back = github.created_prs();
         assert_eq!(
             (merge_back[0].0.as_str(), merge_back[0].1.as_str()),
-            ("main", "reconcile/quiet-lagoon")
+            (names.trunk, "reconcile/quiet-lagoon")
         );
         assert!(on_origin(&repo, "refs/heads/reconcile/quiet-lagoon"));
     }

@@ -323,6 +323,21 @@ impl GitOps for RealGitOps {
         Ok(!output.stdout.is_empty())
     }
 
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>> {
+        // The full ref name, because ls-remote also matches `name` as a suffix of longer ones.
+        let output = self.run(&["ls-remote", "origin", &format!("refs/heads/{name}")])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read '{name}' on origin: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .next()
+            .map(String::from))
+    }
+
     fn tag_exists(&self, tag: &str) -> Result<bool> {
         let output = self.run(&["tag", "-l", tag])?;
         Ok(!output.stdout.is_empty())
@@ -442,6 +457,22 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout)
             .lines()
             .filter_map(|line| line.strip_prefix("- "))
+            .map(String::from)
+            .collect())
+    }
+
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>> {
+        let mut args = vec!["rev-list", head, "--not"];
+        args.extend(excluded.iter().map(String::as_str));
+        let output = self.run(&args)?;
+        if !output.status.success() {
+            bail!(
+                "Failed to list the commits on '{head}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
             .map(String::from)
             .collect())
     }

@@ -147,6 +147,9 @@ brings:
 - Re-pinned dependencies
 - Any cherry-picked fixes
 
+When it merges, `release-cleanup.yml` deletes the release's branches, keeping any that
+holds commits no release tag covers.
+
 ## Aborting a Release
 
 If you need to abandon a release, use the abort command:

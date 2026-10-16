@@ -24,9 +24,6 @@ pub(crate) fn release_contract() -> [(&'static str, serde_json::Value); 3] {
     ]
 }
 
-/// The trunk's name, which rulesets must spell [`TRUNK`] so the trunk checks apply.
-const TRUNK_NAME: &str = "main";
-
 /// The declared repository rules: the top-level actors and the `[policy]` table.
 #[derive(Debug)]
 pub(crate) struct RepositoryFile {
@@ -351,8 +348,9 @@ impl RepositoryFile {
 
 impl Policy {
     /// Problems with the rules taken together, such as a bypass that names an undeclared
-    /// actor or a ruleset declared twice. `actors` are the file's top-level actors.
-    pub(crate) fn problems(&self, actors: &BTreeMap<String, Actor>) -> Vec<String> {
+    /// actor or a ruleset declared twice. `actors` are the file's top-level actors, and
+    /// `trunk` is its name, which rulesets must spell [`TRUNK`] so the trunk checks apply.
+    pub(crate) fn problems(&self, actors: &BTreeMap<String, Actor>, trunk: &str) -> Vec<String> {
         let mut problems = Vec::new();
         let mut problem = |message: String| problems.push(message);
 
@@ -397,7 +395,7 @@ impl Policy {
 
         let mut names = BTreeSet::new();
         for ruleset in &self.rulesets {
-            self.ruleset_problems(ruleset, actors, &mut problem);
+            self.ruleset_problems(ruleset, actors, trunk, &mut problem);
             if !names.insert(&ruleset.name) {
                 problem(format!("ruleset \"{}\" is declared twice", ruleset.name));
             }
@@ -409,6 +407,7 @@ impl Policy {
         &self,
         ruleset: &RulesetDecl,
         actors: &BTreeMap<String, Actor>,
+        trunk: &str,
         problem: &mut impl FnMut(String),
     ) {
         let mut problem =
@@ -417,12 +416,9 @@ impl Policy {
         if ruleset.branches.is_some() == ruleset.tags.is_some() {
             problem("set exactly one of branches or tags");
         }
-        if ruleset
-            .branch_patterns()
-            .any(|pattern| pattern == TRUNK_NAME)
-        {
+        if ruleset.branch_patterns().any(|pattern| pattern == trunk) {
             problem(&format!(
-                "\"branches\" lists \"{TRUNK_NAME}\"; write \"{TRUNK}\" instead so the trunk checks apply"
+                "\"branches\" lists \"{trunk}\"; write \"{TRUNK}\" instead so the trunk checks apply"
             ));
         }
         if ruleset.required_approvals.is_some_and(|n| n > 10) {
