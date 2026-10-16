@@ -73,6 +73,8 @@ names = ["codecov/patch", "codecov/project"]
 name = "trunk: merge gate"
 branches = ["~DEFAULT_BRANCH"]
 merge_methods = ["squash"]
+# Has no effect without required approvals; set so GitHub's default (on) isn't drift.
+copilot_extra_approval = false
 required_checks = ["actions", "codecov"]
 linear_history = true
 block_force_push = true
@@ -87,6 +89,7 @@ branches = ["~DEFAULT_BRANCH"]
 merge_methods = ["squash"]
 required_approvals = 1
 dismiss_stale_reviews = true
+copilot_extra_approval = true
 bypass = [
   { actor = "release-app", mode = "pull_request" },
   { actor = "dependency-bot", mode = "exempt" },
@@ -102,6 +105,7 @@ exclude = ["release/*-prep", "release/*-rc"]
 merge_methods = ["squash"]
 required_checks = "actions"
 required_approvals = 1
+copilot_extra_approval = true
 bypass = [
   { actor = "release-app", mode = "always" },
   { actor = "admins", mode = "pull_request" },

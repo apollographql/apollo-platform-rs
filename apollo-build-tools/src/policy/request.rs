@@ -1,7 +1,7 @@
 //! Declared rulesets as GitHub's create and update endpoints take them
 
 use super::file::RulesetDecl;
-use super::ruleset::{Bypass, FLAG_RULES};
+use super::ruleset::{Bypass, COPILOT_EXTRA_APPROVAL_PARAMETER, FLAG_RULES};
 use serde_json::{Value, json};
 
 /// A required check: its name, and the ID of the app that must report it, if any.
@@ -31,14 +31,18 @@ pub(crate) fn ruleset(decl: &RulesetDecl, bypass: &Bypass, checks: &[CheckRef]) 
 
     let mut rules = Vec::new();
     if let Some(methods) = &decl.merge_methods {
-        rules.push(json!({ "type": "pull_request", "parameters": {
+        let mut parameters = json!({
             "required_approving_review_count": decl.required_approvals.unwrap_or(0),
             "dismiss_stale_reviews_on_push": decl.dismiss_stale_reviews,
             "require_code_owner_review": false,
             "require_last_push_approval": false,
             "required_review_thread_resolution": false,
             "allowed_merge_methods": methods,
-        } }));
+        });
+        if let Some(extra) = decl.copilot_extra_approval {
+            parameters[COPILOT_EXTRA_APPROVAL_PARAMETER] = json!(extra);
+        }
+        rules.push(json!({ "type": "pull_request", "parameters": parameters }));
     }
     if !checks.is_empty() {
         let checks: Vec<Value> = checks

@@ -46,6 +46,7 @@ const FILE: &str = indoc! {r#"
     branches = ["~DEFAULT_BRANCH"]
     merge_methods = ["squash"]
     required_approvals = 1
+    copilot_extra_approval = true
     bypass = [
       { actor = "release-app", mode = "pull_request" },
       { actor = "dependency-bot", mode = "exempt" },
@@ -104,6 +105,7 @@ fn review(release_app_mode: &str) -> Value {
                 "dismiss_stale_reviews_on_push": false,
                 "allowed_merge_methods": ["squash"],
                 "require_code_owner_review": false,
+                "require_extra_approval_for_unattributed_changes": true,
                 "dismissal_restriction": { "enabled": false, "allowed_actors": [] },
             } },
         ],
@@ -427,13 +429,13 @@ fn required_check_from_another_app_is_drift() {
 fn live_rules_the_file_has_no_key_for_are_drift() {
     let mut live = merge_gate();
     let rules = live["rules"].as_array_mut().unwrap();
-    rules[0]["parameters"]["require_extra_approval_for_unattributed_changes"] = json!(true);
+    rules[0]["parameters"]["require_code_owner_review"] = json!(true);
     rules.push(json!({ "type": "required_signatures" }));
     let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
     assert_eq!(
         report.to_string(),
         indoc! {r#"
-            drift: ruleset "trunk: merge gate" pull_request.require_extra_approval_for_unattributed_changes
+            drift: ruleset "trunk: merge gate" pull_request.require_code_owner_review
               expected: not set
               actual:   true
             drift: ruleset "trunk: merge gate" required_signatures
@@ -441,6 +443,37 @@ fn live_rules_the_file_has_no_key_for_are_drift() {
               actual:   true
         "#}
     );
+}
+
+#[test]
+fn copilot_extra_approval_on_where_the_file_leaves_it_unset_is_drift() {
+    let mut live = merge_gate();
+    live["rules"][0]["parameters"]["require_extra_approval_for_unattributed_changes"] = json!(true);
+    let report = run(matching_repository().with_api_response(path("/rulesets/1"), live));
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift: ruleset "trunk: merge gate" copilot_extra_approval
+              expected: not set
+              actual:   true
+        "#}
+    );
+}
+
+#[test]
+fn copilot_extra_approval_off_where_the_file_sets_it_is_drift() {
+    for value in [json!(false), Value::Null] {
+        let mut live = review("pull_request");
+        live["rules"][0]["parameters"]["require_extra_approval_for_unattributed_changes"] =
+            value.clone();
+        let report = run(matching_repository().with_api_response(path("/rulesets/2"), live));
+        assert_eq!(
+            fields(&report),
+            ["copilot_extra_approval"],
+            "live {value}: {report}"
+        );
+        assert_eq!(report.items[0].expected, json!(true));
+    }
 }
 
 #[test]
@@ -488,8 +521,6 @@ fn check_run_from_another_app_does_not_count() {
 fn undeclared_ruleset_is_listed_with_its_rules_and_bypass_list() {
     let mut undeclared = review("always");
     undeclared["name"] = json!("Pull requirements");
-    undeclared["rules"][0]["parameters"]["require_extra_approval_for_unattributed_changes"] =
-        json!(true);
     undeclared["bypass_actors"] = json!([
         { "actor_id": RELEASE_APP_ID, "actor_type": "Integration", "bypass_mode": "always" },
         { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" },
@@ -511,15 +542,15 @@ fn undeclared_ruleset_is_listed_with_its_rules_and_bypass_list() {
             drift: ruleset "Pull requirements"
               expected: not set
               actual:   "active"
+            drift: ruleset "Pull requirements" copilot_extra_approval
+              expected: not set
+              actual:   true
             drift: ruleset "Pull requirements" include
               expected: not set
               actual:   ["~DEFAULT_BRANCH"]
             drift: ruleset "Pull requirements" merge_methods
               expected: not set
               actual:   ["squash"]
-            drift: ruleset "Pull requirements" pull_request.require_extra_approval_for_unattributed_changes
-              expected: not set
-              actual:   true
             drift: ruleset "Pull requirements" required_approvals
               expected: not set
               actual:   1

@@ -213,6 +213,9 @@ pub(crate) struct RulesetDecl {
     pub required_approvals: Option<u8>,
     #[serde(default)]
     pub dismiss_stale_reviews: bool,
+    /// Whether a PR Copilot opens under its own identity needs one approval more.
+    /// Unset leaves GitHub's default.
+    pub copilot_extra_approval: Option<bool>,
     /// Check group names. The file may write one name as a plain string.
     #[serde(default, deserialize_with = "one_or_many")]
     pub required_checks: Vec<String>,
@@ -493,6 +496,9 @@ impl Policy {
         if ruleset.required_approvals.is_some() && ruleset.merge_methods.is_none() {
             problem("merge_methods is required when required_approvals is set");
         }
+        if ruleset.copilot_extra_approval.is_some() && ruleset.merge_methods.is_none() {
+            problem("merge_methods is required when copilot_extra_approval is set");
+        }
         for group in &ruleset.required_checks {
             if !self.checks.contains_key(group) {
                 problem(&format!("required_checks names no check group \"{group}\""));
@@ -601,6 +607,20 @@ mod tests {
         assert_eq!(merge_gate.required_checks, ["actions", "codecov"]);
         assert_eq!(merge_gate.bypass[0].actor, "admins");
         assert_eq!(merge_gate.bypass[0].mode, BypassMode::PullRequest);
+
+        let copilot_extra_approval: Vec<_> = file
+            .rulesets
+            .iter()
+            .filter_map(|ruleset| Some((ruleset.name.as_str(), ruleset.copilot_extra_approval?)))
+            .collect();
+        assert_eq!(
+            copilot_extra_approval,
+            [
+                ("trunk: merge gate", false),
+                ("trunk: review", true),
+                ("release branches", true)
+            ]
+        );
     }
 
     #[test]
@@ -676,6 +696,7 @@ mod tests {
             branches = ["lts/**"]
             tags = ["*@*"]
             required_approvals = 11
+            copilot_extra_approval = true
             bypass = [{ actor = "release-app", mode = "always" }]
 
             [[policy.ruleset]]
@@ -693,6 +714,7 @@ mod tests {
             "ruleset \"both\": set exactly one of branches or tags",
             "ruleset \"both\": required_approvals must be between 0 and 10",
             "ruleset \"both\": merge_methods is required when required_approvals is set",
+            "ruleset \"both\": merge_methods is required when copilot_extra_approval is set",
             "ruleset \"both\": bypass actor \"release-app\" has no bypass table",
             "ruleset \"both\" is declared twice",
         ] {
