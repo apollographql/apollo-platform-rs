@@ -30,7 +30,7 @@ flowchart TB
         I[Merge prep PR]
         I --> J[release ship]
         J --> K[CI creates tags + GitHub releases]
-        K --> L[Merge merge-back PR]
+        K --> L[Release app merges merge-back PR]
     end
 
     start --> iterate
@@ -222,11 +222,13 @@ The **merge-back PR** merges the release branch back into `main`. It is opened f
 changesets removed, so a fix cherry-picked into the release doesn't leave its changeset on
 `main`.
 
-**Always review and squash-merge the merge-back PR** to complete the release. This ensures:
-- Version bumps are on main
-- Curated changelog updates are on main
-- Re-pinned dependencies are on main
-- Any cherry-picked fixes are on main
+The release app squash-merges the merge-back PR once `main`'s required checks pass on the
+commit it pushed (`release-merge-back.yml`). This puts the version bumps, curated
+changelogs, re-pinned dependencies and cherry-picked fixes on main.
+
+If a required check fails or the PR conflicts with `main`, the PR stays open and the
+workflow run fails, naming the check or the conflict and what to do next. If anyone else
+pushes to `reconcile/<name>`, the PR needs normal review and a person's merge.
 
 The next release plan skips `main` commits the release cherry-picked, so a fix that already
 shipped doesn't trigger another release.
@@ -255,6 +257,8 @@ prep PR and miss its version bumps and changelogs.
 
 Then re-run the Merge Back job, or run `apollo-build-tools release ci merge-back release/<name>`.
 It picks up the pushed `reconcile/<name>`, removes the release's changesets and opens the PR.
+Because it holds commits the release app didn't push, the release app won't merge it: the PR
+needs normal review and merge.
 
 ## Release Plan Algorithm
 

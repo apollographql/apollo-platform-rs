@@ -139,7 +139,8 @@ The workflow:
 
 ## Step 5: Merge back
 
-Review and squash-merge the merge-back PR to complete the release. It comes from
+The release app squash-merges the merge-back PR once `main`'s required checks pass on the
+commit it pushed; if anyone else pushes to it, it needs normal review. It comes from
 `reconcile/<name>`, with `main` already merged in and the release's changesets removed. This
 brings:
 - Version bumps to main
