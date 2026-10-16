@@ -605,6 +605,29 @@ that no other declared actor matches, so only those entries, and the actor, are
 listed as unverified. If no such entry is left, the actor is reported as missing.
 Deploy keys, roles and every other entry are compared as usual.
 
+**Bypassing required checks:** any ruleset may list declared actors as bypasses,
+including one that holds the trunk's required checks, so the file decides who can
+skip them. For example, the config below lets only admins skip them, in
+`pull_request` mode: an admin can merge a PR while a required check is broken, but
+can't push to the trunk directly, force-push it or delete it.
+
+```toml
+[actors.admins]
+bypass = { role = "admin" }
+
+[[policy.ruleset]]
+name = "trunk: merge gate"
+branches = ["~DEFAULT_BRANCH"]
+required_checks = ["actions", "codecov"]
+bypass = [{ actor = "admins", mode = "pull_request" }]
+```
+
+A bypass covers every rule in its ruleset. Mode `always` also lets the actor push
+to the branch directly, and on a ruleset that also requires approvals, such as
+one for release branches, the bypass also merges a PR without an approval.
+Keep required approvals in a separate ruleset if the actor must still get a
+review.
+
 **Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
 read without `--partial-ok`, and 2 on drift.
 
