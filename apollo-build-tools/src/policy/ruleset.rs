@@ -53,11 +53,18 @@ pub(crate) const FLAG_RULES: [(&str, &str); 5] = [
     ("restrict_updates", "update"),
 ];
 
+const COPILOT_EXTRA_APPROVAL: &str = "copilot_extra_approval";
+/// The `pull_request` rule parameter `copilot_extra_approval` sets. GitHub's
+/// published REST schema doesn't list it; live rulesets return it.
+pub(crate) const COPILOT_EXTRA_APPROVAL_PARAMETER: &str =
+    "require_extra_approval_for_unattributed_changes";
+
 /// The `pull_request` rule parameters `config.toml` has keys for.
-const PULL_REQUEST_PARAMETERS: [&str; 3] = [
+const PULL_REQUEST_PARAMETERS: [&str; 4] = [
     "required_approving_review_count",
     "dismiss_stale_reviews_on_push",
     "allowed_merge_methods",
+    COPILOT_EXTRA_APPROVAL_PARAMETER,
 ];
 
 /// A required check as the report shows it: its name, and the app that must report it.
@@ -94,6 +101,10 @@ pub(crate) fn declared_fields(decl: &RulesetDecl, checks: &BTreeSet<String>) -> 
         } else {
             Value::Null
         },
+    );
+    field(
+        COPILOT_EXTRA_APPROVAL,
+        decl.copilot_extra_approval.map_or(Value::Null, Value::Bool),
     );
     field(
         MERGE_METHODS,
@@ -181,6 +192,10 @@ pub(crate) fn live(live: &Value, app_name: impl Fn(u64) -> String) -> Ruleset {
     field(
         "dismiss_stale_reviews",
         pull_request_parameter("dismiss_stale_reviews_on_push"),
+    );
+    field(
+        COPILOT_EXTRA_APPROVAL,
+        pull_request_parameter(COPILOT_EXTRA_APPROVAL_PARAMETER),
     );
     field(MERGE_METHODS, merge_methods);
     field(REQUIRED_CHECKS, checks);

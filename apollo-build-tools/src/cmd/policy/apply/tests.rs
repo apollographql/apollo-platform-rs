@@ -41,6 +41,7 @@ const FILE: &str = indoc! {r#"
     exclude = ["release/*-prep"]
     merge_methods = ["squash"]
     required_approvals = 1
+    copilot_extra_approval = true
     bypass = [{ actor = "release-app", mode = "always" }]
 "#};
 
@@ -301,6 +302,11 @@ fn rulesets_are_sent_with_full_refs_actor_ids_and_check_apps() {
         bodies["release branches"]["bypass_actors"],
         json!([{ "actor_id": 100, "actor_type": "Integration", "bypass_mode": "always" }])
     );
+    // "release branches" sets copilot_extra_approval; the merge gate's body above leaves it out because it doesn't.
+    assert_eq!(
+        bodies["release branches"]["rules"][0]["parameters"]["require_extra_approval_for_unattributed_changes"],
+        json!(true)
+    );
 }
 
 #[test]
@@ -312,7 +318,7 @@ fn plan_lists_changes_in_order_and_warns_when_a_new_ruleset_shares_refs() {
         indoc! {r#"
             Changes:
               update settings: squash_merge_commit_message from "BLANK" to "COMMIT_MESSAGES", resending squash_merge_commit_title as "PR_TITLE" because GitHub requires it
-              update ruleset "release branches": exclude, bypass role admin
+              update ruleset "release branches": copilot_extra_approval, exclude, bypass role admin
               create ruleset "trunk: merge gate"
               delete ruleset "Required status checks"
             warning: ruleset "trunk: merge gate" will be created on refs that "Required status checks" also target. Each applies until it's deleted, which policy apply --prune does for undeclared rulesets, so until then a PR must pass the required checks of all of them, or an admin must bypass a ruleset to merge.

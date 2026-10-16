@@ -641,6 +641,34 @@ one for release branches, the bypass also merges a PR without an approval.
 Keep required approvals in a separate ruleset if the actor must still get a
 review.
 
+**Extra approval for Copilot PRs:** `copilot_extra_approval` sets GitHub's rule
+[Additional approval for unattributed Copilot pull requests](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#additional-approval-for-unattributed-copilot-pull-requests).
+When it's `true`, a PR that Copilot opens under its own identity needs one more
+approval than `required_approvals`. The rule is in public preview, and it has no
+effect on a ruleset that requires 0 approvals.
+
+GitHub turns the rule on by default, and `policy apply` sends it only when the key
+is set. A ruleset with `merge_methods` that leaves the key out is therefore reported
+as drift after every apply, so set it on every such ruleset, to `false` where no
+approvals are required:
+
+```toml
+[[policy.ruleset]]
+name = "trunk: merge gate"
+branches = ["~DEFAULT_BRANCH"]
+merge_methods = ["squash"]
+copilot_extra_approval = false
+
+[[policy.ruleset]]
+name = "trunk: review"
+branches = ["~DEFAULT_BRANCH"]
+merge_methods = ["squash"]
+required_approvals = 1
+copilot_extra_approval = true
+```
+
+Setting the key requires `merge_methods`.
+
 **Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
 read without `--partial-ok`, and 2 on drift.
 
