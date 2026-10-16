@@ -157,9 +157,11 @@ pub enum YamlToJsonError {
 /// The label marks where reading stopped, when the error has a known position.
 ///
 /// An error found while reading values carries a copy of the document with its secrets hidden,
-/// so the diagnostic shows the snippet. A syntax error found while recording source positions
-/// comes before the crate knows which values are secret, so it has no attached source. If you
-/// attach one yourself, attach only a redacted copy: the document may hold secrets.
+/// so the diagnostic shows the snippet. An error the crate cannot redact against has no attached
+/// source: a syntax error found while recording source positions, which comes before the crate
+/// knows which values are secret, and a mapping that repeats a key, whose earlier value has no
+/// recorded position. If you attach a source yourself, attach only a redacted copy: the document
+/// may hold secrets.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::parse))]
@@ -174,19 +176,29 @@ pub struct YamlReadError {
 impl YamlReadError {
     /// `yaml_serde` counts its locations in bytes. Like its own messages, this treats a location
     /// at the first line and column as unknown: errors it cannot place are reported there.
+    ///
+    /// With a `redaction`, the error carries its copy of the document and the label moves onto it.
     pub(crate) fn from_yaml_serde(
         error: yaml_serde::Error,
         text: &str,
-        redaction: &Redaction,
+        redaction: Option<&Redaction>,
     ) -> Self {
         let span = error
             .location()
             .filter(|location| location.line() > 1 || location.column() > 1)
             .map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
-        Self {
-            message: error.to_string(),
-            source_code: Some(redaction.source_code()),
-            span: redaction.map_span_option(span),
+        let message = error.to_string();
+        match redaction {
+            Some(redaction) => Self {
+                message,
+                source_code: Some(redaction.source_code()),
+                span: redaction.map_span_option(span),
+            },
+            None => Self {
+                message,
+                source_code: None,
+                span,
+            },
         }
     }
 

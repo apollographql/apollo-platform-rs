@@ -614,6 +614,12 @@ impl YamlLocationData {
         }
     }
 
+    /// Whether the positions of the document's values are known. They are not when `saphyr` kept
+    /// no document, as for a mapping that repeats a key.
+    fn has_positions(&self) -> bool {
+        !self.source_code.is_empty()
+    }
+
     /// Convert one of `saphyr`'s character-counted markers to a byte offset into
     /// [`Self::source_code`]. An index past the end of the document maps to its end, so a span
     /// reported beyond the source cannot produce an out-of-bounds slice.

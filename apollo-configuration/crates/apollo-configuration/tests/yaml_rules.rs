@@ -385,10 +385,23 @@ struct WithSecret {
 impl Validate for WithSecret {}
 impl Configuration for WithSecret {}
 
-#[test]
-fn parse_errors_show_the_document_with_secrets_hidden() {
-    let text = "password: hunter2-private\nouter: {a: 1, a: 2}\n";
-    let error = ConfigParser::<WithSecret>::builder()
+#[allow(dead_code)]
+#[derive(Debug, Deserialize, JsonSchema)]
+struct Database {
+    password: apollo_redaction::Redacted<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Deserialize, JsonSchema)]
+struct WithNestedSecret {
+    db: Database,
+}
+
+impl Validate for WithNestedSecret {}
+impl Configuration for WithNestedSecret {}
+
+fn parse_error<T: Configuration + std::fmt::Debug>(text: &str) -> ConfigError {
+    let error = ConfigParser::<T>::builder()
         .build()
         .unwrap()
         .parse_yaml(text)
@@ -396,11 +409,40 @@ fn parse_errors_show_the_document_with_secrets_hidden() {
     let ConfigError::ParseError(_) = &error else {
         panic!("{error:?}");
     };
+    error
+}
+
+/// The whole of the document copy attached to `error`, if it has one.
+fn attached_source(error: &ConfigError) -> Option<String> {
+    let source = error.source_code()?;
+    let contents = source.read_span(&(0, 0).into(), 0, usize::MAX).unwrap();
+    Some(String::from_utf8_lossy(contents.data()).into_owned())
+}
+
+#[test]
+fn parse_errors_show_the_document_with_secrets_hidden() {
+    let error = parse_error::<WithSecret>("password: hunter2-private\nouter: !!int abc\n");
     let report = common::print_miette(&error);
     assert!(!report.contains("hunter2-private"), "{report}");
     assert!(report.contains("password: [REDACTED]"), "{report}");
-    // The label is carried over to the redacted copy, where the mapping starts earlier.
-    let redacted = "password: [REDACTED]\nouter: {a: 1, a: 2}\n";
+    // The label is carried over to the redacted copy, where the tag starts earlier.
+    let redacted = "password: [REDACTED]\nouter: !!int abc\n";
+    assert_eq!(attached_source(&error).as_deref(), Some(redacted));
     let label = error.labels().unwrap().next().unwrap();
-    assert_eq!(label.offset(), redacted.find('{').unwrap());
+    assert_eq!(label.offset(), redacted.find("!!int").unwrap());
+}
+
+#[test]
+fn a_repeated_secret_key_attaches_no_document() {
+    // Only one value under a repeated key has a known position, so the other cannot be hidden.
+    let nested = parse_error::<WithNestedSecret>("db:\n  password: first\n  password: second\n");
+    let top_level = parse_error::<WithSecret>("password: first\npassword: second\nouter: 1\n");
+    for error in [nested, top_level] {
+        let report = common::print_miette(&error);
+        let source = attached_source(&error).unwrap_or_default();
+        for value in ["first", "second"] {
+            assert!(!report.contains(value), "{report}");
+            assert!(!source.contains(value), "{source}");
+        }
+    }
 }
