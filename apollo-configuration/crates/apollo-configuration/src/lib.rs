@@ -579,28 +579,43 @@ struct YamlLocationData {
     /// advances it once per `char`. Every offset this crate uses is a byte offset, so the two have
     /// to be reconciled somewhere. For an all-ASCII document the two are equal and this stays
     /// `None`, which is the common case and costs nothing.
+    ///
+    /// Entry `i` is the offset of the `i`th character `saphyr` read, so a leading byte order mark,
+    /// which it does not read, has no entry.
     char_offsets: Option<Vec<usize>>,
+    /// Whether every value in the text has a recorded position. `saphyr` keeps no document for a
+    /// mapping that repeats a key, and only the first of several documents is recorded.
+    complete: bool,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
-        let source_code: Arc<str> = Arc::from(text);
-        let (mut loaded, aliases) = yaml_aliases::load(&source_code)
-            .map_err(|error| errors::YamlReadError::from_saphyr(error, text))?;
-        let char_offsets = (!source_code.is_ascii()).then(|| {
-            source_code
-                .char_indices()
-                .map(|(offset, _)| offset)
-                .collect()
-        });
+        // `yaml_serde` skips a leading byte order mark, but `saphyr` would read it as part of the
+        // first key, which then matches no field and is never found to be secret.
+        let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let skipped_chars = usize::from(body.len() < text.len());
+        let mut location_data = Self {
+            source_code: Arc::from(text),
+            char_offsets: (!text.is_ascii()).then(|| {
+                text.char_indices()
+                    .skip(skipped_chars)
+                    .map(|(offset, _)| offset)
+                    .collect()
+            }),
+            ..Self::empty()
+        };
+        let (loaded, aliases) = yaml_aliases::load(body).map_err(|error| {
+            let offset = location_data.byte_offset(error.marker().index());
+            errors::YamlReadError::from_saphyr(error, offset)
+        })?;
 
-        match loaded.len() {
-            0 => Ok(Self::empty()),
-            _ => Ok(Self {
-                source_code,
-                marked_yaml: loaded.remove(0),
+        location_data.complete = loaded.len() == 1;
+        match loaded.into_iter().next() {
+            None => Ok(Self::empty()),
+            Some(marked_yaml) => Ok(Self {
+                marked_yaml,
                 aliases,
-                char_offsets,
+                ..location_data
             }),
         }
     }
@@ -611,13 +626,13 @@ impl YamlLocationData {
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
             aliases: Vec::new(),
             char_offsets: None,
+            complete: false,
         }
     }
 
-    /// Whether the positions of the document's values are known. They are not when `saphyr` kept
-    /// no document, as for a mapping that repeats a key.
+    /// Whether the positions of every value in the text are known, so its secrets can be hidden.
     fn has_positions(&self) -> bool {
-        !self.source_code.is_empty()
+        self.complete
     }
 
     /// Convert one of `saphyr`'s character-counted markers to a byte offset into

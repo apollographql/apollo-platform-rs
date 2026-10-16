@@ -59,6 +59,7 @@ fn documents() {
         ("null\n", "{}"),
         ("~\n", "{}"),
         ("\u{feff}a: 1\n", r#"{"a":1}"#),
+        ("\u{feff}# comment\na: 1\n", r#"{"a":1}"#),
         (
             "a: 1\n---\nb: 2\n",
             "ParseError: deserializing from YAML containing more than one document is not supported",
@@ -445,4 +446,32 @@ fn a_repeated_secret_key_attaches_no_document() {
             assert!(!source.contains(value), "{source}");
         }
     }
+}
+
+#[test]
+fn a_second_document_attaches_no_document() {
+    let error = parse_error::<WithSecret>("password: first\n---\npassword: second\n");
+    let report = common::print_miette(&error);
+    let source = attached_source(&error).unwrap_or_default();
+    for value in ["first", "second"] {
+        assert!(!report.contains(value), "{report}");
+        assert!(!source.contains(value), "{source}");
+    }
+}
+
+#[test]
+fn a_byte_order_mark_does_not_stop_secrets_being_hidden() {
+    let error = parse_error::<WithSecret>("\u{feff}outer: !!int abc\npassword: hunter2\n");
+    let report = common::print_miette(&error);
+    assert!(!report.contains("hunter2"), "{report}");
+    assert!(report.contains("password: [REDACTED]"), "{report}");
+    let redacted = "\u{feff}outer: !!int abc\npassword: [REDACTED]\n";
+    assert_eq!(attached_source(&error).as_deref(), Some(redacted));
+    let label = error.labels().unwrap().next().unwrap();
+    assert_eq!(label.offset(), redacted.find("!!int").unwrap());
+
+    // yaml_serde's own message quotes a mistagged value, so only the attached copy is checked.
+    let error = parse_error::<WithSecret>("\u{feff}password: !!int hunter2\nouter: 1\n");
+    let source = attached_source(&error).unwrap_or_default();
+    assert!(!source.contains("hunter2"), "{source}");
 }

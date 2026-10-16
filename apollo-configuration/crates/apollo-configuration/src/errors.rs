@@ -156,12 +156,14 @@ pub enum YamlToJsonError {
 ///
 /// The label marks where reading stopped, when the error has a known position.
 ///
-/// An error found while reading values carries a copy of the document with its secrets hidden,
-/// so the diagnostic shows the snippet. An error the crate cannot redact against has no attached
-/// source: a syntax error found while recording source positions, which comes before the crate
-/// knows which values are secret, and a mapping that repeats a key, whose earlier value has no
-/// recorded position. If you attach a source yourself, attach only a redacted copy: the document
-/// may hold secrets.
+/// Most errors found while reading values carry a copy of the document with its secrets hidden,
+/// so the diagnostic shows a snippet. These errors carry no source:
+///
+/// - most YAML syntax errors;
+/// - a mapping that repeats a key;
+/// - a file with more than one document.
+///
+/// If you attach a source yourself, attach only a redacted copy: the document may hold secrets.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::parse))]
@@ -202,12 +204,8 @@ impl YamlReadError {
         }
     }
 
-    /// `saphyr` counts its markers in characters; the span is converted to bytes.
-    pub(crate) fn from_saphyr(error: saphyr::ScanError, text: &str) -> Self {
-        let offset = text
-            .char_indices()
-            .nth(error.marker().index())
-            .map_or(text.len(), |(offset, _)| offset);
+    /// `offset` is the byte offset of the error's marker, which `saphyr` counts in characters.
+    pub(crate) fn from_saphyr(error: saphyr::ScanError, offset: usize) -> Self {
         Self {
             message: error.to_string(),
             source_code: None,
