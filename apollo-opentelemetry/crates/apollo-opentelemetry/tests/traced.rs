@@ -392,6 +392,24 @@ fn test_traced_result_non_display_ok_sets_ok_status() {
     "#);
 }
 
+#[test]
+fn test_traced_result_non_display_array_ok_sets_ok_status() {
+    // The array length is a literal inside the return type, which must still pin the error type.
+    #[traced]
+    fn pair() -> Result<[u8; 2], OpaqueError> {
+        Ok([1, 2])
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(pair(), Ok([1, 2]));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: pair
+      span_kind: Internal
+      is_sampled: true
+      status: Ok
+    "#);
+}
+
 #[tokio::test]
 async fn test_traced_async_result_non_display_error_sets_error_status() {
     #[traced]
