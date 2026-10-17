@@ -658,7 +658,7 @@ fn get_crate_paths_from_metadata(ctx: &Context, crate_names: &[String]) -> Vec<(
 /// Get proc macro crates and their parent crate mappings using metadata ops.
 ///
 /// Returns a map of proc macro crate names to their parent crate names.
-/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+/// Uses naming convention: `{name}-derive`, `{name}-macro` or `{name}-macros` → `{name}`
 fn get_proc_macro_parents_from_metadata(ctx: &Context) -> HashMap<String, String> {
     let Ok(proc_macro_crates) = ctx.metadata.proc_macro_crates() else {
         return HashMap::new();
@@ -675,15 +675,14 @@ fn get_proc_macro_parents_from_metadata(ctx: &Context) -> HashMap<String, String
 
 /// Map proc macro crate names to their parent crate names.
 ///
-/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+/// Uses naming convention: `{name}-derive`, `{name}-macro` or `{name}-macros` → `{name}`
 fn map_proc_macro_to_parents(
     proc_macro_crates: &HashSet<String>,
     workspace_crates: &HashSet<String>,
 ) -> HashMap<String, String> {
     let mut result = HashMap::new();
     for proc_macro in proc_macro_crates {
-        // Try -derive suffix first, then -macro
-        for suffix in ["-derive", "-macro"] {
+        for suffix in ["-derive", "-macro", "-macros"] {
             if let Some(parent) = proc_macro.strip_suffix(suffix)
                 && workspace_crates.contains(parent)
             {
@@ -1038,6 +1037,18 @@ mod tests {
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
         assert_eq!(result.get("bar-macro"), Some(&"bar".to_string()));
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_macros_suffix() {
+        let proc_macros: HashSet<String> = ["qux-macros".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["qux".to_string(), "qux-macros".to_string()]
+            .into_iter()
+            .collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert_eq!(result.get("qux-macros"), Some(&"qux".to_string()));
     }
 
     #[test]
