@@ -37,8 +37,11 @@ lint:
 # narrower feature list than the code using them. Such a mistake only breaks consumers who
 # select features explicitly with default-features = false.
 #
-# apollo-configuration, apollo-opentelemetry-stdout and apollo-redaction are excluded because
-# they do not build under every feature yet; drop the exclusion as each is fixed.
+# Excluded until they lint cleanly with --no-default-features; drop each exclusion once fixed:
+# - apollo-configuration: uses the `http` crate without enabling it
+# - apollo-opentelemetry-stdout: `get_output` and `stdout_writer` are unused
+# - apollo-redaction: tests import `SECRET_SCHEMA_KEY` without using it
+[doc("Lint every feature in isolation, plus the empty feature set")]
 lint-features:
     cargo hack clippy --each-feature --all-targets --workspace \
         --exclude apollo-configuration --exclude apollo-opentelemetry-stdout \
