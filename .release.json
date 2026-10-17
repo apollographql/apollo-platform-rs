@@ -52,6 +52,11 @@
       "version": "0.2.6"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-configuration/crates/apollo-configuration/changesets/refuse-alias-expansion-early.md",
+    "apollo-configuration/crates/apollo-configuration/changesets/reject-duplicate-fragment-ids.md",
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/exporter-feature-combinations.md",
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/traced-non-display-errors.md"
+  ],
   "picks": []
 }
