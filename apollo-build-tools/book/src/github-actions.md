@@ -164,8 +164,9 @@ on:
 
 ### What It Does
 
-1. **CI Phase**: Creates tags locally, runs full CI with those tags
-2. **Publish Tags**: If CI passes, pushes tags to the remote
+1. **CI Phase**: Creates tags locally, runs full CI with those tags. Alongside it,
+   checks that the release app has the [permissions](#permissions) the release needs
+2. **Publish Tags**: If both pass, pushes tags to the remote
 3. **Create Releases**: Creates GitHub releases with changelog content
 
 ## Workflow Diagram
@@ -206,19 +207,42 @@ queues behind the one in progress rather than cancelling it.
 
 ## Permissions
 
-### Required Permissions
+### The release app
 
-```yaml
-permissions:
-  contents: write      # Push commits, tags, branches
-  pull-requests: write # Create/update PRs
-```
+The release workflows act as a GitHub App, the release app, rather than with
+`GITHUB_TOKEN`. Each job creates an installation token for it with
+`actions/create-github-app-token`, from the repository variable
+`AUTOMATION_APP_CLIENT_ID` and the repository secret `AUTOMATION_APP_PRIVATE_KEY`.
 
-### Token Usage
+Shipping a release, merging it back and cleaning up its branches need these
+repository permissions on the app's installation:
 
-- `GITHUB_TOKEN` is used for all operations
-- No additional secrets required for standard releases
-- `CARGO_REGISTRY_TOKEN` needed for crates.io publishing (stored as secret)
+| Permission | Access | Used to |
+|---|---|---|
+| Contents | Read and write | Push tags and branches, create GitHub releases, merge the merge-back PR and delete the release's branches |
+| Pull requests | Read and write | Open the merge-back PR and find a release's PRs |
+| Checks | Read and write | Record the merge-back commit with the `Release: merge-back` check run, and read the required checks on it |
+| Commit statuses | Read | Read required checks that report as commit statuses |
+
+The scheduled `Repository rules` workflow uses the same app with read-only
+permissions; see `policy check` in the [CLI reference](cli-reference.md).
+
+### Checking them before a release ships
+
+The **Check Release App Permissions** job in `release-ship.yml` creates a token
+that asks for exactly the permissions above. GitHub refuses to create a token
+with a permission the installation doesn't have, so a missing permission fails
+this job, and the workflow stops before it pushes a tag. The check writes
+nothing to the repository.
+
+When the job fails, its error lists the permissions. Add the missing one in the
+app's settings, then have an organization owner accept the change on the
+installation: GitHub doesn't give an installation an app's new permissions
+until then. Re-run the workflow.
+
+### Other secrets
+
+- `CARGO_REGISTRY_TOKEN` publishes crates to crates.io.
 
 ## Caching
 
