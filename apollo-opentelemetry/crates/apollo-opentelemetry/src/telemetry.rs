@@ -539,19 +539,17 @@ impl TelemetryBuilder {
         // In tests we do not set the global providers to avoid polluting the global state
         #[cfg(not(test))]
         {
-            use opentelemetry::global;
-
             // Set global providers if requested and track ownership
             if self.set_global_tracer {
-                global::set_tracer_provider(tracer_provider.clone());
+                opentelemetry::global::set_tracer_provider(tracer_provider.clone());
             }
 
             if self.set_global_meter {
-                global::set_meter_provider(meter_provider.clone());
+                opentelemetry::global::set_meter_provider(meter_provider.clone());
             }
 
             if self.set_global_propagator {
-                global::set_text_map_propagator(
+                opentelemetry::global::set_text_map_propagator(
                     opentelemetry::propagation::TextMapCompositePropagator::from(
                         &self.config.propagator,
                     ),
