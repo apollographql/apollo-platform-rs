@@ -1,0 +1,29 @@
+---
+type: fix
+description: keep secret values out of YAML read error messages
+---
+
+When `ConfigParser::parse_yaml` could not read a value, the error message could quote it. For
+example, `password: !!int hunter2` failed with `invalid value: string "hunter2", expected an
+integer`, even when `password` is a `Redacted<T>` field or marked `x-apollo-secret: true` in a
+supplied schema. The same happened with `!!bool`, `!!float` and `!!null` tags.
+
+When the value is secret, the message now gives only its position:
+`failed to read value at line 1 column 11 (message withheld: the value is secret)`. The
+attached snippet still shows the value as `[REDACTED]`. Errors at other values keep their
+message unchanged.
+
+A single value written where a list or map of secrets is expected is now treated as a secret
+too. For `tokens: Vec<Redacted<String>>`, both `tokens: !!int hunter2` and `tokens: hunter2`
+used to show `hunter2` in the message and the snippet; now neither does. A value written where a
+struct with a secret field is expected stays visible, because it can't be that field's value.
+
+A secret written inline, such as `password: {a: hunter2}`, is now replaced up to its closing
+bracket. The snippet used to read `password: [REDACTED]}`; it now reads `password: [REDACTED]`.
+
+**If your configuration has any secret field** (any `Redacted<T>`, or `x-apollo-secret: true` in
+a supplied schema), a document that repeats a key or holds more than one document now fails
+with `failed to read value at line L column C (message withheld: the document may hold secret
+values)`. This applies to every value in such a document, public ones included, and replaces
+messages such as `duplicate entry with key "a"`. When the error has a position, the line and
+column are still given. Configurations with no secret field keep the full message.
