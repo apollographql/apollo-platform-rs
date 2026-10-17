@@ -25,7 +25,6 @@
 //! # }
 //! ```
 
-use opentelemetry::global;
 use opentelemetry_appender_log::OpenTelemetryLogBridge;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
@@ -542,15 +541,15 @@ impl TelemetryBuilder {
         {
             // Set global providers if requested and track ownership
             if self.set_global_tracer {
-                global::set_tracer_provider(tracer_provider.clone());
+                opentelemetry::global::set_tracer_provider(tracer_provider.clone());
             }
 
             if self.set_global_meter {
-                global::set_meter_provider(meter_provider.clone());
+                opentelemetry::global::set_meter_provider(meter_provider.clone());
             }
 
             if self.set_global_propagator {
-                global::set_text_map_propagator(
+                opentelemetry::global::set_text_map_propagator(
                     opentelemetry::propagation::TextMapCompositePropagator::from(
                         &self.config.propagator,
                     ),
@@ -1029,14 +1028,14 @@ mod tests {
             .unwrap();
 
         // Verify the global tracer is working (can create a tracer and span)
-        let tracer = global::tracer("test");
+        let tracer = opentelemetry::global::tracer("test");
         let _span = tracer.start("test-span");
 
         // Drop the telemetry - this should shutdown the global provider
         drop(telemetry);
 
         // After shutdown, the global still references the provider but operations are noops
-        let tracer = global::tracer("test-after-shutdown");
+        let tracer = opentelemetry::global::tracer("test-after-shutdown");
         let _span = tracer.start("noop-span");
     }
 
@@ -1063,7 +1062,7 @@ mod tests {
             .unwrap();
 
         // Verify the global meter is working (can create a meter and instrument)
-        let meter = global::meter("test");
+        let meter = opentelemetry::global::meter("test");
         let counter = meter.u64_counter("test_counter").build();
         counter.add(1, &[]);
 
@@ -1071,7 +1070,7 @@ mod tests {
         drop(telemetry);
 
         // After shutdown, the global still references the provider but operations are noops
-        let meter = global::meter("test-after-shutdown");
+        let meter = opentelemetry::global::meter("test-after-shutdown");
         let counter = meter.u64_counter("noop_counter").build();
         counter.add(1, &[]);
     }

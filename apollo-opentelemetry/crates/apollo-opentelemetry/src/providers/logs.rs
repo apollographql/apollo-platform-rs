@@ -13,13 +13,6 @@ use crate::config::{
     RateLimitedProcessorConfig,
 };
 use crate::error::ExporterKind;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
 use crate::processors::logs::RateLimitedLogProcessor;
 

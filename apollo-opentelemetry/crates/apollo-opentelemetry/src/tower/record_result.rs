@@ -7,8 +7,6 @@ use std::task::{Context, Poll};
 use pin_project_lite::pin_project;
 use tower::{Layer, Service};
 
-use crate::__private::{RecordSpanResult, SpanResultRef};
-
 /// A tower [`Layer`] that sets span status based on the service's `Result`.
 ///
 /// This layer should be placed between a span-creating layer (like [`TracedLayer`])
@@ -110,7 +108,7 @@ where
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let result = std::task::ready!(self.project().inner.poll(cx));
-        (&&&SpanResultRef(&result)).record();
+        crate::span_result!(result);
         Poll::Ready(result)
     }
 }
