@@ -2,8 +2,9 @@
 //!
 //! Generates code that uses the `span!` macro from `apollo-opentelemetry`.
 
-use proc_macro2::TokenStream;
-use quote::quote;
+use proc_macro2::{TokenStream, TokenTree};
+use quote::{ToTokens, quote};
+use syn::ReturnType;
 
 use super::ir::{ManualAttribute, ParamAttribute, TracedFn};
 
@@ -36,7 +37,7 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
         }
     };
 
-    let body = &ir.body;
+    let body = typed_body(ir);
     let kind = &ir.span_config.kind;
     let scope = &ir.span_config.scope;
     let async_token = &ir.async_token;
@@ -73,6 +74,33 @@ fn build_span_call(ir: &TracedFn) -> TokenStream {
             ::apollo_opentelemetry::span!(#span_name, #scope_tokens #kind_tokens #attr_tokens || #body)
         }
     }
+}
+
+/// Binds the function body to the declared return type.
+///
+/// `span!` picks the span status from the body's result type. In a body such as `Ok(42)` the
+/// error type would otherwise only be inferred from the function signature after that choice is
+/// made, and an error type without `Display` would then fail to compile.
+///
+/// A return type containing `impl Trait` or `!` cannot annotate a `let`, so it is left to inference.
+fn typed_body(ir: &TracedFn) -> TokenStream {
+    let body = &ir.body;
+    match &ir.output {
+        ReturnType::Type(_, ty) if can_annotate_let(ty.to_token_stream()) => quote! {{
+            let __traced_result: #ty = #body;
+            __traced_result
+        }},
+        _ => quote! { #body },
+    }
+}
+
+fn can_annotate_let(ty: TokenStream) -> bool {
+    ty.into_iter().all(|token| match token {
+        TokenTree::Ident(ident) => ident != "impl",
+        TokenTree::Punct(punct) => punct.as_char() != '!',
+        TokenTree::Group(group) => can_annotate_let(group.stream()),
+        TokenTree::Literal(_) => true,
+    })
 }
 
 /// Builds attribute key-value pairs from both parameter and manual attributes.

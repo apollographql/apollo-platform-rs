@@ -140,7 +140,8 @@ pub(crate) mod span_result;
 /// Functions returning `Result` automatically set the span status:
 ///
 /// - `Ok(_)` → span status set to `Ok`
-/// - `Err(e)` → span status set to `Error` with the error message
+/// - `Err(e)` → span status set to `Error`, described by the error's `Display` message when
+///   it has one
 /// - Non-`Result` return types → span status unchanged
 ///
 /// ```
