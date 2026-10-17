@@ -318,7 +318,7 @@ fn read(api: &Api, path: &str) -> Result<Value> {
     match api.repo(path)? {
         Read::Found(body) => Ok(body),
         Read::NotFound | Read::Forbidden => Err(miette!(
-            "Can't read {path}. The release app's token needs Pull requests, Checks, Commit statuses and Administration: read."
+            "Can't read {path}. The release app's token needs Pull requests, Checks and Commit statuses: read."
         )),
     }
 }
