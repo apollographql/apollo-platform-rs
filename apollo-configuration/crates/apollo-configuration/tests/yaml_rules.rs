@@ -476,8 +476,142 @@ fn a_byte_order_mark_does_not_stop_secrets_being_hidden() {
     let label = error.labels().unwrap().next().unwrap();
     assert_eq!(label.offset(), redacted.find("!!int").unwrap());
 
-    // yaml_serde's own message quotes a mistagged value, so only the attached copy is checked.
+    // `parse_errors_do_not_quote_a_secret_value` checks this input's message.
     let error = parse_error::<WithSecret>("\u{feff}password: !!int hunter2\nouter: 1\n");
     let source = attached_source(&error).unwrap_or_default();
     assert!(!source.contains("hunter2"), "{source}");
+}
+
+fn secret_parse_error(parser: &ConfigParser<WithSecret>, text: &str) -> (String, String) {
+    let error = parser.parse_yaml(text).unwrap_err();
+    let ConfigError::ParseError(_) = &error else {
+        panic!("{error:?}");
+    };
+    assert!(
+        error
+            .labels()
+            .is_some_and(|mut labels| labels.next().is_some())
+    );
+    (error.to_string(), common::print_miette(&error))
+}
+
+#[test]
+fn parse_errors_do_not_quote_a_secret_value() {
+    let parser = ConfigParser::<WithSecret>::builder().build().unwrap();
+    let (message, report) = secret_parse_error(&parser, "password: !!int hunter2\nouter: 1\n");
+    assert_eq!(
+        message,
+        "failed to read value at line 1 column 11 (message withheld: the value is secret)"
+    );
+    assert!(!report.contains("hunter2"), "{report}");
+    assert!(report.contains("password: !!int [REDACTED]"), "{report}");
+
+    for text in [
+        "password: !!bool hunter2\nouter: 1\n",
+        "password: !!float hunter2\nouter: 1\n",
+        "password: !!null hunter2\nouter: 1\n",
+        "password: !!int 'hunter2'\nouter: 1\n",
+        "password: !!int\n  hunter2\nouter: 1\n",
+        "password: &x !!int hunter2\nouter: 1\n",
+        // The anchor is read, and fails, before the secret field that aliases it.
+        "outer: &x !!int hunter2\npassword: *x\n",
+        // A byte order mark is not part of the first key.
+        "\u{feff}password: !!int hunter2\nouter: 1\n",
+    ] {
+        let (message, report) = secret_parse_error(&parser, text);
+        assert!(!message.contains("hunter2"), "{text:?}: {message}");
+        assert!(!report.contains("hunter2"), "{text:?}: {report}");
+        assert!(report.contains("[REDACTED]"), "{text:?}: {report}");
+    }
+}
+
+#[test]
+fn parse_errors_do_not_quote_a_value_the_supplied_schema_marks_secret() {
+    let parser = ConfigParser::<WithSecret>::builder()
+        .schema(serde_json::json!({
+            "type": "object",
+            "properties": {
+                "password": {"x-apollo-secret": true},
+                "outer": {"x-apollo-secret": true}
+            }
+        }))
+        .build()
+        .unwrap();
+    let (message, report) = secret_parse_error(&parser, "outer: !!int hunter2\npassword: x\n");
+    assert_eq!(
+        message,
+        "failed to read value at line 1 column 8 (message withheld: the value is secret)"
+    );
+    assert!(!report.contains("hunter2"), "{report}");
+    assert!(report.contains("outer: !!int [REDACTED]"), "{report}");
+}
+
+#[test]
+fn parse_errors_at_a_public_value_keep_their_message() {
+    let parser = ConfigParser::<WithSecret>::builder().build().unwrap();
+    for (text, expected) in [
+        (
+            "outer: !!int hunter2\npassword: x\n",
+            r#"outer: invalid value: string "hunter2", expected an integer at line 1 column 8"#,
+        ),
+        (
+            "outer: {a: !!int x, b: 1}\npassword: hunter2\n",
+            r#"outer.a: invalid value: string "x", expected an integer at line 1 column 12"#,
+        ),
+    ] {
+        let (message, _) = secret_parse_error(&parser, text);
+        assert_eq!(message, expected, "{text:?}");
+    }
+}
+
+#[test]
+fn without_positions_the_message_is_withheld_when_the_schema_marks_a_secret() {
+    // A repeated key or a second document leaves no positions to tell secret values from public
+    // ones. Without a secret in the schema the message is kept, as `keys` pins.
+    let parser = ConfigParser::<WithSecret>::builder().build().unwrap();
+    for (text, position) in [
+        // yaml_serde quotes a duplicate key, which is part of the secret value here.
+        (
+            "password: {hunter2: 1, hunter2: 2}\nouter: 1\n",
+            " at line 1 column 11",
+        ),
+        (
+            "password:\n  hunter2: 1\n  hunter2: 2\nouter: 1\n",
+            " at line 2 column 3",
+        ),
+        // The secret fails to read before yaml_serde reaches the repeated key.
+        (
+            "password: !!int hunter2\nouter: 1\nouter: 2\n",
+            " at line 1 column 11",
+        ),
+        (
+            "outer: {hunter2: 1, hunter2: 2}\npassword: x\n",
+            " at line 1 column 8",
+        ),
+        // yaml_serde refuses a second document without reading its values.
+        ("outer: 1\n---\npassword: hunter2\n", ""),
+        // saphyr stops at the repeated key, so no document records positions.
+        (
+            "password: hunter2\n---\npassword: second\npassword: third\n",
+            "",
+        ),
+    ] {
+        let error = parser.parse_yaml(text).unwrap_err();
+        let ConfigError::ParseError(_) = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "failed to read value{position} (message withheld: the document may hold secret \
+                 values)"
+            ),
+            "{text:?}"
+        );
+        assert!(
+            !common::print_miette(&error).contains("hunter2"),
+            "{text:?}"
+        );
+        assert_eq!(attached_source(&error), None, "{text:?}");
+    }
 }

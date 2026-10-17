@@ -54,6 +54,7 @@ pub(crate) struct SchemaIndex {
     draft: Draft,
     anchors: DynamicAnchors,
     secret_subtrees: SecretSubtrees,
+    marks_secrets: bool,
 }
 
 impl SchemaIndex {
@@ -73,7 +74,13 @@ impl SchemaIndex {
             draft,
             anchors,
             secret_subtrees,
+            marks_secrets: crate::secrets::marks_a_secret(schema),
         })
+    }
+
+    /// Whether any schema object in the document is marked secret, reachable or not.
+    pub(crate) fn marks_secrets(&self) -> bool {
+        self.marks_secrets
     }
 
     pub(crate) fn secret_subtrees(&self) -> &SecretSubtrees {

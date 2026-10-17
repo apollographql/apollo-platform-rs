@@ -415,6 +415,7 @@ use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
+use saphyr::YamlDataOwned;
 use schemars::JsonSchema;
 use schemars::SchemaGenerator;
 use serde::Deserialize;
@@ -689,6 +690,35 @@ impl YamlLocationData {
             }
         }
         None
+    }
+
+    /// The span of the first node, in document order, that starts at or after byte `offset`.
+    fn first_node_from(&self, offset: usize) -> Option<SourceSpan> {
+        fn find(
+            location_data: &YamlLocationData,
+            node: &MarkedYamlOwned,
+            offset: usize,
+        ) -> Option<SourceSpan> {
+            let span = location_data.to_miette_span(node.span);
+            if span.offset() >= offset {
+                return Some(span);
+            }
+            if span.offset() + span.len() < offset {
+                return None;
+            }
+            match &node.data {
+                YamlDataOwned::Mapping(mapping) => mapping
+                    .iter()
+                    .flat_map(|(key, value)| [key, value])
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Sequence(sequence) => sequence
+                    .iter()
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Tagged(_, child) => find(location_data, child, offset),
+                _ => None,
+            }
+        }
+        find(self, &self.marked_yaml, offset)
     }
 
     fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {

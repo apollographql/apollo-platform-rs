@@ -309,6 +309,15 @@ fn is_bare_expansion(text: &str) -> bool {
     close == inner.len() - 1 && inner[..close].contains('.') && !inner[..close].contains(":-")
 }
 
+/// Whether `schema`, or any schema nested anywhere inside it, is marked secret.
+pub(crate) fn marks_a_secret(schema: &Value) -> bool {
+    match schema {
+        Value::Object(object) => keywords::is_marked(schema) || object.values().any(marks_a_secret),
+        Value::Array(items) => items.iter().any(marks_a_secret),
+        _ => false,
+    }
+}
+
 /// Strip one matching pair of surrounding `"` or `'` characters from `text`, if present.
 pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     let bytes = text.as_bytes();
