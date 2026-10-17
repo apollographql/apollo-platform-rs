@@ -163,7 +163,7 @@ pub enum YamlToJsonError {
 /// - a mapping that repeats a key;
 /// - a file with more than one document.
 ///
-/// If you attach a source yourself, attach only a redacted copy: the document may hold secrets.
+/// The label of an error without a source is a byte offset into the original document.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::parse))]

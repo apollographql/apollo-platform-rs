@@ -28,4 +28,5 @@ match error {
 ```
 
 Code that read the position from `serde_yaml::Error::location` can use the diagnostic's label
-instead.
+instead. The label is a byte offset into the diagnostic's source code: the copy of the document
+with secrets hidden for errors that carry one, the original document for errors without one.
