@@ -5,6 +5,38 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0]
+
+### 💥 Breaking Changes
+
+#### reject custom schemas that use the same `#Name` id twice ([#569](https://github.com/apollographql/apollo-platform-rs/pull/569)) by @BrynCooke
+
+`ConfigParser::builder().build()` now returns an `invalid_schema` error when a custom schema
+written for an older JSON Schema draft (4, 6 or 7) gives two parts the same `"$id": "#Name"`
+(`"id": "#Name"` in draft 4). A reference to that name could pick either part, so a value marked
+secret could appear in an error message.
+
+**Migration:** rename one of the two ids and update the references to it.
+
+Error messages also stop hiding a value reached only through `$dynamicRef` or `$recursiveRef` in
+schema drafts where validation ignores those keywords.
+
+
+### 🐛 Bug Fixes
+
+#### refuse YAML with exponentially nested aliases within milliseconds ([#679](https://github.com/apollographql/apollo-platform-rs/pull/679)) by @SharkBaitDLS
+
+`ConfigParser::parse_yaml` used to spend time and memory that grew tenfold with each level of
+nesting before refusing a document whose aliases nest exponentially (a "billion laughs"
+document), so a few hundred bytes of YAML could take minutes and exhaust memory. Such documents
+are now refused within milliseconds with `repetition limit exceeded`, and the error gives the
+line and column of the alias that crosses the limit.
+
+Documents that loaded before still load: the limit is unchanged, and aliases may still expand to
+about 100 times the document's own size.
+
+
+
 ## [0.8.0]
 
 ### 💥 Breaking Changes

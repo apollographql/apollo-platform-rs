@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-memory"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-redis"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-configuration"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "apollo-configuration-macros",
  "apollo-errors",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cors"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "apollo-configuration",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-healthcheck"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-client"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-server-telemetry"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "apollo-configuration",
  "apollo-http-shared",
@@ -398,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-sigv4"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-macros"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redis-client"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
