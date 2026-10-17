@@ -615,3 +615,62 @@ fn without_positions_the_message_is_withheld_when_the_schema_marks_a_secret() {
         assert_eq!(attached_source(&error), None, "{text:?}");
     }
 }
+
+#[test]
+fn a_secret_written_inline_is_replaced_whole() {
+    for (text, redacted) in [
+        (
+            "password: {a: hunter2}\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        (
+            "password: [hunter2, b]\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        (
+            "password: {a: [hunter2, {b: '}'}], c: \"]\"} # }\nouter: !!int x\n",
+            "password: [REDACTED] # }\nouter: !!int x\n",
+        ),
+        (
+            "password: [\n  hunter2,\n  {a: b}\n]\nouter: !!int x\n",
+            "password: [REDACTED]\n\n\n\nouter: !!int x\n",
+        ),
+        (
+            "password: {a: 'it''s } hunter2'}\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        (
+            "password: ['a''] hunter2']\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        // `a:'x` is one plain scalar: the quote does not start a quoted one.
+        (
+            "password: {a:'hunter2}\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        // After a quoted key it does.
+        (
+            "password: {\"a\":'}', b: hunter2}\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+        // A verbatim tag may contain brackets.
+        (
+            "password: {a: !<tag:x[> hunter2}\nouter: !!int x\n",
+            "password: [REDACTED]\nouter: !!int x\n",
+        ),
+    ] {
+        let error = parse_error::<WithSecret>(text);
+        let report = common::print_miette(&error);
+        assert!(!report.contains("hunter2"), "{text:?}\n{report}");
+        assert_eq!(
+            attached_source(&error).as_deref(),
+            Some(redacted),
+            "{text:?}"
+        );
+    }
+    let error = parse_error::<WithNestedSecret>("db: {password: {a: hunter2}}\nx: !!int y\n");
+    assert_eq!(
+        attached_source(&error).as_deref(),
+        Some("db: {password: [REDACTED]}\nx: !!int y\n")
+    );
+}

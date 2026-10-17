@@ -404,7 +404,13 @@ fn record_secret(
 
 fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: &mut SecretSpans) {
     let start = raw.offset();
-    let end = raw.offset() + raw.len();
+    // saphyr ends a flow collection's span before its closing bracket, which would leave the
+    // bracket after the placeholder. The scan may only extend saphyr's span, so a mistake in it can
+    // hide too much but never too little.
+    let raw_end = raw.offset() + raw.len();
+    let end = flow_collection_end(&location_data.source_code, start)
+        .filter(|&end| end >= raw_end)
+        .unwrap_or(raw_end);
 
     // A node's span runs to the start of the next token, so a block or folded scalar's takes the
     // newlines after it along too. Replacing those with the single-line placeholder would delete
@@ -421,6 +427,70 @@ fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: 
         spans.to_blank.push(SecretSpan { ..span });
     }
     spans.all_locations.push(span);
+}
+
+/// The byte just past the bracket that closes a flow collection (`{...}` or `[...]`) opening at
+/// `start`, or `None` if `start` doesn't open one or it is never closed.
+///
+/// Brackets inside quoted scalars, verbatim tags and comments are skipped. A plain scalar cannot
+/// contain a flow indicator, so every other bracket opens or closes a nested collection.
+fn flow_collection_end(source: &str, start: usize) -> Option<usize> {
+    if !matches!(source.as_bytes().get(start), Some(b'{' | b'[')) {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut previous = b' ';
+    let mut chars = source[start..].char_indices();
+    while let Some((offset, char)) = chars.next() {
+        // A quote, tag or `#` only has its meaning at the start of a token.
+        let token_start = matches!(
+            previous,
+            b' ' | b'\t' | b'\n' | b'\r' | b'{' | b'[' | b',' | b':'
+        );
+        match char {
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + offset + 1);
+                }
+            }
+            // A value may follow `:` directly only after a quoted or flow key, as in `{"a":'b'}`.
+            // After a plain key, as in `{a:'b}`, the `:` and quote are part of the plain scalar.
+            ':' if matches!(previous, b'\'' | b'"' | b'}' | b']') => {}
+            ':' => {
+                previous = b'a';
+                continue;
+            }
+            '\'' | '"' if token_start => {
+                let mut escaped = false;
+                while let Some((_, quoted)) = chars.next() {
+                    match quoted {
+                        '\\' if char == '"' && !escaped => escaped = true,
+                        // `''` is a single quote written inside a single-quoted scalar.
+                        '\'' if char == '\''
+                            && chars.clone().next().is_some_and(|(_, next)| next == '\'') =>
+                        {
+                            chars.next();
+                        }
+                        quoted if quoted == char && !escaped => break,
+                        _ => escaped = false,
+                    }
+                }
+            }
+            '!' if token_start && source[start + offset + 1..].starts_with('<') => {
+                chars.by_ref().find(|(_, tag)| *tag == '>');
+            }
+            '#' if matches!(previous, b' ' | b'\t' | b'\n' | b'\r') => {
+                chars.by_ref().find(|(_, comment)| *comment == '\n');
+                previous = b'\n';
+                continue;
+            }
+            _ => {}
+        }
+        previous = u8::try_from(char).unwrap_or(b'a');
+    }
+    None
 }
 
 /// A secret alias also makes its source secret. Container aliases retain their children's
