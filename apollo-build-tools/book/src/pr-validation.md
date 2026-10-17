@@ -232,6 +232,10 @@ If no baseline tag exists:
 No previous release tag found for apollo-new-crate. Skipping semver check.
 ```
 
+### Merge-Back PRs
+
+A merge-back PR, titled `chore(reconcile): …`, skips this check, as well as the body and changeset checks. It carries the release's version bumps and changelogs back to the trunk; each change it releases was already checked on its own PR.
+
 ## Fixing Validation Failures
 
 ### Missing Changeset
