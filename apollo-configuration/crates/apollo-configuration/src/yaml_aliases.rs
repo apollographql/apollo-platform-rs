@@ -19,13 +19,18 @@ pub(super) fn load(source: &str) -> Result<(Vec<MarkedYamlOwned>, Vec<Alias>), S
     // expansion is known to be within the limit.
     receiver.repetitions.check()?;
     let mut loader = YamlLoader::<MarkedYamlOwned>::default();
-    // The loader refuses a mapping that repeats a key by keeping no document. Accepting it would
-    // keep only the last value's position, so an earlier secret value could not be hidden.
-    // `yaml_serde` reports the repeated key.
     for (event, span) in receiver.events {
         loader.on_event(event, span);
     }
-    Ok((loader.into_documents(), receiver.aliases))
+    // The loader stops at a mapping that repeats a key and keeps only the documents before it.
+    // Accepting the key would keep only its last value's position, and keeping those documents
+    // would leave the rest of the text without positions, so a secret could not be hidden either
+    // way. `yaml_serde` reports the repeated key.
+    let documents = match loader.error() {
+        Some(_) => Vec::new(),
+        None => loader.into_documents(),
+    };
+    Ok((documents, receiver.aliases))
 }
 
 #[derive(Default)]

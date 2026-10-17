@@ -450,12 +450,18 @@ fn a_repeated_secret_key_attaches_no_document() {
 
 #[test]
 fn a_second_document_attaches_no_document() {
-    let error = parse_error::<WithSecret>("password: first\n---\npassword: second\n");
-    let report = common::print_miette(&error);
-    let source = attached_source(&error).unwrap_or_default();
-    for value in ["first", "second"] {
-        assert!(!report.contains(value), "{report}");
-        assert!(!source.contains(value), "{source}");
+    for text in [
+        "password: first\n---\npassword: second\n",
+        // The second document repeats a key, so saphyr stops reading after the first one.
+        "password: first\n---\npassword: second\npassword: third\n",
+    ] {
+        let error = parse_error::<WithSecret>(text);
+        let report = common::print_miette(&error);
+        let source = attached_source(&error).unwrap_or_default();
+        for value in ["first", "second", "third"] {
+            assert!(!report.contains(value), "{report}");
+            assert!(!source.contains(value), "{source}");
+        }
     }
 }
 
