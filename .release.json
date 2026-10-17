@@ -1,0 +1,57 @@
+{
+  "branch": "release/rocky-heron",
+  "primary_crate": "apollo-opentelemetry-macros",
+  "version": "0.4.2",
+  "releases": [
+    {
+      "name": "apollo-opentelemetry-macros",
+      "version": "0.4.2"
+    },
+    {
+      "name": "apollo-configuration",
+      "version": "0.9.0"
+    },
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.12.2"
+    },
+    {
+      "name": "apollo-redis-client",
+      "version": "0.6.4"
+    },
+    {
+      "name": "apollo-http-server-telemetry",
+      "version": "0.4.4"
+    },
+    {
+      "name": "apollo-http-client",
+      "version": "0.7.4"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.4.4"
+    },
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.5.4"
+    },
+    {
+      "name": "apollo-cors",
+      "version": "0.4.4"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.10.2"
+    },
+    {
+      "name": "apollo-cache-redis",
+      "version": "0.2.4"
+    },
+    {
+      "name": "apollo-cache-memory",
+      "version": "0.2.6"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
