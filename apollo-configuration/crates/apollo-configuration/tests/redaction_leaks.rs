@@ -1394,3 +1394,59 @@ fn a_container_level_error_does_not_serialize_the_secrets_it_holds() {
          was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithSecretCollections {
+    #[config(required)]
+    tokens: Vec<Redacted<String>>,
+    #[config(required)]
+    credentials: HashMap<String, Redacted<String>>,
+}
+
+#[test]
+fn a_scalar_where_a_collection_of_secrets_is_expected_does_not_leak() {
+    // The schema marks only the items as secret, but a scalar written in the collection's place
+    // is most likely the secret itself.
+    let parser = ConfigParser::<WithSecretCollections>::builder()
+        .build()
+        .unwrap();
+    for text in [
+        "tokens: !!int hunter2\ncredentials: {}\n",
+        "tokens: hunter2\ncredentials: {}\n",
+        "tokens: []\ncredentials: !!int hunter2\n",
+        "tokens: []\ncredentials: hunter2\n",
+    ] {
+        let err = parser
+            .parse_yaml(text)
+            .expect_err("a scalar is not a collection");
+        let report = print_miette(&err);
+        assert!(
+            !err.to_string().contains("hunter2") && !report.contains("hunter2"),
+            "{text:?}: the secret must not appear in the message or the snippet; report \
+             was:\n{report}"
+        );
+        assert!(
+            report.contains("[REDACTED]"),
+            "{text:?}: report was:\n{report}"
+        );
+    }
+}
+
+#[configuration]
+struct WithPublicList {
+    #[config(required)]
+    tags: Vec<String>,
+}
+
+#[test]
+fn a_scalar_where_a_public_list_is_expected_keeps_its_message() {
+    let err = ConfigParser::<WithPublicList>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("tags: !!int not-a-number\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"tags: invalid value: string "not-a-number", expected an integer at line 1 column 7"#
+    );
+}

@@ -493,6 +493,32 @@ fn subschemas_for_index(schema: &Value, index: usize) -> impl Iterator<Item = &V
         .filter(|subschema| subschema.is_object())
 }
 
+/// The subschemas `schema` applies to every value of a list or map, as opposed to a struct's
+/// named `properties`.
+fn collection_value_subschemas(schema: &Value) -> impl Iterator<Item = &Value> {
+    let prefix_items = schema
+        .get("prefixItems")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    let pattern_properties = schema
+        .get("patternProperties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|patterns| patterns.values());
+    [
+        "items",
+        "unevaluatedItems",
+        "additionalProperties",
+        "unevaluatedProperties",
+    ]
+    .into_iter()
+    .filter_map(|keyword| schema.get(keyword))
+    .chain(prefix_items)
+    .chain(pattern_properties)
+    .filter(|subschema| subschema.is_object())
+}
+
 /// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
 /// describes neither expresses its shape through in-place subschemas instead, which [`walk`]
 /// recurses into separately.
@@ -590,6 +616,12 @@ fn walk_hop<'a>(
             }
         } else if describes_mapping && holds_secret() {
             record_secret(cx.location_data, node, spans);
+        }
+    } else if !node.data.is_null() {
+        // A scalar written where a list or map is expected is most likely one of its values, so it
+        // is walked as one. A struct's named fields are not: the scalar cannot be their value.
+        for subschema in collection_value_subschemas(schema) {
+            walk(cx, resolver, subschema, node, depth, seen_refs, spans);
         }
     }
 
