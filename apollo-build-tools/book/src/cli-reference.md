@@ -303,7 +303,9 @@ after `land` read the head.
 | The PR conflicts with the trunk | says how to resolve it | 2 (`merge_back_conflicted`) |
 | GitHub refuses the merge for another reason | prints GitHub's message | 1 |
 
-The release app's token needs Checks: write to record the commit. The app needs the trunk's
+The release app needs Checks: write to record the commit and Contents: write to merge it.
+[GitHub Actions](github-actions.md#the-release-app) lists every permission a release needs,
+which the Release Ship workflow checks before it publishes. The app needs the trunk's
 review bypass, but not a bypass of its required checks: `land` waits for those.
 
 `merge-back` records only commits it built from the release branch. When it resumes a

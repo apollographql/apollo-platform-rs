@@ -3,8 +3,9 @@ run-name: "Release ship: release/${{ inputs.release }}"
 
 # Manual trigger to publish a release after the prep PR is merged
 # Flow:
-# 1. Create release tags locally and run CI with git redirected to local workspace
-# 2. If CI passes, push tags to public repo
+# 1. Create release tags locally and run CI with git redirected to local workspace,
+#    and check that the release app has the permissions the release needs
+# 2. If both pass, push tags to public repo
 # 3. Publish crates to cargo registry (if configured)
 # 4. Create GitHub releases
 # 5. Open the merge-back PR to main (its own job, so a merge-back
@@ -61,10 +62,40 @@ jobs:
       - name: Run CI
         uses: ./.github/actions/ci
 
-  # Push tags to public repo after CI passes
+  # Fail before anything is published if the release app lacks a permission that
+  # this workflow, release-merge-back.yml or release-cleanup.yml needs. GitHub
+  # refuses to create a token with a permission the installation doesn't have,
+  # so asking for them is the check, and it writes nothing to the repository.
+  app-permissions:
+    name: Check Release App Permissions
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Generate app token with the release's permissions
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-checks: write
+          permission-contents: write
+          permission-pull-requests: write
+          permission-statuses: read
+
+      - name: Explain the failure
+        if: failure()
+        run: >-
+          echo "::error title=Release app token couldn't be created::The release
+          app's token couldn't be created with Checks: write, Contents: write, Pull
+          requests: write and Commit statuses: read, which shipping and merging back
+          a release need. Nothing has been published. The previous step's log has
+          GitHub's error. If the app lacks one of these permissions, add it in the
+          app's settings, have an organization owner accept it on the installation,
+          then re-run this workflow."
+
+  # Push tags to public repo after CI and the permission check pass
   push-tags:
     name: Push Tags
-    needs: [ci]
+    needs: [ci, app-permissions]
     runs-on: rust-8c
     permissions:
       contents: write
