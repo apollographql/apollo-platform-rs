@@ -1,8 +1,9 @@
 [package]
 name = "apollo-configuration-macros"
 description = "Supporting macros for apollo-configuration (internal, do not use directly)"
-version = "0.2.1"
+version = "0.2.4"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 
@@ -10,11 +11,11 @@ repository = { workspace = true }
 proc-macro = true
 
 [dependencies]
-proc-macro2 = "1.0.103"
-quote = "1.0.42"
-regex-syntax = "0.8.8"
-syn = { version = "2.0.110", features = ["full"] }
+proc-macro2 = { workspace = true }
+quote = { workspace = true }
+regex-syntax = { workspace = true }
+syn = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
-prettyplease = "0.2"
+prettyplease = { workspace = true }

@@ -219,25 +219,25 @@ pub(crate) fn build_otlp_grpc_metric_exporter(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn build_http_span_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let crate::config::traces::SpanProcessor::Batch(batch) =
             &config.tracer_provider.processors[0]
@@ -252,18 +252,18 @@ mod tests {
 
     #[test]
     fn build_http_log_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let crate::config::logs::LogRecordProcessor::Batch(batch) =
             &config.logger_provider.processors[0]
@@ -278,18 +278,18 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let crate::config::metrics::MetricReader::Periodic(periodic) =
             &config.meter_provider.readers[0]
@@ -388,8 +388,10 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter_with_temporality_delta() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 meter_provider:
                   readers:
                     - periodic:
@@ -397,10 +399,8 @@ mod tests {
                           otlp_http:
                             endpoint: http://localhost:4318
                             temporality_preference: delta
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let crate::config::metrics::MetricReader::Periodic(periodic) =
             &config.meter_provider.readers[0]

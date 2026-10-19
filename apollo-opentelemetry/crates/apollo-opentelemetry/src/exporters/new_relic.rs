@@ -227,7 +227,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -256,8 +256,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -265,10 +267,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_http_config(&config);
         let result = build_http_span_exporter(nr);
@@ -277,8 +277,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_eu_endpoint() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -286,10 +288,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-license-key
                             endpoint: https://otlp.eu01.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_http_config(&config);
         let result = build_http_span_exporter(nr);
@@ -298,8 +298,10 @@ mod tests {
 
     #[test]
     fn build_http_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -307,10 +309,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_http_config(&config);
         let result = build_http_log_exporter(nr);
@@ -319,8 +319,10 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -328,10 +330,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_http_config(&config);
         let result = build_http_metric_exporter(nr);
@@ -340,8 +340,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -349,10 +351,8 @@ mod tests {
                           new_relic_grpc:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_grpc_config(&config);
         let result = build_grpc_span_exporter(nr);
@@ -361,8 +361,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_span_exporter_eu_endpoint() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -370,10 +372,8 @@ mod tests {
                           new_relic_grpc:
                             license_key: test-license-key
                             endpoint: https://otlp.eu01.nr-data.net:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_grpc_config(&config);
         let result = build_grpc_span_exporter(nr);
@@ -382,8 +382,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -391,10 +393,8 @@ mod tests {
                           new_relic_grpc:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_grpc_config(&config);
         let result = build_grpc_log_exporter(nr);
@@ -403,8 +403,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -412,10 +414,8 @@ mod tests {
                           new_relic_grpc:
                             license_key: test-license-key
                             endpoint: https://otlp.nr-data.net:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let nr = get_new_relic_grpc_config(&config);
         let result = build_grpc_metric_exporter(nr);

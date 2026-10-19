@@ -1,13 +1,21 @@
 //! Fake GitHub operations for testing
 
-use crate::services::{GithubOps, PrInfo, PrSearchResult, PrState};
-use miette::Result;
+use crate::services::{
+    ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation, WriteMethod,
+};
+use miette::{Result, bail};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Workflow inputs as key-value pairs
 type WorkflowInputs = Vec<(String, String)>;
+
+/// A REST API write: its method, path and body
+pub type ApiWrite = (WriteMethod, String, Option<serde_json::Value>);
+
+/// Called with each successful write, so a test can change what later reads return
+type WriteHook = Rc<dyn Fn(&FakeGithubOps, WriteMethod, &str, Option<&serde_json::Value>)>;
 
 #[derive(Default)]
 struct FakeGithubState {
@@ -17,9 +25,15 @@ struct FakeGithubState {
     created_prs: Vec<(String, String, String, String)>,
     edited_pr_bodies: Vec<(u32, String)>,
     created_releases: Vec<(String, String, String)>,
+    existing_releases: HashSet<String>,
+    failing_releases: HashSet<String>,
     triggered_workflows: Vec<(String, WorkflowInputs)>,
     pr_search_results: HashMap<String, PrSearchResult>,
     pr_authors: HashMap<u32, String>,
+    api_responses: HashMap<String, ApiResponse>,
+    api_writes: Vec<ApiWrite>,
+    api_write_errors: HashMap<(WriteMethod, String), ApiResponse>,
+    api_write_hook: Option<WriteHook>,
 }
 
 /// In-memory GitHub operations for testing
@@ -74,6 +88,79 @@ impl FakeGithubOps {
             .pr_states_by_head
             .insert(head.into(), state);
         self
+    }
+
+    /// Report that a release for `tag` already exists.
+    pub fn with_existing_release(self, tag: impl Into<String>) -> Self {
+        self.state.borrow_mut().existing_releases.insert(tag.into());
+        self
+    }
+
+    /// Fail any attempt to create a release for `tag`.
+    pub fn with_failing_release(self, tag: impl Into<String>) -> Self {
+        self.state.borrow_mut().failing_releases.insert(tag.into());
+        self
+    }
+
+    /// Answer `api_get(path)` with this JSON body.
+    pub fn with_api_response(self, path: impl Into<String>, body: serde_json::Value) -> Self {
+        self.with_api(path, ApiResponse::Found(body))
+    }
+
+    /// Answer `api_get(path)` with this HTTP error status and no message.
+    pub fn with_api_status(self, path: impl Into<String>, status: u16) -> Self {
+        self.with_api_error(path, status, "")
+    }
+
+    /// Answer `api_get(path)` with this HTTP error status and message.
+    pub fn with_api_error(
+        self,
+        path: impl Into<String>,
+        status: u16,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        self.with_api(path, ApiResponse::Status { status, message })
+    }
+
+    fn with_api(self, path: impl Into<String>, response: ApiResponse) -> Self {
+        self.state
+            .borrow_mut()
+            .api_responses
+            .insert(path.into(), response);
+        self
+    }
+
+    /// Answer `api_write(method, path, _)` with this HTTP error status and message,
+    /// rather than success with no body.
+    pub fn with_api_write_error(
+        self,
+        method: WriteMethod,
+        path: impl Into<String>,
+        status: u16,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        self.state.borrow_mut().api_write_errors.insert(
+            (method, path.into()),
+            ApiResponse::Status { status, message },
+        );
+        self
+    }
+
+    /// Call `hook` with the fake and each write that succeeds, after recording
+    /// the write, so the hook can change what later reads return.
+    pub fn on_api_write(
+        self,
+        hook: impl Fn(&FakeGithubOps, WriteMethod, &str, Option<&serde_json::Value>) + 'static,
+    ) -> Self {
+        self.state.borrow_mut().api_write_hook = Some(Rc::new(hook));
+        self
+    }
+
+    /// Writes sent via `api_write()`, in order.
+    pub fn api_writes(&self) -> Vec<ApiWrite> {
+        self.state.borrow().api_writes.clone()
     }
 
     /// PRs created via `pr_create()`: (base, head, title, body).
@@ -164,12 +251,52 @@ impl GithubOps for FakeGithubOps {
         Ok(())
     }
 
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
-        self.state.borrow_mut().created_releases.push((
-            tag.to_string(),
-            title.to_string(),
-            notes.to_string(),
-        ));
-        Ok(())
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation> {
+        let mut state = self.state.borrow_mut();
+        if state.failing_releases.contains(tag) {
+            bail!("Failed to create release: HTTP 502");
+        }
+        if state.existing_releases.contains(tag) {
+            return Ok(ReleaseCreation::AlreadyExists);
+        }
+        state
+            .created_releases
+            .push((tag.to_string(), title.to_string(), notes.to_string()));
+        Ok(ReleaseCreation::Created)
+    }
+
+    fn api_get(&self, path: &str) -> Result<ApiResponse> {
+        self.state
+            .borrow()
+            .api_responses
+            .get(path)
+            .cloned()
+            .ok_or_else(|| miette::miette!("unexpected GitHub API read: {path}"))
+    }
+
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<ApiResponse> {
+        let (response, hook) = {
+            let mut state = self.state.borrow_mut();
+            state
+                .api_writes
+                .push((method, path.to_string(), body.cloned()));
+            let response = state
+                .api_write_errors
+                .get(&(method, path.to_string()))
+                .cloned();
+            (response, state.api_write_hook.clone())
+        };
+        if let Some(response) = response {
+            return Ok(response);
+        }
+        if let Some(hook) = hook {
+            hook(self, method, path, body);
+        }
+        Ok(ApiResponse::Found(serde_json::Value::Null))
     }
 }

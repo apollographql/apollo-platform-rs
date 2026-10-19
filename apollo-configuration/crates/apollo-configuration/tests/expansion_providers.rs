@@ -1,5 +1,5 @@
 use apollo_configuration::expansion::FileVariables;
-use apollo_configuration::{ConfigError, ParseYamlOptions, configuration};
+use apollo_configuration::{ConfigError, ConfigParser, configuration};
 
 #[configuration]
 struct Config {
@@ -8,9 +8,11 @@ struct Config {
 
 fn parse(reference: &str) -> Result<Config, ConfigError> {
     let yaml = serde_json::json!({"value": reference}).to_string();
-    ParseYamlOptions::default()
+    ConfigParser::builder()
         .add_variables(FileVariables)
-        .parse(&yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(&yaml)
 }
 
 #[test]
@@ -97,11 +99,13 @@ fn first_recognizing_provider_owns_the_result() {
         (Err(LookupError::NotUnicode), None),
         (Err(LookupError::Other("unavailable".into())), None),
     ] {
-        let config = ParseYamlOptions::default()
+        let config = ConfigParser::<Config>::builder()
             .add_variables(FileVariables)
             .add_variables(Custom(result))
             .add_variables(Unexpected)
-            .parse::<Config>("value: ${custom.VALUE:-fallback}");
+            .build()
+            .unwrap()
+            .parse_yaml("value: ${custom.VALUE:-fallback}");
         match expected {
             Some(value) => assert_eq!(config.unwrap().value, value),
             None => assert!(matches!(config, Err(ConfigError::ExpansionError(_)))),
@@ -120,9 +124,11 @@ fn file_values_are_coerced_using_the_schema() {
     let file = directory.path().join("number");
     std::fs::write(&file, "42\r\n").unwrap();
     let yaml = serde_json::json!({"value": format!("${{file.{}}}", file.display())}).to_string();
-    let config: NumberConfig = ParseYamlOptions::default()
+    let config: NumberConfig = ConfigParser::builder()
         .add_variables(FileVariables)
-        .parse(&yaml)
+        .build()
+        .unwrap()
+        .parse_yaml(&yaml)
         .unwrap();
     assert_eq!(config.value, 42);
 }
@@ -138,14 +144,16 @@ fn injected_file_errors_keep_provenance_and_hide_contents() {
     let file = directory.path().join("secret");
     let secret = "private-value-never-in-diagnostics";
     std::fs::write(&file, secret).unwrap();
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<SecretConfig>::builder()
         .add_variables(FileVariables)
         .inject([Injection::cli_flag(
             &["value"],
             serde_json::json!(format!("${{file.{}}}", file.display())),
             "--value",
         )])
-        .parse::<SecretConfig>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(report.contains("--value"), "{report}");
@@ -158,14 +166,16 @@ fn bare_references_suggest_a_configured_kind() {
     let report = print_miette(&error);
     assert!(report.contains("${kind.NAME}"), "{report}");
     assert!(!report.contains("env.NAME"), "{report}");
-    let error = ParseYamlOptions::default()
+    let error = ConfigParser::<Config>::builder()
         .add_variables(FileVariables)
         .inject([Injection::cli_flag(
             &["value"],
             serde_json::json!("${VALUE}"),
             "--value",
         )])
-        .parse::<Config>("{}")
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
         .unwrap_err();
     let report = print_miette(&error);
     assert!(report.contains("${kind.NAME}"), "{report}");

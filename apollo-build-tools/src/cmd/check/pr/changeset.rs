@@ -4,11 +4,11 @@ use crate::changelog_rollup::ChangelogCollector;
 use crate::cmd::release::ReleaseBranchInfo;
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::services::{Context, PrInfo};
-use crate::support::{changeset, ci, conventional, semver};
+use crate::support::{changeset, ci, config, conventional, semver, workspace_dependencies};
 use crate::workspace::Workspace;
 use miette::{Result, bail};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Checkbox pattern that bypasses changeset requirement when checked
 const BYPASS_CHECKBOX_CHECKED: &str = "- [x] No changeset required";
@@ -32,26 +32,30 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 
     println!("Validating changesets...");
 
-    // Skip changeset validation for dependency update PRs (Renovate/Dependabot)
-    if is_dependency_update_pr(&pr_info.title) {
-        println!("  Skipping changeset validation for dependency update PR");
+    // Parse PR title to get breaking flag
+    let parsed_title = conventional::ConventionalCommit::parse(&pr_info.title);
+    let title_breaking = parsed_title.as_ref().map(|p| p.breaking).unwrap_or(false);
+
+    if !title_breaking && is_dependency_bot_update(ctx, pr_info)? {
+        println!("  Skipping changeset validation for dependency bot update");
         ci::write_success_summary(
             &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
-            "Dependency update PRs (chore(deps) or fix(deps)) are exempt from changeset requirements.",
+            "PRs from the configured dependency bot that change only `Cargo.toml`, `Cargo.lock` \
+             or workflow files are exempt from changeset requirements.",
         );
         return Ok(());
     }
 
-    // Skip changeset validation for reconciliation PRs
-    if super::body::is_reconciliation_pr(&pr_info.title) {
-        println!("  Skipping changeset validation for reconciliation PR");
+    // Skip changeset validation for merge-back PRs
+    if super::body::is_merge_back_pr(&pr_info.title) {
+        println!("  Skipping changeset validation for merge-back PR");
         ci::write_success_summary(
             &ctx.ci,
             &*ctx.fs,
             "Changeset Validation Skipped",
-            "Reconciliation PRs merge released changes back to main and are exempt from changeset requirements.",
+            "Merge-back PRs merge released changes back to main and are exempt from changeset requirements.",
         );
         return Ok(());
     }
@@ -69,12 +73,16 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
         return Ok(());
     }
 
-    // Parse PR title to get breaking flag
-    let parsed_title = conventional::ConventionalCommit::parse(&pr_info.title);
-    let title_breaking = parsed_title.as_ref().map(|p| p.breaking).unwrap_or(false);
-
-    // Detect changed crates
-    let changed_crates = semver::detect_changed_crates(ctx, &base_ref)?;
+    // Detect changed crates. A breaking change to a workspace dependency reaches every crate
+    // that inherits it, so a breaking title also counts those crates.
+    let mut changed_crates = semver::detect_changed_crates(ctx, &base_ref)?;
+    if title_breaking {
+        changed_crates.extend(
+            workspace_dependencies::crates_inheriting_changed_dependencies(ctx, &base_ref)?,
+        );
+        changed_crates.sort();
+        changed_crates.dedup();
+    }
 
     if changed_crates.is_empty() {
         println!("  No library crates changed, changeset not required");
@@ -374,10 +382,10 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
 
 /// Validate that no unprocessed changesets remain (for release PRs)
 ///
-/// When a release PR is created (from -final branch to release branch),
+/// When a release PR is created (from -prep branch to release branch),
 /// all changesets should have been rolled up into CHANGELOG.md.
 /// If any changesets remain, it means someone accidentally cherry-picked
-/// a commit directly onto the final branch instead of the release branch.
+/// a commit directly onto the prep branch instead of the release branch.
 pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     let workspace_root = ctx.workspace_root();
     println!("Validating no unprocessed changesets...");
@@ -440,9 +448,9 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
         let error_msg = format!(
             "Release PR has unprocessed changesets in: {}\n\n\
             These changesets should have been rolled up into CHANGELOG.md.\n\n\
-            This usually means a commit was cherry-picked directly onto the -final branch \
+            This usually means a commit was cherry-picked directly onto the -prep branch \
             instead of the release branch. Cherry-pick onto the release branch instead, \
-            and CI will automatically update the -final branch with the rolled-up changelog.",
+            and CI will automatically update the -prep branch with the rolled-up changelog.",
             crates_with_changesets
                 .iter()
                 .map(|(name, _)| name.as_str())
@@ -458,11 +466,11 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
             &format!(
                 "The following crates have changeset files that should have been rolled up:\n\n{}\n\n\
                 **How this happens:**\n\
-                A commit was cherry-picked directly onto the `-final` branch instead of the release branch.\n\n\
+                A commit was cherry-picked directly onto the `-prep` branch instead of the release branch.\n\n\
                 **How to fix:**\n\
-                1. Cherry-pick the commit onto the release branch (e.g., `release/crate@1.0.0`)\n\
-                2. CI will automatically update the `-final` branch with the rolled-up changelog\n\
-                3. The `-final` branch should never be modified directly",
+                1. Cherry-pick the commit onto the release branch (e.g. `release/jolly-farmer`)\n\
+                2. CI will automatically update the `-prep` branch with the rolled-up changelog\n\
+                3. The `-prep` branch should never be modified directly",
                 details.join("\n\n")
             ),
             None,
@@ -513,9 +521,26 @@ pub(super) fn has_behavioral_breaking_checkbox_present(body: &str) -> bool {
         || body.contains(BEHAVIORAL_BREAKING_CHECKBOX_UNCHECKED)
 }
 
-/// Check if this is a dependency update PR (Renovate/Dependabot)
-pub(super) fn is_dependency_update_pr(title: &str) -> bool {
-    title.contains("chore(deps)") || title.contains("fix(deps)")
+/// Check if the PR was opened by the dependency bot, `[actors.dependency-bot]` in
+/// `.build-tools/config.toml`, and changes only dependency manifests, lockfiles and workflows.
+fn is_dependency_bot_update(ctx: &Context, pr_info: &PrInfo) -> Result<bool> {
+    let Some(bot) = config::read_dependency_bot(ctx.workspace_root(), &*ctx.fs)? else {
+        return Ok(false);
+    };
+    // GitHub logins are case-insensitive
+    if !pr_info.author.login.eq_ignore_ascii_case(&bot) {
+        return Ok(false);
+    }
+    let changed_files = ctx.git.changed_files(&pr_info.base_ref())?;
+    Ok(changed_files.iter().all(|f| is_dependency_file(f)))
+}
+
+fn is_dependency_file(path: &str) -> bool {
+    path.starts_with(".github/workflows/")
+        || matches!(
+            Path::new(path).file_name().and_then(|n| n.to_str()),
+            Some("Cargo.toml" | "Cargo.lock")
+        )
 }
 
 fn find_new_changeset_files(ctx: &Context, base_ref: &str) -> Result<Vec<PathBuf>> {
@@ -633,7 +658,7 @@ fn get_crate_paths_from_metadata(ctx: &Context, crate_names: &[String]) -> Vec<(
 /// Get proc macro crates and their parent crate mappings using metadata ops.
 ///
 /// Returns a map of proc macro crate names to their parent crate names.
-/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+/// Uses naming convention: `{name}-derive`, `{name}-macro` or `{name}-macros` → `{name}`
 fn get_proc_macro_parents_from_metadata(ctx: &Context) -> HashMap<String, String> {
     let Ok(proc_macro_crates) = ctx.metadata.proc_macro_crates() else {
         return HashMap::new();
@@ -650,15 +675,14 @@ fn get_proc_macro_parents_from_metadata(ctx: &Context) -> HashMap<String, String
 
 /// Map proc macro crate names to their parent crate names.
 ///
-/// Uses naming convention: `{name}-derive` or `{name}-macro` → `{name}`
+/// Uses naming convention: `{name}-derive`, `{name}-macro` or `{name}-macros` → `{name}`
 fn map_proc_macro_to_parents(
     proc_macro_crates: &HashSet<String>,
     workspace_crates: &HashSet<String>,
 ) -> HashMap<String, String> {
     let mut result = HashMap::new();
     for proc_macro in proc_macro_crates {
-        // Try -derive suffix first, then -macro
-        for suffix in ["-derive", "-macro"] {
+        for suffix in ["-derive", "-macro", "-macros"] {
             if let Some(parent) = proc_macro.strip_suffix(suffix)
                 && workspace_crates.contains(parent)
             {
@@ -675,8 +699,9 @@ mod tests {
     use super::*;
     use crate::services::{
         Context, CrateMeta, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
-        FakeSemverOps,
+        FakeSemverOps, PrAuthor,
     };
+    use crate::support::workspace_dependencies::fixture::*;
 
     /// Helper to create a PrInfo for testing
     fn make_pr(title: &str, body: &str) -> PrInfo {
@@ -685,6 +710,7 @@ mod tests {
             title: title.to_string(),
             base_ref_name: "main".to_string(),
             body: body.to_string(),
+            ..Default::default()
         }
     }
 
@@ -700,21 +726,76 @@ mod tests {
         )
     }
 
-    #[test]
-    fn test_validate_skips_dependency_update_pr() {
-        let ctx = full_test_context(
-            FakeGitOps::new(),
-            FakeFileOps::new(),
-            FakeMetadataOps::new(),
-        );
-        let pr = make_pr("chore(deps): bump serde to 1.0.200", "Some body");
-
-        let result = validate(&ctx, &pr);
-        assert!(result.is_ok(), "Dependency update PRs should be skipped");
+    /// Run changeset validation for a PR opened by `author` that changes `changed_files`
+    /// in a workspace whose config names `dependency-bot` as the dependency bot.
+    fn validate_dependency_pr(title: &str, author: &str, changed_files: &[&str]) -> Result<()> {
+        let git = FakeGitOps::new().with_changed_files(changed_files.iter().copied());
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/.build-tools/config.toml",
+            "version = 1\n[actors.dependency-bot]\nlogin = \"dependency-bot\"\n",
+        )]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = PrInfo {
+            author: PrAuthor {
+                login: author.to_string(),
+            },
+            ..make_pr(title, "Some body")
+        };
+        validate(&ctx, &pr)
     }
 
     #[test]
-    fn test_validate_skips_reconciliation_pr() {
+    fn test_validate_skips_dependency_bot_manifest_update() {
+        let result = validate_dependency_pr(
+            "fix(deps): update rust crate serde to v1.0.200",
+            "dependency-bot",
+            &[
+                "Cargo.toml",
+                "Cargo.lock",
+                "my-crate/Cargo.toml",
+                ".github/workflows/ci.yml",
+            ],
+        );
+        assert!(
+            result.is_ok(),
+            "Dependency bot manifest updates should be skipped: {result:?}"
+        );
+    }
+
+    #[test]
+    fn test_validate_dependency_bot_source_change_requires_changeset() {
+        let result = validate_dependency_pr(
+            "fix(deps): update rust crate serde to v1.0.200",
+            "dependency-bot",
+            &["my-crate/Cargo.toml", "my-crate/src/lib.rs"],
+        );
+        assert!(result.unwrap_err().to_string().contains("my-crate"));
+    }
+
+    #[test]
+    fn test_validate_human_deps_title_requires_changeset() {
+        let result = validate_dependency_pr(
+            "fix(deps): update serde and adapt serializer",
+            "octocat",
+            &["my-crate/Cargo.toml", "my-crate/src/lib.rs"],
+        );
+        assert!(result.unwrap_err().to_string().contains("my-crate"));
+    }
+
+    #[test]
+    fn test_validate_breaking_dependency_bot_update_requires_changeset() {
+        let result = validate_dependency_pr(
+            "chore(deps)!: update rust crate http to v2",
+            "dependency-bot",
+            &["my-crate/Cargo.toml", "Cargo.lock"],
+        );
+        assert!(result.unwrap_err().to_string().contains("my-crate"));
+    }
+
+    #[test]
+    fn test_validate_skips_merge_back_pr() {
         let ctx = full_test_context(
             FakeGitOps::new(),
             FakeFileOps::new(),
@@ -726,7 +807,7 @@ mod tests {
         );
 
         let result = validate(&ctx, &pr);
-        assert!(result.is_ok(), "Reconciliation PRs should be skipped");
+        assert!(result.is_ok(), "Merge-back PRs should be skipped");
     }
 
     #[test]
@@ -902,11 +983,36 @@ mod tests {
     }
 
     #[test]
-    fn test_is_dependency_update_pr() {
-        assert!(is_dependency_update_pr("chore(deps): bump foo to 1.0"));
-        assert!(is_dependency_update_pr("fix(deps): security update"));
-        assert!(!is_dependency_update_pr("feat: add new feature"));
-        assert!(!is_dependency_update_pr("chore: update something"));
+    fn test_validate_breaking_workspace_dependency_bump_requires_changeset() {
+        let git = FakeGitOps::new()
+            .with_changed_files(["Cargo.toml", "Cargo.lock"])
+            .with_file_content("origin/main", "Cargo.toml", BASE_ROOT_MANIFEST);
+        let fs = FakeFileOps::with_files([
+            ("/test/workspace/Cargo.toml", HTTP_BUMPED_ROOT_MANIFEST),
+            (
+                "/test/workspace/my-crate/Cargo.toml",
+                INHERITS_HTTP_MANIFEST,
+            ),
+        ]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("chore(deps)!: update rust crate http to v2", "Some body");
+
+        let result = validate(&ctx, &pr);
+
+        assert!(result.unwrap_err().to_string().contains("my-crate"));
+    }
+
+    #[test]
+    fn test_is_dependency_file() {
+        assert!(is_dependency_file("Cargo.toml"));
+        assert!(is_dependency_file("Cargo.lock"));
+        assert!(is_dependency_file("my-crate/Cargo.toml"));
+        assert!(is_dependency_file(".github/workflows/ci.yml"));
+        assert!(!is_dependency_file("my-crate/src/lib.rs"));
+        assert!(!is_dependency_file("my-crate/Cargo.toml.orig"));
+        assert!(!is_dependency_file(".github/renovate.json5"));
     }
 
     #[test]
@@ -931,6 +1037,18 @@ mod tests {
         let result = map_proc_macro_to_parents(&proc_macros, &workspace);
 
         assert_eq!(result.get("bar-macro"), Some(&"bar".to_string()));
+    }
+
+    #[test]
+    fn test_map_proc_macro_to_parents_macros_suffix() {
+        let proc_macros: HashSet<String> = ["qux-macros".to_string()].into_iter().collect();
+        let workspace: HashSet<String> = ["qux".to_string(), "qux-macros".to_string()]
+            .into_iter()
+            .collect();
+
+        let result = map_proc_macro_to_parents(&proc_macros, &workspace);
+
+        assert_eq!(result.get("qux-macros"), Some(&"qux".to_string()));
     }
 
     #[test]

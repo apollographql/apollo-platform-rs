@@ -122,104 +122,83 @@ impl CrateBuilder {
 
 /// Simple workspace: one crate with changes, no deps
 pub fn single_crate_with_changes() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("my-crate")
-                .commit(feat("add new feature"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("my-crate")
+            .commit(feat("add new feature"))
+            .build(),
+    ])
 }
 
 /// Simple workspace: one crate with no changes
 pub fn single_crate_no_changes() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![CrateBuilder::new("my-crate").build()],
-    )
+    Workspace::from_crates(vec![CrateBuilder::new("my-crate").build()])
 }
 
 /// Simple workspace: one crate, first release (no previous tag)
 pub fn single_crate_first_release() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("my-crate")
-                .no_last_tag()
-                .commit(feat("initial feature"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("my-crate")
+            .no_last_tag()
+            .commit(feat("initial feature"))
+            .build(),
+    ])
 }
 
 /// Two crates: B depends on A (pinned)
 ///
 /// When A is released, B is not included (it uses pinned dep)
 pub fn two_crates_pinned() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            .build(),
+    ])
 }
 
 /// Two crates: B depends on A (unpinned)
 ///
 /// When A is released, B must also release (it uses unpinned/path dep)
 pub fn two_crates_unpinned() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
-            CrateBuilder::new("crate-b")
-                .unpinned_dep("crate-a")
-                .commit(feat("use new API"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+        CrateBuilder::new("crate-b")
+            .unpinned_dep("crate-a")
+            .commit(feat("use new API"))
+            .build(),
+    ])
 }
 
 /// Two crates: B depends on A (unpinned), but B has no changes
 ///
 /// When A is released, B is re-pinned but not released
 pub fn two_crates_unpinned_no_b_changes() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
-            CrateBuilder::new("crate-b")
-                .unpinned_dep("crate-a")
-                // No commits for crate-b
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+        CrateBuilder::new("crate-b")
+            .unpinned_dep("crate-a")
+            // No commits for crate-b
+            .build(),
+    ])
 }
 
 /// Three crates: C -> B -> A (transitive unpinned)
 ///
 /// When A is released, both B and C must also release
 pub fn three_crates_transitive() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                .commit(feat("new trait"))
-                .build(),
-            CrateBuilder::new("crate-b")
-                .unpinned_dep("crate-a")
-                .commit(feat("implement trait"))
-                .build(),
-            CrateBuilder::new("crate-c")
-                .unpinned_dep("crate-b")
-                .commit(feat("use implementation"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            .commit(feat("new trait"))
+            .build(),
+        CrateBuilder::new("crate-b")
+            .unpinned_dep("crate-a")
+            .commit(feat("implement trait"))
+            .build(),
+        CrateBuilder::new("crate-c")
+            .unpinned_dep("crate-b")
+            .commit(feat("use implementation"))
+            .build(),
+    ])
 }
 
 /// Diamond dependency: D -> B, D -> C, B -> A, C -> A (all unpinned)
@@ -232,96 +211,81 @@ pub fn three_crates_transitive() -> Workspace {
 ///     D
 /// ```
 pub fn diamond_dependency() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                .commit(feat("base feature"))
-                .build(),
-            CrateBuilder::new("crate-b")
-                .unpinned_dep("crate-a")
-                .commit(feat("b feature"))
-                .build(),
-            CrateBuilder::new("crate-c")
-                .unpinned_dep("crate-a")
-                .commit(feat("c feature"))
-                .build(),
-            CrateBuilder::new("crate-d")
-                .unpinned_dep("crate-b")
-                .unpinned_dep("crate-c")
-                .commit(feat("d feature"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            .commit(feat("base feature"))
+            .build(),
+        CrateBuilder::new("crate-b")
+            .unpinned_dep("crate-a")
+            .commit(feat("b feature"))
+            .build(),
+        CrateBuilder::new("crate-c")
+            .unpinned_dep("crate-a")
+            .commit(feat("c feature"))
+            .build(),
+        CrateBuilder::new("crate-d")
+            .unpinned_dep("crate-b")
+            .unpinned_dep("crate-c")
+            .commit(feat("d feature"))
+            .build(),
+    ])
 }
 
 /// Workspace with breaking change
 pub fn breaking_change() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("my-crate")
-                .commit(breaking("remove deprecated API"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("my-crate")
+            .commit(breaking("remove deprecated API"))
+            .build(),
+    ])
 }
 
 /// Circular unpinned dependency (invalid - should fail validation)
 ///
 /// A -> B -> A (all unpinned)
 pub fn circular_dependency() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                .unpinned_dep("crate-b")
-                .commit(feat("a feature"))
-                .build(),
-            CrateBuilder::new("crate-b")
-                .unpinned_dep("crate-a")
-                .commit(feat("b feature"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            .unpinned_dep("crate-b")
+            .commit(feat("a feature"))
+            .build(),
+        CrateBuilder::new("crate-b")
+            .unpinned_dep("crate-a")
+            .commit(feat("b feature"))
+            .build(),
+    ])
 }
 
 /// Mixed dependency states - some pinned, some unpinned
 pub fn mixed_dependencies() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("core").commit(fix("core fix")).build(),
-            CrateBuilder::new("utils")
-                .commit(feat("utils feature"))
-                .build(),
-            // app depends on both: core is unpinned (needs changes), utils is pinned
-            CrateBuilder::new("app")
-                .unpinned_dep("core")
-                .pinned_dep("utils", "utils@0.1.0")
-                .commit(feat("use new core API"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("core").commit(fix("core fix")).build(),
+        CrateBuilder::new("utils")
+            .commit(feat("utils feature"))
+            .build(),
+        // app depends on both: core is unpinned (needs changes), utils is pinned
+        CrateBuilder::new("app")
+            .unpinned_dep("core")
+            .pinned_dep("utils", "utils@0.1.0")
+            .commit(feat("use new core API"))
+            .build(),
+    ])
 }
 
 /// Binary crate with unpinned dependency (invalid - should fail validation)
 ///
 /// Binaries must pin all internal dependencies
 pub fn binary_with_unpinned_dep() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("lib-a")
-                .commit(feat("lib feature"))
-                .build(),
-            CrateBuilder::new("my-bin")
-                .binary()
-                .unpinned_dep("lib-a")
-                .commit(feat("use lib"))
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("lib-a")
+            .commit(feat("lib feature"))
+            .build(),
+        CrateBuilder::new("my-bin")
+            .binary()
+            .unpinned_dep("lib-a")
+            .commit(feat("use lib"))
+            .build(),
+    ])
 }
 
 /// Pre-1.0 minor cascade: B (pinned) depends on A (feat -> minor)
@@ -329,89 +293,74 @@ pub fn binary_with_unpinned_dep() -> Workspace {
 /// When A gets a pre-1.0 minor bump, B must also release so users can
 /// get the new A version (semver: "0.1" won't accept "0.2")
 pub fn pre1_minor_cascade_pinned() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                .commit(feat("new feature"))
-                .build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                // No changes - will get patch bump due to cascade
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            .commit(feat("new feature"))
+            .build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            // No changes - will get patch bump due to cascade
+            .build(),
+    ])
 }
 
 /// Pre-1.0 minor cascade: patch bump does NOT cascade
 ///
 /// A has fix (patch), B depends on A. Patch bumps don't cascade.
 pub fn pre1_patch_no_cascade() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            .build(),
+    ])
 }
 
 /// Pre-1.0 minor cascade: transitive C -> B -> A
 ///
 /// A gets minor bump -> B is added -> B has changes (minor) -> C is added
 pub fn pre1_minor_cascade_transitive() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                .commit(feat("use new API")) // Has changes -> minor bump -> cascades
-                .build(),
-            CrateBuilder::new("crate-c")
-                .pinned_dep("crate-b", "crate-b@0.1.0")
-                // No changes - will get patch bump
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            .commit(feat("use new API")) // Has changes -> minor bump -> cascades
+            .build(),
+        CrateBuilder::new("crate-c")
+            .pinned_dep("crate-b", "crate-b@0.1.0")
+            // No changes - will get patch bump
+            .build(),
+    ])
 }
 
 /// Pre-1.0 minor cascade stops at patch: C -> B -> A
 ///
 /// A gets minor bump -> B is added -> B has NO changes (patch) -> cascade stops
 pub fn pre1_minor_cascade_stops_at_patch() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                // No changes - gets patch bump, doesn't cascade
-                .build(),
-            CrateBuilder::new("crate-c")
-                .pinned_dep("crate-b", "crate-b@0.1.0")
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            // No changes - gets patch bump, doesn't cascade
+            .build(),
+        CrateBuilder::new("crate-c")
+            .pinned_dep("crate-b", "crate-b@0.1.0")
+            .build(),
+    ])
 }
 
 /// Post-1.0 minor does NOT cascade (semver allows "1.x" to accept "1.y")
 pub fn post1_minor_no_cascade() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                .version("1.0.0")
-                .commit(feat("new feature"))
-                .build(),
-            CrateBuilder::new("crate-b")
-                .version("1.0.0")
-                .pinned_dep("crate-a", "crate-a@1.0.0")
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            .version("1.0.0")
+            .commit(feat("new feature"))
+            .build(),
+        CrateBuilder::new("crate-b")
+            .version("1.0.0")
+            .pinned_dep("crate-a", "crate-a@1.0.0")
+            .build(),
+    ])
 }
 
 /// Pre-1.0 force release: primary has no changes but should still cascade
@@ -419,20 +368,17 @@ pub fn post1_minor_no_cascade() -> Workspace {
 /// When using --force on a crate with no changes, the user can select
 /// a minor bump. Dependents must be included in the release set.
 pub fn pre1_force_release_cascade() -> Workspace {
-    Workspace::from_crates(
-        "https://github.com/test/repo",
-        vec![
-            CrateBuilder::new("crate-a")
-                // No commits - simulates --force release
-                .build(),
-            CrateBuilder::new("crate-b")
-                .pinned_dep("crate-a", "crate-a@0.1.0")
-                .build(),
-            CrateBuilder::new("crate-c")
-                .pinned_dep("crate-b", "crate-b@0.1.0")
-                .build(),
-        ],
-    )
+    Workspace::from_crates(vec![
+        CrateBuilder::new("crate-a")
+            // No commits - simulates --force release
+            .build(),
+        CrateBuilder::new("crate-b")
+            .pinned_dep("crate-a", "crate-a@0.1.0")
+            .build(),
+        CrateBuilder::new("crate-c")
+            .pinned_dep("crate-b", "crate-b@0.1.0")
+            .build(),
+    ])
 }
 
 #[cfg(test)]

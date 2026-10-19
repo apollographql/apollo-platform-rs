@@ -11,32 +11,32 @@ gitGraph
    commit id: "work on main"
    commit id: "more work"
 
-   branch "release/apollo-errors@0.2.0"
-   checkout "release/apollo-errors@0.2.0"
+   branch "release/jolly-farmer"
+   checkout "release/jolly-farmer"
    commit id: "branch created by release start"
 
-   branch "release/apollo-errors@0.2.0-final"
-   checkout "release/apollo-errors@0.2.0-final"
+   branch "release/jolly-farmer-prep"
+   checkout "release/jolly-farmer-prep"
    commit id: "CI: version bumps + changelog rollup"
 
-   checkout "release/apollo-errors@0.2.0"
+   checkout "release/jolly-farmer"
    commit id: "cherry-pick: optional fix"
-   checkout "release/apollo-errors@0.2.0-final"
-   merge "release/apollo-errors@0.2.0" id: "CI: re-rolls changelog"
+   checkout "release/jolly-farmer-prep"
+   merge "release/jolly-farmer" id: "CI: re-rolls changelog"
    commit id: "human: curate changelog"
-   checkout "release/apollo-errors@0.2.0"
-   merge "release/apollo-errors@0.2.0-final" id: "human: merge final PR"
+   checkout "release/jolly-farmer"
+   merge "release/jolly-farmer-prep" id: "human: merge prep PR"
    commit id: "CI: tags + cargo publish"
 
    checkout main
-   merge "release/apollo-errors@0.2.0" id: "human: merge reconciliation PR"
+   merge "release/jolly-farmer" id: "human: merge merge-back PR"
 ```
 
 | Branch | Created by | Purpose | Lifetime |
 |---|---|---|---|
-| `release/{crate}@{version}` | `release start` | Source of truth for the release | Permanent |
-| `release/{crate}@{version}-final` | CI | Holds version bumps and rolled-up changelog | Permanent (merged into release via PR) |
-| `release/{crate}@{version}-rc` | RC workflow | RC testing snapshot | Ephemeral — reset on each new RC |
+| `release/<name>` | `release start` | Source of truth for the release | Permanent |
+| `release/<name>-prep` | CI | Holds version bumps and rolled-up changelog | Permanent (merged into release via PR) |
+| `release/<name>-rc` | RC workflow | RC testing snapshot | Ephemeral — reset on each new RC |
 
 ---
 
@@ -47,11 +47,11 @@ flowchart TD
     A([Developer: commits + changesets on main]) --> B
 
     B[Human: apollo-build-tools release start] --> C
-    C[CI: release-branches workflow\ncreates final branch, bumps versions,\nrolls up changesets, opens final PR] --> D
+    C[CI: release-prep workflow\ncreates prep branch, bumps versions,\nrolls up changesets, opens prep PR] --> D
 
     D{Fixes needed?}
     D -- Yes --> E[Human: cherry-pick to release branch]
-    E --> F[CI: release-branches workflow\nupdates final branch + PR automatically]
+    E --> F[CI: release-prep workflow\nupdates prep branch + PR automatically]
     F --> D
     D -- No --> G
 
@@ -63,13 +63,13 @@ flowchart TD
     J -- Yes --> K
     G -- No --> K
 
-    K[Human: optionally curate CHANGELOG.md\non final branch] --> L
-    L[Human: merge final PR\nfinal → release branch] --> M
+    K[Human: optionally curate CHANGELOG.md\non prep branch] --> L
+    L[Human: merge prep PR\nprep → release branch] --> M
 
-    M[Human: apollo-build-tools release finish] --> N
-    N[CI: release-publish workflow\nruns CI, pushes tags, publishes to crates.io,\ncreates GitHub releases, opens reconciliation PR,\npublishes docs, notifies Slack] --> O
+    M[Human: apollo-build-tools release ship] --> N
+    N[CI: release-ship workflow\nruns CI, pushes tags, publishes to crates.io,\ncreates GitHub releases, opens merge-back PR,\npublishes docs, notifies Slack] --> O
 
-    O[Human: merge reconciliation PR\nrelease branch → main] --> P([Release complete])
+    O[Human: merge merge-back PR\nrelease branch → main] --> P([Release complete])
 
     style B fill:#dbeafe
     style H fill:#dbeafe
@@ -92,28 +92,28 @@ The tool:
 2. Identifies co-releasing crates: any crate with an unpinned (`path = ...`) dependency on the releasing crate must release together
 3. Calculates bumps for co-releasing crates
 4. Shows a release plan for confirmation
-5. Pushes `release/{crate}@{version}` to origin, which triggers the `release-branches` workflow
+5. Dispatches the `release-prep` workflow, which creates `release/<name>`
 
-**`release-branches` workflow** (triggered by push to `release/**`):
+**`release-prep` workflow** (dispatched by `release start`, then run on every push to `release/**`):
 
 ```mermaid
 sequenceDiagram
     participant RB as release branch
-    participant CI as release-branches workflow
-    participant FB as final branch
+    participant CI as release-prep workflow
+    participant FB as prep branch
     participant GH as GitHub
 
     RB->>CI: push triggers workflow
-    CI->>CI: apollo-build-tools release publish-external-deps
+    CI->>CI: apollo-build-tools release ci external-deps
     Note over CI: publishes any git-dep crates to crates.io first
-    CI->>FB: create/reset release/{crate}@{version}-final
+    CI->>FB: create/reset release/<name>-prep
     CI->>FB: bump Cargo.toml versions
     CI->>FB: roll up changesets → CHANGELOG.md
     CI->>FB: re-pin git dependencies to released tags
-    CI->>GH: open/update final PR (final → release branch)
+    CI->>GH: open/update prep PR (prep → release branch)
 ```
 
-The workflow also re-runs on every push to the release branch (e.g. cherry-picks), keeping the final branch and PR up to date automatically. Manual edits to `CHANGELOG.md` on the final branch are preserved via smart-merge.
+The workflow also re-runs on every push to the release branch (e.g. cherry-picks), keeping the prep branch and PR up to date automatically. Manual edits to `CHANGELOG.md` on the prep branch are preserved via smart-merge.
 
 ---
 
@@ -131,7 +131,7 @@ sequenceDiagram
     participant Reg as crates.io
 
     H->>CI: trigger (Release RC workflow)
-    CI->>RC: create/reset release/{crate}@{version}-rc
+    CI->>RC: create/reset release/<name>-rc
     CI->>RC: set versions to {version}-rc.N
     CI->>RC: roll up changesets
     CI->>CI: run full CI matrix (Linux + macOS)
@@ -157,39 +157,39 @@ Cargo does not resolve pre-release versions automatically — the version must b
 
 ## Phase 3 — Publish
 
-**Prerequisites**: the final PR must be merged into the release branch before triggering this.
+**Prerequisites**: the prep PR must be merged into the release branch before triggering this.
 
-**Human action**: `apollo-build-tools release finish` or trigger **Release Publish** workflow in GitHub UI.
+**Human action**: `apollo-build-tools release ship` or trigger **Release Ship** workflow in GitHub UI.
 
 ```mermaid
 sequenceDiagram
     participant H as Human
-    participant CI as release-publish workflow
+    participant CI as release-ship workflow
     participant Reg as crates.io
     participant GH as GitHub
     participant Slack
 
-    H->>CI: trigger (Release Publish workflow)
+    H->>CI: trigger (Release Ship workflow)
     CI->>CI: run full CI matrix (Linux + macOS)
     alt CI passes
         CI->>GH: push release tags ({crate}@{version})
         CI->>Reg: cargo publish final versions
         CI->>GH: create GitHub releases with changelog notes
-        CI->>GH: open reconciliation PR (release branch → main)
+        CI->>GH: open merge-back PR (release branch → main)
         CI->>GH: publish documentation
         CI->>Slack: send release notification
     else CI fails
         CI-->>H: workflow fails, tags not pushed, nothing published
     end
 
-    H->>GH: review and merge reconciliation PR
+    H->>GH: review and merge merge-back PR
 ```
 
 Tags are only pushed after CI passes. Nothing is published if CI fails.
 
 ---
 
-## Phase 4 — Reconciliation
+## Phase 4 — Merge back
 
 After publish, CI opens a PR merging the release branch back into main. **This must be merged** to complete the release — it brings version bumps, the curated changelog, re-pinned dependencies, and any cherry-picked fixes back to main.
 
@@ -242,20 +242,20 @@ When `apollo-cache` is released, any crate with an unpinned dependency on it is 
 | `release plan <crate>` | Preview what would be released: crates, versions, commits |
 | `release start <crate>` | Create release branch and trigger CI setup |
 | `release rc [branch]` | Cut an RC: create RC branch, run CI, push RC tags if CI passes |
-| `release finish [branch]` | Trigger publish workflow after final PR is merged |
-| `release abort [branch]` | Delete release, final, and RC branches (PRs auto-close) |
+| `release ship [branch]` | Trigger ship workflow after prep PR is merged |
+| `release abort [branch]` | Delete release, prep and RC branches (PRs auto-close) |
 
 ### CI-only (not shown in `--help`)
 
 | Command | When | What it does |
 |---|---|---|
-| `release publish-external-deps <branch>` | release-branches workflow | Publishes git-dep crates to crates.io before bumping versions |
-| `release branch-releases <branch>` | release-branches workflow | Reads releases from the final PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
-| `release update --releases=... --create-pr` | release-branches workflow | Bumps versions, rolls up changesets, creates/updates final PR |
-| `release rc-create` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` to `$GITHUB_OUTPUT` |
-| `release rc-tag` | release-rc workflow (after CI) | Pushes RC tags |
-| `release tag --push` | release-publish workflow (after CI) | Pushes final tags |
-| `release cargo-publish` | release-rc and release-publish workflows | Publishes crates to crates.io |
-| `release github-release` | release-publish workflow | Creates GitHub releases with changelog notes |
-| `release reconcile` | release-publish workflow | Opens PR merging release branch → main |
-| `release slack-message` | release-publish workflow | Sends Slack notification |
+| `release ci external-deps <branch>` | release-prep workflow | Publishes git-dep crates to crates.io before bumping versions |
+| `release ci manifest <branch>` | release-prep workflow | Reads releases from the prep PR body; writes `releases=...` or `skip=true` to `$GITHUB_OUTPUT` |
+| `release ci prep --releases=... --create-pr` | release-prep workflow | Bumps versions, rolls up changesets, creates/updates prep PR |
+| `release ci rc-build` | release-rc workflow | Creates RC branch with `-rc.N` versions; writes `rc_branch=...` and `rc_sha=...` to `$GITHUB_OUTPUT`. Refuses once the prep PR has merged or a final tag exists |
+| `release ci rc-tag --commit <sha>` | release-rc workflow (after CI) | Pushes RC tags on the commit `ci rc-build` produced |
+| `release ci tag --push` | release-ship workflow (after CI) | Pushes final tags |
+| `release ci crates-publish` | release-rc and release-ship workflows | Publishes crates to crates.io |
+| `release ci github-release` | release-ship workflow | Creates GitHub releases with changelog notes |
+| `release ci merge-back` | release-ship workflow (Merge Back job) | Opens PR from `reconcile/<name>` merging the release back → main |
+| `release ci notify` | release-ship workflow | Sends Slack notification |

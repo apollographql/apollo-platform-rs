@@ -23,9 +23,22 @@ runs:
       shell: bash
       run: just license-check
 
+    - name: Check no crate depends on itself
+      shell: bash
+      run: just self-dependency-check
+
     - name: Run clippy
       shell: bash
       run: just lint
+
+    - name: Install cargo-hack
+      if: runner.os == 'Linux'
+      uses: taiki-e/install-action@cargo-hack
+
+    - name: Lint each feature in isolation
+      if: runner.os == 'Linux'
+      shell: bash
+      run: just lint-features
 
     - name: Run tests
       shell: bash
@@ -42,7 +55,7 @@ runs:
 
     - name: Upload coverage to Codecov
       if: inputs.codecov-token != '' && runner.os == 'Linux'
-      uses: codecov/codecov-action@v6
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ inputs.codecov-token }}
         files: lcov.info

@@ -1,7 +1,8 @@
 [package]
 name = "apollo-qos"
-version = "0.6.1"
+version = "0.10.2"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Quality of Service layers for Apollo platform - timeout, retry, rate limiting"
@@ -21,7 +22,7 @@ thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["filter", "limit", "timeout"] }
-tower-http = "0.6.8"
+tower-http = "0.7.0"
 
 # Just for references in docs
 apollo-cors = { workspace = true, optional = true }
@@ -33,8 +34,11 @@ apollo-opentelemetry-test = { workspace = true }
 client-ip = "0.2.0"
 futures = { workspace = true }
 http-body-util = { workspace = true }
+indoc = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `test-util` lets tests pause and advance the clock the layers read.
+tokio = { workspace = true, features = ["test-util"] }
 tower-test = { workspace = true }
 
 [features]

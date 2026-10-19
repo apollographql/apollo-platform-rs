@@ -2,14 +2,14 @@
 
 use crate::changelog_rollup::ChangelogCollector;
 use crate::services::Context;
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{Result, bail};
+use miette::Result;
 
 #[derive(Args)]
 pub(crate) struct ListCmd {
-    /// Name of the crate (interactive selection if not specified)
+    /// Name of the crate (asked for in a terminal if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
 }
@@ -19,10 +19,11 @@ impl ListCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => bail!("No crate specified. Usage: changeset list <CRATE>"),
-            },
+            None => interactive::select_crate(
+                Interactivity::detect(ctx, false),
+                workspace_root,
+                &*ctx.fs,
+            )?,
         };
 
         // Validate crate exists and get its path

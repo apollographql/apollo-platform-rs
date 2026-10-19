@@ -1,0 +1,37 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/structs.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+struct OuterConfig {
+    #[serde(flatten)]
+    #[serde(default)]
+    inner: InnerConfig,
+    #[serde(default)]
+    name: String,
+}
+#[automatically_derived]
+impl ::core::default::Default for OuterConfig {
+    fn default() -> Self {
+        Self {
+            inner: Default::default(),
+            name: Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for OuterConfig {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.inner.validate(errors.inner());
+        self.name.validate(errors.nest("name"));
+    }
+}
+impl ::apollo_configuration::Configuration for OuterConfig {}

@@ -1,6 +1,7 @@
 //! Types for release planning
 
 use crate::commits::BumpLevel;
+use crate::support::release_settings::Tags;
 use crate::workspace::{Commit, ExternalGitDep};
 use colored::Colorize;
 use semver::Version;
@@ -22,11 +23,6 @@ pub(crate) struct CrateRelease {
 }
 
 impl CrateRelease {
-    /// Get the git tag for this release
-    pub(crate) fn tag(&self) -> String {
-        format!("{}@{}", self.name, self.new_version)
-    }
-
     /// Get the actual version component that changed (by comparing versions)
     ///
     /// This differs from `bump_type` for pre-1.0 breaking changes:
@@ -189,6 +185,10 @@ pub(crate) struct ReleasePlan {
     pub primary_has_changes: bool,
     /// Last release tag for the primary crate (if any)
     pub primary_last_tag: Option<String>,
+    /// How release tags are named. Left out of the plan's JSON, which lists releases
+    /// rather than settings.
+    #[serde(skip)]
+    pub tags: Tags,
 }
 
 impl ReleasePlan {
@@ -231,7 +231,7 @@ impl ReleasePlan {
         // Update repin actions with new tags
         for repin in &mut self.repin_only {
             if repin.dependency == self.primary_crate {
-                repin.new_tag = format!("{}@{}", self.primary_crate, new_version);
+                repin.new_tag = self.tags.name(&self.primary_crate, &new_version);
             }
         }
     }
@@ -256,7 +256,7 @@ impl ReleasePlan {
         // Update repin actions for this crate
         for repin in &mut self.repin_only {
             if repin.dependency == crate_name {
-                repin.new_tag = format!("{}@{}", crate_name, new_version);
+                repin.new_tag = self.tags.name(crate_name, &new_version);
             }
         }
     }
@@ -441,18 +441,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_crate_release_tag() {
-        let release = CrateRelease {
-            name: "apollo-errors".to_string(),
-            current_version: Version::new(0, 1, 0),
-            new_version: Version::new(0, 2, 0),
-            bump_type: BumpLevel::Minor,
-            reason: ReleaseReason::FirstRelease { commits: vec![] },
-        };
-        assert_eq!(release.tag(), "apollo-errors@0.2.0");
-    }
-
-    #[test]
     fn test_actual_bump_major() {
         let release = CrateRelease {
             name: "test".to_string(),
@@ -538,6 +526,7 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -584,6 +573,7 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -634,6 +624,7 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         plan.override_primary_version(Version::new(0, 1, 0));
@@ -715,10 +706,32 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         // Just verify it doesn't panic
         plan.print();
+    }
+
+    #[test]
+    fn test_release_plan_json_leaves_out_the_tag_template() {
+        let plan = ReleasePlan {
+            primary_crate: "test".to_string(),
+            primary_version: Version::new(1, 0, 0),
+            releases: vec![],
+            repin_only: vec![],
+            dependency_pins: vec![],
+            stale_deps: vec![],
+            unpublished_deps: vec![],
+            external_deps: vec![],
+            primary_has_changes: true,
+            primary_last_tag: None,
+            tags: Tags::default(),
+        };
+
+        let json = serde_json::to_value(&plan).unwrap();
+
+        assert!(json.get("tags").is_none(), "{json}");
     }
 
     #[test]
@@ -755,6 +768,7 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         // Just verify it doesn't panic and exercises all branches
@@ -805,6 +819,7 @@ mod tests {
             external_deps: vec![],
             primary_has_changes: true,
             primary_last_tag: None,
+            tags: Tags::default(),
         };
 
         // Just verify it doesn't panic

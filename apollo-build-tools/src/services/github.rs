@@ -12,6 +12,15 @@ pub(crate) struct PrInfo {
     pub base_ref_name: String,
     #[serde(default)]
     pub body: String,
+    #[serde(default)]
+    pub author: PrAuthor,
+}
+
+/// Account that opened a Pull Request
+#[derive(Debug, Clone, Deserialize, Default)]
+pub(crate) struct PrAuthor {
+    /// GitHub login, such as `octocat`
+    pub login: String,
 }
 
 impl PrInfo {
@@ -35,6 +44,44 @@ pub(crate) struct PrState {
     pub number: u32,
     pub state: String,
     pub merged_at: Option<String>,
+}
+
+/// Outcome of creating a GitHub release
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReleaseCreation {
+    Created,
+    /// A release for the tag already exists, e.g. when a release workflow is re-run
+    AlreadyExists,
+}
+
+/// Outcome of a GitHub REST API request
+#[derive(Debug, Clone)]
+pub(crate) enum ApiResponse {
+    /// The request succeeded with this JSON body, or `Value::Null` when the response had no body.
+    Found(serde_json::Value),
+    /// GitHub answered with an HTTP error status, such as 403 or 404, and this message.
+    Status { status: u16, message: String },
+}
+
+/// A REST API method that changes something
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum WriteMethod {
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl WriteMethod {
+    /// The HTTP method's name, such as `PATCH`
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+        }
+    }
 }
 
 /// GitHub CLI operations abstraction
@@ -73,5 +120,23 @@ pub(crate) trait GithubOps {
     fn user_search_by_email(&self, email: &str) -> Result<Option<String>>;
 
     /// Create a GitHub release for a tag
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()>;
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation>;
+
+    /// Read a REST API path, such as `repos/{owner}/{repo}/rulesets`
+    ///
+    /// HTTP error statuses are returned as [`ApiResponse::Status`]; only a
+    /// failure to reach GitHub at all is an error.
+    fn api_get(&self, path: &str) -> Result<ApiResponse>;
+
+    /// Send `body` to a REST API path with `method`, such as a `PATCH` to `repos/{owner}/{repo}`
+    ///
+    /// HTTP error statuses are returned as [`ApiResponse::Status`], and a
+    /// response with no body, such as a `DELETE`'s, as `Found(Value::Null)`.
+    /// Only a failure to reach GitHub at all is an error.
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<ApiResponse>;
 }

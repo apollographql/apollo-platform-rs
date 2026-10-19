@@ -1,0 +1,144 @@
+name: Release Prep
+run-name: "Release prep: ${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}"
+
+# Two triggers:
+# - workflow_dispatch: triggered by `release start`; creates the release branch,
+#   prep branch, and PR under the bot token (which can bypass branch protection).
+# - push: triggered by subsequent commits to a release branch; keeps the prep
+#   branch and PR up to date.
+#
+# See RELEASING.md for the full release flow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
+        required: true
+        type: string
+      releases:
+        description: 'Crates to release (comma-separated crate@version, first is primary)'
+        required: true
+        type: string
+      ref:
+        description: 'Git ref to branch from (default: main)'
+        required: false
+        default: 'main'
+        type: string
+  push:
+    branches:
+      - 'release/**'
+      - '!release/**-rc'
+      - '!release/**-prep'
+      - '!main'
+
+# One run per release at a time, so two pushes can't update the prep branch at once.
+# Queued runs wait rather than cancelling the one in progress.
+concurrency:
+  group: release-prep-${{ inputs.release && format('release/{0}', inputs.release) || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  create-release-branch:
+    name: Create Release Branch
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout source ref
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create release branch and PR
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          RELEASE_BRANCH: release/${{ inputs.release }}
+          RELEASES: ${{ inputs.releases }}
+        run: |
+          git checkout -b "$RELEASE_BRANCH"
+          apollo-build-tools release ci prep --create-pr --releases "$RELEASES"
+
+  update-prep-branch:
+    name: Update Prep Branch
+    runs-on: ubuntu-latest
+    # Only runs on push events; skip pushes from the release app to avoid loops.
+    # RELEASE_BOT_LOGIN is a repository variable holding the app's login, e.g. `my-app[bot]`.
+    # `apollo-build-tools policy apply` sets it from [policy.variables] in .build-tools/config.toml.
+    if: github.event_name == 'push' && github.actor != vars.RELEASE_BOT_LOGIN
+
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Require release bot login
+        if: vars.RELEASE_BOT_LOGIN == ''
+        run: |
+          echo "::error::RELEASE_BOT_LOGIN isn't set. Run apollo-build-tools policy apply to set it from [policy.variables] in .build-tools/config.toml."
+          exit 1
+
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout release branch
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Get releases from manifest
+        id: pr-releases
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: apollo-build-tools release ci manifest "${{ github.ref_name }}"
+
+      - name: Publish external dependencies
+        if: steps.pr-releases.outputs.skip != 'true'
+        run: apollo-build-tools release ci external-deps "${{ github.ref_name }}"
+
+      - name: Update prep branch and create PR
+        if: steps.pr-releases.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: apollo-build-tools release ci prep --create-pr

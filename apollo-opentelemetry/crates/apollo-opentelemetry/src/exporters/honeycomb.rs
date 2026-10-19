@@ -317,7 +317,7 @@ pub(crate) fn build_grpc_metric_exporter(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use super::*;
     use crate::config::OpenTelemetryConfig;
@@ -346,8 +346,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -355,10 +357,8 @@ mod tests {
                           honeycomb_http:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_http_config(&config);
         let result = build_http_span_exporter(hc);
@@ -367,8 +367,10 @@ mod tests {
 
     #[test]
     fn build_http_span_exporter_with_dataset() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -377,10 +379,8 @@ mod tests {
                             api_key: test-api-key
                             endpoint: https://api.eu1.honeycomb.io
                             dataset: my-dataset
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_http_config(&config);
         let result = build_http_span_exporter(hc);
@@ -389,8 +389,10 @@ mod tests {
 
     #[test]
     fn build_http_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -398,10 +400,8 @@ mod tests {
                           honeycomb_http:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_http_config(&config);
         let result = build_http_log_exporter(hc);
@@ -410,8 +410,10 @@ mod tests {
 
     #[test]
     fn build_http_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -419,10 +421,8 @@ mod tests {
                           honeycomb_http:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_http_config(&config);
         let result = build_http_metric_exporter(hc);
@@ -431,8 +431,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_span_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -440,10 +442,8 @@ mod tests {
                           honeycomb_grpc:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io:443
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_grpc_config(&config);
         let result = build_grpc_span_exporter(hc);
@@ -452,8 +452,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_span_exporter_with_dataset() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -462,10 +464,8 @@ mod tests {
                             api_key: test-api-key
                             endpoint: https://api.eu1.honeycomb.io:443
                             dataset: my-dataset
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_grpc_config(&config);
         let result = build_grpc_span_exporter(hc);
@@ -474,8 +474,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_log_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -483,10 +485,8 @@ mod tests {
                           honeycomb_grpc:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io:443
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_grpc_config(&config);
         let result = build_grpc_log_exporter(hc);
@@ -495,8 +495,10 @@ mod tests {
 
     #[tokio::test]
     async fn build_grpc_metric_exporter_from_config() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 tracer_provider:
                   processors:
                     - batch:
@@ -504,10 +506,8 @@ mod tests {
                           honeycomb_grpc:
                             api_key: test-api-key
                             endpoint: https://api.honeycomb.io:443
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let hc = get_honeycomb_grpc_config(&config);
         let result = build_grpc_metric_exporter(hc);

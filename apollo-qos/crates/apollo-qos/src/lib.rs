@@ -10,6 +10,8 @@
 //! - [RateLimitLayer] prevents abusive request volumes by individual clients
 //! - [TimeoutLayer] prevents long-running requests clogging up the service's concurrency limit and
 //!   RAM usage
+//! - [CircuitBreakerLayer] stops sending requests to a dependency that is failing, until it
+//!   recovers
 //!
 //! # Layer placement
 //! Security-critical layers must usually be applied early in your service stack. See the
@@ -37,7 +39,8 @@
 //!     },
 //! );
 //!
-//! let config: QosConfig = apollo_configuration::parse_yaml(r#"
+//! let parser = apollo_configuration::ConfigParser::<QosConfig>::builder().build().unwrap();
+//! let config = parser.parse_yaml(r#"
 //!     body_size_limit: 1048576 # 1 MiB
 //!     request_read_timeout:
 //!       per_chunk: 5s
@@ -47,7 +50,7 @@
 //!     rate_limit:
 //!       limit: 50 # size of the bucket
 //!       period: 200ms # refill the bucket by 5 requests per second
-//! "#, &Default::default()).expect("it's valid yaml");
+//! "#).expect("it's valid yaml");
 //!
 //! // This is the recommended order to apply layers in!
 //! let service = tower::ServiceBuilder::new()
@@ -80,6 +83,7 @@
 //! [BodySizeLimitLayer]: crate::body_size::BodySizeLimitLayer
 //! [RequestBodyReadTimeoutLayer]: crate::body_read_timeout::RequestBodyReadTimeoutLayer
 //! [ResponseBodyReadTimeoutLayer]: crate::body_read_timeout::ResponseBodyReadTimeoutLayer
+//! [CircuitBreakerLayer]: crate::circuit_breaker::CircuitBreakerLayer
 //! [ConcurrencyLimitLayer]: crate::concurrency_limit::ConcurrencyLimitLayer
 //! [RateLimitLayer]: crate::rate_limit::RateLimitLayer
 //! [TimeoutLayer]: crate::timeout::TimeoutLayer
@@ -93,6 +97,7 @@ use apollo_configuration::configuration;
 
 pub mod body_read_timeout;
 pub mod body_size;
+pub mod circuit_breaker;
 pub mod concurrency_limit;
 mod error;
 mod metrics;

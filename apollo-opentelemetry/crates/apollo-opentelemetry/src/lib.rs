@@ -8,7 +8,7 @@
 //! Create telemetry from configuration:
 //!
 //! ```no_run
-//! use apollo_configuration::parse_yaml;
+//! use apollo_configuration::ConfigParser;
 //! use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,7 +20,7 @@
 //!             otlp_http:
 //!               endpoint: http://localhost:4318
 //! "#;
-//! let config: OpenTelemetryConfig = parse_yaml(yaml, &Default::default())?;
+//! let config: OpenTelemetryConfig = ConfigParser::builder().build()?.parse_yaml(yaml)?;
 //! let telemetry = Telemetry::new(config)?;
 //! # Ok(())
 //! # }
@@ -29,7 +29,7 @@
 //! Or use the builder for more control:
 //!
 //! ```no_run
-//! use apollo_configuration::parse_yaml;
+//! use apollo_configuration::ConfigParser;
 //! use apollo_opentelemetry::{OpenTelemetryConfig, Telemetry};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -41,7 +41,7 @@
 //!             otlp_http:
 //!               endpoint: http://localhost:4318
 //! "#;
-//! let config: OpenTelemetryConfig = parse_yaml(yaml, &Default::default())?;
+//! let config: OpenTelemetryConfig = ConfigParser::builder().build()?.parse_yaml(yaml)?;
 //! let telemetry = Telemetry::builder(config)
 //!     .with_global_tracer_provider()
 //!     .with_global_meter_provider()
@@ -181,7 +181,8 @@ pub use macros::traced;
 /// the return value:
 ///
 /// - `Ok(_)` → span status set to `Ok`
-/// - `Err(e)` → span status set to `Error` with the error's display message
+/// - `Err(e)` → span status set to `Error`, described by the error's `Display` message when
+///   it has one
 /// - Any other type → span status unchanged
 ///
 /// ```
@@ -193,6 +194,20 @@ pub use macros::traced;
 ///         do_work()?;
 ///         Ok(())
 ///     })
+/// }
+/// ```
+///
+/// If the error type doesn't implement `Display` and nothing in the body fixes it, for example
+/// a body that only returns `Ok`, the call fails to compile. Name the error type in the body:
+///
+/// ```
+/// use apollo_opentelemetry::span;
+///
+/// #[derive(Debug)]
+/// struct NotFound;
+///
+/// fn lookup() -> Result<u32, NotFound> {
+///     span!("lookup", || Ok::<_, NotFound>(42))
 /// }
 /// ```
 ///

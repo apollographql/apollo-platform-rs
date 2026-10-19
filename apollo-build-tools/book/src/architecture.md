@@ -174,12 +174,12 @@ pub struct CrateRelease {
 
 Implements the CI-driven release branch workflow:
 
-- **`StartCmd`** - Creates release branch (CI creates final branch and PR)
+- **`StartCmd`** - Creates release branch (CI creates prep branch and PR)
 - **`RcCmd`** - Creates and tags RC releases
 - **`AbortCmd`** - Deletes all branches for an in-progress release
 - **`PlanCmd`** - Shows release plan without creating branches
-- **`UpdateCmd`** - Updates final branch from release branch (CI only)
-- **`PublishCmd`** - Tags and publishes releases (CI only)
+- **`ShipCmd`** - Triggers the ship workflow once the prep PR has merged
+- **`CiCommands`** - The `release ci` steps the workflows run, such as `PrepCmd` (updates the prep branch) and `MergeBackCmd` (opens the merge-back PR)
 
 ### Changelog (`changelog_rollup/`)
 
@@ -203,7 +203,7 @@ impl ChangelogRollup {
     /// Roll up entries into CHANGELOG.md
     pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool, fs: &dyn FileOps) -> Result<String>;
 
-    /// Smart merge for final branch (preserves manual edits)
+    /// Smart merge for prep branch (preserves manual edits)
     pub fn smart_merge(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<()>;
 }
 ```
@@ -242,7 +242,7 @@ create_release_plan(workspace, primary_crate):
 
 ## Algorithm: Smart Changelog Merge
 
-Used when updating the final branch to preserve manual edits:
+Used when updating the prep branch to preserve manual edits:
 
 ```
 smart_merge(existing_changelog, new_entries, version):
@@ -268,7 +268,7 @@ smart_merge(existing_changelog, new_entries, version):
 | `chrono` | Date formatting |
 | `colored` | Terminal output |
 | `miette` | Error handling |
-| `dialoguer` | Interactive prompts |
+| `cliclack` | Interactive prompts |
 
 ## Integration Points
 

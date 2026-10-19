@@ -183,10 +183,13 @@ impl RateLimitKey {
     /// use apollo_qos::rate_limit::RateLimitLayer;
     ///
     /// // Allow 10 requests per second
-    /// let config: RateLimitConfig = apollo_configuration::parse_yaml(r#"
+    /// let parser = apollo_configuration::ConfigParser::<RateLimitConfig>::builder()
+    ///     .build()
+    ///     .unwrap();
+    /// let config = parser.parse_yaml(r#"
     ///     period: 1s
     ///     limit: 10
-    /// "#, &Default::default()).expect("valid config");
+    /// "#).expect("valid config");
     ///
     /// let service = tower::service_fn(async |_req: http::Request<()>| {
     ///     Ok::<_, tower::BoxError>(http::Response::new("ok".to_string()))

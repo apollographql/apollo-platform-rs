@@ -12,10 +12,17 @@
 //! tree carries both, and exists from the moment the document parses, so the same walk serves
 //! every diagnostic including the ones raised before a JSON instance could be built at all.
 
-use std::collections::HashSet;
-use std::sync::Arc;
+mod keywords;
+#[cfg(any(test, feature = "__check-secret-facts"))]
+pub(crate) mod oracle;
+mod subtrees;
 
-use apollo_redaction::SECRET_SCHEMA_KEY;
+use std::collections::HashSet;
+use std::ops::Deref;
+use std::sync::Arc;
+use std::sync::OnceLock;
+
+use crate::schema_ref::Resolver;
 use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
@@ -23,7 +30,14 @@ use saphyr::MarkedYamlOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
-use crate::schema_ref::follow_ref_once;
+use crate::schema_ref;
+use crate::schema_ref::SchemaIndex;
+use crate::schema_ref::dynamic_targets;
+use keywords::Keyword;
+#[cfg(feature = "__check-secret-facts")]
+pub(crate) use keywords::groups as keyword_groups;
+use subtrees::NodeFacts;
+pub(crate) use subtrees::SecretSubtrees;
 
 /// What a secret value is replaced by in a diagnostic's copy of the document. Fixed-width
 /// replacement isn't needed: [`Redaction::map_span`] recomputes every other span against the
@@ -36,10 +50,7 @@ struct SecretSpan {
     end: usize,
 }
 
-/// What [`walk`] collects a secret schema's span into: `to_blank` when it should be replaced by
-/// [`PLACEHOLDER`] in the snippet, and `all_locations` regardless, for
-/// [`Redaction::is_secret`] to check messages against. Bundled into one argument so `walk` stays
-/// under clippy's argument-count limit.
+/// Secret locations include bare expansion references, whose variable names stay visible.
 struct SecretSpans {
     to_blank: Vec<SecretSpan>,
     all_locations: Vec<SecretSpan>,
@@ -71,12 +82,13 @@ pub(crate) struct Redaction {
     // though the snippet next to it never shows it. Merged the same way as `spans`, for the same
     // reason.
     secret_locations: Vec<SecretSpan>,
+    schema: Arc<SchemaIndex>,
 }
 
 /// Sort `spans` by `start` and merge any that overlap or touch, so the result is a strictly
 /// increasing sequence of disjoint ranges. Two schema alternatives that both mark the same
 /// document location secret each push their own `SecretSpan` for it; without merging, the
-/// blanking loop in [`Redaction::compute`] would walk backwards from a later span into an earlier
+/// blanking loop in [`Redaction::new`] would walk backwards from a later span into an earlier
 /// one and panic slicing `source[cursor..span.start]`.
 ///
 /// Empty spans are dropped rather than merged. A key written with no value at all -- `password:`
@@ -98,24 +110,59 @@ fn merge_spans(mut spans: Vec<SecretSpan>) -> Vec<SecretSpan> {
     merged
 }
 
+/// A [`Redaction`] computed the first time something reads it. A document that parses cleanly
+/// never needs one.
+pub(crate) struct LazyRedaction<'d> {
+    location_data: &'d YamlLocationData,
+    schema: Arc<SchemaIndex>,
+    redaction: OnceLock<Redaction>,
+}
+
+impl Deref for LazyRedaction<'_> {
+    type Target = Redaction;
+
+    fn deref(&self) -> &Redaction {
+        self.redaction
+            .get_or_init(|| Redaction::new(self.location_data, Arc::clone(&self.schema)))
+    }
+}
+
 impl Redaction {
-    /// Walk `schema` alongside `location_data`'s parsed document, collecting the span of every
-    /// value the schema marks secret, and build the redacted copy of the source those spans are
-    /// replaced in.
-    ///
-    /// Takes no instance: the walk reads shapes and spans, both of which the marked document
-    /// carries, so this is computable from the moment the document parses -- including on the
-    /// paths that fail before any JSON instance could be built.
+    pub(crate) fn lazy(
+        location_data: &YamlLocationData,
+        schema: Arc<SchemaIndex>,
+    ) -> LazyRedaction<'_> {
+        LazyRedaction {
+            location_data,
+            schema,
+            redaction: OnceLock::new(),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn compute(location_data: &YamlLocationData, schema: &Value) -> Self {
+        let draft = jsonschema::Draft::default().detect(schema);
+        let index = SchemaIndex::new(schema, draft).expect("valid test schema");
+        Self::new(location_data, Arc::new(index))
+    }
+
+    pub(crate) fn new(location_data: &YamlLocationData, schema: Arc<SchemaIndex>) -> Self {
+        let resolver = schema.resolver();
+        let root = schema_ref::root(&resolver);
+
         let mut collected = SecretSpans {
             to_blank: Vec::new(),
             all_locations: Vec::new(),
         };
-        let mut seen_refs: HashSet<(usize, String)> = HashSet::new();
-        walk(
+        let mut seen_refs = HashSet::new();
+        let cx = WalkContext {
             location_data,
-            schema,
-            schema,
+            index: &schema,
+        };
+        walk(
+            &cx,
+            &resolver,
+            root,
             &location_data.marked_yaml,
             0,
             &mut seen_refs,
@@ -157,7 +204,13 @@ impl Redaction {
             redacted_source: Arc::from(redacted_source),
             spans: blanked,
             secret_locations,
+            schema,
         }
+    }
+
+    /// Checks secret annotations when an instance path has no YAML span, including injected values.
+    pub(crate) fn is_secret_schema_path(&self, path: &Location) -> bool {
+        walk_segments_from_root(&self.schema, path)
     }
 
     /// The copy of the document to attach to a diagnostic's `#[source_code]` in place of the
@@ -269,144 +322,59 @@ pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     }
 }
 
-/// The number of `$ref` hops [`resolve_ref`] will follow before giving up. A chain longer than
-/// this is a schema that refers to itself in a loop; the bound is what stops the walk following it
-/// forever, and is far beyond any chain a real schema produces.
-const MAX_REF_HOPS: usize = 32;
-
-/// Follow local references for up to [`MAX_REF_HOPS`] hops. Return the last node reached
-/// when a reference is absent or unresolved, or the hop limit is reached.
-fn resolve_ref<'a>(root_schema: &'a Value, schema: &'a Value) -> &'a Value {
-    let mut current = schema;
-    for _ in 0..MAX_REF_HOPS {
-        let Some(target) = follow_ref_once(root_schema, current) else {
-            return current;
-        };
-        current = target;
-    }
-    current
-}
-
-/// Whether `schema` is annotated secret, checking every node on its `$ref` chain rather than only
-/// the one the chain ends at.
+/// The subschemas that govern an object's `key`: its `properties` entry, every
+/// `patternProperties` entry and, when `properties` does not name the key,
+/// `additionalProperties`. Patterns are not matched against the key, so a key can be governed by
+/// more schemas than a validator would apply, which only ever redacts more. A key that is not a
+/// string (`None`) could be read as any name, so every `properties` entry governs it.
 ///
-/// `Redacted<T>` adds its annotation to whatever `T`'s own `json_schema` returned. When that impl
-/// delegates -- `generator.subschema_for::<U>()`, which a newtype wrapper or a hand-written impl
-/// produces -- the returned value *is* a `$ref`, so the annotation lands as a sibling of it:
-/// `{"$ref": "#/$defs/U", "x-apollo-secret": true}`. Resolving the reference first and reading the
-/// key afterwards discards exactly that, and the value is never recorded as secret.
-fn marks_secret(root_schema: &Value, schema: &Value) -> bool {
-    let mut current = schema;
-    for _ in 0..=MAX_REF_HOPS {
-        if current.get(SECRET_SCHEMA_KEY).and_then(Value::as_bool) == Some(true) {
-            return true;
-        }
-        match follow_ref_once(root_schema, current) {
-            Some(target) => current = target,
-            None => return false,
-        }
-    }
-    false
-}
-
-/// The subschema that governs an object's `key`, checked in the order `properties`,
-/// `additionalProperties`, `patternProperties`. A map keyed by anything other than a plain string
-/// (an enum key, for instance) gets a `patternProperties` entry from `schemars` instead of
-/// `additionalProperties`; a map schema names exactly one value type regardless of how many key
-/// patterns select it, so the first entry covers every key without needing to match the pattern
-/// itself.
-fn subschema_for_key<'a>(schema: &'a Value, key: &str) -> Option<&'a Value> {
-    schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .and_then(|properties| properties.get(key))
-        .or_else(|| {
-            schema
-                .get("additionalProperties")
-                .filter(|value| value.is_object())
-        })
-        .or_else(|| {
+/// `unevaluatedProperties` is included even when another schema names the key: whether a key
+/// counts as evaluated depends on sibling schemas.
+fn subschemas_for_key<'a>(schema: &'a Value, key: Option<&str>) -> impl Iterator<Item = &'a Value> {
+    let properties = schema.get("properties").and_then(Value::as_object);
+    let named: Vec<&Value> = match key {
+        Some(key) => properties
+            .and_then(|properties| properties.get(key))
+            .into_iter()
+            .collect(),
+        None => properties
+            .into_iter()
+            .flat_map(|properties| properties.values())
+            .collect(),
+    };
+    let unnamed = key.is_none() || named.is_empty();
+    named
+        .into_iter()
+        .chain(
             schema
                 .get("patternProperties")
                 .and_then(Value::as_object)
-                .and_then(|patterns| patterns.values().next())
-        })
+                .into_iter()
+                .flat_map(|patterns| patterns.values()),
+        )
+        .chain(schema.get("additionalProperties").filter(|_| unnamed))
+        .chain(schema.get("unevaluatedProperties"))
+        .filter(|subschema| subschema.is_object())
 }
 
-/// Whether a secret schema is reachable anywhere under `schema`, through `properties`, `items`,
-/// `additionalProperties`, `patternProperties`, `oneOf`/`anyOf`, or a `$ref` — used by [`walk`]
-/// once [`shape_diverges`] has already ruled out following `instance` into `schema` structurally,
-/// to decide whether the mismatched node still needs blanking as a whole.
-fn schema_subtree_has_secret(root_schema: &Value, schema: &Value) -> bool {
-    fn inner(root_schema: &Value, schema: &Value, seen_refs: &mut HashSet<String>) -> bool {
-        let reference = schema.get("$ref").and_then(Value::as_str);
-        if let Some(reference) = reference
-            && !seen_refs.insert(reference.to_string())
-        {
-            // Already on this recursion path: a self-referential schema, not a secret leaf.
-            return false;
-        }
-        let found = marks_secret(root_schema, schema);
-        let schema = resolve_ref(root_schema, schema);
+/// The precomputed facts for a schema node the walk reached. Indexing classifies every node the
+/// walk can reach; a node it missed is treated as holding a secret.
+fn facts(index: &SchemaIndex, resolver: &Resolver<'_>, schema: &Value) -> NodeFacts {
+    let facts = index.secret_subtrees().get(resolver, schema);
+    debug_assert!(
+        facts.is_some(),
+        "the document walk reached a schema node that indexing did not classify"
+    );
+    facts.unwrap_or(NodeFacts {
+        container_holds_secret: true,
+        unfollowed_reaches_secret: true,
+    })
+}
 
-        let found = found
-            || schema
-                .get("properties")
-                .and_then(Value::as_object)
-                .is_some_and(|properties| {
-                    properties
-                        .values()
-                        .any(|subschema| inner(root_schema, subschema, seen_refs))
-                })
-            || ["unevaluatedProperties", "unevaluatedItems"]
-                .iter()
-                .any(|keyword| {
-                    schema
-                        .get(*keyword)
-                        .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
-                })
-            || schema
-                .get("additionalProperties")
-                .filter(|value| value.is_object())
-                .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
-            || schema
-                .get("patternProperties")
-                .and_then(Value::as_object)
-                .is_some_and(|patterns| {
-                    patterns
-                        .values()
-                        .any(|subschema| inner(root_schema, subschema, seen_refs))
-                })
-            || schema
-                .get("items")
-                .filter(|value| value.is_object())
-                .is_some_and(|subschema| inner(root_schema, subschema, seen_refs))
-            || schema
-                .get("prefixItems")
-                .and_then(Value::as_array)
-                .is_some_and(|prefix| {
-                    prefix
-                        .iter()
-                        .any(|subschema| inner(root_schema, subschema, seen_refs))
-                })
-            || ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
-                schema
-                    .get(*keyword)
-                    .and_then(Value::as_array)
-                    .is_some_and(|alternatives| {
-                        alternatives
-                            .iter()
-                            .any(|alternative| inner(root_schema, alternative, seen_refs))
-                    })
-            });
-
-        if let Some(reference) = reference {
-            seen_refs.remove(reference);
-        }
-        found
-    }
-
-    inner(root_schema, schema, &mut HashSet::new())
+/// Whether the document node `schema` describes must be redacted as a whole: `schema` marks it
+/// secret, or applies it through a keyword the walk does not follow and that can reach a secret.
+fn redacts_whole(index: &SchemaIndex, resolver: &Resolver<'_>, schema: &Value) -> bool {
+    keywords::is_marked(schema) || facts(index, resolver, schema).unfollowed_reaches_secret
 }
 
 /// Record `node`'s span as holding a secret. A bare `${env.NAME}` reference is left out of
@@ -502,19 +470,23 @@ fn follow_aliases(location_data: &YamlLocationData, spans: &mut SecretSpans) {
     }
 }
 
-/// The subschema governing element `index` of a sequence: its own entry in `prefixItems` if there
-/// is one, otherwise `items`, which covers everything past the fixed prefix.
-fn subschema_for_index(schema: &Value, index: usize) -> Option<&Value> {
+/// The subschemas governing element `index` of a sequence: its own entry in `prefixItems` if there
+/// is one, otherwise `items`, which covers everything past the fixed prefix, and
+/// `unevaluatedItems`, whose reach depends on sibling schemas.
+fn subschemas_for_index(schema: &Value, index: usize) -> impl Iterator<Item = &Value> {
     schema
         .get("prefixItems")
         .and_then(Value::as_array)
         .and_then(|prefix| prefix.get(index))
-        .or_else(|| schema.get("items").filter(|value| value.is_object()))
+        .or_else(|| schema.get("items"))
+        .into_iter()
+        .chain(schema.get("unevaluatedItems"))
+        .filter(|subschema| subschema.is_object())
 }
 
 /// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
-/// describes neither expresses its shape through `oneOf`/`anyOf` alternatives instead, which
-/// [`walk`] recurses into separately.
+/// describes neither expresses its shape through in-place subschemas instead, which [`walk`]
+/// recurses into separately.
 fn container_shapes(schema: &Value) -> (bool, bool) {
     let mapping = schema.get("properties").is_some()
         || schema
@@ -530,196 +502,156 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
     (mapping, sequence)
 }
 
-/// Recurse through the marked YAML document alongside `schema`, and record the span of every node
-/// whose (`$ref`-resolved) schema carries [`SECRET_SCHEMA_KEY`] into `spans` (see [`SecretSpans`]).
-///
-/// The document drives the recursion and the schema is consulted at each step to decide how to
-/// descend. No value is ever read: finding secrets needs only a node's shape and its span, both of
-/// which the marked tree carries, which is why this can run before a JSON instance exists.
-///
-/// Recursion stops at the first secret schema on a path -- `Redacted<T>` covers everything beneath
-/// it, so nothing nested inside needs its own check -- and at a node whose schema describes the
-/// other kind of container, where there is no way down. Such a mismatch is a YAML author's
-/// mistake, a mapping written as a one-item sequence say, and `jsonschema` serializes the whole
-/// offending subtree into its own message, so a secret schema anywhere underneath means blanking
-/// the node entire rather than letting it go unrecorded.
-///
-/// The document is a finite tree, so descending into a mapping's value or a sequence's element
-/// always terminates. What can loop is the schema: an alternation cycling back through a `$ref` to
-/// itself recurses on the *same* node, at the same `depth`. `seen_refs` guards exactly that, keyed
-/// on `depth` alongside the reference -- matching [`is_secret_schema_path`], which keys on how much
-/// of the path is left for the same reason. Entries are inserted on the way in and removed on the
-/// way out, so the set only ever holds the current path's ancestors and `depth` identifies a
-/// position along it unambiguously. A recursive type re-entering the same `$ref` one level further
-/// down the document arrives at a greater `depth`, and is not mistaken for a cycle.
-fn walk(
-    location_data: &YamlLocationData,
-    root_schema: &Value,
-    schema: &Value,
+/// What [`walk`] reads for one document: the document itself, and the indexed schema.
+struct WalkContext<'d> {
+    location_data: &'d YamlLocationData,
+    index: &'d SchemaIndex,
+}
+
+/// Records secret spans before expansion or deserialization can fail.
+/// `seen_refs` tracks referencing schema nodes at each document depth so recursive types can
+/// still descend.
+fn walk<'a>(
+    cx: &WalkContext<'_>,
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
     node: &MarkedYamlOwned,
     depth: usize,
-    seen_refs: &mut HashSet<(usize, String)>,
+    seen_refs: &mut HashSet<(usize, usize)>,
     spans: &mut SecretSpans,
 ) {
-    let reference = schema.get("$ref").and_then(Value::as_str);
-    let ref_key = reference.map(|reference| (depth, reference.to_string()));
+    let ref_key =
+        keywords::has_reference(schema).then(|| (depth, std::ptr::from_ref(schema) as usize));
     if let Some(key) = &ref_key
-        && !seen_refs.insert(key.clone())
+        && !seen_refs.insert(*key)
     {
         // Already on this recursion path at this same depth: an alternation cycling back to itself
         // without descending into the document, not a secret leaf.
         return;
     }
-    let is_secret = marks_secret(root_schema, schema);
-    let schema = resolve_ref(root_schema, schema);
-
-    if is_secret {
-        record_secret(location_data, node, spans);
-    } else {
-        let (describes_mapping, describes_sequence) = container_shapes(schema);
-
-        if let Some(mapping) = node.data.as_mapping() {
-            if describes_mapping {
-                for (key, value) in mapping {
-                    let Some(key) = key.data.as_str() else {
-                        continue;
-                    };
-                    // Evaluation can depend on sibling schemas. Treat unevaluated-property
-                    // secret annotations as applying even when another schema names the key.
-                    for subschema in subschema_for_key(schema, key)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedProperties"))
-                    {
-                        walk(
-                            location_data,
-                            root_schema,
-                            subschema,
-                            value,
-                            depth + 1,
-                            seen_refs,
-                            spans,
-                        );
-                    }
-                }
-            } else if describes_sequence && schema_subtree_has_secret(root_schema, schema) {
-                record_secret(location_data, node, spans);
-            }
-        } else if let Some(sequence) = node.data.as_sequence() {
-            if describes_sequence {
-                for (index, value) in sequence.iter().enumerate() {
-                    for item_schema in subschema_for_index(schema, index)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedItems"))
-                    {
-                        walk(
-                            location_data,
-                            root_schema,
-                            item_schema,
-                            value,
-                            depth + 1,
-                            seen_refs,
-                            spans,
-                        );
-                    }
-                }
-            } else if describes_mapping && schema_subtree_has_secret(root_schema, schema) {
-                record_secret(location_data, node, spans);
+    match keywords::hops(resolver, schema) {
+        Ok(hops)
+            if !hops
+                .iter()
+                .any(|(resolver, hop)| redacts_whole(cx.index, resolver, hop)) =>
+        {
+            for (resolver, hop) in &hops {
+                walk_hop(cx, resolver, hop, node, depth, seen_refs, spans);
             }
         }
-
-        // `oneOf`/`anyOf` cover both enum variant selection and `Option<T>`'s nullable wrapping;
-        // `allOf` composes subschemas that all apply at once. All three describe this same node
-        // rather than a step down the document, so all three recurse on it. Recursing into every
-        // branch is safe without knowing which matched: the descent above simply finds nothing for
-        // a key the document doesn't have.
-        for keyword in ["oneOf", "anyOf", "allOf"] {
-            if let Some(alternatives) = schema.get(keyword).and_then(Value::as_array) {
-                for alternative in alternatives {
-                    walk(
-                        location_data,
-                        root_schema,
-                        alternative,
-                        node,
-                        depth,
-                        seen_refs,
-                        spans,
-                    );
-                }
-            }
-        }
+        _ => record_secret(cx.location_data, node, spans),
     }
-
     if let Some(key) = &ref_key {
         seen_refs.remove(key);
     }
 }
 
-/// Whether `path` — an error's `instance_path`, which hasn't resolved to a byte span at all —
-/// names a value that lies under a schema location marked secret. The fallback for when
-/// [`YamlLocationData::resolve_instance_span`] can't resolve `path`: with no span,
-/// [`Redaction::is_secret`] has nothing recorded to check a message against, so this walks
-/// `root_schema` directly along `path`'s segments instead of via a resolved location.
-pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> bool {
-    fn walk_segments(
-        root_schema: &Value,
-        schema: &Value,
+/// Walk `node` against one schema of a `$ref` chain. Every schema in the chain applies to the
+/// node, as `allOf` members do.
+fn walk_hop<'a>(
+    cx: &WalkContext<'_>,
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    node: &MarkedYamlOwned,
+    depth: usize,
+    seen_refs: &mut HashSet<(usize, usize)>,
+    spans: &mut SecretSpans,
+) {
+    let (describes_mapping, describes_sequence) = container_shapes(schema);
+    // A container with the wrong shape needs full redaction if its schema contains a secret.
+    let holds_secret = || facts(cx.index, resolver, schema).container_holds_secret;
+    if let Some(mapping) = node.data.as_mapping() {
+        if describes_mapping {
+            for (key, value) in mapping {
+                // A key that is not a string is rejected before any schema validation, with its
+                // value in the snippet.
+                for subschema in subschemas_for_key(schema, key.data.as_str()) {
+                    walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
+                }
+            }
+        } else if describes_sequence && holds_secret() {
+            record_secret(cx.location_data, node, spans);
+        }
+    } else if let Some(sequence) = node.data.as_sequence() {
+        if describes_sequence {
+            for (index, value) in sequence.iter().enumerate() {
+                for subschema in subschemas_for_index(schema, index) {
+                    walk(cx, resolver, subschema, value, depth + 1, seen_refs, spans);
+                }
+            }
+        } else if describes_mapping && holds_secret() {
+            record_secret(cx.location_data, node, spans);
+        }
+    }
+
+    // In-place subschemas and dynamic references describe this same node rather than a step down
+    // the document. Walking every branch is safe without knowing which applies -- an `if` that
+    // fails, a `oneOf` alternative that doesn't match, a dynamic anchor outside the scope taken:
+    // the descent above simply finds nothing for a key the document doesn't have.
+    let Ok(targets) = dynamic_targets(resolver, schema, cx.index.anchors()) else {
+        record_secret(cx.location_data, node, spans);
+        return;
+    };
+    for subschema in keywords::subschemas_of(schema, &[Keyword::InPlace]) {
+        walk(cx, resolver, subschema, node, depth, seen_refs, spans);
+    }
+    for (resolver, target) in &targets {
+        walk(cx, resolver, target, node, depth, seen_refs, spans);
+    }
+}
+
+/// [`Redaction::is_secret_schema_path`], mirroring [`walk`] along `path` instead of a document.
+fn walk_segments_from_root(index: &SchemaIndex, path: &Location) -> bool {
+    fn walk_segments<'a>(
+        index: &SchemaIndex,
+        resolver: &Resolver<'a>,
+        schema: &'a Value,
         segments: std::vec::IntoIter<LocationSegment<'_>>,
-        seen_refs: &mut HashSet<(usize, String)>,
+        seen_refs: &mut HashSet<(usize, usize)>,
     ) -> bool {
-        // Keyed on the remaining segment count rather than the reference alone: consuming a
-        // `Property`/`Index` segment is this function's equivalent of `walk` advancing to a new
-        // `location`, so a recursive type re-entering the same `$ref` one segment further down
-        // `path` (`/child/child/secret`) must not be mistaken for the `oneOf`/`anyOf` loop
-        // cycling back to itself with no segment consumed at all.
-        let reference = schema.get("$ref").and_then(Value::as_str);
-        let ref_key = reference.map(|reference| (segments.as_slice().len(), reference.to_string()));
+        // Re-entering a schema after consuming a path segment is valid recursion.
+        let ref_key = keywords::has_reference(schema).then(|| {
+            (
+                segments.as_slice().len(),
+                std::ptr::from_ref(schema) as usize,
+            )
+        });
         if let Some(key) = &ref_key
-            && !seen_refs.insert(key.clone())
+            && !seen_refs.insert(*key)
         {
-            // Already on this recursion path at this same position in `path`: an alternation
-            // cycling back to itself without consuming a segment, not a secret leaf. Without
-            // this guard a `$ref` cycling back through its own `oneOf`/`anyOf` (a schema
-            // `schemars` emits for a recursive type) recurses forever, since the loop below
-            // tries every alternative without consuming a path segment.
             return false;
         }
-        let found = marks_secret(root_schema, schema);
-        let schema = resolve_ref(root_schema, schema);
-
-        let found = found
-            || {
-                // `oneOf`/`anyOf`/`allOf` all describe this same location rather than a further
-                // step down `path`; try each against the segments as they stand, mirroring
-                // `walk`'s own recursion.
-                ["oneOf", "anyOf", "allOf"].iter().any(|keyword| {
-                    schema
-                        .get(*keyword)
-                        .and_then(Value::as_array)
-                        .is_some_and(|alternatives| {
-                            alternatives.iter().any(|alternative| {
-                                walk_segments(root_schema, alternative, segments.clone(), seen_refs)
-                            })
-                        })
-                })
-            }
-            || {
-                let mut segments = segments;
-                match segments.next() {
-                    None => false,
-                    Some(LocationSegment::Property(name)) => subschema_for_key(schema, &name)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedProperties"))
-                        .any(|subschema| {
-                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
-                        }),
-                    Some(LocationSegment::Index(index)) => subschema_for_index(schema, index)
-                        .into_iter()
-                        .chain(schema.get("unevaluatedItems"))
-                        .any(|subschema| {
-                            walk_segments(root_schema, subschema, segments.clone(), seen_refs)
-                        }),
-                }
+        let Ok(hops) = keywords::hops(resolver, schema) else {
+            return true;
+        };
+        let found = hops.iter().any(|(resolver, hop)| {
+            let mut walk = |resolver: &Resolver<'a>, subschema: &'a Value, segments| {
+                walk_segments(index, resolver, subschema, segments, seen_refs)
             };
+            redacts_whole(index, resolver, hop)
+                || keywords::subschemas_of(hop, &[Keyword::InPlace])
+                    .any(|subschema| walk(resolver, subschema, segments.clone()))
+                || match dynamic_targets(resolver, hop, index.anchors()) {
+                    Ok(targets) => targets
+                        .iter()
+                        .any(|(resolver, target)| walk(resolver, target, segments.clone())),
+                    Err(_) => true,
+                }
+                || {
+                    let mut segments = segments.clone();
+                    match segments.next() {
+                        None => false,
+                        Some(LocationSegment::Property(name)) => {
+                            subschemas_for_key(hop, Some(&name))
+                                .any(|subschema| walk(resolver, subschema, segments.clone()))
+                        }
+                        Some(LocationSegment::Index(position)) => {
+                            subschemas_for_index(hop, position)
+                                .any(|subschema| walk(resolver, subschema, segments.clone()))
+                        }
+                    }
+                }
+        });
 
         if let Some(key) = &ref_key {
             seen_refs.remove(key);
@@ -727,7 +659,9 @@ pub(crate) fn is_secret_schema_path(root_schema: &Value, path: &Location) -> boo
         found
     }
 
-    walk_segments(root_schema, root_schema, path.iter(), &mut HashSet::new())
+    let resolver = index.resolver();
+    let root = schema_ref::root(&resolver);
+    walk_segments(index, &resolver, root, path.iter(), &mut HashSet::new())
 }
 
 /// Render strings, numbers, and booleans as text; return `None` for other JSON values.
@@ -748,7 +682,7 @@ pub(crate) fn json_scalar_as_text(value: &Value) -> Option<String> {
 ///
 /// Replace the entire message on a match; replacing short substrings can corrupt unrelated words.
 pub(crate) fn injected_message_quotes_value(
-    schema: &Value,
+    redaction: &Redaction,
     location: &Location,
     message: &str,
     raw_value: Option<&Value>,
@@ -765,13 +699,15 @@ pub(crate) fn injected_message_quotes_value(
         }
     }
 
-    let scalars = is_secret_schema_path(schema, location);
+    let scalars = redaction.is_secret_schema_path(location);
     raw_value.is_some_and(|value| walk(value, message, scalars))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema_ref::resolve_ref;
+    use apollo_redaction::SECRET_SCHEMA_KEY;
     use indoc::indoc;
     use serde_json::json;
 
@@ -791,6 +727,10 @@ mod tests {
                 replacement: PLACEHOLDER.len(),
             }],
             secret_locations: vec![SecretSpan { start, end }],
+            schema: Arc::new(
+                SchemaIndex::new(&json!({}), jsonschema::Draft::default())
+                    .expect("valid test schema"),
+            ),
         }
     }
 
@@ -827,6 +767,10 @@ mod tests {
             redacted_source: Arc::from("password: ${env.DB_PASS}"),
             spans: Vec::new(),
             secret_locations: vec![SecretSpan { start: 10, end: 25 }],
+            schema: Arc::new(
+                SchemaIndex::new(&json!({}), jsonschema::Draft::default())
+                    .expect("valid test schema"),
+            ),
         };
 
         assert!(redaction.is_secret(SourceSpan::new(10.into(), 15)));
@@ -897,8 +841,97 @@ mod tests {
         Value::Object(Default::default())
     }
 
+    fn redaction_for(schema: &Value) -> Redaction {
+        Redaction::compute(&YamlLocationData::empty(), schema)
+    }
+
+    /// A document container with the wrong shape for its schema is redacted whole when the schema
+    /// beneath it holds a secret, including when the same index is reused.
+    #[test]
+    fn container_shape_mismatches_stay_redacted_when_reusing_the_index() {
+        let secret_object = json!({
+            "type": "object",
+            "properties": {"password": {"type": "string", "x-apollo-secret": true}}
+        });
+        let with_value = |value: Value, defs: Value| {
+            json!({
+                "$id": "https://example.test/root/",
+                "$defs": defs,
+                "properties": {"value": value, "list": {"type": "array", "items": value}}
+            })
+        };
+        let schemas = [
+            with_value(secret_object.clone(), json!({})),
+            with_value(
+                json!({"$ref": "#/$defs/Value"}),
+                json!({"Value": secret_object.clone()}),
+            ),
+            // Recursive: the secret sits beside a reference back to its own definition.
+            with_value(
+                json!({"$ref": "#/$defs/Node"}),
+                json!({"Node": {
+                    "type": "object",
+                    "properties": {
+                        "password": {"type": "string", "x-apollo-secret": true},
+                        "child": {"$ref": "#/$defs/Node"}
+                    }
+                }}),
+            ),
+            // The inner reference resolves against the nested `$id`, not the root.
+            with_value(
+                json!({"$ref": "value/"}),
+                json!({"Value": {
+                    "$id": "value/",
+                    "$defs": {"Secret": secret_object.clone()},
+                    "$ref": "#/$defs/Secret"
+                }}),
+            ),
+        ];
+        for schema in schemas {
+            let index = Arc::new(
+                SchemaIndex::new(&schema, jsonschema::Draft::Draft202012).expect("valid schema"),
+            );
+            for text in [
+                "value: [private-literal]\n",
+                "list: {password: private-literal}\n",
+            ] {
+                let document = YamlLocationData::parse(text).expect("valid YAML");
+                let first = Redaction::new(&document, Arc::clone(&index));
+                let second = Redaction::new(&document, Arc::clone(&index));
+                assert!(
+                    !first.source_code().contains("private-literal"),
+                    "{schema}: {}",
+                    first.source_code()
+                );
+                assert_eq!(first.source_code(), second.source_code());
+            }
+        }
+    }
+
+    #[test]
+    fn cyclic_references_remain_secret_and_intermediate_annotations_are_preserved() {
+        for schema in [
+            serde_json::json!({"$ref": "#"}),
+            serde_json::json!({"$defs": {
+                "A": {"$ref": "#/$defs/B"},
+                "B": {"$ref": "#/$defs/A"}
+            }, "$ref": "#/$defs/A"}),
+            serde_json::json!({"$defs": {
+                "A": {"x-apollo-secret": true, "$ref": "#/$defs/B"},
+                "B": {"type": "integer"}
+            }, "$ref": "#/$defs/A"}),
+        ] {
+            assert!(redaction_for(&schema).is_secret_schema_path(&Location::new()));
+        }
+    }
+
     fn quotes(message: &str, value: &Value) -> bool {
-        injected_message_quotes_value(&no_secrets(), &Location::new(), message, Some(value))
+        injected_message_quotes_value(
+            &redaction_for(&no_secrets()),
+            &Location::new(),
+            message,
+            Some(value),
+        )
     }
 
     #[test]
@@ -928,7 +961,7 @@ mod tests {
             &json!("https://example.test/")
         ));
         assert!(!injected_message_quotes_value(
-            &no_secrets(),
+            &redaction_for(&no_secrets()),
             &Location::new(),
             "anything at all",
             None
@@ -945,7 +978,7 @@ mod tests {
             "properties": { "account": { SECRET_SCHEMA_KEY: true } }
         });
         assert!(injected_message_quotes_value(
-            &secret_schema,
+            &redaction_for(&secret_schema),
             &Location::new().join("account"),
             message,
             Some(&json!(987654321u64))
@@ -970,11 +1003,13 @@ mod tests {
             },
         });
 
+        let redaction = redaction_for(&schema);
+
         let secret_path = Location::new().join("servers").join(0).join("password");
-        assert!(is_secret_schema_path(&schema, &secret_path));
+        assert!(redaction.is_secret_schema_path(&secret_path));
 
         let non_secret_path = Location::new().join("servers").join(0).join("host");
-        assert!(!is_secret_schema_path(&schema, &non_secret_path));
+        assert!(!redaction.is_secret_schema_path(&non_secret_path));
     }
 
     #[test]
@@ -1000,7 +1035,7 @@ mod tests {
         });
 
         let path = Location::new().join("auth").join("token");
-        assert!(is_secret_schema_path(&schema, &path));
+        assert!(redaction_for(&schema).is_secret_schema_path(&path));
     }
 
     #[test]
@@ -1015,7 +1050,8 @@ mod tests {
                 "type": "object",
                 "properties": { "w": { "$ref": "#/$defs/W" } },
             });
-            let _ = is_secret_schema_path(&schema, &Location::new().join("w").join("inner"));
+            let _ = redaction_for(&schema)
+                .is_secret_schema_path(&Location::new().join("w").join("inner"));
             return;
         }
 
@@ -1043,6 +1079,79 @@ mod tests {
             "expected the filter to select exactly the one test, to rule out a false green \
              from a filter that matched nothing; child stdout was:\n{stdout}"
         );
+    }
+
+    /// Injected values carry no document span, so their messages rely on the schema path alone;
+    /// it must reach secrets the way the document walk does.
+    #[test]
+    fn is_secret_schema_path_follows_conditionals_dynamic_references_and_unfollowed_keywords() {
+        let secret = json!({"type": "string", "x-apollo-secret": true});
+        let schema = json!({
+            "$defs": {"Token": {"$dynamicAnchor": "token", "allOf": [secret]}},
+            "properties": {
+                "conditional": {"if": true, "then": {"properties": {"token": secret}}},
+                "dynamic": {"properties": {"token": {"$dynamicRef": "#token"}}},
+                "negated": {"not": {"properties": {"token": secret}}},
+                "public": {"properties": {"token": {"type": "string"}}}
+            }
+        });
+        let redaction = redaction_for(&schema);
+        let path = |field: &str| Location::new().join(field).join("token");
+
+        assert!(redaction.is_secret_schema_path(&path("conditional")));
+        assert!(redaction.is_secret_schema_path(&path("dynamic")));
+        assert!(redaction.is_secret_schema_path(&path("negated")));
+        assert!(redaction.is_secret_schema_path(&Location::new().join("negated")));
+        assert!(!redaction.is_secret_schema_path(&path("public")));
+    }
+
+    /// The path check resolves a relative reference against every `$id` between it and the root,
+    /// as the document walk does: `target` read from a nested resource is secret, and read from
+    /// the outer base is the public decoy.
+    #[test]
+    fn is_secret_schema_path_resolves_references_in_their_nested_scope() {
+        let nested = |id: &str| json!({"$id": id, "allOf": [{"$ref": "target"}]});
+        let secret = json!({"type": "string", SECRET_SCHEMA_KEY: true});
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "Decoy": {"$id": "target", "type": "string"},
+                "Followed": {"$id": "followed/target", "allOf": [secret]},
+                "Negated": {"$id": "negated/target", "allOf": [secret]}
+            },
+            "properties": {
+                "followed": {"properties": {"token": nested("followed/")}},
+                "negated": {"not": {"properties": {"token": nested("negated/")}}},
+                "outer": {"properties": {"token": {"$ref": "target"}}}
+            }
+        });
+        let redaction = redaction_for(&schema);
+        let path = |field: &str| Location::new().join(field).join("token");
+
+        assert!(redaction.is_secret_schema_path(&path("followed")));
+        assert!(redaction.is_secret_schema_path(&path("negated")));
+        assert!(!redaction.is_secret_schema_path(&path("outer")));
+    }
+
+    /// From draft 2019-09 on, keywords beside `$ref` apply alongside the referenced schema.
+    #[test]
+    fn a_secret_beside_a_ref_is_redacted() {
+        let schema = json!({
+            "$defs": {"Base": {"properties": {"port": {"type": "integer"}}}},
+            "properties": {"value": {
+                "$ref": "#/$defs/Base",
+                "properties": {"token": {"type": "string", "x-apollo-secret": true}}
+            }}
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: {token: hunter2, port: visible}
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("visible"));
     }
 
     #[test]
@@ -1234,21 +1343,153 @@ mod tests {
     }
 
     #[test]
+    fn secret_reached_through_a_ref_naming_a_subschemas_id_is_redacted() {
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": {
+                    "$id": "https://apollo-configuration.test/schemas/secret",
+                    "type": "string",
+                    "x-apollo-secret": true,
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "https://apollo-configuration.test/schemas/secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_reached_through_a_named_anchor_is_redacted() {
+        let schema = serde_json::json!({
+            "$defs": {
+                "Secret": {
+                    "$anchor": "Secret",
+                    "type": "string",
+                    "x-apollo-secret": true,
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
+    fn secret_reached_through_a_draft4_legacy_id_anchor_is_redacted() {
+        let schema = serde_json::json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "definitions": {
+                "Secret": {
+                    "id": "#Secret",
+                    "type": "string",
+                    "x-apollo-secret": true,
+                },
+            },
+            "type": "object",
+            "properties": {
+                "value": { "$ref": "#Secret" },
+            },
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            value: hunter2
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+    }
+
+    #[test]
     fn a_self_referential_definitions_ref_terminates_instead_of_looping_forever() {
         let schema = serde_json::json!({
             "definitions": {
                 "Loop": { "$ref": "#/definitions/Loop" },
             },
         });
-        let loop_ref = &schema["definitions"]["Loop"];
+        let registry = crate::schema_ref::build_registry(&schema, jsonschema::Draft::default())
+            .expect("valid test schema");
+        let resolver = crate::schema_ref::root_resolver(&registry, jsonschema::Draft::default());
+        let loop_ref = crate::schema_ref::root(&resolver)
+            .pointer("/definitions/Loop")
+            .expect("present in the schema above");
 
-        let resolved = resolve_ref(&schema, loop_ref);
+        let resolved = resolve_ref(&resolver, loop_ref);
 
-        assert_eq!(resolved, loop_ref);
+        assert!(matches!(resolved, Err(schema_ref::ResolveError::Cycle)));
+    }
+
+    /// Only the node a long chain of `$ref` hops ends at says whether the value is secret, so the
+    /// walk has to reach it: stopping short would either print a secret or redact a plain value.
+    #[test]
+    fn a_long_ref_chain_is_followed_to_the_node_that_declares_the_secret() {
+        const HOPS: usize = 64;
+
+        fn chain(
+            prefix: &str,
+            terminal: serde_json::Value,
+        ) -> serde_json::Map<String, serde_json::Value> {
+            let mut defs = serde_json::Map::new();
+            for hop in 0..HOPS {
+                defs.insert(
+                    format!("{prefix}{hop}"),
+                    serde_json::json!({ "$ref": format!("#/$defs/{prefix}{}", hop + 1) }),
+                );
+            }
+            defs.insert(format!("{prefix}{HOPS}"), terminal);
+            defs
+        }
+
+        let mut defs = chain(
+            "Secret",
+            serde_json::json!({ "type": "string", "x-apollo-secret": true }),
+        );
+        defs.extend(chain("Plain", serde_json::json!({ "type": "string" })));
+
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "secret": { "$ref": "#/$defs/Secret0" },
+                "plain": { "$ref": "#/$defs/Plain0" },
+            },
+            "$defs": defs,
+        });
+        let location_data = YamlLocationData::parse(indoc! {"
+            secret: hunter2
+            plain: visible
+        "})
+        .expect("valid yaml");
+
+        let redaction = Redaction::compute(&location_data, &schema);
+
+        assert!(redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("visible"));
     }
 
     #[test]
-    fn a_ref_to_a_missing_definition_leaves_the_value_unredacted() {
+    fn a_ref_to_a_missing_definition_redacts_the_value() {
         let schema = serde_json::json!({
             "definitions": {
                 "Secret": { "type": "string", "x-apollo-secret": true },
@@ -1265,7 +1506,7 @@ mod tests {
 
         let redaction = Redaction::compute(&location_data, &schema);
 
-        assert!(redaction.source_code().contains("hunter2"));
-        assert!(!redaction.source_code().contains("[REDACTED]"));
+        assert!(!redaction.source_code().contains("hunter2"));
+        assert!(redaction.source_code().contains("[REDACTED]"));
     }
 }

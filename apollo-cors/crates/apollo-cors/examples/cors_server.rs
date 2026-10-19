@@ -21,8 +21,10 @@ struct Config {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let config: Config = apollo_configuration::parse_yaml(
-        r#"
+    let config: Config = apollo_configuration::ConfigParser::builder()
+        .build()?
+        .parse_yaml(
+            r#"
         server:
             listen: 0.0.0.0:3001
         cors:
@@ -31,8 +33,7 @@ async fn main() -> anyhow::Result<()> {
               allow_credentials: true
               allow_headers: [x-apollo-preflight]
     "#,
-        &Default::default(),
-    )?;
+        )?;
 
     let listener = TcpListener::bind(config.server.listen).await?;
 

@@ -13,13 +13,6 @@ use crate::config::{
     RateLimitedProcessorConfig,
 };
 use crate::error::ExporterKind;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
 use crate::processors::logs::RateLimitedLogProcessor;
 
@@ -471,7 +464,7 @@ fn add_rate_limited_log_processor(
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
     use opentelemetry_sdk::logs::SdkLoggerProvider;
 
     use super::*;
@@ -479,18 +472,18 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[test]
     fn build_logger_provider_with_otlp_http() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - batch:
                         exporter:
                           otlp_http:
                             endpoint: http://localhost:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -499,8 +492,10 @@ mod tests {
 
     #[test]
     fn build_logger_provider_with_resource() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 resource:
                   attributes:
                     - name: service.name
@@ -510,10 +505,8 @@ mod tests {
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -522,17 +515,17 @@ mod tests {
 
     #[test]
     fn build_logger_provider_with_simple_processor() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - simple:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -541,8 +534,10 @@ mod tests {
 
     #[test]
     fn build_logger_provider_with_batch_processor_custom_settings() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - batch:
@@ -551,10 +546,8 @@ mod tests {
                         max_queue_size: 1024
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -563,18 +556,18 @@ mod tests {
 
     #[test]
     fn build_logger_provider_with_rate_limited_processor() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
                         max_rate: 100
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -583,8 +576,10 @@ mod tests {
 
     #[test]
     fn build_logger_provider_with_rate_limited_processor_custom_batch_settings() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
@@ -594,10 +589,8 @@ mod tests {
                         max_queue_size: 1024
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -607,8 +600,10 @@ mod tests {
     #[cfg(feature = "otlp")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_otlp_grpc() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
@@ -616,10 +611,8 @@ mod tests {
                         exporter:
                           otlp_grpc:
                             endpoint: http://localhost:4317
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -629,8 +622,10 @@ mod tests {
     #[cfg(feature = "honeycomb")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_honeycomb() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
@@ -639,10 +634,8 @@ mod tests {
                           honeycomb_http:
                             api_key: test-key
                             endpoint: https://api.honeycomb.io
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -652,8 +645,10 @@ mod tests {
     #[cfg(feature = "new-relic")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_new_relic() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
@@ -662,10 +657,8 @@ mod tests {
                           new_relic_http:
                             license_key: test-key
                             endpoint: https://otlp.nr-data.net:4318
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
@@ -675,8 +668,10 @@ mod tests {
     #[cfg(feature = "datadog-otlp")]
     #[tokio::test]
     async fn build_logger_provider_with_rate_limited_datadog() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - rate_limited:
@@ -685,10 +680,8 @@ mod tests {
                           datadog_otlp_http:
                             api_key: test-key
                             endpoint: https://http-intake.logs.datadoghq.com/api/v2/logs
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);

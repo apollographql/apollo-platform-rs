@@ -213,3 +213,20 @@ fn struct_container_rename_all_follows_the_derive() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn struct_with_flattened_field() {
+    let output = derive_configuration_struct(
+        Default::default(),
+        syn::parse_quote! {
+            struct OuterConfig {
+                #[serde(flatten)]
+                inner: InnerConfig,
+                name: String,
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}

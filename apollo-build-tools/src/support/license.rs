@@ -60,7 +60,7 @@ pub(crate) fn validate_licenses(
 
         if crate_license != expected {
             problems.push(format!(
-                "crate {name} has license {crate_license:?} but .release.toml expects {expected:?}"
+                "crate {name} has license {crate_license:?} but .build-tools/config.toml expects {expected:?}"
             ));
         }
     }
@@ -128,10 +128,11 @@ mod tests {
     use crate::workspace::CrateInfo;
 
     fn workspace_with_crate(name: &str, path: &str) -> Workspace {
-        Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![CrateInfo::new(name, semver::Version::new(0, 2, 0), path)],
-        )
+        Workspace::from_crates(vec![CrateInfo::new(
+            name,
+            semver::Version::new(0, 2, 0),
+            path,
+        )])
     }
 
     #[test]
@@ -249,13 +250,10 @@ mod tests {
 
     #[test]
     fn reports_every_violation_together() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("crate-a", semver::Version::new(0, 2, 0), "crates/crate-a"),
-                CrateInfo::new("crate-b", semver::Version::new(0, 2, 0), "crates/crate-b"),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", semver::Version::new(0, 2, 0), "crates/crate-a"),
+            CrateInfo::new("crate-b", semver::Version::new(0, 2, 0), "crates/crate-b"),
+        ]);
         let fs = FakeFileOps::with_files([
             ("/ws/LICENSE", "Elastic License 2.0 text"),
             (

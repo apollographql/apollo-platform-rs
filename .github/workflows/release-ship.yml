@@ -1,0 +1,254 @@
+name: Release Ship
+run-name: "Release ship: release/${{ inputs.release }}"
+
+# Manual trigger to publish a release after the prep PR is merged
+# Flow:
+# 1. Create release tags locally and run CI with git redirected to local workspace,
+#    and check that the release app has the permissions the release needs
+# 2. If both pass, push tags to public repo
+# 3. Publish crates to cargo registry (if configured)
+# 4. Create GitHub releases
+# 5. Open the merge-back PR to main (its own job, so a merge-back
+#    conflict doesn't fail the release or block the docs publish)
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
+        required: true
+        type: string
+
+# One publish run per release at a time, so tags and crates are pushed once.
+concurrency:
+  group: release-ship-${{ inputs.release }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: release/${{ inputs.release }}
+
+jobs:
+  # Run CI with tags created locally and git redirected to local workspace
+  ci:
+    name: Release CI (${{ matrix.os }})
+    runs-on:
+      labels: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: rust-8c
+          - os: macos
+            runner: macos-latest
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Run CI
+        uses: ./.github/actions/ci
+
+  # Fail before anything is published if the release app lacks a permission that
+  # this workflow, release-merge-back.yml or release-cleanup.yml needs. GitHub
+  # refuses to create a token with a permission the installation doesn't have,
+  # so asking for them is the check, and it writes nothing to the repository.
+  app-permissions:
+    name: Check Release App Permissions
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Generate app token with the release's permissions
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-checks: write
+          permission-contents: write
+          permission-pull-requests: write
+          permission-statuses: read
+
+      - name: Explain the failure
+        if: failure()
+        run: >-
+          echo "::error title=Release app token couldn't be created::The release
+          app's token couldn't be created with Checks: write, Contents: write, Pull
+          requests: write and Commit statuses: read, which shipping and merging back
+          a release need. Nothing has been published. The previous step's log has
+          GitHub's error. If the app lacks one of these permissions, add it in the
+          app's settings, have an organization owner accept it on the installation,
+          then re-run this workflow."
+
+  # Push tags to public repo after CI and the permission check pass
+  push-tags:
+    name: Push Tags
+    needs: [ci, app-permissions]
+    runs-on: rust-8c
+    permissions:
+      contents: write
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create and push tags
+        env:
+          GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: apollo-build-tools release ci tag --push "${{ env.RELEASE_BRANCH }}"
+
+  # Publish crates to registry after tags are pushed
+  cargo-publish:
+    name: Publish to Registry
+    needs: [push-tags]
+    runs-on: rust-8c
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Publish crates to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: apollo-build-tools release ci crates-publish "${{ env.RELEASE_BRANCH }}"
+
+  # Create GitHub releases only after crates are published
+  create-releases:
+    name: Create GitHub Releases
+    needs: [cargo-publish]
+    runs-on: rust-8c
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: apollo-build-tools release ci github-release
+
+  # Open the merge-back PR that brings the release back to main
+  merge-back:
+    name: Merge Back
+    needs: [create-releases]
+    runs-on: rust-8c
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Open merge-back PR
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: apollo-build-tools release ci merge-back "${{ env.RELEASE_BRANCH }}"
+
+  # Publish documentation after release
+  publish-docs:
+    name: Publish Docs
+    needs: [create-releases]
+    uses: ./.github/workflows/docs.yml
+    secrets: inherit
+
+  # Notify Slack after successful release
+  notify-slack:
+    name: Notify Slack
+    needs: [cargo-publish]
+    runs-on: rust-8c
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Send Slack notification
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: apollo-build-tools release ci notify

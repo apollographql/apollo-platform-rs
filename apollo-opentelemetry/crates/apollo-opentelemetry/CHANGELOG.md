@@ -5,6 +5,76 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2]
+
+### 🐛 Bug Fixes
+
+#### set an error span status for results whose error type doesn't implement Display ([#720](https://github.com/apollographql/apollo-platform-rs/pull/720)) by @BrynCooke
+
+`#[traced]` functions and `span!` closures or async blocks that return a `Result` whose error
+type doesn't implement `Display` now set the span status to `Error` on `Err`, without a
+description. Previously such an `Err` left the span status unset, and a `#[traced]` function
+whose body only returned `Ok(..)` failed to compile.
+
+Errors that implement `Display` still use their message as the status description.
+
+#### build with no features or any single exporter feature ([#720](https://github.com/apollographql/apollo-platform-rs/pull/720)) by @BrynCooke
+
+The crate now builds with `default-features = false`, with no features or with any single
+exporter feature (`otlp`, `honeycomb`, `new-relic`, `grafana-cloud`, `datadog`,
+`datadog-otlp`). Previously the always-compiled console exporter needed an import that was only
+enabled by the exporter features.
+
+This affects consumers who select features explicitly; the default set enables enough to hide it.
+
+
+
+## [0.12.0]
+
+### 💥 Breaking Changes
+
+#### update opentelemetry dependencies to 0.33 ([#645](https://github.com/apollographql/apollo-platform-rs/pull/645)) by @rohan-b99
+
+Upgrades `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`,
+`opentelemetry-http`, `opentelemetry-appender-log`,
+`opentelemetry-appender-tracing` and `opentelemetry-semantic-conventions` to
+0.33, and `opentelemetry-aws` to 0.21. `TelemetryBuilder` accepts and returns
+OpenTelemetry SDK types, so applications must move their own `opentelemetry`
+dependencies to 0.33 at the same time.
+
+**Exporter behavior.** OTLP exporters built from configuration change as follows:
+
+- Exports that fail with an error the OTLP specification marks as retryable
+(for HTTP: 429, 502, 503 and 504) are retried up to 3 times with exponential
+backoff and jitter.
+- OTLP/HTTP request bodies over 64 MiB are dropped without being sent.
+- OTLP/HTTP response bodies are read up to 4 MiB. A larger response fails the
+export.
+
+**Exporters you build yourself.** If you build an `opentelemetry_otlp` exporter
+and pass it to `TelemetryBuilder`, these upstream changes also apply:
+
+- gRPC endpoints without a scheme, such as `collector:4317`, now use `https://`.
+Set `OTEL_EXPORTER_OTLP_INSECURE=true` or write the scheme explicitly to keep
+plaintext.
+- An invalid OTLP endpoint environment variable makes building the exporter
+fail. Previously it fell back to another endpoint or to localhost. Empty
+endpoint variables are treated as unset.
+- Use `.with_retry_policy(RetryPolicy::disabled())` to turn off retries.
+
+See the [opentelemetry-otlp 0.33 changelog](https://github.com/open-telemetry/opentelemetry-rust/blob/opentelemetry-otlp-0.33.0/opentelemetry-otlp/CHANGELOG.md)
+for the remaining API changes.
+
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
 ## [0.10.1]
 
 ### 🐛 Bug Fixes

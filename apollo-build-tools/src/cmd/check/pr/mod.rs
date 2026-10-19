@@ -135,6 +135,7 @@ mod tests {
             title: title.to_string(),
             body: body.to_string(),
             base_ref_name: base.to_string(),
+            ..Default::default()
         }
     }
 
@@ -289,25 +290,11 @@ mod tests {
     }
 
     #[test]
-    fn test_is_dependency_update_pr() {
-        assert!(changeset::is_dependency_update_pr(
-            "chore(deps): update rust crate serde to v1.0.200"
-        ));
-        assert!(changeset::is_dependency_update_pr(
-            "fix(deps): update rust crate tokio to v1.38.0"
-        ));
-        assert!(!changeset::is_dependency_update_pr("feat: add new feature"));
-        assert!(!changeset::is_dependency_update_pr(
-            "chore: update documentation"
-        ));
-    }
-
-    #[test]
-    fn test_is_reconciliation_pr() {
-        assert!(body::is_reconciliation_pr(
+    fn test_is_merge_back_pr() {
+        assert!(body::is_merge_back_pr(
             "chore(reconcile): apollo-errors v0.1.0 release"
         ));
-        assert!(!body::is_reconciliation_pr("chore: reconcile something"));
-        assert!(!body::is_reconciliation_pr("feat: add new feature"));
+        assert!(!body::is_merge_back_pr("chore: reconcile something"));
+        assert!(!body::is_merge_back_pr("feat: add new feature"));
     }
 }

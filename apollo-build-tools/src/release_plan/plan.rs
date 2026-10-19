@@ -125,6 +125,7 @@ pub(crate) fn create_release_plan_with_additions(
         external_deps,
         primary_has_changes,
         primary_last_tag,
+        tags: workspace.tags.clone(),
     })
 }
 
@@ -271,23 +272,28 @@ fn expand_for_pre1_minor_bumps(
     pre1_triggers
 }
 
-/// Expand the release plan when a version override triggers pre-1.0 minor cascading
+/// Reconciles the release plan after a version override, in both directions
 ///
-/// When the user selects a minor bump for a pre-1.0 crate that was originally going
-/// to get a patch bump, dependents need to be added to the release set.
+/// A crate's dependents only need to release alongside it when its new
+/// version is not caret-compatible with its current one (see
+/// [`crate::version::is_semver_compatible`]). Selecting a *higher* bump than
+/// originally suggested can newly require dependents; selecting a *lower*
+/// one (e.g. downgrading a suggested minor bump to a patch) can make a
+/// previously-cascaded dependent unnecessary again.
 ///
 /// This function:
 /// 1. Updates the version for the specified crate
-/// 2. Checks if this triggers a new pre-1.0 minor cascade
-/// 3. Adds dependent crates to the release plan if needed
+/// 2. Adds dependent crates that are newly required by the override
+/// 3. Removes cascade-only dependents that are no longer required
 ///
-/// Returns the names of crates that were added due to this cascade.
+/// Returns `(added, removed)`: the names of crates added to and removed from
+/// the release plan as a result of this override.
 pub(crate) fn expand_plan_for_version_override(
     workspace: &Workspace,
     plan: &mut ReleasePlan,
     crate_name: &str,
     new_version: Version,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, Vec<String>)> {
     // Get the current version from the release entry
     let current_version = plan
         .releases
@@ -299,12 +305,10 @@ pub(crate) fn expand_plan_for_version_override(
     // Update the version in the plan
     plan.override_crate_version(crate_name, new_version.clone());
 
-    // Check if this is a pre-1.0 minor bump
-    let is_pre1_minor_bump =
-        current_version.major == 0 && new_version.minor > current_version.minor;
+    let removed = shrink_plan_for_semver_compatibility(workspace, plan);
 
-    if !is_pre1_minor_bump {
-        return Ok(vec![]);
+    if crate::version::is_semver_compatible(&current_version, &new_version) {
+        return Ok((vec![], removed));
     }
 
     // Find all crates currently in the release set
@@ -345,7 +349,7 @@ pub(crate) fn expand_plan_for_version_override(
     }
 
     if added_crates.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], removed));
     }
 
     // Sort the added crates in topological order
@@ -402,7 +406,57 @@ pub(crate) fn expand_plan_for_version_override(
     plan.repin_only
         .retain(|r| !added_crates.contains(&r.crate_name));
 
-    Ok(added_crates)
+    Ok((added_crates, removed))
+}
+
+/// Removes cascade-only dependents whose triggering dependency no longer has
+/// an incompatible version change
+///
+/// A [`ReleaseReason::Pre1MinorDependency`] entry stays in the plan only as
+/// long as at least one of its own internal dependencies still in the
+/// release set has an incompatible version bump; once every such dependency
+/// settles on a compatible (e.g. patch) version, the entry no longer needs
+/// to release. Runs to a fixpoint since removing one entry can strand
+/// another that was only cascaded in because of it.
+///
+/// Returns the names of crates removed from the plan.
+fn shrink_plan_for_semver_compatibility(
+    workspace: &Workspace,
+    plan: &mut ReleasePlan,
+) -> Vec<String> {
+    let mut removed = Vec::new();
+
+    loop {
+        let to_remove: Vec<String> = plan
+            .releases
+            .iter()
+            .filter(|r| matches!(r.reason, ReleaseReason::Pre1MinorDependency { .. }))
+            .filter(|r| {
+                let crate_info = workspace
+                    .get_crate(&r.name)
+                    .expect("release entry must correspond to a workspace crate");
+                !crate_info.internal_deps.keys().any(|dep_name| {
+                    plan.releases.iter().any(|dep_release| {
+                        &dep_release.name == dep_name
+                            && !crate::version::is_semver_compatible(
+                                &dep_release.current_version,
+                                &dep_release.new_version,
+                            )
+                    })
+                })
+            })
+            .map(|r| r.name.clone())
+            .collect();
+
+        if to_remove.is_empty() {
+            break;
+        }
+
+        plan.releases.retain(|r| !to_remove.contains(&r.name));
+        removed.extend(to_remove);
+    }
+
+    removed
 }
 
 /// Create a release entry for a single crate
@@ -517,7 +571,7 @@ fn find_repin_actions(workspace: &Workspace, releases: &[CrateRelease]) -> Vec<R
                 actions.push(RepinAction {
                     crate_name: crate_name.clone(),
                     dependency: dep_name.clone(),
-                    new_tag: release.tag(),
+                    new_tag: workspace.tags.name(&release.name, &release.new_version),
                 });
             }
         }
@@ -546,9 +600,7 @@ fn find_dependency_pins(workspace: &Workspace, releases: &[CrateRelease]) -> Vec
                 if state.is_unpinned()
                     && !releasing.contains(dep_name.as_str())
                     && let Some(dep_info) = workspace.get_crate(dep_name)
-                    && let Some(last_tag) = &dep_info.last_tag
-                    && let Some(version_str) = last_tag.split('@').next_back()
-                    && let Ok(version) = semver::Version::parse(version_str)
+                    && let Some(version) = workspace.last_release(dep_info)
                 {
                     pins.push(DependencyPin {
                         crate_name: release.name.clone(),
@@ -771,17 +823,14 @@ mod tests {
         // A binary with publish=false depends on a library via an unpinned path dep.
         // Releasing the library should not pull the binary into the release set,
         // even when the library gets a pre-1.0 minor bump.
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a").commit(feat("new API")).build(),
-                CrateBuilder::new("app")
-                    .binary()
-                    .not_publishable()
-                    .unpinned_dep("crate-a")
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a").commit(feat("new API")).build(),
+            CrateBuilder::new("app")
+                .binary()
+                .not_publishable()
+                .unpinned_dep("crate-a")
+                .build(),
+        ]);
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
         // Only the library releases; the non-publishable binary is excluded
@@ -901,18 +950,15 @@ mod tests {
         use crate::workspace::fixtures::{CrateBuilder, feat};
 
         // Create workspace: crate-a has pinned dep on crate-b, but crate-b has unreleased changes
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .pinned_dep("crate-b", "crate-b@0.1.0")
-                    .commit(feat("add feature"))
-                    .build(),
-                CrateBuilder::new("crate-b")
-                    .commit(feat("new feature in b")) // Unreleased changes
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                .commit(feat("add feature"))
+                .build(),
+            CrateBuilder::new("crate-b")
+                .commit(feat("new feature in b")) // Unreleased changes
+                .build(),
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -933,16 +979,13 @@ mod tests {
         use crate::workspace::fixtures::CrateBuilder;
 
         // Create workspace: crate-a has pinned dep on crate-b, but crate-b has no changes
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .pinned_dep("crate-b", "crate-b@0.1.0")
-                    .no_last_tag() // First release
-                    .build(),
-                CrateBuilder::new("crate-b").build(), // No changes since last tag
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                .no_last_tag() // First release
+                .build(),
+            CrateBuilder::new("crate-b").build(), // No changes since last tag
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -956,19 +999,16 @@ mod tests {
 
         // Create workspace: main-crate has pinned dep on main-crate-derive
         // Both have changes
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("main-crate")
-                    .pinned_dep("main-crate-derive", "main-crate-derive@0.1.0")
-                    .commit(feat("add feature"))
-                    .build(),
-                CrateBuilder::new("main-crate-derive")
-                    .proc_macro()
-                    .commit(feat("improve derive macro"))
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("main-crate")
+                .pinned_dep("main-crate-derive", "main-crate-derive@0.1.0")
+                .commit(feat("add feature"))
+                .build(),
+            CrateBuilder::new("main-crate-derive")
+                .proc_macro()
+                .commit(feat("improve derive macro"))
+                .build(),
+        ]);
 
         // Without additional crates - only main-crate releases
         let plan = create_release_plan(&workspace, "main-crate").unwrap();
@@ -992,19 +1032,16 @@ mod tests {
 
         // Create workspace: crate-a has PINNED dep on crate-b, but crate-b has never been published
         // (pinned to a tag that doesn't correspond to a published release)
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .pinned_dep("crate-b", "crate-b@0.1.0") // Pinned, so not auto-included
-                    .commit(feat("add feature"))
-                    .no_last_tag() // First release
-                    .build(),
-                CrateBuilder::new("crate-b")
-                    .no_last_tag() // Never published - this is the problem!
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .pinned_dep("crate-b", "crate-b@0.1.0") // Pinned, so not auto-included
+                .commit(feat("add feature"))
+                .no_last_tag() // First release
+                .build(),
+            CrateBuilder::new("crate-b")
+                .no_last_tag() // Never published - this is the problem!
+                .build(),
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -1024,19 +1061,16 @@ mod tests {
 
         // Create workspace: crate-a has UNPINNED dep on crate-b, crate-b never published
         // With unpinned deps to unpublished crates, they get auto-included in the release
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .unpinned_dep("crate-b")
-                    .commit(feat("add feature"))
-                    .no_last_tag()
-                    .build(),
-                CrateBuilder::new("crate-b")
-                    .no_last_tag() // Never published - but will be auto-included
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .unpinned_dep("crate-b")
+                .commit(feat("add feature"))
+                .no_last_tag()
+                .build(),
+            CrateBuilder::new("crate-b")
+                .no_last_tag() // Never published - but will be auto-included
+                .build(),
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -1052,19 +1086,16 @@ mod tests {
         use crate::workspace::fixtures::{CrateBuilder, feat};
 
         // Create workspace: crate-a has pinned dep on crate-b, crate-b was published
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .pinned_dep("crate-b", "crate-b@0.1.0")
-                    .commit(feat("add feature"))
-                    .no_last_tag()
-                    .build(),
-                CrateBuilder::new("crate-b")
-                    // Has a last_tag (was published before)
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                .commit(feat("add feature"))
+                .no_last_tag()
+                .build(),
+            CrateBuilder::new("crate-b")
+                // Has a last_tag (was published before)
+                .build(),
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -1080,19 +1111,16 @@ mod tests {
         use crate::workspace::fixtures::{CrateBuilder, feat};
 
         // Create workspace: crate-a has unpinned dep on crate-b, crate-b was previously published
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a")
-                    .unpinned_dep("crate-b")
-                    .commit(feat("add feature"))
-                    .no_last_tag()
-                    .build(),
-                CrateBuilder::new("crate-b")
-                    // Has a last_tag (was published before), no changes since
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .unpinned_dep("crate-b")
+                .commit(feat("add feature"))
+                .no_last_tag()
+                .build(),
+            CrateBuilder::new("crate-b")
+                // Has a last_tag (was published before), no changes since
+                .build(),
+        ]);
 
         let plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -1268,7 +1296,7 @@ mod tests {
         assert_eq!(plan.releases.len(), 1);
 
         // User confirms patch (same as suggested) - no expansion
-        let new_crates = expand_plan_for_version_override(
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
             &workspace,
             &mut plan,
             "crate-a",
@@ -1277,6 +1305,7 @@ mod tests {
         .unwrap();
 
         assert!(new_crates.is_empty());
+        assert!(removed_crates.is_empty());
         assert_eq!(plan.releases.len(), 1);
     }
 
@@ -1289,7 +1318,7 @@ mod tests {
         assert_eq!(plan.releases.len(), 1);
 
         // User selects minor for post-1.0 crate - no cascade
-        let new_crates = expand_plan_for_version_override(
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
             &workspace,
             &mut plan,
             "crate-a",
@@ -1298,6 +1327,7 @@ mod tests {
         .unwrap();
 
         assert!(new_crates.is_empty());
+        assert!(removed_crates.is_empty());
         assert_eq!(plan.releases.len(), 1);
     }
 
@@ -1314,7 +1344,7 @@ mod tests {
         assert_eq!(plan.repin_only[0].crate_name, "crate-b");
 
         // User overrides to minor bump
-        let new_crates = expand_plan_for_version_override(
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
             &workspace,
             &mut plan,
             "crate-a",
@@ -1324,6 +1354,7 @@ mod tests {
 
         // crate-b should be added due to cascade
         assert_eq!(new_crates, vec!["crate-b"]);
+        assert!(removed_crates.is_empty());
         assert_eq!(plan.releases.len(), 2);
 
         let names: Vec<&str> = plan.releases.iter().map(|r| r.name.as_str()).collect();
@@ -1350,20 +1381,17 @@ mod tests {
         // When user overrides A to minor:
         // - B is added (depends on A)
         // - C is added (B has feat -> minor, cascades)
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
-                CrateBuilder::new("crate-b")
-                    .pinned_dep("crate-a", "crate-a@0.1.0")
-                    .commit(fixtures::feat("new feature")) // Has changes -> minor
-                    .build(),
-                CrateBuilder::new("crate-c")
-                    .pinned_dep("crate-b", "crate-b@0.1.0")
-                    // No changes
-                    .build(),
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .commit(fixtures::feat("new feature")) // Has changes -> minor
+                .build(),
+            CrateBuilder::new("crate-c")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                // No changes
+                .build(),
+        ]);
 
         let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
 
@@ -1371,7 +1399,7 @@ mod tests {
         assert_eq!(plan.releases.len(), 1);
 
         // User overrides to minor
-        let new_crates = expand_plan_for_version_override(
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
             &workspace,
             &mut plan,
             "crate-a",
@@ -1385,8 +1413,162 @@ mod tests {
         assert_eq!(new_crates.len(), 2);
         assert!(new_crates.contains(&"crate-b".to_string()));
         assert!(new_crates.contains(&"crate-c".to_string()));
+        assert!(removed_crates.is_empty());
 
         assert_eq!(plan.releases.len(), 3);
+    }
+
+    #[test]
+    fn test_expand_plan_no_dependents_to_add_for_leaf_crate() {
+        use crate::workspace::fixtures::fix;
+
+        // crate-a has no dependents at all, so overriding it to an
+        // incompatible bump has nothing to cascade to.
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+        ]);
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+        assert_eq!(plan.releases.len(), 1);
+
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 2, 0),
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert!(removed_crates.is_empty());
+        assert_eq!(plan.releases.len(), 1);
+    }
+
+    #[test]
+    fn test_expand_plan_shrinks_cascade_on_downgrade() {
+        // A has a feat commit (suggested: minor), so create_release_plan cascades
+        // crate-b (which depends on crate-a) into the release up front.
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .commit(fixtures::feat("new feature"))
+                .build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .build(),
+        ]);
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+        assert_eq!(plan.releases.len(), 2);
+        assert!(plan.releases.iter().any(|r| r.name == "crate-b"));
+
+        // The user overrides crate-a down to a patch bump, which is
+        // caret-compatible after all: crate-b no longer needs to release.
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 1, 1),
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert_eq!(removed_crates, vec!["crate-b"]);
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+    }
+
+    #[test]
+    fn test_expand_plan_shrink_is_transitive() {
+        use crate::workspace::fixtures::fix;
+
+        // A -> B -> C, all with only a patch-worthy fix commit on A, so nothing
+        // cascades initially. Overriding A to minor cascades in B (patch,
+        // cascade-only); overriding B up to minor in turn cascades in C
+        // (cascade-only, reason points at B, not A). Downgrading A back to a
+        // patch must transitively drop both B and C, even though C's recorded
+        // trigger is B rather than A.
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a").commit(fix("bug fix")).build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .build(),
+            CrateBuilder::new("crate-c")
+                .pinned_dep("crate-b", "crate-b@0.1.0")
+                .build(),
+        ]);
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+        assert_eq!(plan.releases.len(), 1);
+
+        let (new_crates, _removed) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 2, 0),
+        )
+        .unwrap();
+        assert_eq!(new_crates, vec!["crate-b"]);
+
+        let (new_crates, _removed) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-b",
+            Version::new(0, 2, 0),
+        )
+        .unwrap();
+        assert_eq!(new_crates, vec!["crate-c"]);
+        assert_eq!(plan.releases.len(), 3);
+
+        // Now downgrade A back to a patch: B is no longer required by A, and
+        // C (which was only cascaded in via B) must go with it.
+        let (new_crates, removed_crates) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 1, 1),
+        )
+        .unwrap();
+
+        assert!(new_crates.is_empty());
+        assert_eq!(removed_crates.len(), 2);
+        assert!(removed_crates.contains(&"crate-b".to_string()));
+        assert!(removed_crates.contains(&"crate-c".to_string()));
+        assert_eq!(plan.releases.len(), 1);
+        assert_eq!(plan.releases[0].name, "crate-a");
+    }
+
+    #[test]
+    fn test_expand_plan_shrink_keeps_dependents_with_their_own_changes() {
+        use crate::workspace::fixtures::fix;
+
+        // A has a feat commit and cascades B in. B also independently has its
+        // own fix commit. Downgrading A to a patch should NOT remove B, since
+        // B has its own reason (HasChanges) to release regardless of A.
+        let workspace = Workspace::from_crates(vec![
+            CrateBuilder::new("crate-a")
+                .commit(fixtures::feat("new feature"))
+                .build(),
+            CrateBuilder::new("crate-b")
+                .pinned_dep("crate-a", "crate-a@0.1.0")
+                .commit(fix("bug fix"))
+                .build(),
+        ]);
+
+        let mut plan = create_release_plan(&workspace, "crate-a").unwrap();
+        assert_eq!(plan.releases.len(), 2);
+        let release_b = plan.releases.iter().find(|r| r.name == "crate-b").unwrap();
+        assert!(matches!(release_b.reason, ReleaseReason::HasChanges { .. }));
+
+        let (_new_crates, removed_crates) = expand_plan_for_version_override(
+            &workspace,
+            &mut plan,
+            "crate-a",
+            Version::new(0, 1, 1),
+        )
+        .unwrap();
+
+        assert!(removed_crates.is_empty());
+        assert_eq!(plan.releases.len(), 2);
     }
 
     #[test]

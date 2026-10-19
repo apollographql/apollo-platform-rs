@@ -1,0 +1,179 @@
+//! The GitHub REST API calls `policy` makes, and the actor IDs rulesets refer to
+
+use super::file::BypassActor;
+use crate::services::{ApiResponse, Context, GithubOps, WriteMethod};
+use miette::{Result, bail, miette};
+use serde_json::Value;
+
+pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
+pub(crate) const ADMINISTRATION_WRITE: &str = "Administration: write";
+pub(crate) const CHECKS_READ: &str = "Checks: read";
+pub(crate) const PULL_REQUESTS_READ: &str = "Pull requests: read";
+pub(crate) const STATUSES_READ: &str = "Commit statuses: read";
+pub(crate) const VARIABLES_READ: &str = "Variables: read";
+pub(crate) const VARIABLES_WRITE: &str = "Variables: write";
+
+/// The result of one read.
+pub(crate) enum Read {
+    Found(Value),
+    NotFound,
+    /// The token lacks a permission for it.
+    Forbidden,
+}
+
+/// How a live ruleset identifies a bypass actor.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ActorRef {
+    pub actor_type: String,
+    pub id: Option<u64>,
+}
+
+impl ActorRef {
+    pub(crate) fn from_live(entry: &Value) -> Self {
+        Self {
+            actor_type: entry["actor_type"].as_str().unwrap_or_default().to_string(),
+            id: entry["actor_id"].as_u64(),
+        }
+    }
+}
+
+/// The repository the `policy` commands act on: `--github-repo` when given.
+pub(crate) fn repo(ctx: &Context) -> &str {
+    // gh fills in {owner}/{repo} from the checkout's remote.
+    ctx.github_repo.as_deref().unwrap_or("{owner}/{repo}")
+}
+
+/// GitHub reads scoped to one repository.
+pub(crate) struct Api<'a> {
+    github: &'a dyn GithubOps,
+    repo: &'a str,
+}
+
+impl<'a> Api<'a> {
+    /// `repo` is `owner/name`, or `{owner}/{repo}` for gh to fill in from the checkout.
+    pub(crate) fn new(github: &'a dyn GithubOps, repo: &'a str) -> Self {
+        Self { github, repo }
+    }
+
+    /// Read a path under `repos/<repo>`, such as `/rulesets`.
+    pub(crate) fn repo(&self, path: &str) -> Result<Read> {
+        self.get(&format!("repos/{}{path}", self.repo))
+    }
+
+    pub(crate) fn get(&self, path: &str) -> Result<Read> {
+        match self.github.api_get(path)? {
+            ApiResponse::Found(body) => Ok(Read::Found(body)),
+            ApiResponse::Status { status: 404, .. } => Ok(Read::NotFound),
+            ApiResponse::Status {
+                status: 403,
+                message,
+            } if !is_rate_limit(&message) => Ok(Read::Forbidden),
+            ApiResponse::Status { status, message } => Err(miette!(
+                "GitHub answered HTTP {status} reading {path}: {message}"
+            )),
+        }
+    }
+
+    /// Send `body` with `method` to a path under `repos/<repo>`, such as `/rulesets`.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub can't be reached or answers with an HTTP error. A 401, 403
+    /// or 404 comes with help naming `permission`, the one the write needs.
+    pub(crate) fn write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&Value>,
+        permission: &str,
+    ) -> Result<()> {
+        let path = format!("repos/{}{path}", self.repo);
+        match self.github.api_write(method, &path, body)? {
+            ApiResponse::Found(_) => Ok(()),
+            // GitHub answers some writes a token isn't allowed to make with 404, not 403.
+            ApiResponse::Status {
+                status: status @ (401 | 403 | 404),
+                message,
+            } => Err(miette!(
+                help = format!("Making this change needs {permission}."),
+                "GitHub answered HTTP {status} to {} {path}: {message}",
+                method.as_str()
+            )),
+            ApiResponse::Status { status, message } => Err(miette!(
+                "GitHub answered HTTP {status} to {} {path}: {message}",
+                method.as_str()
+            )),
+        }
+    }
+
+    /// The ID a ruleset's bypass list uses for `actor`, or `None` when GitHub
+    /// answers 403 or 404: the token can't see it, or it doesn't exist.
+    /// [`lookup_needs`] says what a token needs to see it. An app with an `id`
+    /// and a role resolve without a request.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub answers with another error, or `actor` is a role other than
+    /// admin, maintain or write.
+    pub(crate) fn resolve(&self, actor: &BypassActor) -> Result<Option<ActorRef>> {
+        let known = |id: u64| {
+            Ok(Some(ActorRef {
+                actor_type: actor_type(actor).into(),
+                id: Some(id),
+            }))
+        };
+        let path = match actor {
+            BypassActor::App { id: Some(id), .. } => return known(*id),
+            BypassActor::App { slug, id: None } => format!("apps/{slug}"),
+            BypassActor::Team(team) => {
+                let (org, slug) = team.split_once('/').unwrap_or_default();
+                format!("orgs/{org}/teams/{slug}")
+            }
+            BypassActor::User(login) => format!("users/{login}"),
+            BypassActor::Role(role) => {
+                let Some((_, id)) = REPOSITORY_ROLES.iter().find(|(name, _)| name == role) else {
+                    bail!(
+                        "role \"{role}\" isn't one of the built-in roles admin, maintain or write"
+                    );
+                };
+                return known(*id);
+            }
+        };
+        Ok(match self.get(&path)? {
+            Read::Found(body) => Some(ActorRef {
+                actor_type: actor_type(actor).into(),
+                id: body["id"].as_u64(),
+            }),
+            Read::NotFound | Read::Forbidden => None,
+        })
+    }
+}
+
+/// The `actor_type` a ruleset's bypass list gives `actor`.
+pub(crate) fn actor_type(actor: &BypassActor) -> &'static str {
+    match actor {
+        BypassActor::App { .. } => "Integration",
+        BypassActor::Team(_) => "Team",
+        BypassActor::Role(_) => "RepositoryRole",
+        BypassActor::User(_) => "User",
+    }
+}
+
+/// What a token needs for [`Api::resolve`] to find `actor`.
+pub(crate) fn lookup_needs(actor: &BypassActor) -> &'static str {
+    match actor {
+        // Only the app's owner and the accounts it's installed on can see a private app.
+        BypassActor::App { .. } => "a token that can see the app",
+        BypassActor::Team(_) => "Members: read",
+        BypassActor::User(_) => "a GitHub account with that login",
+        BypassActor::Role(_) => unreachable!("roles don't need a lookup"),
+    }
+}
+
+/// GitHub's fixed IDs for the built-in repository roles.
+pub(crate) const REPOSITORY_ROLES: [(&str, u64); 3] = [("maintain", 2), ("write", 4), ("admin", 5)];
+
+/// GitHub also answers 403 when the rate limit is hit, which no permission fixes.
+fn is_rate_limit(message: &str) -> bool {
+    message.to_lowercase().contains("rate limit")
+}

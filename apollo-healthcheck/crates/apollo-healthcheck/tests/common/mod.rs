@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use apollo_configuration::{ConfigError, ParseYamlOptions, expansion::MapVariables, parse_yaml};
+use apollo_configuration::{ConfigError, ConfigParser, expansion::MapVariables};
 use apollo_healthcheck::config::HealthEndpointsConfig;
 use bytes::Bytes;
 use http::Request;
@@ -12,7 +12,11 @@ use http_body_util::{BodyExt as _, Empty, Full};
 use serde_json::Value;
 
 pub fn default_config() -> HealthEndpointsConfig {
-    parse_yaml("{}", &Default::default()).unwrap()
+    ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{}")
+        .unwrap()
 }
 
 pub fn req(uri: &str) -> Request<Empty<Bytes>> {
@@ -33,6 +37,8 @@ pub fn parse_config_with_vars(
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect::<HashMap<_, _>>();
-    let options = ParseYamlOptions::default().add_variables(MapVariables(map));
-    options.parse(yaml)
+    ConfigParser::builder()
+        .add_variables(MapVariables(map))
+        .build()?
+        .parse_yaml(yaml)
 }

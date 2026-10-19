@@ -43,7 +43,7 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 /// `file./run/secrets/my_secret`.
 ///
 /// ```
-/// use apollo_configuration::{configuration, ParseYamlOptions};
+/// use apollo_configuration::{configuration, ConfigParser};
 /// use apollo_configuration::expansion::{argument_for_kind, LookupError, VariableProvider};
 ///
 /// struct Settings;
@@ -58,13 +58,12 @@ pub fn argument_for_kind<'a>(reference: &'a str, kind: &str) -> Result<&'a str, 
 ///
 /// #[configuration]
 /// struct Config { limit: u32 }
-/// let config: Config = ParseYamlOptions::default()
-///     .add_variables(Settings)
-///     .parse("limit: ${settings.LIMIT}")?;
+/// let parser = ConfigParser::<Config>::builder().add_variables(Settings).build()?;
+/// let config = parser.parse_yaml("limit: ${settings.LIMIT}")?;
 /// assert_eq!(config.limit, 8);
 /// # Ok::<(), apollo_configuration::ConfigError>(())
 /// ```
-pub trait VariableProvider {
+pub trait VariableProvider: Send + Sync {
     /// Resolve a reference including its kind prefix, excluding the `:-fallback` suffix.
     ///
     /// Return [`LookupError::UnrecognizedKind`] to try the next provider. Other errors
@@ -90,7 +89,7 @@ impl VariableProvider for EnvVariables {
 ///
 /// Relative paths resolve against the process working directory.
 ///
-/// Enable with `.add_variables(FileVariables)`. Default options perform no expansion.
+/// Enable with `.add_variables(FileVariables)`. A parser performs no expansion by default.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FileVariables;
 impl VariableProvider for FileVariables {
@@ -189,9 +188,9 @@ fn expand_inner<'a>(
     value: &'a mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: &YamlLocationData,
-    schema: &serde_json::Value,
     injected: &crate::provenance::ProvenanceMap,
     path: &mut Vec<LocationSegment<'a>>,
+    candidates: &mut Vec<coercion::Candidate>,
     errors: &mut Vec<ExpandErrorKind>,
 ) {
     match value {
@@ -202,9 +201,9 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    schema,
                     injected,
                     path,
+                    candidates,
                     errors,
                 );
                 path.pop();
@@ -217,9 +216,9 @@ fn expand_inner<'a>(
                     value,
                     providers,
                     location_data,
-                    schema,
                     injected,
                     path,
+                    candidates,
                     errors,
                 );
                 path.pop();
@@ -249,9 +248,13 @@ fn expand_inner<'a>(
             let result = match (lookup_failure, expanded) {
                 (Some(error), _) => Err(error),
                 (None, Ok(Cow::Borrowed(_))) => return,
-                (None, Ok(Cow::Owned(expanded))) => {
-                    coercion::coerce(original, expanded, schema, path, span)
-                }
+                (None, Ok(Cow::Owned(expanded))) => Ok(coercion::record(
+                    original,
+                    expanded,
+                    location.clone(),
+                    span,
+                    candidates,
+                )),
                 (None, Err(error)) => Err(error.cause),
             };
             match result {
@@ -269,24 +272,31 @@ fn expand_inner<'a>(
     }
 }
 
+/// Expand every `${...}` reference in `value`, typing whole-value expansions by what `validator`
+/// accepts.
 pub(crate) fn expand(
     value: &mut serde_json::Value,
     providers: &[Box<dyn VariableProvider>],
     location_data: Option<&YamlLocationData>,
-    schema: &serde_json::Value,
+    validator: &jsonschema::Validator,
     injected: &crate::provenance::ProvenanceMap,
 ) -> Result<(), ExpandError> {
     let no_yaml = YamlLocationData::empty();
     let mut errors = vec![];
+    let mut candidates = vec![];
     expand_inner(
         value,
         providers,
         location_data.unwrap_or(&no_yaml),
-        schema,
         injected,
         &mut Vec::new(),
+        &mut candidates,
         &mut errors,
     );
+    // Typing needs every value in place, so it waits until all references resolve.
+    if errors.is_empty() {
+        errors = coercion::settle(validator, value, &candidates, injected);
+    }
 
     if errors.is_empty() {
         Ok(())
@@ -302,14 +312,27 @@ pub(crate) fn expand(
 
 #[cfg(test)]
 mod tests {
+    use super::ExpandError;
     use super::LookupError;
     use super::MapVariables;
     use super::VariableProvider;
-    use super::expand;
+    use super::YamlLocationData;
     use crate::provenance::ProvenanceMap;
     use miette::EyreContext as _;
     use serde_json::json;
     use std::collections::HashMap;
+
+    /// Expands, typing whole-value expansions against `schema`.
+    pub(super) fn expand(
+        value: &mut serde_json::Value,
+        providers: &[Box<dyn VariableProvider>],
+        location_data: Option<&YamlLocationData>,
+        schema: &serde_json::Value,
+        injected: &ProvenanceMap,
+    ) -> Result<(), ExpandError> {
+        let validator = jsonschema::validator_for(schema).expect("valid test schema");
+        super::expand(value, providers, location_data, &validator, injected)
+    }
 
     fn no_injections() -> ProvenanceMap {
         ProvenanceMap::default()

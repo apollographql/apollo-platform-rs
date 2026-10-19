@@ -1,9 +1,12 @@
 //! Real GitHub CLI operations using subprocess calls
 
-use super::super::{GithubOps, PrInfo, PrSearchResult, PrState};
+use super::super::{
+    ApiResponse, GithubOps, PrInfo, PrSearchResult, PrState, ReleaseCreation, WriteMethod,
+};
 use miette::{IntoDiagnostic, Result, bail};
+use serde_json::Value;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Real GitHub CLI operations using subprocess calls
 pub(crate) struct RealGithubOps {
@@ -34,7 +37,12 @@ impl GithubOps for RealGithubOps {
     }
 
     fn pr_view(&self, pr_number: Option<u32>) -> Result<PrInfo> {
-        let mut args = vec!["pr", "view", "--json", "number,title,baseRefName,body"];
+        let mut args = vec![
+            "pr",
+            "view",
+            "--json",
+            "number,title,baseRefName,body,author",
+        ];
 
         let pr_arg = pr_number.map(|n| n.to_string());
         if let Some(ref n) = pr_arg {
@@ -266,7 +274,7 @@ impl GithubOps for RealGithubOps {
         Ok(())
     }
 
-    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<()> {
+    fn release_create(&self, tag: &str, title: &str, notes: &str) -> Result<ReleaseCreation> {
         let output = Command::new("gh")
             .args([
                 "release",
@@ -285,11 +293,91 @@ impl GithubOps for RealGithubOps {
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             if stderr.contains("already exists") {
-                bail!("Release already exists");
+                return Ok(ReleaseCreation::AlreadyExists);
             }
             bail!("Failed to create release: {}", stderr);
         }
 
-        Ok(())
+        Ok(ReleaseCreation::Created)
+    }
+
+    fn api_get(&self, path: &str) -> Result<ApiResponse> {
+        self.api(&[], path, None)
+    }
+
+    fn api_write(
+        &self,
+        method: WriteMethod,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<ApiResponse> {
+        self.api(&["--method", method.as_str()], path, body)
+    }
+}
+
+impl RealGithubOps {
+    /// Run `gh api` on `path` with `args`, sending `body` as the request body.
+    fn api(&self, args: &[&str], path: &str, body: Option<&Value>) -> Result<ApiResponse> {
+        let mut command = Command::new("gh");
+        command
+            .args(["api", "-H", "X-GitHub-Api-Version: 2022-11-28"])
+            .args(args)
+            .arg(path)
+            .current_dir(&self.workspace_root);
+        let output = match body {
+            None => command.output().into_diagnostic()?,
+            Some(body) => {
+                let mut child = command
+                    .args(["--input", "-"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .into_diagnostic()?;
+                let stdin = child.stdin.take().expect("stdin is piped");
+                // gh may exit before reading the body; its exit status and stderr explain why.
+                let _ = serde_json::to_writer(stdin, body);
+                child.wait_with_output().into_diagnostic()?
+            }
+        };
+
+        if output.status.success() {
+            if output.stdout.iter().all(u8::is_ascii_whitespace) {
+                return Ok(ApiResponse::Found(Value::Null));
+            }
+            return serde_json::from_slice(&output.stdout)
+                .map(ApiResponse::Found)
+                .into_diagnostic();
+        }
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match http_error(&stderr) {
+            Some((status, message)) => Ok(ApiResponse::Status { status, message }),
+            None => Err(miette::miette!(
+                "Failed to call GitHub API {path}: {stderr}"
+            )),
+        }
+    }
+}
+
+/// The status and message from gh's `gh: <message> (HTTP <status>)`.
+fn http_error(stderr: &str) -> Option<(u16, String)> {
+    let (message, rest) = stderr.rsplit_once("(HTTP ")?;
+    let status = rest.split(')').next()?.parse().ok()?;
+    let message = message.trim().trim_start_matches("gh:").trim();
+    Some((status, message.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::http_error;
+
+    #[test]
+    fn reads_http_error_from_gh() {
+        assert_eq!(
+            http_error("gh: Not Found (HTTP 404)\n"),
+            Some((404, "Not Found".to_string()))
+        );
+        assert_eq!(http_error("error connecting to api.github.com"), None);
     }
 }

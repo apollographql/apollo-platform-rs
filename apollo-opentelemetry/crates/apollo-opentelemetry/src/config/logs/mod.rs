@@ -24,23 +24,23 @@ pub(crate) struct LoggerProviderConfig {
 
 #[cfg(test)]
 mod tests {
-    use apollo_configuration::parse_yaml;
+    use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
 
     #[test]
     fn parse_logger_provider() {
-        let config: OpenTelemetryConfig = parse_yaml(
-            indoc::indoc! {"
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(indoc::indoc! {"
                 logger_provider:
                   processors:
                     - batch:
                         exporter:
                           console: {}
-            "},
-            &Default::default(),
-        )
-        .unwrap();
+            "})
+            .unwrap();
 
         assert!(!config.logger_provider.processors.is_empty());
     }

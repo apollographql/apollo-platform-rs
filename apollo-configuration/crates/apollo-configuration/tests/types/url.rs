@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::Url;
 use serde::{Deserialize, Serialize};
 
@@ -11,15 +11,21 @@ struct UrlConfig {
 
 #[test]
 fn url_parses() {
-    let config: UrlConfig =
-        parse_yaml("endpoint: https://example.com/api", &Default::default()).unwrap();
+    let config: UrlConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("endpoint: https://example.com/api")
+        .unwrap();
     assert_eq!(config.endpoint.host_str(), Some("example.com"));
     assert_eq!(config.endpoint.path(), "/api");
 }
 
 #[test]
 fn url_error_message() {
-    let result = parse_yaml::<UrlConfig>("endpoint: \"://badurl\"", &Default::default());
+    let result = ConfigParser::<UrlConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("endpoint: \"://badurl\"");
     let err = result.expect_err("should fail to parse invalid URL");
     assert_eq!(
         format!("{err}"),

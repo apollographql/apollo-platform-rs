@@ -55,20 +55,20 @@ just changeset-preview
 # Preview what will be released and at what version
 just release-plan apollo-errors
 
-# Start the release — CI creates the final branch and PR
+# Start the release — CI creates the prep branch and PR
 just release-start apollo-errors
 
 # Optional: cut an RC for external testing (publishes to private registry)
 just release-rc
 ```
 
-Merge the final PR on GitHub, then trigger publish:
+Merge the prep PR on GitHub, then trigger publish:
 
 ```sh
-just release-finish
+just release-ship
 ```
 
-CI tags the release, publishes to crates.io, and opens a reconciliation PR. Merge the reconciliation PR to bring version bumps and the curated changelog back to main.
+CI tags the release, publishes to crates.io, and opens a merge-back PR. Merge the merge-back PR to bring version bumps and the curated changelog back to main.
 
 See [RELEASING.md](./RELEASING.md) for the full process: cherry-picks, changelog curation, and multi-crate coordinated releases.
 
@@ -114,7 +114,7 @@ Run `just --list` for the full list. Key commands:
 | `just release-plan [crate]` | Preview release plan |
 | `just release-start [crate]` | Start a release |
 | `just release-rc [branch]` | Create an RC release |
-| `just release-finish [branch]` | Finish a release |
+| `just release-ship [branch]` | Ship a release |
 | `just release-abort [branch]` | Abort a release |
 
 ### Documentation
@@ -176,7 +176,7 @@ The `apollo-build-tools` crate provides CLI automation for:
 
 - **Changeset management** - Create and manage changelog entries
 - **PR validation** - Validate conventional commit titles, PR body, and changesets
-- **Release automation** - Plan, start, RC, finish, and abort releases
+- **Release automation** - Plan, start, RC, ship and abort releases
 - **Workspace introspection** - List crates, show dependencies
 
 See `apollo-build-tools/book/` for detailed documentation.

@@ -60,17 +60,17 @@ fn generate_validate_impl<'a>(
     let validate_fields = fields.flat_map(|field| {
         let name = &field.name;
         let cfg_attrs = &field.cfg_attrs;
-        let serde_name = serde_name::field_key(&field.attrs, &field.name, rename_all);
+        let field_errors = serde_name::field_errors(&field.attrs, &field.name, rename_all);
 
         match &field.validator {
             Some(crate::ir::FieldValidator::Skip) => None,
             Some(crate::ir::FieldValidator::Custom(path)) => Some(quote! {
                 #( #cfg_attrs )*
-                #path(&self.#name, errors.nest(#serde_name));
+                #path(&self.#name, #field_errors);
             }),
             None => Some(quote! {
                 #( #cfg_attrs )*
-                self.#name.validate(errors.nest(#serde_name));
+                self.#name.validate(#field_errors);
             }),
         }
     });
@@ -116,8 +116,9 @@ fn generate_field(parsed_field: FieldDefinition, default_fn: Option<&syn::Ident>
         ident: Some(parsed_field.name.clone()),
         ty: parsed_field.ty.clone(),
         vis: parsed_field.vis,
-        mutability: syn::FieldMutability::None,
+        modifiers: syn::FieldModifiers::default(),
         colon_token: None,
+        default: None,
     };
 
     field.attrs.extend(default_attribute);

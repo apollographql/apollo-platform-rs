@@ -1,8 +1,8 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::ErrorCollector;
 use apollo_configuration::Overridable;
 use apollo_configuration::Validate;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -25,7 +25,10 @@ struct ApqSubgraphConfig {
 #[test]
 fn incorrect_type_raises_error() {
     // Test that an incorrect YAML type gives a helpful error
-    let err = parse_yaml::<ApqSubgraphConfig>("{ enabled: 1, cache_size: 1 }", &Default::default())
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: 1, cache_size: 1 }")
         .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r#"
     apollo::configuration::schema
@@ -98,7 +101,10 @@ fn correct_schema_type_but_not_deserializable() {
         value: Oops,
     }
 
-    let err = parse_yaml::<NonZeroConfig>("{ value: 0 }", &Default::default())
+    let err = ConfigParser::<NonZeroConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ value: 0 }")
         .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::parse
@@ -115,9 +121,11 @@ fn correct_schema_type_but_not_deserializable() {
 #[test]
 fn nan_is_not_supported() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
-    let err =
-        parse_yaml::<ApqSubgraphConfig>("{ enabled: true, cache_size: .nan }", &Default::default())
-            .expect_err("should be error");
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: true, cache_size: .nan }")
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::invalid_number
 
@@ -134,9 +142,11 @@ fn nan_is_not_supported() {
 #[test]
 fn infinity_is_not_supported() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
-    let err =
-        parse_yaml::<ApqSubgraphConfig>("{ enabled: true, cache_size: .inf }", &Default::default())
-            .expect_err("should be error");
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: true, cache_size: .inf }")
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::invalid_number
 
@@ -153,9 +163,11 @@ fn infinity_is_not_supported() {
 #[test]
 fn unrepresentable_value_raises_validation_error() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
-    let err =
-        parse_yaml::<ApqSubgraphConfig>("{ enabled: true, cache_size: -1 }", &Default::default())
-            .expect_err("should be error");
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: true, cache_size: -1 }")
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -176,11 +188,11 @@ fn unrepresentable_value_raises_validation_error() {
 #[test]
 fn out_of_range_value_raises_validation_error() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
-    let err = parse_yaml::<ApqSubgraphConfig>(
-        "{ enabled: true, cache_size: 12345 }",
-        &Default::default(),
-    )
-    .expect_err("should be error");
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: true, cache_size: 12345 }")
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -201,11 +213,11 @@ fn out_of_range_value_raises_validation_error() {
 #[test]
 fn additional_properties_not_allowed() {
     // Test that a value that's not representable in the Rust struct gives a helpful error
-    let err = parse_yaml::<ApqSubgraphConfig>(
-        "{ enabled: true, cache_size: 10, unknown: should_error }",
-        &Default::default(),
-    )
-    .expect_err("should be error");
+    let err = ConfigParser::<ApqSubgraphConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ enabled: true, cache_size: 10, unknown: should_error }")
+        .expect_err("should be error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -232,9 +244,15 @@ fn regex_patterns_are_enforced() {
         numeric_string: String,
     }
 
-    parse_yaml::<SampleConfig>(r#"numeric_string: "20""#, &Default::default())
+    ConfigParser::<SampleConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"numeric_string: "20""#)
         .expect("should pass pattern");
-    parse_yaml::<SampleConfig>(r#"numeric_string: "20a""#, &Default::default())
+    ConfigParser::<SampleConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"numeric_string: "20a""#)
         .expect_err("should not pass pattern");
 }
 
@@ -257,9 +275,16 @@ fn custom_type_validation() {
         alpha: AlphanumericString,
     }
 
-    parse_yaml::<Config>("alpha: abcdef123", &Default::default()).expect("should be valid");
+    ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("alpha: abcdef123")
+        .expect("should be valid");
 
-    let err = parse_yaml::<Config>("alpha: abcd!f123", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("alpha: abcd!f123")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -301,16 +326,18 @@ fn custom_type_validation_traces_lists() {
         nested: Nested,
     }
 
-    let err = parse_yaml::<Config>(
-        r#"
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 nested:
   alphas:
     - valid
     - abcd!f123
     "#,
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+        )
+        .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -349,27 +376,31 @@ fn custom_tye_validation_through_overrides() {
         alpha: Overridable<AlphanumericString>,
     }
 
-    parse_yaml::<Config>(
-        "
+    ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            "
 alpha:
     default: abcdef123
     overrides:
         key: abcdef456
     ",
-        &Default::default(),
-    )
-    .expect("should be valid");
+        )
+        .expect("should be valid");
 
-    let err = parse_yaml::<Config>(
-        "
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            "
 alpha:
     default: abcdef!123
     overrides:
         key: abcdef456
     ",
-        &Default::default(),
-    )
-    .expect_err("should report a validation error in the default part");
+        )
+        .expect_err("should report a validation error in the default part");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -388,16 +419,18 @@ alpha:
        ╰────
     ");
 
-    let err = parse_yaml::<Config>(
-        "
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            "
 alpha:
     default: abcdef123
     overrides:
         key: abcdef!456
     ",
-        &Default::default(),
-    )
-    .expect_err("should report a validation error in the overrides part");
+        )
+        .expect_err("should report a validation error in the overrides part");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -451,14 +484,16 @@ fn cross_field_custom_validation() {
         }
     }
 
-    let err = parse_yaml::<Config>(
-        r#"
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 nested: { a: 1, b: 2 }
 other_nested: { a: 1, b: 2 }
     "#,
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+        )
+        .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -525,14 +560,16 @@ fn structure_or_enum_validation_only_runs_with_valid_fields() {
         panic!("enum validator should not be called when field is invalid");
     }
 
-    let err = parse_yaml::<Config>(
-        r#"
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 s: { erroring_field: 0 }
 e: { invalid: { erroring_field: 0 } }
     "#,
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+        )
+        .expect_err("should report a validation error");
     // Must produce validation errors for both `erroring_field`s,
     // but not for the yaml objects around them
     insta::assert_snapshot!(print_miette(&err), @r"
@@ -586,21 +623,25 @@ fn validate_enum_field() {
         errors.report_simple("you're cooked");
     }
 
-    parse_yaml::<Config>(
-        r#"
+    ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 e: { valid: { valid_field: 0 } }
     "#,
-        &Default::default(),
-    )
-    .expect("should parse and validate");
+        )
+        .expect("should parse and validate");
 
-    let err = parse_yaml::<Config>(
-        r#"
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
 e: { invalid: { erroring_field: 0 } }
     "#,
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+        )
+        .expect_err("should report a validation error");
     // Must produce validation errors for both `erroring_field`s,
     // but not for the yaml objects around them
     insta::assert_snapshot!(print_miette(&err), @r"
@@ -639,7 +680,10 @@ fn enum_field_names_fall_back_to_rename_all_fields() {
         },
     }
 
-    let err = parse_yaml::<Config>("invalid: { erroringField: 0 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("invalid: { erroringField: 0 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -672,7 +716,10 @@ fn serialize_only_variant_rule_uses_enum_field_names() {
         },
     }
 
-    let err = parse_yaml::<Config>("invalid: { erroringField: 0 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("invalid: { erroringField: 0 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -706,7 +753,10 @@ fn field_rename_overrides_variant_and_enum_rules() {
         },
     }
 
-    let err = parse_yaml::<Config>("invalid: { failure: 0 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("invalid: { failure: 0 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -737,7 +787,10 @@ fn acronym_variant_name_uses_serde_casing() {
         },
     }
 
-    let err = parse_yaml::<Config>("h_t_t_p_server: { erroring_field: 0 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("h_t_t_p_server: { erroring_field: 0 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -765,7 +818,10 @@ fn custom_field_validator_reports_the_renamed_value() {
         retry_limit: usize,
     }
 
-    let err = parse_yaml::<Config>("retryLimit: 0", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("retryLimit: 0")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -814,7 +870,10 @@ fn custom_struct_validator_labels_renamed_fields() {
         minLimit: 10
         maxLimit: 5
     "};
-    let err = parse_yaml::<Config>(yaml, &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -851,7 +910,10 @@ fn renamed_field_reports_the_renamed_key() {
         nested: Nested,
     }
 
-    let err = parse_yaml::<Config>("not_nested: { timeout_secs: 1 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("not_nested: { timeout_secs: 1 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -885,7 +947,10 @@ fn rename_all_container_reports_the_transformed_key() {
         nested_thing: Nested,
     }
 
-    let err = parse_yaml::<Config>("nestedThing: { timeout_secs: 1 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("nestedThing: { timeout_secs: 1 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -919,7 +984,10 @@ fn unconventional_field_name_reports_the_verbatim_key() {
         maxAge: Nested,
     }
 
-    let err = parse_yaml::<Config>("maxAge: { timeout_secs: 1 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("maxAge: { timeout_secs: 1 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -953,7 +1021,10 @@ fn split_rename_reports_the_deserialize_key() {
         nested: Nested,
     }
 
-    let err = parse_yaml::<Config>("read_as: { timeout_secs: 1 }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("read_as: { timeout_secs: 1 }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -991,11 +1062,11 @@ fn renamed_enum_variant_reports_the_renamed_key() {
         e: EnumConfig,
     }
 
-    let err = parse_yaml::<Config>(
-        "e: { not_invalid: { erroring_field: 0 } }",
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("e: { not_invalid: { erroring_field: 0 } }")
+        .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -1032,11 +1103,11 @@ fn renamed_enum_variant_field_reports_the_renamed_key() {
         e: EnumConfig,
     }
 
-    let err = parse_yaml::<Config>(
-        "e: { invalid: { not_erroring_field: 0 } }",
-        &Default::default(),
-    )
-    .expect_err("should report a validation error");
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("e: { invalid: { not_erroring_field: 0 } }")
+        .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
 
@@ -1073,7 +1144,10 @@ fn variant_rename_all_overrides_enum_rename_all_fields() {
         e: EnumConfig,
     }
 
-    let err = parse_yaml::<Config>("e: { invalid: { erroring_field: 0 } }", &Default::default())
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("e: { invalid: { erroring_field: 0 } }")
         .expect_err("should report a validation error");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -1088,6 +1162,85 @@ fn variant_rename_all_overrides_enum_rename_all_fields() {
      1 │ e: { invalid: { erroring_field: 0 } }
        ·                                 ┬
        ·                                 ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn flattened_field_reports_the_parent_key() {
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    struct Config {
+        #[serde(flatten)]
+        #[config(required)]
+        #[allow(unused)]
+        inner: Inner,
+    }
+
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("{ erroring_field: 0 }")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ { erroring_field: 0 }
+       ·                   ┬
+       ·                   ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
+fn flattened_variant_field_reports_the_variant_key() {
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    enum Config {
+        #[config(default)]
+        Valid,
+        Invalid {
+            #[serde(flatten)]
+            #[allow(unused)]
+            inner: Inner,
+        },
+    }
+
+    let err = ConfigParser::<Config>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("invalid: { erroring_field: 0 }")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ invalid: { erroring_field: 0 }
+       ·                            ┬
+       ·                            ╰── you're cooked
        ╰────
     ");
 }

@@ -1,9 +1,8 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::Configuration;
 use apollo_configuration::Draft;
-use apollo_configuration::ParseYamlOptions;
 use apollo_configuration::Validate;
 use apollo_configuration::export_json_schema;
-use apollo_configuration::parse_yaml;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -35,11 +34,11 @@ impl Configuration for FlattenedConfig {}
 
 #[test]
 fn without_a_schema_override_a_typo_in_a_flattened_top_level_key_is_silently_accepted() {
-    parse_yaml::<FlattenedConfig>(
-        "known_field: true\nextra_field: true\ntpyo_field: true",
-        &Default::default(),
-    )
-    .expect("the generated schema has no additionalProperties: false to reject the typo");
+    ConfigParser::<FlattenedConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("known_field: true\nextra_field: true\ntpyo_field: true")
+        .expect("the generated schema has no additionalProperties: false to reject the typo");
 }
 
 #[test]
@@ -49,14 +48,17 @@ fn a_supplied_schema_is_used_in_place_of_the_generated_one() {
         .as_object_mut()
         .expect("a generated schema is a JSON object")
         .insert("additionalProperties".to_string(), json!(false));
-    let options = ParseYamlOptions::default().schema(schema);
+    let parser = ConfigParser::<FlattenedConfig>::builder()
+        .schema(schema)
+        .build()
+        .unwrap();
 
-    options
-        .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
+    parser
+        .parse_yaml("known_field: true\nextra_field: true")
         .expect("known and flattened fields still validate");
 
-    let err = options
-        .parse::<FlattenedConfig>("known_field: true\nextra_field: true\ntpyo_field: true")
+    let err = parser
+        .parse_yaml("known_field: true\nextra_field: true\ntpyo_field: true")
         .expect_err("the supplied schema's additionalProperties: false rejects the typo");
     insta::assert_snapshot!(print_miette(&err), @r"
     apollo::configuration::schema
@@ -78,18 +80,15 @@ fn a_supplied_schema_is_used_in_place_of_the_generated_one() {
 
 #[test]
 fn an_invalid_supplied_schema_is_an_error_not_a_panic() {
-    let options = ParseYamlOptions::default().schema(json!({ "type": "not-a-real-type" }));
-
-    let err = options
-        .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
+    let err = ConfigParser::<FlattenedConfig>::builder()
+        .schema(json!({ "type": "not-a-real-type" }))
+        .build()
         .expect_err("a schema that fails the meta-schema check is rejected");
     insta::assert_snapshot!(print_miette(&err), @r#"
     apollo::configuration::invalid_schema
 
-      × "not-a-real-type" is not valid under any of the schemas listed in the
-      │ 'anyOf' keyword
-      ╰─▶ "not-a-real-type" is not valid under any of the schemas listed in the
-          'anyOf' keyword
+      × "not-a-real-type" is not valid under any of the schemas listed in the 'anyOf' keyword
+      ╰─▶ "not-a-real-type" is not valid under any of the schemas listed in the 'anyOf' keyword
     "#);
 }
 
@@ -102,6 +101,172 @@ struct DraftProbeConfig {
 
 impl Validate for DraftProbeConfig {}
 impl Configuration for DraftProbeConfig {}
+
+fn bundled_meta_schema() -> serde_json::Value {
+    json!({
+        "$schema": "https://example.test/meta",
+        "$defs": { "Meta": {
+            "$id": "https://example.test/meta",
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$dynamicAnchor": "meta",
+            "$ref": "https://json-schema.org/draft/2020-12/schema"
+        }},
+        "type": "object",
+        "properties": { "known": { "type": "boolean" } }
+    })
+}
+
+#[test]
+fn a_bundled_custom_meta_schema_is_resolved() {
+    ConfigParser::<DraftProbeConfig>::builder()
+        .schema(bundled_meta_schema())
+        .build()
+        .unwrap()
+        .parse_yaml("known: true")
+        .expect("the bundled meta-schema selects draft 2020-12");
+}
+
+#[test]
+fn a_chain_of_bundled_custom_meta_schemas_is_resolved() {
+    let mut schema = bundled_meta_schema();
+    schema["$defs"]["BaseMeta"] = schema["$defs"]["Meta"].clone();
+    schema["$defs"]["BaseMeta"]["$id"] = json!("https://example.test/base-meta");
+    schema["$defs"]["Meta"]["$schema"] = json!("https://example.test/base-meta");
+    ConfigParser::<DraftProbeConfig>::builder()
+        .schema(schema)
+        .build()
+        .unwrap()
+        .parse_yaml("known: true")
+        .expect("meta-schema chains reach their underlying draft");
+}
+
+#[test]
+fn invalid_custom_meta_schemas_return_errors() {
+    let mut absent = bundled_meta_schema();
+    absent.as_object_mut().unwrap().remove("$defs");
+    let mut invalid_meta = bundled_meta_schema();
+    invalid_meta["$defs"]["Meta"]["type"] = json!("not-a-type");
+    let mut invalid_schema = bundled_meta_schema();
+    invalid_schema["type"] = json!("not-a-type");
+    let mut circular = bundled_meta_schema();
+    circular["$defs"]["Meta"]["$schema"] = json!("https://example.test/meta");
+
+    for schema in [absent, invalid_meta, invalid_schema, circular] {
+        let error = ConfigParser::<DraftProbeConfig>::builder()
+            .schema(schema)
+            .build()
+            .expect_err("invalid or unavailable meta-schemas must not panic");
+        assert!(matches!(
+            error,
+            apollo_configuration::ConfigError::InvalidSchema(_)
+        ));
+    }
+}
+
+#[test]
+fn an_explicit_draft_overrides_custom_meta_schema_detection() {
+    for bundled in [false, true] {
+        let mut schema = bundled_meta_schema();
+        if !bundled {
+            schema.as_object_mut().unwrap().remove("$defs");
+        }
+        schema["properties"]["tuple"] = json!({"items": [{"type": "boolean"}]});
+        let parser = ConfigParser::<DraftProbeConfig>::builder()
+            .schema(schema)
+            .draft(Draft::Draft7)
+            .build()
+            .unwrap();
+        parser
+            .parse_yaml(indoc::indoc! {"
+            known: true
+            tuple: [true]
+        "})
+            .expect("the explicit draft controls tuple validation even with a custom declaration");
+        let error = parser
+            .parse_yaml(indoc::indoc! {"
+            known: true
+            tuple: [1]
+        "})
+            .expect_err("the explicit draft still enforces the tuple type");
+        assert!(matches!(
+            error,
+            apollo_configuration::ConfigError::ValidationError(_)
+        ));
+    }
+}
+
+#[test]
+fn custom_meta_schema_references_coerce_and_redact() {
+    use apollo_configuration::expansion::MapVariables;
+    let mut schema = bundled_meta_schema();
+    schema["$defs"]["Flag"] = json!({
+        "$id": "https://example.test/flag",
+        "$anchor": "value",
+        "type": "boolean",
+        "x-apollo-secret": true
+    });
+    schema["properties"]["known"] = json!({"$ref": "https://example.test/flag#value"});
+    let parser = ConfigParser::<DraftProbeConfig>::builder()
+        .schema(schema)
+        .add_variables(MapVariables(Default::default()))
+        .build()
+        .unwrap();
+    let config = parser
+        .parse_yaml("known: ${env.FLAG:-true}")
+        .expect("the effective draft resolves the scoped anchor during coercion");
+    assert!(config.known);
+    let error = parser
+        .parse_yaml("known: private-flag")
+        .expect_err("the boolean schema rejects the secret string");
+    let report = print_miette(&error);
+    assert!(!report.contains("private-flag"), "{report}");
+    assert!(report.contains("[REDACTED]"), "{report}");
+}
+
+#[test]
+fn custom_meta_schema_ambiguity_is_checked_under_its_effective_draft() {
+    let mut schema = bundled_meta_schema();
+    schema["$defs"]["A"] = json!({"$anchor": "Same", "type": "boolean"});
+    schema["$defs"]["B"] = json!({"$anchor": "Same", "type": "boolean", "x-apollo-secret": true});
+    let error = ConfigParser::<DraftProbeConfig>::builder()
+        .schema(schema)
+        .build()
+        .expect_err("custom meta-schemas must not bypass ambiguity checks");
+    assert!(error.to_string().contains("anchor 'Same'"), "{error}");
+
+    // Draft 7 ignores $anchor, including when selected through a custom meta-schema.
+    let mut schema = bundled_meta_schema();
+    schema["$defs"]["Meta"]["$schema"] = json!("http://json-schema.org/draft-07/schema#");
+    // A draft-7 $ref ignores sibling keywords, including the meta-schema's $id.
+    schema["$defs"]["Meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("$ref");
+    schema["$defs"]["Meta"]["allOf"] = json!([{"$ref": "http://json-schema.org/draft-07/schema#"}]);
+    schema["properties"]["meta"] = schema["$defs"]["Meta"].take();
+    schema.as_object_mut().unwrap().remove("$defs");
+    schema["definitions"] = json!({
+        "A": {"$anchor": "Same", "type": "boolean"},
+        "B": {"$anchor": "Same", "type": "boolean"}
+    });
+    schema["properties"]["tuple"] = json!({"items": [{"type": "boolean"}]});
+    let parser = ConfigParser::<DraftProbeConfig>::builder()
+        .schema(schema)
+        .build()
+        .unwrap();
+    parser
+        .parse_yaml(indoc::indoc! {"
+        known: true
+        tuple: [true]
+    "})
+        .expect("draft 7 ignores duplicate $anchor annotations and accepts tuple-form items");
+    parser
+        .parse_yaml(indoc::indoc! {"
+        known: true
+        tuple: [1]
+    "})
+        .expect_err("the resolved draft still validates tuple items");
+}
 
 #[test]
 fn the_selected_draft_controls_schema_validation() {
@@ -116,19 +281,21 @@ fn the_selected_draft_controls_schema_validation() {
         if let Some(declaration) = declaration {
             schema["$schema"] = json!(declaration);
         }
-        let options = ParseYamlOptions::default()
+        let parser = ConfigParser::<DraftProbeConfig>::builder()
             .schema(schema)
-            .draft(Draft::Draft7);
+            .draft(Draft::Draft7)
+            .build()
+            .unwrap();
 
-        options
-            .parse::<DraftProbeConfig>(indoc::indoc! {"
+        parser
+            .parse_yaml(indoc::indoc! {"
             known: true
             tuple: [hello]
         "})
             .expect("draft 7 accepts tuple-form items regardless of the declaration");
 
-        let err = options
-            .parse::<DraftProbeConfig>(indoc::indoc! {"
+        let err = parser
+            .parse_yaml(indoc::indoc! {"
             known: true
             tuple: [42]
         "})
@@ -146,10 +313,10 @@ fn a_schema_invalid_under_the_selected_draft_is_rejected() {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "items": [{ "type": "string" }]
     });
-    let err = ParseYamlOptions::default()
+    let err = ConfigParser::<DraftProbeConfig>::builder()
         .schema(schema)
         .draft(Draft::Draft202012)
-        .parse::<DraftProbeConfig>("known: true")
+        .build()
         .expect_err("draft 2020-12 rejects tuple-form items");
     assert!(matches!(
         err,
@@ -167,46 +334,49 @@ fn an_explicit_draft_overrides_auto_detection() {
     });
     let instance = "known: true\nextra: true";
 
-    ParseYamlOptions::default()
+    ConfigParser::<DraftProbeConfig>::builder()
         .schema(schema.clone())
-        .parse::<DraftProbeConfig>(instance)
+        .build()
+        .unwrap()
+        .parse_yaml(instance)
         .expect_err("auto-detection enforces unevaluatedProperties under the default draft");
 
-    ParseYamlOptions::default()
+    ConfigParser::<DraftProbeConfig>::builder()
         .schema(schema)
         .draft(Draft::Draft7)
-        .parse::<DraftProbeConfig>(instance)
+        .build()
+        .unwrap()
+        .parse_yaml(instance)
         .expect("draft 7 has no unevaluatedProperties keyword to enforce");
 }
 
 #[test]
 fn a_schema_no_validator_can_be_built_from_is_an_error_not_a_panic() {
     // The reference passes the meta-schema check but cannot be resolved.
-    let options =
-        ParseYamlOptions::default().schema(json!({ "$ref": "urn:apollo:does-not-exist" }));
-
-    let err = options
-        .parse::<FlattenedConfig>("known_field: true\nextra_field: true")
+    let err = ConfigParser::<FlattenedConfig>::builder()
+        .schema(json!({ "$ref": "urn:apollo:does-not-exist" }))
+        .build()
         .expect_err("a schema that passes the meta-schema but will not compile is rejected");
-    insta::assert_snapshot!(print_miette(&err), @r"
+    insta::assert_snapshot!(print_miette(&err), @"
     apollo::configuration::invalid_schema
 
-      × Resource 'urn:apollo:does-not-exist' is not present in a registry and
-      │ retrieving it failed: Unknown scheme urn
-      ╰─▶ Resource 'urn:apollo:does-not-exist' is not present in a registry and
-          retrieving it failed: Unknown scheme urn
+      × the reference 'urn:apollo:does-not-exist' does not resolve in the supplied schema under the selected draft
+      ╰─▶ the reference 'urn:apollo:does-not-exist' does not resolve in the supplied schema under the selected draft
     ");
 }
 
 #[test]
 fn a_draft_can_be_pinned_without_supplying_a_schema() {
-    let options = ParseYamlOptions::default().draft(Draft::Draft7);
+    let parser = ConfigParser::<DraftProbeConfig>::builder()
+        .draft(Draft::Draft7)
+        .build()
+        .unwrap();
 
-    options
-        .parse::<DraftProbeConfig>("known: true")
+    parser
+        .parse_yaml("known: true")
         .expect("the generated schema validates under the pinned draft");
 
-    options
-        .parse::<DraftProbeConfig>("known: 1")
+    parser
+        .parse_yaml("known: 1")
         .expect_err("the generated schema still rejects a wrong type under the pinned draft");
 }

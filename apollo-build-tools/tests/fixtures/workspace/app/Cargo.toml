@@ -1,0 +1,9 @@
+[package]
+name = "fixture-app"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fixture-core = { path = "../core" }
+fixture-macros = { path = "../macros", version = "0.2.0" }

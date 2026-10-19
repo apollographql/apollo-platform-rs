@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 
 #[test]
 fn simple_struct() {
@@ -15,8 +15,11 @@ fn simple_struct() {
     assert_eq!(default.name, "");
     assert_eq!(default.value, 10);
 
-    let config: Config =
-        parse_yaml(r#"{ name: "test", value: 42 }"#, &Default::default()).expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"{ name: "test", value: 42 }"#)
+        .expect("should parse");
     assert_eq!(config.name, "test");
     assert_eq!(config.value, 42);
 }
@@ -43,18 +46,18 @@ fn struct_with_cfg_gated_fields() {
     assert_eq!(default.enabled_field, 42);
 
     // Parsing works with enabled field
-    let config: Config = parse_yaml(
-        r#"{ name: "test", enabled_field: 100 }"#,
-        &Default::default(),
-    )
-    .expect("should parse");
+    let config: Config = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"{ name: "test", enabled_field: 100 }"#)
+        .expect("should parse");
     assert_eq!(config.name, "test");
     assert_eq!(config.enabled_field, 100);
 
     // Providing the disabled field should fail (unknown field)
-    let result: Result<Config, _> = parse_yaml(
-        r#"{ name: "test", disabled_field: 100 }"#,
-        &Default::default(),
-    );
+    let result: Result<Config, _> = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"{ name: "test", disabled_field: 100 }"#);
     assert!(result.is_err(), "cfg-disabled field should not be accepted");
 }

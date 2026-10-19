@@ -1,5 +1,5 @@
+use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::parse_yaml;
 use apollo_configuration::types::{IpAddr, Ipv4Addr, Ipv6Addr};
 use serde::{Deserialize, Serialize};
 
@@ -15,15 +15,17 @@ struct IpConfig {
 
 #[test]
 fn ip_addresses_parse() {
-    let config: IpConfig = parse_yaml(
-        r#"
+    let config: IpConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         address: 192.168.1.1
         v4_address: 10.0.0.1
         v6_address: "2001:db8::1"
         "#,
-        &Default::default(),
-    )
-    .unwrap();
+        )
+        .unwrap();
 
     assert_eq!(
         *config.address,
@@ -38,14 +40,16 @@ fn ip_addresses_parse() {
 
 #[test]
 fn ip_address_error_message() {
-    let result = parse_yaml::<IpConfig>(
-        r#"
+    let result = ConfigParser::<IpConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(
+            r#"
         address: not-an-ip
         v4_address: 10.0.0.1
         v6_address: "::1"
         "#,
-        &Default::default(),
-    );
+        );
     let err = result.expect_err("should fail to parse invalid IP");
     assert_eq!(
         format!("{err}"),

@@ -1,0 +1,7 @@
+# Fixture workspace for tests that run `cargo metadata`. Its crates are never built.
+[workspace]
+members = ["app", "core", "macros", "plugin"]
+resolver = "3"
+
+[workspace.metadata.release]
+repository = "https://github.com/example/fixture"

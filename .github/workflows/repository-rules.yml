@@ -1,0 +1,89 @@
+name: Repository rules
+
+# Reports where the live GitHub settings and rulesets differ from the [policy]
+# rules in .build-tools/config.toml. Read-only: an admin fixes drift.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch:
+  # pull_request_target runs this file and the setup action as they are on main,
+  # so a PR can't change what runs with the app token. The PR supplies only
+  # config.toml, which the tool reads as data.
+  pull_request_target:
+    branches: [main]
+    paths:
+      - '.build-tools/config.toml'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  policy-check:
+    name: Policy check
+    runs-on: ubuntu-latest
+    # Fork PRs are skipped rather than handed the token.
+    if: >-
+      github.event_name != 'pull_request_target'
+      || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      # Without the release app's client ID the job would fail at the token step
+      # with an error about an empty input. Warn with what's missing and pass;
+      # every other step runs only once the client ID is set.
+      - name: Report missing setup
+        if: vars.AUTOMATION_APP_CLIENT_ID == ''
+        run: >-
+          echo "::warning title=Repository rules check not configured::Skipped
+          because the repository variable AUTOMATION_APP_CLIENT_ID is not set. The
+          check also needs the repository secret AUTOMATION_APP_PRIVATE_KEY. See
+          Running it in CI under policy check in
+          apollo-build-tools/book/src/cli-reference.md."
+
+      # The default ref: main on pull_request_target and the schedule, the chosen
+      # branch on a manual run.
+      - name: Checkout main
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/checkout@v7
+
+      - name: Checkout the rules to check
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: rules
+          sparse-checkout: .build-tools/config.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Setup build tools
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: ./.github/actions/setup-build-tools
+
+      # Minted after every checkout and build step, and passed only to the check.
+      # GITHUB_TOKEN can't be granted Administration: read, which rulesets'
+      # bypass lists need, so this uses the release app. That app can write, so
+      # the token is limited to the read permissions policy check needs; add
+      # permission-members: read if config.toml names a team.
+      - name: Generate app token
+        id: app_token
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-administration: read
+          permission-checks: read
+          permission-contents: read
+          permission-metadata: read
+          permission-pull-requests: read
+          permission-statuses: read
+          # Variables: read, which GitHub names actions_variables. The action
+          # doesn't declare this input but still passes it to GitHub.
+          permission-actions-variables: read
+
+      - name: Check repository rules
+        if: vars.AUTOMATION_APP_CLIENT_ID != ''
+        run: apollo-build-tools policy check --workspace rules
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}

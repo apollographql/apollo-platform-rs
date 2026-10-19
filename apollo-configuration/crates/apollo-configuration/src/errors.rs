@@ -193,8 +193,8 @@ pub enum ConfigError {
     #[diagnostic(transparent)]
     InjectedValue(InjectedValueError),
 
-    /// One or more overrides were rejected. See [`ParseYamlOptions::inject`](crate::ParseYamlOptions::inject)
-    /// for accepted paths.
+    /// One or more overrides were rejected. See
+    /// [`ConfigParserBuilder::inject`](crate::ConfigParserBuilder::inject) for accepted paths.
     #[error("one or more overrides could not be applied")]
     #[diagnostic(code(apollo::configuration::injection_refused))]
     InjectionRefused {
@@ -290,7 +290,8 @@ pub struct InjectionRefusedError {
     pub(crate) message: String,
 }
 
-/// The schema is invalid under the selected draft or cannot be used to build a validator.
+/// Why the schema is unusable: it is invalid under the selected draft, or it carries a reference
+/// that does not resolve.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::invalid_schema))]

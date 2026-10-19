@@ -1,5 +1,6 @@
 //! Fake git operations for testing
 
+use crate::policy::pattern::matches;
 use crate::services::GitOps;
 use miette::{IntoDiagnostic, Result, miette};
 use std::cell::RefCell;
@@ -26,14 +27,33 @@ struct FakeGitState {
     config: HashMap<String, String>,
     diffs: HashMap<String, String>,
     commits: Vec<String>,
+    commit_shas: HashSet<String>,
     log_commits_data: Vec<(String, String)>,
     file_commits: HashMap<PathBuf, String>,
     commit_metadata: HashMap<String, FakeCommit>,
     file_dates: HashMap<PathBuf, String>,
     status_output: String,
     file_contents: HashMap<String, String>,
+    equivalent_commits: Vec<String>,
     merge_fails: bool,
     pushed_tags: Vec<String>,
+    tag_targets: HashMap<String, String>,
+    protected_remote_branches: HashSet<String>,
+    protected_local_branches: HashSet<String>,
+    remote_heads: HashMap<String, String>,
+    histories: HashMap<String, Vec<(String, Vec<String>)>>,
+}
+
+impl FakeGitState {
+    /// Deterministic hash for the `n`th recorded commit (0 before any commit).
+    fn sha(n: usize) -> String {
+        format!("{n:040x}")
+    }
+
+    fn record_commit(&mut self, message: &str) {
+        self.commits.push(message.to_string());
+        self.commit_shas.insert(Self::sha(self.commits.len()));
+    }
 }
 
 /// In-memory git operations for testing
@@ -60,6 +80,10 @@ impl FakeGitOps {
         Self {
             state: Rc::new(RefCell::new(FakeGitState {
                 current_branch: "main".to_string(),
+                config: HashMap::from([(
+                    "remote.origin.url".to_string(),
+                    "https://github.com/test/repo".to_string(),
+                )]),
                 ..Default::default()
             })),
         }
@@ -67,6 +91,15 @@ impl FakeGitOps {
 
     pub fn with_changed_files(self, files: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.state.borrow_mut().changed_files = files.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set a git config value, such as `remote.origin.url`.
+    pub fn with_config(self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.state
+            .borrow_mut()
+            .config
+            .insert(key.into(), value.into());
         self
     }
 
@@ -146,6 +179,28 @@ impl FakeGitOps {
         self
     }
 
+    /// Marks remote branches as blocked from deletion, simulating a GitHub
+    /// ruleset that rejects the delete.
+    pub fn with_protected_remote_branches(
+        self,
+        branches: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().protected_remote_branches =
+            branches.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Marks local branches as blocked from deletion, e.g. because they are
+    /// checked out in another worktree.
+    pub fn with_protected_local_branches(
+        self,
+        branches: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().protected_local_branches =
+            branches.into_iter().map(Into::into).collect();
+        self
+    }
+
     pub fn with_file_content(
         self,
         base_ref: impl Into<String>,
@@ -160,6 +215,61 @@ impl FakeGitOps {
         self
     }
 
+    /// Commits `equivalent_commits()` reports, whatever refs it is asked about.
+    pub fn with_equivalent_commits(
+        self,
+        commits: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.state.borrow_mut().equivalent_commits = commits.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Put branch `name` on origin, pointing at `sha`.
+    pub fn with_remote_branch_head(self, name: impl Into<String>, sha: impl Into<String>) -> Self {
+        let name = name.into();
+        let mut state = self.state.borrow_mut();
+        state.remote_branches.insert(name.clone());
+        state.remote_heads.insert(name, sha.into());
+        drop(state);
+        self
+    }
+
+    /// The commits reachable from `head`, each with the refs it is also reachable from,
+    /// for `commits_not_in()`.
+    pub fn with_history<'a>(
+        self,
+        head: impl Into<String>,
+        commits: impl IntoIterator<Item = (&'a str, &'a [&'a str])>,
+    ) -> Self {
+        let commits = commits
+            .into_iter()
+            .map(|(sha, refs)| {
+                (
+                    sha.to_string(),
+                    refs.iter().map(|r| r.to_string()).collect(),
+                )
+            })
+            .collect();
+        self.state
+            .borrow_mut()
+            .histories
+            .insert(head.into(), commits);
+        self
+    }
+
+    /// Branches that currently exist on origin.
+    pub fn remote_branches_snapshot(&self) -> Vec<String> {
+        let mut branches: Vec<String> = self
+            .state
+            .borrow()
+            .remote_branches
+            .iter()
+            .cloned()
+            .collect();
+        branches.sort();
+        branches
+    }
+
     /// Tags pushed via `push_tag()`.
     pub fn pushed_tags(&self) -> Vec<String> {
         self.state.borrow().pushed_tags.clone()
@@ -168,6 +278,11 @@ impl FakeGitOps {
     /// Commits recorded via `commit()` and `merge()`.
     pub fn commits(&self) -> Vec<String> {
         self.state.borrow().commits.clone()
+    }
+
+    /// The branch or commit that was checked out when `tag` was created.
+    pub fn tag_target(&self, tag: &str) -> Option<String> {
+        self.state.borrow().tag_targets.get(tag).cloned()
     }
 
     /// Branches that currently exist locally.
@@ -258,26 +373,16 @@ impl GitOps for FakeGitOps {
         self.diff(base_ref)
     }
 
-    fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
-        Ok(self
-            .state
-            .borrow()
-            .log_commits_data
-            .iter()
-            .any(|(_, msg)| msg.contains(pattern)))
-    }
-
     fn status_porcelain(&self) -> Result<String> {
         Ok(self.state.borrow().status_output.clone())
     }
 
     fn tags(&self, pattern: &str) -> Result<Vec<String>> {
         let state = self.state.borrow();
-        let prefix = pattern.replace('*', "");
         Ok(state
             .tags
             .iter()
-            .filter(|t| t.contains(&prefix))
+            .filter(|tag| matches(pattern, tag))
             .cloned()
             .collect())
     }
@@ -308,12 +413,27 @@ impl GitOps for FakeGitOps {
         Ok(self.state.borrow().current_branch.clone())
     }
 
+    fn head_sha(&self) -> Result<String> {
+        Ok(FakeGitState::sha(self.state.borrow().commits.len()))
+    }
+
     fn branch_exists(&self, name: &str) -> Result<bool> {
         Ok(self.state.borrow().branches.contains(name))
     }
 
     fn remote_branch_exists(&self, name: &str) -> Result<bool> {
         Ok(self.state.borrow().remote_branches.contains(name))
+    }
+
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>> {
+        let state = self.state.borrow();
+        Ok(state.remote_branches.contains(name).then(|| {
+            state
+                .remote_heads
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| format!("{name}@head"))
+        }))
     }
 
     fn tag_exists(&self, tag: &str) -> Result<bool> {
@@ -324,15 +444,34 @@ impl GitOps for FakeGitOps {
         Ok(self.state.borrow().changed_files.clone())
     }
 
+    fn show_file(&self, git_ref: &str, path: &str) -> Result<String> {
+        self.state
+            .borrow()
+            .file_contents
+            .get(&format!("{git_ref}:{path}"))
+            .cloned()
+            .ok_or_else(|| miette!("no content for {path} at {git_ref}"))
+    }
+
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        Ok(self
+            .state
+            .borrow()
+            .file_contents
+            .get(&format!("{rev}:{path}"))
+            .cloned())
+    }
+
     fn config_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.state.borrow().config.get(key).cloned())
     }
 
     fn checkout(&self, branch: &str) -> Result<()> {
-        if !self.state.borrow().branches.contains(branch) {
+        let mut state = self.state.borrow_mut();
+        if !state.branches.contains(branch) && !state.commit_shas.contains(branch) {
             return Err(miette!("Branch {} does not exist", branch));
         }
-        self.state.borrow_mut().current_branch = branch.to_string();
+        state.current_branch = branch.to_string();
         Ok(())
     }
 
@@ -344,6 +483,12 @@ impl GitOps for FakeGitOps {
     }
 
     fn delete_branch(&self, name: &str) -> Result<()> {
+        if self.state.borrow().protected_local_branches.contains(name) {
+            return Err(miette!(
+                "error: Cannot delete branch '{}' checked out at another worktree",
+                name
+            ));
+        }
         self.state.borrow_mut().branches.remove(name);
         Ok(())
     }
@@ -353,7 +498,7 @@ impl GitOps for FakeGitOps {
     }
 
     fn commit(&self, message: &str) -> Result<()> {
-        self.state.borrow_mut().commits.push(message.to_string());
+        self.state.borrow_mut().record_commit(message);
         Ok(())
     }
 
@@ -362,7 +507,10 @@ impl GitOps for FakeGitOps {
     }
 
     fn create_tag(&self, tag: &str) -> Result<()> {
-        self.state.borrow_mut().tags.insert(tag.to_string());
+        let mut state = self.state.borrow_mut();
+        let target = state.current_branch.clone();
+        state.tags.insert(tag.to_string());
+        state.tag_targets.insert(tag.to_string(), target);
         Ok(())
     }
 
@@ -370,8 +518,32 @@ impl GitOps for FakeGitOps {
         if self.state.borrow().merge_fails {
             miette::bail!("Simulated merge conflict when merging {}", source);
         }
-        self.state.borrow_mut().commits.push(message.to_string());
+        self.state.borrow_mut().record_commit(message);
         Ok(())
+    }
+
+    fn equivalent_commits(&self, _upstream: &str, _head: &str) -> Result<Vec<String>> {
+        Ok(self.state.borrow().equivalent_commits.clone())
+    }
+
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>> {
+        let state = self.state.borrow();
+        Ok(state
+            .histories
+            .get(head)
+            .into_iter()
+            .flatten()
+            .filter(|(_, refs)| !refs.iter().any(|r| excluded.contains(r)))
+            .map(|(sha, _)| sha.clone())
+            .collect())
+    }
+
+    fn merge_abort(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn conflicted_paths(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
@@ -386,7 +558,11 @@ impl GitOps for FakeGitOps {
         Ok(())
     }
 
-    fn fetch_branch(&self, _name: &str) -> Result<()> {
+    fn fetch_branch(&self, name: &str) -> Result<()> {
+        let mut state = self.state.borrow_mut();
+        if state.remote_branches.contains(name) {
+            state.branches.insert(name.to_string());
+        }
         Ok(())
     }
 
@@ -404,25 +580,12 @@ impl GitOps for FakeGitOps {
     }
 
     fn delete_remote_branch(&self, name: &str, _dry_run: bool) -> Result<()> {
+        if self.state.borrow().protected_remote_branches.contains(name) {
+            return Err(miette!(
+                "Changes must be made through a pull request. Ruleset violations: [\"release branches\"]"
+            ));
+        }
         self.state.borrow_mut().remote_branches.remove(name);
-        Ok(())
-    }
-
-    fn worktree_add(&self, path: &Path, _ref_name: &str) -> Result<()> {
-        // Create a real directory with a minimal workspace Cargo.toml so that
-        // strip_registry_from_workspace_deps can run against it in tests.
-        if path.exists() {
-            std::fs::remove_dir_all(path).into_diagnostic()?;
-        }
-        std::fs::create_dir_all(path).into_diagnostic()?;
-        std::fs::write(path.join("Cargo.toml"), "[workspace]\n").into_diagnostic()?;
-        Ok(())
-    }
-
-    fn worktree_remove(&self, path: &Path) -> Result<()> {
-        if path.exists() {
-            std::fs::remove_dir_all(path).into_diagnostic()?;
-        }
         Ok(())
     }
 }

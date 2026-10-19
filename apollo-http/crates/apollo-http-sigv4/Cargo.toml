@@ -1,7 +1,8 @@
 [package]
 name = "apollo-http-sigv4"
-version = "0.3.0"
+version = "0.4.4"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "AWS SigV4 request signing for the Apollo platform"
@@ -40,7 +41,7 @@ futures = { workspace = true }
 hex = { workspace = true }
 indoc = "2"
 insta = { workspace = true, features = ["filters"] }
-sha2 = "0.10"
+sha2 = "0.11"
 testcontainers-modules = { workspace = true, features = ["minio"] }
 tokio = { workspace = true, features = ["test-util", "time", "macros"] }
 tower = { workspace = true }

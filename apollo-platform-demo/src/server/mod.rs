@@ -22,7 +22,7 @@ use std::{
 use crate::{
     auth::AuthLayer,
     config::Config,
-    mcp::{CalculatorServer, GatewayConfig, McpGateway, ServerConfig, WeatherServer},
+    mcp::{CalculatorServer, DownstreamServerConfig, GatewayConfig, McpGateway, WeatherServer},
 };
 use apollo_errors::{
     CodeCase, FieldCase, FormatConfig,
@@ -144,13 +144,13 @@ fn build_app(config: &Config, telemetry: &Telemetry) -> Result<Router> {
     );
 
     // Create gateway configuration
-    let servers: HashMap<String, ServerConfig> = config
+    let servers: HashMap<String, DownstreamServerConfig> = config
         .mcp_servers
         .iter()
         .map(|(name, cfg)| {
             (
                 name.clone(),
-                ServerConfig {
+                DownstreamServerConfig {
                     url: cfg.url.to_string(),
                     required_claims: cfg.required_claims.clone(),
                 },
@@ -387,8 +387,11 @@ auth:
 
     #[tokio::test]
     async fn rate_limited() {
-        let config = apollo_configuration::parse_yaml::<Config>(
-            r#"
+        let config = apollo_configuration::ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
 auth:
   jwt_secret: "test-secret"
 qos:
@@ -399,9 +402,8 @@ mcp_servers:
   calculator:
     url: "http://localhost:9999/mock/calculator"
         "#,
-            &Default::default(),
-        )
-        .unwrap();
+            )
+            .unwrap();
         let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
 
         let fake_connect_info: ConnectInfo<SocketAddr> =
@@ -427,16 +429,18 @@ mcp_servers:
     async fn json_error_response_uses_configured_format() {
         use http_body_util::BodyExt;
 
-        let config = apollo_configuration::parse_yaml::<Config>(
-            r#"
+        let config = apollo_configuration::ConfigParser::<Config>::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(
+                r#"
 auth:
   jwt_secret: "test-secret"
 qos:
   rate_limit: { period: 1min, limit: 1 }
 "#,
-            &Default::default(),
-        )
-        .unwrap();
+            )
+            .unwrap();
         let app = build_app(&config, &Telemetry::none()).expect("build_app should succeed");
 
         let fake_connect_info: ConnectInfo<SocketAddr> =

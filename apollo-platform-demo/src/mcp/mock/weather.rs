@@ -12,8 +12,9 @@ use rmcp::{
     Peer, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolRequestParams, CallToolResult, Content, ErrorData as McpError, Implementation,
-        ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        ErrorData as McpError, Implementation, ListToolsResult, PaginatedRequestParams,
+        ProtocolVersion, ServerCapabilities, ServerConfig,
     },
     schemars,
     service::RequestContext,
@@ -91,7 +92,7 @@ impl WeatherServer {
             "weather.conditions" = conditions
         );
         let response = format!("Weather in {}: {}°C, {}", request.city, temp, conditions);
-        Ok(CallToolResult::success(vec![Content::text(response)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(response)]))
     }
 
     /// Get weather forecast for a city.
@@ -116,7 +117,7 @@ impl WeatherServer {
         }
 
         span_attr!("forecast.days_returned" = days as i64);
-        Ok(CallToolResult::success(vec![Content::text(forecast)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(forecast)]))
     }
 
     /// Toggle the forecast tool and send a tools/list_changed notification.
@@ -138,7 +139,7 @@ impl WeatherServer {
         } else {
             "disabled"
         };
-        Ok(CallToolResult::success(vec![Content::text(format!(
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Forecast tool is now {status}. Tool list changed notification sent."
         ))]))
     }
@@ -151,8 +152,8 @@ impl Default for WeatherServer {
 }
 
 impl ServerHandler for WeatherServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_tool_list_changed()
@@ -184,7 +185,7 @@ impl ServerHandler for WeatherServer {
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
+    ) -> Result<CallToolResponse, McpError> {
         // Restore trace context from HTTP Parts extensions (rmcp spawns tasks which breaks context)
         let cx = context
             .extensions
@@ -208,7 +209,7 @@ mod tests {
         result
             .content
             .first()
-            .and_then(|c| c.raw.as_text())
+            .and_then(|c| c.as_text())
             .map(|t| t.text.as_str())
             .expect("Expected text content")
     }
