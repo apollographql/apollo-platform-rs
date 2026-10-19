@@ -1,5 +1,6 @@
 //! What `policy check` found
 
+use super::api::ADMINISTRATION_WRITE;
 use serde::Serialize;
 use serde_json::Value;
 use std::fmt;
@@ -40,7 +41,10 @@ pub(crate) enum DriftKind {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Unverified {
     pub item: String,
+    /// The permission that would let the token read it.
     pub permission: &'static str,
+    /// Whether it's a bypass entry GitHub hides from a token without Administration: write.
+    pub hidden_bypass: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -75,6 +79,17 @@ impl Report {
         self.unverified.push(Unverified {
             item: item.into(),
             permission,
+            hidden_bypass: false,
+        });
+    }
+
+    /// List `item`, a declared bypass entry, as unverified because GitHub hid
+    /// the ruleset's bypass list.
+    pub(crate) fn hidden_bypass(&mut self, item: impl Into<String>) {
+        self.unverified.push(Unverified {
+            item: item.into(),
+            permission: ADMINISTRATION_WRITE,
+            hidden_bypass: true,
         });
     }
 
@@ -118,9 +133,24 @@ impl fmt::Display for Report {
             writeln!(f, "  actual:   {}", ShownValue(&drift.actual))?;
         }
         for item in &self.unverified {
-            writeln!(f, "unverified: {} (needs {})", item.item, item.permission)?;
+            writeln!(f, "unverified: {item}")?;
         }
         Ok(())
+    }
+}
+
+impl fmt::Display for Unverified {
+    /// The item and the permission that would let the token read it.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.hidden_bypass {
+            write!(
+                f,
+                "{} (not checked: GitHub shows bypass entries only to callers with {})",
+                self.item, self.permission
+            )
+        } else {
+            write!(f, "{} (needs {})", self.item, self.permission)
+        }
     }
 }
 

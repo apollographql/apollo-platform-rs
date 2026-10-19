@@ -19,7 +19,7 @@ struct Findings {
     warnings: Vec<String>,
 }
 
-/// Check the merge settings releases depend on, as `policy check --partial-ok`
+/// Check the merge settings releases depend on, as `policy check`
 /// sees them with the caller's token, and print a warning for anything else
 /// that differs from `config.toml`'s `[policy]` section or can't be read.
 /// Without that section, it only warns. `release_branch` is the branch the

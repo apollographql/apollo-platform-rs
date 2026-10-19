@@ -5,6 +5,7 @@ use crate::services::{ApiResponse, Context, GithubOps, WriteMethod};
 use miette::{Result, bail, miette};
 use serde_json::Value;
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
 pub(crate) const ADMINISTRATION_WRITE: &str = "Administration: write";
@@ -44,6 +45,17 @@ const MERGE_SETTINGS_QUERY: &str =
     allowUpdateBranch deleteBranchOnMerge squashMergeCommitTitle squashMergeCommitMessage
   }
 }";
+
+const BYPASS_COUNTS_QUERY: &str = "query RulesetBypassCounts($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    rulesets(first: 100, includeParents: false) {
+      nodes { name bypassActors(first: 100) { totalCount nodes { __typename } } }
+    }
+  }
+}";
+
+// Asked on its own, so that a token GitHub refuses `viewer` to still gets the bypass counts.
+const VIEWER_QUERY: &str = "query Viewer { viewer { login } }";
 
 /// How a live ruleset identifies a bypass actor.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -114,6 +126,40 @@ impl<'a> Api<'a> {
             }
         }
         Ok(repository)
+    }
+
+    /// Each repository ruleset's bypass entry count, by name. A ruleset is left
+    /// out when GitHub didn't return its count.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub answers with an error other than a missing permission.
+    pub(crate) fn bypass_counts(&self) -> Result<BTreeMap<String, u64>> {
+        let data = self.graphql(BYPASS_COUNTS_QUERY)?;
+        Ok(data["repository"]["rulesets"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|ruleset| {
+                let actors = &ruleset["bypassActors"];
+                // A hidden entry comes back as a null node, so the nodes still count them.
+                let count = actors["totalCount"]
+                    .as_u64()
+                    .or_else(|| Some(actors["nodes"].as_array()?.len() as u64))?;
+                Some((ruleset["name"].as_str()?.to_string(), count))
+            })
+            .collect())
+    }
+
+    /// The login of whoever the token belongs to, or `None` when GitHub didn't
+    /// return it.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub answers with an error other than a missing permission.
+    pub(crate) fn viewer(&self) -> Result<Option<String>> {
+        let data = self.graphql(VIEWER_QUERY)?;
+        Ok(data["viewer"]["login"].as_str().map(str::to_string))
     }
 
     /// `GET /repos/{owner}/{repo}`, noting the `owner/name` it reports.

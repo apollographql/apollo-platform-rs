@@ -4,7 +4,7 @@ use super::api::{
     ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, CONTENTS_WRITE, PULL_REQUESTS_READ,
     REPOSITORY_ROLES, Read, STATUSES_READ, VARIABLES_READ, actor_type, lookup_needs,
 };
-use super::file::{BypassActor, RepositoryFile, RulesetDecl, release_contract};
+use super::file::{BypassActor, RELEASE_APP, RepositoryFile, RulesetDecl, release_contract};
 use super::pattern::matches;
 use super::report::{DriftKind, Report};
 use super::request;
@@ -195,6 +195,7 @@ impl Resolved {
             bypass,
             unresolved,
             unread,
+            hidden_bypass: None,
         }
     }
 
@@ -321,8 +322,26 @@ fn rulesets(
         .collect();
     let actor_name = |actor: &ActorRef| resolved.actor_name(actor);
     let mut live = BTreeMap::new();
+    // Read once, the first time a ruleset's bypass list turns out to be hidden.
+    let mut hidden_lists: Option<(BTreeMap<String, u64>, bool)> = None;
     let mut read = |name: &str, id: u64, report: &mut Report| -> Result<Option<Ruleset>> {
-        let actual = resolved.live(api, name, id, report)?;
+        let mut actual = resolved.live(api, name, id, report)?;
+        if let Some(hidden) = actual
+            .as_mut()
+            .and_then(|actual| actual.hidden_bypass.as_mut())
+        {
+            let (counts, caller_is_release_app) = match &hidden_lists {
+                Some(read) => read,
+                None => {
+                    let caller_is_release_app = api
+                        .viewer()?
+                        .is_some_and(|viewer| is_release_app(file, &viewer));
+                    hidden_lists.insert((api.bypass_counts()?, caller_is_release_app))
+                }
+            };
+            hidden.count = counts.get(name).copied();
+            hidden.caller_is_release_app = *caller_is_release_app;
+        }
         let targets = actual.as_ref().map(|actual| {
             let target = actual.fields["target"]
                 .as_str()
@@ -352,6 +371,18 @@ fn rulesets(
         }
     }
     Ok(live)
+}
+
+/// Whether `viewer`, the login GraphQL gives the token's owner, is
+/// `actors.release-app.login`. A trailing `[bot]` is removed from both first,
+/// because GitHub may report an app's bot account with or without it, so
+/// `apollo-marvin` and `apollo-marvin[bot]` both match `"apollo-marvin[bot]"`.
+fn is_release_app(file: &RepositoryFile, viewer: &str) -> bool {
+    let bare = |login: &str| login.strip_suffix("[bot]").unwrap_or(login).to_owned();
+    file.actors
+        .get(RELEASE_APP)
+        .and_then(|actor| actor.login.as_deref())
+        .is_some_and(|login| bare(login) == bare(viewer))
 }
 
 /// Whether `branch` matches `pattern`, with `~DEFAULT_BRANCH` read as `default_branch`.

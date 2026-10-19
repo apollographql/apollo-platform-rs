@@ -1,7 +1,7 @@
 use super::api::ActorRef;
 use super::file::BypassActor;
-use super::report::{Drift, DriftKind, Unverified};
-use super::{Api, Outcome, Report, RepositoryFile, check};
+use super::report::{Drift, DriftKind, Report, Unverified};
+use super::{Api, Outcome, RepositoryFile, check};
 use crate::services::FakeGithubOps;
 use indoc::indoc;
 use serde_json::{Value, json};
@@ -234,7 +234,11 @@ fn unverified(report: &Report) -> Vec<(&str, &str)> {
     report
         .unverified
         .iter()
-        .map(|Unverified { item, permission }| (item.as_str(), *permission))
+        .map(
+            |Unverified {
+                 item, permission, ..
+             }| (item.as_str(), *permission),
+        )
         .collect()
 }
 
@@ -794,7 +798,11 @@ fn an_unreadable_declared_variable_is_unverified() {
         json!({
             "result": "partial",
             "items": [],
-            "unverified": [{"item": "variable RELEASE_BOT_LOGIN", "permission": "Variables: read"}],
+            "unverified": [{
+                "item": "variable RELEASE_BOT_LOGIN",
+                "permission": "Variables: read",
+                "hidden_bypass": false,
+            }],
         })
     );
 }
@@ -886,17 +894,8 @@ fn setting_neither_rest_nor_graphql_returns_is_unverified() {
 }
 
 #[test]
-fn unreadable_ruleset_detail_is_unverified() {
-    let report = run(matching_repository().with_api_status(path("/rulesets/2"), 403));
-    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
-    assert_eq!(
-        unverified(&report),
-        [(r#"ruleset "trunk: review""#, "Administration: read")]
-    );
-}
-
-#[test]
 fn graphql_gets_the_repository_gh_found_when_none_is_given() {
+    let counts = bypass_counts(&[("release branches", 1)]);
     let github = FakeGithubOps::new()
         .with_api_response(
             "repos/{owner}/{repo}",
@@ -905,11 +904,15 @@ fn graphql_gets_the_repository_gh_found_when_none_is_given() {
         .with_graphql_response(
             "RepositoryMergeSettings",
             json!({ "repository": { "mergeCommitAllowed": false } }),
-        );
+        )
+        .with_graphql_response("RulesetBypassCounts", counts);
 
     let api = Api::new(&github, "{owner}/{repo}");
     let repository = api.repository(&["allow_merge_commit"]).unwrap();
     assert_eq!(repository["allow_merge_commit"], json!(false));
+    // Without a repository read first, the counts query reads it itself.
+    let api = Api::new(&github, "{owner}/{repo}");
+    assert_eq!(api.bypass_counts().unwrap()["release branches"], 1);
 
     let variables = vec![
         ("owner".to_string(), "acme".to_string()),
@@ -917,7 +920,10 @@ fn graphql_gets_the_repository_gh_found_when_none_is_given() {
     ];
     assert_eq!(
         github.graphql_queries(),
-        [("RepositoryMergeSettings".to_string(), variables)]
+        [
+            ("RepositoryMergeSettings".to_string(), variables.clone()),
+            ("RulesetBypassCounts".to_string(), variables),
+        ]
     );
 }
 
@@ -977,6 +983,229 @@ fn graphql_rate_limits_and_server_errors_are_errors() {
         let error = check(&file, &Api::new(&github, "acme/widgets")).unwrap_err();
         assert!(error.to_string().contains(message), "{error}");
     }
+}
+
+/// `live` as GitHub returns it to a token without Administration: write: no
+/// bypass list, and the caller's own bypass mode.
+fn hidden(mut live: Value, current_user_can_bypass: &str) -> Value {
+    live.as_object_mut().unwrap().remove("bypass_actors");
+    live["current_user_can_bypass"] = json!(current_user_can_bypass);
+    live
+}
+
+/// The GraphQL answer giving each named ruleset its bypass entry count.
+fn bypass_counts(counts: &[(&str, u64)]) -> Value {
+    let nodes: Vec<Value> = counts
+        .iter()
+        .map(|(name, count)| json!({ "name": name, "bypassActors": { "totalCount": count } }))
+        .collect();
+    json!({ "repository": { "rulesets": { "nodes": nodes } } })
+}
+
+/// [`matching_repository`] as a token without Administration: write sees it,
+/// with the release app's own bypass mode and each list's count matching `FILE`.
+/// The token's login is `viewer`.
+fn hidden_bypass_repository(viewer: &str) -> FakeGithubOps {
+    matching_repository()
+        .with_graphql_response("Viewer", json!({ "viewer": { "login": viewer } }))
+        .with_api_response(path("/rulesets/1"), hidden(merge_gate(), "never"))
+        .with_api_response(
+            path("/rulesets/2"),
+            hidden(review("pull_request"), "pull_requests_only"),
+        )
+        .with_api_response(path("/rulesets/3"), hidden(release_branches(), "never"))
+        .with_graphql_response(
+            "RulesetBypassCounts",
+            bypass_counts(&[
+                ("trunk: merge gate", 0),
+                ("trunk: review", 2),
+                ("release branches", 2),
+            ]),
+        )
+}
+
+const RELEASE_APP_LOGIN: &str = "apollo-marvin[bot]";
+
+fn hidden_bypass_entries(report: &Report) -> Vec<&str> {
+    report
+        .unverified
+        .iter()
+        .filter(|unverified| unverified.hidden_bypass)
+        .map(|unverified| unverified.item.as_str())
+        .collect()
+}
+
+#[test]
+fn hidden_lists_list_only_entries_the_count_and_release_app_dont_account_for() {
+    let report = run(hidden_bypass_repository(RELEASE_APP_LOGIN));
+    assert!(report.items.is_empty(), "{report}");
+    // The empty merge gate list and the release app's entry are verified.
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            unverified: ruleset "trunk: review" bypass entry dependency-bot (exempt) (not checked: GitHub shows bypass entries only to callers with Administration: write)
+            unverified: ruleset "release branches" bypass entry maintain-role (always) (not checked: GitHub shows bypass entries only to callers with Administration: write)
+            unverified: ruleset "release branches" bypass entry maintainers (always) (not checked: GitHub shows bypass entries only to callers with Administration: write)
+        "#}
+    );
+    assert_eq!(
+        report.to_json()["unverified"][0],
+        json!({
+            "item": r#"ruleset "trunk: review" bypass entry dependency-bot (exempt)"#,
+            "permission": "Administration: write",
+            "hidden_bypass": true,
+        })
+    );
+}
+
+#[test]
+fn hidden_list_with_a_different_count_is_drift() {
+    let report = run(
+        hidden_bypass_repository(RELEASE_APP_LOGIN).with_graphql_response(
+            "RulesetBypassCounts",
+            bypass_counts(&[
+                ("trunk: merge gate", 0),
+                ("trunk: review", 2),
+                ("release branches", 3),
+            ]),
+        ),
+    );
+    assert_eq!(
+        report.items,
+        [Drift {
+            kind: DriftKind::Ruleset,
+            name: "release branches".into(),
+            field: Some("bypass count".into()),
+            expected: json!(2),
+            actual: json!(3),
+            critical: false,
+        }]
+    );
+}
+
+#[test]
+fn release_apps_own_bypass_differing_from_its_declared_mode_is_drift() {
+    let report = run(hidden_bypass_repository(RELEASE_APP_LOGIN)
+        .with_api_response(path("/rulesets/2"), hidden(review("always"), "always"))
+        .with_api_response(path("/rulesets/1"), hidden(merge_gate(), "always")));
+    let drift: Vec<_> = report
+        .items
+        .iter()
+        .map(|drift| {
+            (
+                drift.name.as_str(),
+                drift.field.as_deref(),
+                &drift.expected,
+                &drift.actual,
+            )
+        })
+        .collect();
+    assert_eq!(
+        drift,
+        [
+            (
+                "trunk: merge gate",
+                Some("bypass release-app"),
+                &Value::Null,
+                &json!("always")
+            ),
+            (
+                "trunk: review",
+                Some("bypass release-app"),
+                &json!("pull_request"),
+                &json!("always")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn release_app_is_recognised_with_or_without_bot_suffix() {
+    for viewer in ["apollo-marvin", "apollo-marvin[bot]"] {
+        let report = run(hidden_bypass_repository(viewer)
+            .with_api_response(path("/rulesets/2"), hidden(review("always"), "always")));
+        assert_eq!(
+            fields(&report),
+            ["bypass release-app"],
+            "{viewer}: {report}"
+        );
+        assert!(
+            !hidden_bypass_entries(&report)
+                .iter()
+                .any(|item| item.contains("release-app")),
+            "{viewer}: {report}"
+        );
+    }
+}
+
+#[test]
+fn counts_are_still_compared_when_the_viewer_cant_be_read() {
+    let report = run(hidden_bypass_repository(RELEASE_APP_LOGIN)
+        .with_graphql_response("Viewer", Value::Null)
+        .with_graphql_response(
+            "RulesetBypassCounts",
+            bypass_counts(&[
+                ("trunk: merge gate", 0),
+                ("trunk: review", 2),
+                ("release branches", 3),
+            ]),
+        ));
+    assert_eq!(fields(&report), ["bypass count"], "{report}");
+    assert!(
+        hidden_bypass_entries(&report)
+            .contains(&r#"ruleset "trunk: review" bypass entry release-app (pull_request)"#),
+        "{report}"
+    );
+}
+
+#[test]
+fn another_callers_own_bypass_is_not_compared() {
+    let report = run(hidden_bypass_repository("octocat").with_api_response(
+        path("/rulesets/2"),
+        hidden(review("pull_request"), "always"),
+    ));
+    assert!(report.items.is_empty(), "{report}");
+    assert_eq!(
+        hidden_bypass_entries(&report),
+        [
+            r#"ruleset "trunk: review" bypass entry release-app (pull_request)"#,
+            r#"ruleset "trunk: review" bypass entry dependency-bot (exempt)"#,
+            r#"ruleset "release branches" bypass entry maintain-role (always)"#,
+            r#"ruleset "release branches" bypass entry maintainers (always)"#,
+        ]
+    );
+}
+
+#[test]
+fn hidden_list_whose_count_cant_be_read_is_unverified() {
+    let report = run(
+        hidden_bypass_repository(RELEASE_APP_LOGIN).with_graphql_response(
+            "RulesetBypassCounts",
+            bypass_counts(&[("trunk: merge gate", 0), ("trunk: review", 2)]),
+        ),
+    );
+    let unread = report
+        .unverified
+        .iter()
+        .find(|unverified| !unverified.hidden_bypass)
+        .unwrap();
+    assert_eq!(
+        (unread.item.as_str(), unread.permission),
+        (
+            r#"ruleset "release branches" bypass list"#,
+            "Administration: read"
+        )
+    );
+}
+
+#[test]
+fn unreadable_ruleset_detail_is_unverified() {
+    let report = run(matching_repository().with_api_status(path("/rulesets/2"), 403));
+    assert_eq!(report.outcome(), Outcome::Partial, "{report}");
+    assert_eq!(
+        unverified(&report),
+        [(r#"ruleset "trunk: review""#, "Administration: read")]
+    );
 }
 
 #[test]
