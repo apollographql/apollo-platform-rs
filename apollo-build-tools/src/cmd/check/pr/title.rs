@@ -1,6 +1,6 @@
 //! PR title validation
 
-use super::changeset;
+use super::{body, changeset};
 use crate::services::{Context, PrInfo};
 use crate::support::{ci, conventional, semver, workspace_dependencies};
 use colored::Colorize;
@@ -69,6 +69,14 @@ fn validate_breaking(
 ) -> Result<()> {
     // Skip validation for automated commit types that don't need scope
     if matches!(parsed.commit_type.as_str(), "release" | "merge") {
+        return Ok(());
+    }
+
+    // A merge-back bumps the version of every crate in the release, whose API changes were
+    // already checked on their own PRs. Checking each crate again against the base branch
+    // takes minutes per crate and can exhaust a CI runner's disk.
+    if body::is_merge_back_pr(&pr_info.title) {
+        println!("  Skipping breaking-flag check for merge-back PR");
         return Ok(());
     }
 
@@ -840,6 +848,21 @@ mod tests {
         let result = validate(&None, &ctx, &pr_info);
 
         assert!(result.unwrap_err().to_string().contains("missing `!`"));
+    }
+
+    #[test]
+    fn test_merge_back_pr_skips_semver_checks() {
+        let semver = FakeSemverOps::new()
+            .with_breaking("foo")
+            .with_breaking("bar");
+        let recorder = semver.recorder();
+        let ctx = two_changed_crates_context(semver);
+        let pr_info = make_pr_info("chore(reconcile): foo v0.2.0 release");
+
+        let result = validate(&None, &ctx, &pr_info);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert!(recorder.calls().is_empty());
     }
 
     #[test]
