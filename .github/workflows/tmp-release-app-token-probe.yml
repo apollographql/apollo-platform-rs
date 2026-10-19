@@ -1,8 +1,8 @@
 name: Release app token probe (temporary)
 
-# Throwaway check, never to be merged: asks GitHub for the release app's tokens
-# with the permission sets that Policy check and Release Ship request. The
-# tokens are not used.
+# Throwaway check, never to be merged: shows which merge settings and ruleset
+# bypass lists the release app's tokens can read through REST and GraphQL.
+# Prints field names and values only, never a token.
 
 on:
   pull_request:
@@ -11,12 +11,21 @@ on:
 
 permissions: {}
 
+env:
+  REPO: ${{ github.repository }}
+  # The merge settings policy check compares.
+  MERGE_SETTINGS: >-
+    allow_auto_merge allow_merge_commit allow_rebase_merge allow_squash_merge
+    allow_update_branch delete_branch_on_merge squash_merge_commit_message
+    squash_merge_commit_title
+
 jobs:
   probe:
     name: Probe release app token permissions
     runs-on: ubuntu-latest
     steps:
-      - name: Policy check's permissions
+      - name: Mint Policy check's token (all read)
+        id: read_token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
@@ -29,13 +38,65 @@ jobs:
           permission-statuses: read
           permission-actions-variables: read
 
-      - name: Release Ship gate's permissions
+      - name: (a) REST repository merge settings, read token
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.read_token.outputs.token }}
+        run: |
+          repo=$(gh api "repos/$REPO")
+          for key in $MERGE_SETTINGS; do
+            echo "$key: $(jq -c --arg k "$key" 'if has($k) then .[$k] else "<absent>" end' <<<"$repo")"
+          done
+
+      - name: (b) REST ruleset bypass_actors, read token
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.read_token.outputs.token }}
+        run: |
+          for id in $(gh api "repos/$REPO/rulesets?per_page=100" --jq '.[] | select(.source_type == "Repository") | .id'); do
+            gh api "repos/$REPO/rulesets/$id" --jq '"\(.name): bypass_actors " + (if has("bypass_actors") then "present (\(.bypass_actors | length) entries)" else "<absent>" end) + ", current_user_can_bypass \(.current_user_can_bypass // "<absent>")"'
+          done
+
+      - name: (c) GraphQL merge settings and bypass actors, read token
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.read_token.outputs.token }}
+        run: |
+          query='query($owner: String!, $name: String!) {
+            repository(owner: $owner, name: $name) {
+              autoMergeAllowed mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed
+              allowUpdateBranch deleteBranchOnMerge squashMergeCommitTitle squashMergeCommitMessage
+              rulesets(first: 20) { nodes { name bypassActors(first: 50) { nodes { actor { __typename } bypassMode } } } }
+            }
+          }'
+          # gh exits non-zero on GraphQL errors but still prints the response body.
+          gh api graphql -f query="$query" -f owner="${REPO%/*}" -f name="${REPO#*/}" | jq . || true
+
+      - name: Mint the same token with Contents write
+        id: contents_write_token
         if: ${{ !cancelled() }}
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
-          permission-checks: write
+          permission-administration: read
+          permission-checks: read
           permission-contents: write
-          permission-pull-requests: write
+          permission-metadata: read
+          permission-pull-requests: read
           permission-statuses: read
+          permission-actions-variables: read
+
+      - name: (d) REST repository merge settings, Contents write token
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.contents_write_token.outputs.token }}
+        run: |
+          repo=$(gh api "repos/$REPO")
+          for key in $MERGE_SETTINGS; do
+            echo "$key: $(jq -c --arg k "$key" 'if has($k) then .[$k] else "<absent>" end' <<<"$repo")"
+          done
