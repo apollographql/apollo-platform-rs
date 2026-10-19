@@ -75,6 +75,25 @@ jobs:
           # gh exits non-zero on GraphQL errors but still prints the response body.
           gh api graphql -f query="$query" -f owner="${REPO%/*}" -f name="${REPO#*/}" | jq . || true
 
+      - name: (e) Who the read token is, read token
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.read_token.outputs.token }}
+        run: |
+          # -i puts the status line and headers before the body; the body starts
+          # after the first blank line. Only the status and identity fields are printed.
+          status() { head -n1 <<<"$1" | tr -d '\r'; }
+          body() { awk 'f; /^\r?$/ { f = 1 }' <<<"$1"; }
+
+          out=$(gh api -i graphql -f query='{ viewer { login __typename } }' 2>/dev/null) || true
+          echo "GraphQL viewer: $(status "$out")"
+          body "$out" | jq -r '"login: \(.data.viewer.login // "<absent>"), __typename: \(.data.viewer.__typename // "<absent>")"' 2>/dev/null || echo "body not JSON"
+
+          out=$(gh api -i user 2>/dev/null) || true
+          echo "REST GET /user: $(status "$out")"
+          body "$out" | jq -r '"login: \(.login // "<absent>")"' 2>/dev/null || echo "body not JSON"
+
       - name: Mint the same token with Contents write
         id: contents_write_token
         if: ${{ !cancelled() }}
