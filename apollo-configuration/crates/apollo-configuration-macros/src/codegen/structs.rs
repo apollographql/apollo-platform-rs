@@ -3,6 +3,7 @@ use quote::quote;
 use syn::parse_quote;
 
 use crate::codegen::common::default_fn_path;
+use crate::codegen::common::generate_schemars_rename;
 use crate::codegen::common::generate_serde_default_attribute;
 use crate::ir::ConfigStructDefinition;
 use crate::ir::DefaultValue;
@@ -197,6 +198,8 @@ pub(crate) fn generate_configuration_struct(
         .into_iter()
         .flat_map(|(_, default_fn)| default_fn);
 
+    let rename_attr = generate_schemars_rename(&name, &derive_helper_attrs, &generics);
+
     quote! {
         #(#attrs)*
         #[derive(
@@ -208,6 +211,7 @@ pub(crate) fn generate_configuration_struct(
         #[serde(crate = "::apollo_configuration::private::serde")]
         #[schemars(crate = "::apollo_configuration::private::schemars")]
         #[serde(deny_unknown_fields)]
+        #rename_attr
         #( #derive_helper_attrs )*
         #vis #struct_token #name #generics
         #output_fields

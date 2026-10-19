@@ -3,6 +3,7 @@ use quote::quote;
 use syn::parse_quote;
 
 use crate::codegen::common::default_fn_path;
+use crate::codegen::common::generate_schemars_rename;
 use crate::codegen::common::generate_serde_default_attribute;
 use crate::ir::ConfigEnumDefinition;
 use crate::ir::DefaultValue;
@@ -349,6 +350,8 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         all_auxiliary_fns.extend(output.auxiliary_fns);
     }
 
+    let rename_attr = generate_schemars_rename(&name, &derive_helper_attrs, &generics);
+
     quote! {
         #(#attrs)*
         #[derive(
@@ -360,6 +363,7 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         #[serde(crate = "::apollo_configuration::private::serde")]
         #[schemars(crate = "::apollo_configuration::private::schemars")]
         #[serde(rename_all = "snake_case", deny_unknown_fields)]
+        #rename_attr
         #(#derive_helper_attrs)*
         #vis #enum_token #name #generics {
             #( #output_variants ),*

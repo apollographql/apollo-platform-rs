@@ -4,12 +4,12 @@ expression: "export_json_schema::<Caches>()"
 ---
 {
   "$defs": {
-    "CacheConfig": {
+    "CacheConfig_128": {
       "additionalProperties": false,
       "description": "Cache settings.",
       "properties": {
         "limit": {
-          "default": 512,
+          "default": 128,
           "description": "Maximum number of entries to keep.",
           "format": "uint64",
           "minimum": 0,
@@ -18,12 +18,12 @@ expression: "export_json_schema::<Caches>()"
       },
       "type": "object"
     },
-    "CacheConfig2": {
+    "CacheConfig_512": {
       "additionalProperties": false,
       "description": "Cache settings.",
       "properties": {
         "limit": {
-          "default": 128,
+          "default": 512,
           "description": "Maximum number of entries to keep.",
           "format": "uint64",
           "minimum": 0,
@@ -37,10 +37,10 @@ expression: "export_json_schema::<Caches>()"
   "additionalProperties": false,
   "properties": {
     "parse": {
-      "$ref": "#/$defs/CacheConfig"
+      "$ref": "#/$defs/CacheConfig_512"
     },
     "plan": {
-      "$ref": "#/$defs/CacheConfig2"
+      "$ref": "#/$defs/CacheConfig_128"
     }
   },
   "title": "Caches",

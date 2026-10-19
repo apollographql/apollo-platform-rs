@@ -11,6 +11,7 @@ expression: pretty_print(output)
 #[serde(crate = "::apollo_configuration::private::serde")]
 #[schemars(crate = "::apollo_configuration::private::schemars")]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "GenericConfig_{DEFAULT_LIMIT}")]
 struct GenericConfig<const DEFAULT_LIMIT: u64> {
     #[serde(
         default = "_apollo_configuration_default_value_GenericConfig_limit :: < DEFAULT_LIMIT >"
