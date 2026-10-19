@@ -160,8 +160,11 @@ mod tests {
 
     #[test]
     fn unreadable_items_exit_1_unless_partial_is_accepted() {
-        let hidden = json!({ "default_branch": "main" });
-        assert_eq!(exit_code(repository(hidden.clone()), false, false), 1);
-        assert_eq!(exit_code(repository(hidden), false, true), 0);
+        let hidden = || {
+            repository(json!({ "default_branch": "main" }))
+                .with_graphql_response("RepositoryMergeSettings", json!({ "repository": null }))
+        };
+        assert_eq!(exit_code(hidden(), false, false), 1);
+        assert_eq!(exit_code(hidden(), false, true), 0);
     }
 }

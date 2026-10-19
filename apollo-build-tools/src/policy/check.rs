@@ -1,16 +1,16 @@
 //! Comparing `config.toml` with the live repository
 
 use super::api::{
-    ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, PULL_REQUESTS_READ, REPOSITORY_ROLES, Read,
-    STATUSES_READ, VARIABLES_READ, actor_type, lookup_needs,
+    ADMINISTRATION_READ, ActorRef, Api, CHECKS_READ, CONTENTS_WRITE, PULL_REQUESTS_READ,
+    REPOSITORY_ROLES, Read, STATUSES_READ, VARIABLES_READ, actor_type, lookup_needs,
 };
 use super::file::{BypassActor, RepositoryFile, RulesetDecl, release_contract};
 use super::pattern::matches;
 use super::report::{DriftKind, Report};
 use super::request;
 use super::ruleset::{self, Bypass, REQUIRED_CHECKS, Ruleset, UnresolvedBypass};
-use miette::{Result, bail};
-use serde_json::Value;
+use miette::Result;
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How many of the newest PRs into a branch pattern to search. A required check
@@ -58,16 +58,17 @@ pub(crate) struct LiveRuleset {
 /// As for [`check`].
 pub(crate) fn compare(file: &RepositoryFile, api: &Api) -> Result<Comparison> {
     let mut report = Report::default();
-    let Read::Found(repository) = api.repo("")? else {
-        bail!("Can't read the repository: check the token and the repository name");
-    };
+    let declared = serde_json::to_value(&file.settings).map_err(|e| miette::miette!(e))?;
+    let declared = declared.as_object().cloned().unwrap_or_default();
+    let keys: Vec<&str> = declared.keys().map(String::as_str).collect();
+    let repository = api.repository(&keys)?;
     let default_branch = repository["default_branch"]
         .as_str()
         .unwrap_or_default()
         .to_string();
     let resolved = Resolved::new(file, api, &mut report)?;
 
-    settings(file, &repository, &mut report)?;
+    settings(&declared, &repository, &mut report);
     let live = rulesets(file, api, &resolved, &mut report)?;
     classic_protection(file, api, &default_branch, &mut report)?;
     variables(file, api, &mut report)?;
@@ -283,12 +284,10 @@ impl Resolved {
     }
 }
 
-fn settings(file: &RepositoryFile, repository: &Value, report: &mut Report) -> Result<()> {
-    let declared = serde_json::to_value(&file.settings).map_err(|e| miette::miette!(e))?;
-    for (key, want) in declared.as_object().into_iter().flatten() {
+fn settings(declared: &Map<String, Value>, repository: &Value, report: &mut Report) {
+    for (key, want) in declared {
         match repository.get(key) {
-            // GitHub leaves some merge settings out unless the token can administer the repository.
-            None => report.unverified(format!("setting {key}"), ADMINISTRATION_READ),
+            None => report.unverified(format!("setting {key}"), CONTENTS_WRITE),
             Some(have) if have != want => {
                 report
                     .drift(DriftKind::Setting, key, want.clone(), have.clone())
@@ -299,7 +298,6 @@ fn settings(file: &RepositoryFile, repository: &Value, report: &mut Report) -> R
             Some(_) => {}
         }
     }
-    Ok(())
 }
 
 /// Compare the declared rulesets with the live ones, and return the live ones.

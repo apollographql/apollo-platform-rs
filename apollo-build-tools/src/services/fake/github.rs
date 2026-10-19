@@ -14,6 +14,9 @@ type WorkflowInputs = Vec<(String, String)>;
 /// A REST API write: its method, path and body
 pub type ApiWrite = (WriteMethod, String, Option<serde_json::Value>);
 
+/// A GraphQL query: its operation name and variables
+pub type GraphqlQuery = (String, Vec<(String, String)>);
+
 /// Called with each successful write, so a test can change what later reads return
 type WriteHook = Rc<dyn Fn(&FakeGithubOps, WriteMethod, &str, Option<&serde_json::Value>)>;
 
@@ -31,6 +34,8 @@ struct FakeGithubState {
     pr_search_results: HashMap<String, PrSearchResult>,
     pr_authors: HashMap<u32, String>,
     api_responses: HashMap<String, ApiResponse>,
+    graphql_responses: HashMap<String, ApiResponse>,
+    graphql_queries: Vec<GraphqlQuery>,
     api_writes: Vec<ApiWrite>,
     api_write_errors: HashMap<(WriteMethod, String), ApiResponse>,
     api_write_hook: Option<WriteHook>,
@@ -129,6 +134,46 @@ impl FakeGithubOps {
             .api_responses
             .insert(path.into(), response);
         self
+    }
+
+    /// Answer the GraphQL query named `operation`, as in `query RepositoryMergeSettings(…)`,
+    /// with this `data`.
+    pub fn with_graphql_response(
+        self,
+        operation: impl Into<String>,
+        data: serde_json::Value,
+    ) -> Self {
+        self.with_graphql_body(operation, serde_json::json!({ "data": data }))
+    }
+
+    /// Answer the GraphQL query named `operation` with this whole `body`, such
+    /// as one carrying `errors` beside `data`.
+    pub fn with_graphql_body(self, operation: impl Into<String>, body: serde_json::Value) -> Self {
+        self.with_graphql(operation, ApiResponse::Found(body))
+    }
+
+    /// Answer the GraphQL query named `operation` with this HTTP error status and message.
+    pub fn with_graphql_error(
+        self,
+        operation: impl Into<String>,
+        status: u16,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        self.with_graphql(operation, ApiResponse::Status { status, message })
+    }
+
+    fn with_graphql(self, operation: impl Into<String>, response: ApiResponse) -> Self {
+        self.state
+            .borrow_mut()
+            .graphql_responses
+            .insert(operation.into(), response);
+        self
+    }
+
+    /// GraphQL queries sent via `graphql()`, in order.
+    pub fn graphql_queries(&self) -> Vec<GraphqlQuery> {
+        self.state.borrow().graphql_queries.clone()
     }
 
     /// Answer `api_write(method, path, _)` with this HTTP error status and message,
@@ -272,6 +317,29 @@ impl GithubOps for FakeGithubOps {
             .get(path)
             .cloned()
             .ok_or_else(|| miette::miette!("unexpected GitHub API read: {path}"))
+    }
+
+    fn graphql(&self, query: &str, variables: &[(&str, &str)]) -> Result<ApiResponse> {
+        let operation: String = query
+            .trim_start()
+            .trim_start_matches("query")
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let mut state = self.state.borrow_mut();
+        state.graphql_queries.push((
+            operation.clone(),
+            variables
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+        ));
+        state
+            .graphql_responses
+            .get(&operation)
+            .cloned()
+            .ok_or_else(|| miette::miette!("unexpected GitHub GraphQL query: {operation}"))
     }
 
     fn api_write(

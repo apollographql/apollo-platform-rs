@@ -1,13 +1,15 @@
-//! The GitHub REST API calls `policy` makes, and the actor IDs rulesets refer to
+//! The GitHub API calls `policy` makes, and the actor IDs rulesets refer to
 
 use super::file::BypassActor;
 use crate::services::{ApiResponse, Context, GithubOps, WriteMethod};
 use miette::{Result, bail, miette};
 use serde_json::Value;
+use std::cell::OnceCell;
 
 pub(crate) const ADMINISTRATION_READ: &str = "Administration: read";
 pub(crate) const ADMINISTRATION_WRITE: &str = "Administration: write";
 pub(crate) const CHECKS_READ: &str = "Checks: read";
+pub(crate) const CONTENTS_WRITE: &str = "Contents: write";
 pub(crate) const PULL_REQUESTS_READ: &str = "Pull requests: read";
 pub(crate) const STATUSES_READ: &str = "Commit statuses: read";
 pub(crate) const VARIABLES_READ: &str = "Variables: read";
@@ -20,6 +22,28 @@ pub(crate) enum Read {
     /// The token lacks a permission for it.
     Forbidden,
 }
+
+/// Each merge setting's REST key, which `GET /repos/{owner}/{repo}` returns only
+/// to a token with Contents: write, paired with the GraphQL `repository` field
+/// that returns the same value with read access.
+const MERGE_SETTINGS: [(&str, &str); 8] = [
+    ("allow_auto_merge", "autoMergeAllowed"),
+    ("allow_merge_commit", "mergeCommitAllowed"),
+    ("allow_rebase_merge", "rebaseMergeAllowed"),
+    ("allow_squash_merge", "squashMergeAllowed"),
+    ("allow_update_branch", "allowUpdateBranch"),
+    ("delete_branch_on_merge", "deleteBranchOnMerge"),
+    ("squash_merge_commit_title", "squashMergeCommitTitle"),
+    ("squash_merge_commit_message", "squashMergeCommitMessage"),
+];
+
+const MERGE_SETTINGS_QUERY: &str =
+    "query RepositoryMergeSettings($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    autoMergeAllowed mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed
+    allowUpdateBranch deleteBranchOnMerge squashMergeCommitTitle squashMergeCommitMessage
+  }
+}";
 
 /// How a live ruleset identifies a bypass actor.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,17 +71,114 @@ pub(crate) fn repo(ctx: &Context) -> &str {
 pub(crate) struct Api<'a> {
     github: &'a dyn GithubOps,
     repo: &'a str,
+    /// `owner/name` as GitHub reported it, for GraphQL, which gh doesn't fill in.
+    full_name: OnceCell<String>,
 }
 
 impl<'a> Api<'a> {
     /// `repo` is `owner/name`, or `{owner}/{repo}` for gh to fill in from the checkout.
     pub(crate) fn new(github: &'a dyn GithubOps, repo: &'a str) -> Self {
-        Self { github, repo }
+        Self {
+            github,
+            repo,
+            full_name: OnceCell::new(),
+        }
     }
 
     /// Read a path under `repos/<repo>`, such as `/rulesets`.
     pub(crate) fn repo(&self, path: &str) -> Result<Read> {
         self.get(&format!("repos/{}{path}", self.repo))
+    }
+
+    /// The repository (`GET /repos/{owner}/{repo}`), with any of the merge
+    /// `settings` REST left out read from GraphQL instead. A setting is still
+    /// missing when neither returned it.
+    ///
+    /// # Errors
+    ///
+    /// When the repository can't be read, or GitHub answers with an error
+    /// other than a missing permission.
+    pub(crate) fn repository(&self, settings: &[&str]) -> Result<Value> {
+        let mut repository = self.read_repository()?;
+        let hidden: Vec<(&str, &str)> = MERGE_SETTINGS
+            .into_iter()
+            .filter(|(key, _)| settings.contains(key) && repository.get(key).is_none())
+            .collect();
+        if !hidden.is_empty() {
+            let data = self.graphql(MERGE_SETTINGS_QUERY)?;
+            for (key, field) in hidden {
+                let value = &data["repository"][field];
+                if !value.is_null() {
+                    repository[key] = value.clone();
+                }
+            }
+        }
+        Ok(repository)
+    }
+
+    /// `GET /repos/{owner}/{repo}`, noting the `owner/name` it reports.
+    fn read_repository(&self) -> Result<Value> {
+        let Read::Found(repository) = self.repo("")? else {
+            bail!("Can't read the repository: check the token and the repository name");
+        };
+        if let Some(full_name) = repository["full_name"].as_str() {
+            let _ = self.full_name.set(full_name.to_string());
+        }
+        Ok(repository)
+    }
+
+    /// The repository as `owner/name`, asking GitHub when it's `{owner}/{repo}`.
+    fn full_name(&self) -> Result<&str> {
+        if !self.repo.contains('{') {
+            return Ok(self.repo);
+        }
+        if self.full_name.get().is_none() {
+            self.read_repository()?;
+        }
+        self.full_name
+            .get()
+            .map(String::as_str)
+            .ok_or_else(|| miette!("GitHub didn't return the repository's name"))
+    }
+
+    /// Run a GraphQL query, passing the repository as `$owner` and `$name`, and
+    /// return its `data`, which is null when the token can't read it.
+    ///
+    /// # Errors
+    ///
+    /// When GitHub can't find the repository, or answers with an error other
+    /// than a missing permission.
+    fn graphql(&self, query: &str) -> Result<Value> {
+        let (owner, name) = self.full_name()?.split_once('/').unwrap_or_default();
+        match self
+            .github
+            .graphql(query, &[("owner", owner), ("name", name)])?
+        {
+            ApiResponse::Found(body) => {
+                if let Some(error) = body["errors"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|error| {
+                        error["type"] == "NOT_FOUND"
+                            && error["path"] == serde_json::json!(["repository"])
+                    })
+                {
+                    bail!(
+                        "GitHub answered a GraphQL query with: {}",
+                        error["message"].as_str().unwrap_or("repository not found")
+                    );
+                }
+                Ok(body["data"].clone())
+            }
+            ApiResponse::Status {
+                status: 403,
+                message,
+            } if !is_rate_limit(&message) => Ok(Value::Null),
+            ApiResponse::Status { status, message } => Err(miette!(
+                "GitHub answered HTTP {status} to a GraphQL query: {message}"
+            )),
+        }
     }
 
     pub(crate) fn get(&self, path: &str) -> Result<Read> {

@@ -215,8 +215,9 @@ They refuse, with exit code 2 and the guard code `policy_drift`, when:
 - the rules for the trunk or the release branch allow a merge method other than squash
 
 Anything else that differs from `config.toml`'s `[policy]` section, or that your token
-can't read, is a warning, and the command carries on. The scheduled `policy check` in CI
-can read everything, so it catches drift in the settings a maintainer's token can't read.
+can't read, is a warning, and the command carries on. When REST leaves out a merge
+setting, it's read through GraphQL, so a read-only token still checks the settings
+releases need.
 Without `config.toml` or its `[policy]` section, the preflight is skipped with a warning.
 A leftover `.release.toml` or `build/build-tools/repository.toml` is still an error, as it
 is for `policy check`.
@@ -674,10 +675,13 @@ Setting the key requires `merge_methods`.
 **Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
 read without `--partial-ok`, and 2 on drift.
 
-**Permissions:** Administration: read (rulesets, bypass lists, classic protection and
-some merge settings), Contents: read (to list protected branches), Variables: read,
-Checks: read, Commit statuses: read, Pull requests: read, Metadata: read, and the
-organization permission Members: read to look up teams.
+**Permissions:** Administration: read (rulesets, bypass lists and classic protection),
+Contents: read (to list protected branches), Variables: read, Checks: read, Commit
+statuses: read, Pull requests: read, Metadata: read, and the organization permission
+Members: read to look up teams. GitHub's REST API returns the merge settings only to a
+token with Contents: write. When REST leaves one out, `policy check` reads it through
+GraphQL, which returns the same values with read access. A setting neither returns is
+unverified and needs Contents: write.
 `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an app token. A
 check group app the token can't look up is listed as unverified, along with the
 required checks of every ruleset that uses it.

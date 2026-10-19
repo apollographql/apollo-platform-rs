@@ -853,22 +853,34 @@ fn unreadable_repository_is_an_error() {
 }
 
 #[test]
-fn hidden_bypass_list_and_settings_are_unverified_not_clean() {
-    let mut live = review("pull_request");
-    live.as_object_mut().unwrap().remove("bypass_actors");
+fn settings_rest_hides_are_read_from_graphql() {
     let report = run(matching_repository()
-        .with_api_response(path("/rulesets/2"), live)
-        .with_api_response(REPO, json!({ "default_branch": "main" })));
-    assert_eq!(report.outcome(), Outcome::Partial);
+        .with_api_response(REPO, json!({ "default_branch": "main" }))
+        .with_graphql_response(
+            "RepositoryMergeSettings",
+            json!({ "repository": { "mergeCommitAllowed": true, "squashMergeCommitTitle": "PR_TITLE" } }),
+        ));
+    assert_eq!(report.outcome(), Outcome::Drift, "{report}");
+    assert_eq!(
+        report.to_string(),
+        indoc! {r#"
+            drift (critical): setting allow_merge_commit
+              expected: false
+              actual:   true
+        "#}
+    );
+}
+
+#[test]
+fn setting_neither_rest_nor_graphql_returns_is_unverified() {
+    let report = run(matching_repository()
+        .with_api_response(REPO, json!({ "default_branch": "main" }))
+        .with_graphql_response("RepositoryMergeSettings", json!({ "repository": null })));
     assert_eq!(
         unverified(&report),
         [
-            ("setting allow_merge_commit", "Administration: read"),
-            ("setting squash_merge_commit_title", "Administration: read"),
-            (
-                r#"ruleset "trunk: review" bypass list"#,
-                "Administration: read"
-            ),
+            ("setting allow_merge_commit", "Contents: write"),
+            ("setting squash_merge_commit_title", "Contents: write"),
         ]
     );
 }
@@ -881,6 +893,90 @@ fn unreadable_ruleset_detail_is_unverified() {
         unverified(&report),
         [(r#"ruleset "trunk: review""#, "Administration: read")]
     );
+}
+
+#[test]
+fn graphql_gets_the_repository_gh_found_when_none_is_given() {
+    let github = FakeGithubOps::new()
+        .with_api_response(
+            "repos/{owner}/{repo}",
+            json!({ "full_name": "acme/widgets", "default_branch": "main" }),
+        )
+        .with_graphql_response(
+            "RepositoryMergeSettings",
+            json!({ "repository": { "mergeCommitAllowed": false } }),
+        );
+
+    let api = Api::new(&github, "{owner}/{repo}");
+    let repository = api.repository(&["allow_merge_commit"]).unwrap();
+    assert_eq!(repository["allow_merge_commit"], json!(false));
+
+    let variables = vec![
+        ("owner".to_string(), "acme".to_string()),
+        ("name".to_string(), "widgets".to_string()),
+    ];
+    assert_eq!(
+        github.graphql_queries(),
+        [("RepositoryMergeSettings".to_string(), variables)]
+    );
+}
+
+#[test]
+fn graphql_not_finding_the_repository_is_an_error() {
+    let file = RepositoryFile::parse(FILE).unwrap();
+    let github = matching_repository()
+        .with_api_response(REPO, json!({ "default_branch": "main" }))
+        .with_graphql_body(
+            "RepositoryMergeSettings",
+            json!({
+                "data": { "repository": null },
+                "errors": [{
+                    "type": "NOT_FOUND",
+                    "path": ["repository"],
+                    "message": "Could not resolve to a Repository with the name 'acme/widgets'.",
+                }],
+            }),
+        );
+    let error = check(&file, &Api::new(&github, "acme/widgets")).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Could not resolve to a Repository"),
+        "{error}"
+    );
+}
+
+#[test]
+fn graphql_refusing_the_token_leaves_settings_unverified() {
+    let report = run(matching_repository()
+        .with_api_response(REPO, json!({ "default_branch": "main" }))
+        .with_graphql_error(
+            "RepositoryMergeSettings",
+            403,
+            "Resource not accessible by integration",
+        ));
+    assert_eq!(
+        unverified(&report),
+        [
+            ("setting allow_merge_commit", "Contents: write"),
+            ("setting squash_merge_commit_title", "Contents: write"),
+        ]
+    );
+}
+
+#[test]
+fn graphql_rate_limits_and_server_errors_are_errors() {
+    let file = RepositoryFile::parse(FILE).unwrap();
+    for (status, message) in [
+        (403, "API rate limit exceeded for installation ID 1"),
+        (502, "Bad Gateway"),
+    ] {
+        let github = matching_repository()
+            .with_api_response(REPO, json!({ "default_branch": "main" }))
+            .with_graphql_error("RepositoryMergeSettings", status, message);
+        let error = check(&file, &Api::new(&github, "acme/widgets")).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }
 
 #[test]
