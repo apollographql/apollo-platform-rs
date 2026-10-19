@@ -95,6 +95,8 @@ fn derive_configuration_enum(
         brace_token: _,
     } = input;
 
+    parse::check_generics(&generics)?;
+
     let (derive_helper_attrs, attrs) = partition_derive_helper_attrs(attrs);
 
     let variant_definitions = variants

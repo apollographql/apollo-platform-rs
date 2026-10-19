@@ -92,3 +92,23 @@ fn const_generic_in_validation() {
        ╰────
     ");
 }
+
+#[configuration]
+enum Mode<const N: u64> {
+    Left {
+        #[config(default = N)]
+        size: u64,
+    },
+    Right {
+        size: u64,
+    },
+}
+
+#[test]
+fn const_generic_as_default_in_enum() {
+    let mode = parse_yaml::<Mode<7>>("left: {}").unwrap();
+    assert!(matches!(mode, Mode::Left { size: 7 }));
+
+    let mode = parse_yaml::<Mode<7>>("right: {}").unwrap();
+    assert!(matches!(mode, Mode::Right { size: 0 }));
+}

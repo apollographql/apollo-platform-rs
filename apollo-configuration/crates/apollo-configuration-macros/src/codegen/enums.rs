@@ -2,6 +2,8 @@ use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
 
+use crate::codegen::common::default_fn_path;
+use crate::codegen::common::generate_serde_default_attribute;
 use crate::ir::ConfigEnumDefinition;
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
@@ -13,24 +15,7 @@ use crate::serde_name::RenameRule;
 // Must match the generated enum's `#[serde(rename_all = "snake_case")]`.
 const VARIANT_RENAME_RULE: RenameRule = RenameRule::Snake;
 
-fn generate_serde_default_attribute(
-    field: &FieldDefinition,
-    default_fn: Option<&syn::Ident>,
-) -> Option<syn::Attribute> {
-    match field.default_value()? {
-        DefaultValue::Default => Some(parse_quote! {
-            #[serde(default)]
-        }),
-        DefaultValue::Value(_value) => {
-            let ident = default_fn.expect("custom value means an auxiliary function was defined");
-            let ident_ref = format!("{ident}");
-
-            Some(parse_quote! { #[serde(default = #ident_ref)] })
-        }
-    }
-}
-
-fn generate_field(field: FieldDefinition, default_fn: Option<&syn::Ident>) -> syn::Field {
+fn generate_field(field: FieldDefinition, default_fn: Option<&syn::Path>) -> syn::Field {
     let default_attribute = generate_serde_default_attribute(&field, default_fn);
 
     // Combine cfg_attrs with other attrs - cfg_attrs go first so they apply to the field
@@ -63,7 +48,11 @@ struct VariantOutput {
     auxiliary_fns: Vec<syn::ItemFn>,
 }
 
-fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> VariantOutput {
+fn generate_variant(
+    enum_name: &syn::Ident,
+    generics: &syn::Generics,
+    variant: VariantDefinition,
+) -> VariantOutput {
     let VariantDefinition {
         name: variant_name,
         attrs,
@@ -100,6 +89,7 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
         },
         VariantFields::Struct(field_defs) => {
             let mut auxiliary_fns = vec![];
+            let (impl_generics, _, where_clause) = generics.split_for_impl();
             let mut field_default_fns: Vec<(syn::Ident, Option<syn::ItemFn>)> = vec![];
 
             // Generate auxiliary default functions for fields with custom defaults
@@ -113,7 +103,7 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
                             "_apollo_configuration_default_value_{enum_name}_{variant_name}_{field_name}"
                         );
                         Some(parse_quote! {
-                            fn #ident() -> #field_ty {
+                            fn #ident #impl_generics () -> #field_ty #where_clause {
                                 #value
                             }
                         })
@@ -131,8 +121,8 @@ fn generate_variant(enum_name: &syn::Ident, variant: VariantDefinition) -> Varia
                         .iter()
                         .find(|(name, _)| *name == field.name)
                         .and_then(|(_, f)| f.as_ref())
-                        .map(|f| &f.sig.ident);
-                    generate_field(field, default_fn)
+                        .map(|f| default_fn_path(&f.sig.ident, generics));
+                    generate_field(field, default_fn.as_ref())
                 })
                 .collect();
 
@@ -199,10 +189,13 @@ fn generate_default_impl(
 
 fn generate_validate_impl<'a>(
     ty: &syn::Ident,
+    generics: &syn::Generics,
     variants: impl Iterator<Item = &'a VariantDefinition>,
     enum_validator: Option<syn::Path>,
     rename_all_fields: Option<RenameRule>,
 ) -> proc_macro2::TokenStream {
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+
     let branches = variants.map(|variant| {
         let name = &variant.name;
         let cfg_attrs = &variant.cfg_attrs;
@@ -308,7 +301,7 @@ fn generate_validate_impl<'a>(
 
     quote! {
         #[automatically_derived]
-        impl ::apollo_configuration::Validate for #ty {
+        impl #impl_generics ::apollo_configuration::Validate for #ty #ty_generics #where_clause {
             fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
                 #body
             }
@@ -339,14 +332,19 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
     let rename_all_fields =
         serde_name::ContainerRenames::from_attrs(&derive_helper_attrs).rename_all_fields;
 
-    let validate_impl =
-        generate_validate_impl(&name, variants.iter(), validator, rename_all_fields);
+    let validate_impl = generate_validate_impl(
+        &name,
+        &generics,
+        variants.iter(),
+        validator,
+        rename_all_fields,
+    );
 
     // Generate variants and collect auxiliary functions
     let mut output_variants = vec![];
     let mut all_auxiliary_fns = vec![];
     for variant in variants {
-        let output = generate_variant(&name, variant);
+        let output = generate_variant(&name, &generics, variant);
         output_variants.push(output.variant);
         all_auxiliary_fns.extend(output.auxiliary_fns);
     }

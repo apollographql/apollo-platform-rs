@@ -1,39 +1,14 @@
-use quote::ToTokens as _;
 use quote::format_ident;
 use quote::quote;
 use syn::parse_quote;
 
+use crate::codegen::common::default_fn_path;
+use crate::codegen::common::generate_serde_default_attribute;
 use crate::ir::ConfigStructDefinition;
 use crate::ir::DefaultValue;
 use crate::ir::FieldDefinition;
 use crate::serde_name;
 use crate::serde_name::RenameRule;
-
-fn generate_serde_default_attribute(
-    field: &FieldDefinition,
-    default_fn: Option<&syn::Path>,
-) -> Option<syn::Attribute> {
-    match field.default_value()? {
-        DefaultValue::Default => Some(parse_quote! {
-            #[serde(default)]
-        }),
-        DefaultValue::Value(_value) => {
-            let default_fn = default_fn
-                .expect("custom value means an auxiliary function was defined")
-                .to_token_stream()
-                .to_string();
-
-            Some(parse_quote! { #[serde(default = #default_fn)] })
-        }
-    }
-}
-
-/// Returns the path to a field's custom default value function.
-fn default_fn_path(ident: &syn::Ident, generics: &syn::Generics) -> syn::Path {
-    let (_, ty_generics, _) = generics.split_for_impl();
-    let turbofish = ty_generics.as_turbofish();
-    parse_quote!(#ident #turbofish)
-}
 
 fn generate_default_impl<'a>(
     ty: &syn::Ident,
