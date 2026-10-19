@@ -1,28 +1,25 @@
 ---
 type: feat
-description: log span and log export failures at WARN
+description: log a WARN when an exporter fails to send spans or logs
 ---
 
-Failed exports now emit a WARN naming the exporter, its endpoint, and the
-underlying error, in this form:
+When an exporter fails to send spans or log records, a WARN now names the exporter, its endpoint
+and the error:
 
 ```
-otlp_http span export failed (endpoint http://collector:4318/): <cause reported by the exporter>
+otlp_http span export failed (endpoint http://collector:4318/): <error reported by the exporter>
 ```
 
-Export failures were previously visible only through the
-`otel.sdk.exporter.{span,log}.exported` counter's `error.type` attribute, which
-records that a failure happened but not why. An unreachable agent, a rejected API
-key, or a TLS failure produced no log line, so the endpoint and cause had to be
-inferred.
+Until now a failed export showed up only in the `error.type` attribute of the
+`otel.sdk.exporter.span.exported` and `otel.sdk.exporter.log.exported` metrics, so an unreachable
+collector, a rejected API key and a TLS error all looked the same.
 
-The endpoint is logged without any username, password, query string or fragment,
-so credentials embedded in the configured URL stay out of the log.
+The logged endpoint has its username, password, query string and fragment removed, so credentials
+in a configured URL stay out of the log.
 
-This applies to every configured exporter. A failing exporter logs once per export
-attempt: once per batch for `batch` and `rate_limited` processors, and once per
-span or log record for `simple` processors.
+A failing exporter logs once per export attempt: once per batch behind a `batch` or `rate_limited`
+processor, and once per span or log record behind a `simple` processor.
 
-Exporters behind `simple` processors, and the `console` exporter behind `batch`
-processors, previously reported no `otel.sdk.exporter.*` metrics at all. They now
-report the same metrics as every other exporter.
+**New metric series:** exporters behind a `simple` processor, and the `console` exporter behind a
+`batch` processor, now report the `otel.sdk.exporter.*` metrics like every other exporter.
+Dashboards that aggregate these metrics will see series from those exporters for the first time.
