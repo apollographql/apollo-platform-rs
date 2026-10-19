@@ -128,6 +128,14 @@ pub(crate) trait GithubOps {
     /// failure to reach GitHub at all is an error.
     fn api_get(&self, path: &str) -> Result<ApiResponse>;
 
+    /// Run a GraphQL `query` with string `variables`
+    ///
+    /// The body is returned as GitHub sent it: `data`, and `errors` when some
+    /// fields couldn't be read. HTTP error statuses are returned as
+    /// [`ApiResponse::Status`]; only a failure to reach GitHub at all is an
+    /// error.
+    fn graphql(&self, query: &str, variables: &[(&str, &str)]) -> Result<ApiResponse>;
+
     /// Send `body` to a REST API path with `method`, such as a `PATCH` to `repos/{owner}/{repo}`
     ///
     /// HTTP error statuses are returned as [`ApiResponse::Status`], and a

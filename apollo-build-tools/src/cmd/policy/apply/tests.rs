@@ -563,15 +563,16 @@ fn it_refuses_when_it_cant_read_the_squash_title_github_requires() {
         .as_object_mut()
         .unwrap()
         .remove("squash_merge_commit_title");
-    let github = github(live);
+    let github = github(live)
+        .with_graphql_response("RepositoryMergeSettings", json!({ "repository": null }));
 
     let error = run(&github, &cmd(true, true), None).unwrap_err();
+    let report = format!("{error:?}");
     assert!(
-        error
-            .to_string()
-            .contains("Can't read squash_merge_commit_title"),
-        "{error}"
+        report.contains("Can't read squash_merge_commit_title"),
+        "{report}"
     );
+    assert!(report.contains("Contents: write"), "{report}");
     assert!(writes(&github).is_empty());
 }
 

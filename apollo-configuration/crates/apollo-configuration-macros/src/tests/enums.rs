@@ -109,14 +109,34 @@ fn enum_preserves_existing_attributes() {
 }
 
 #[test]
-fn enum_with_generics() {
-    let output = derive_configuration_enum(
+fn enum_with_type_parameter() {
+    let err = derive_configuration_enum(
         Default::default(),
         syn::parse_quote! {
             enum Container<T> {
                 Empty,
                 Single(T),
-                Multiple(Vec<T>),
+            }
+        },
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "`#[configuration]` does not support type parameters yet; only const parameters are supported"
+    );
+}
+
+#[test]
+fn enum_with_const_generic() {
+    let output = derive_configuration_enum(
+        Default::default(),
+        syn::parse_quote! {
+            enum Mode<const N: u64> {
+                Fixed {
+                    #[config(default = N)]
+                    size: u64,
+                },
+                Auto,
             }
         },
     )

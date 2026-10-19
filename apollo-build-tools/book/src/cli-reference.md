@@ -207,7 +207,7 @@ When run without arguments, shows all release branches with their status:
 Release planning reads the conventional commit subjects on the trunk, and CI validates
 PR titles, so they agree only when every PR is squash-merged with its title as the commit
 title. Before `release start` and `release ship` change anything, they check the
-repository's GitHub rules with your `gh` login, as `policy check --partial-ok` would.
+repository's GitHub rules with your `gh` login, as `policy check` would.
 
 They refuse, with exit code 2 and the guard code `policy_drift`, when:
 - `allow_merge_commit` or `allow_rebase_merge` is on, or `squash_merge_commit_title`
@@ -215,8 +215,9 @@ They refuse, with exit code 2 and the guard code `policy_drift`, when:
 - the rules for the trunk or the release branch allow a merge method other than squash
 
 Anything else that differs from `config.toml`'s `[policy]` section, or that your token
-can't read, is a warning, and the command carries on. The scheduled `policy check` in CI
-can read everything, so it catches drift in the settings a maintainer's token can't read.
+can't read, is a warning, and the command carries on. That includes bypass entries GitHub
+hides from your token, which never refuse a release. When REST leaves out a merge setting,
+it's read through GraphQL, so a read-only token still checks the settings releases need.
 Without `config.toml` or its `[policy]` section, the preflight is skipped with a warning.
 A leftover `.release.toml` or `build/build-tools/repository.toml` is still an error, as it
 is for `policy check`.
@@ -523,12 +524,11 @@ its full path, such as `policy.ruleset[1].foo`. The tool refuses to run while
 `build/build-tools/repository.toml`, where the rules used to live, still exists.
 
 ```bash
-apollo-build-tools policy check [--json] [--partial-ok]
+apollo-build-tools policy check [--json]
 ```
 
 **Options:**
 - `--json` - Print `{ "result", "items", "unverified" }`, where `result` is `clean`, `drift` or `partial` (see below)
-- `--partial-ok` - Report drift in what the token can read, and list the rest as unverified instead of failing
 
 **What counts as drift:**
 
@@ -598,10 +598,17 @@ ruleset:
       "expected": null, "actual": "always", "critical": false }
   ],
   "unverified": [
-    { "item": "variable RELEASE_BOT_LOGIN", "permission": "Variables: read" }
+    { "item": "ruleset \"trunk: review\" bypass entry dependency-bot (exempt)",
+      "permission": "Administration: write", "hidden_bypass": true },
+    { "item": "variable RELEASE_BOT_LOGIN", "permission": "Variables: read",
+      "hidden_bypass": false }
   ]
 }
 ```
+
+Each unverified item names the permission that would let the token read it.
+`hidden_bypass` is `true` only for a bypass entry GitHub hides (see **Hidden bypass
+lists** below).
 
 **Bypass actors:** `policy check` looks up each actor in `[actors.*]` to find the ID
 GitHub's bypass lists use. A private app, such as the release app, can be looked up
@@ -671,16 +678,56 @@ copilot_extra_approval = true
 
 Setting the key requires `merge_methods`.
 
-**Exit codes:** 0 when the repository matches, 1 on an error or when an item can't be
-read without `--partial-ok`, and 2 on drift.
+**Exit codes:** 0 when the repository matches, 1 on an error, and 2 on drift.
 
-**Permissions:** Administration: read (rulesets, bypass lists, classic protection and
-some merge settings), Contents: read (to list protected branches), Variables: read,
-Checks: read, Commit statuses: read, Pull requests: read, Metadata: read, and the
-organization permission Members: read to look up teams.
+**Items it can't read** are listed as unverified, each with the permission that would let
+the token read it, and don't change the exit code: `result` is `partial` and the check
+passes. In CI, when `CI` is set or `--ci` is passed, each one is also a warning
+annotation on the run. Grant the permission named, or run it with an admin's `gh` login,
+to check them.
+
+**Permissions:** Administration: read (rulesets and classic protection), Contents: read
+(to list protected branches), Variables: read, Checks: read, Commit statuses: read,
+Pull requests: read, Metadata: read, and the organization permission Members: read to
+look up teams. Two things need write access to read in full:
+
+- **Merge settings:** GitHub's REST API returns them only to a token with
+  Contents: write. When REST leaves one out, `policy check` reads it through GraphQL,
+  which returns the same values with read access. A setting neither returns is
+  unverified and needs Contents: write.
+- **Bypass lists:** GitHub returns a ruleset's bypass list only to a token with
+  Administration: write. Without it the list is hidden; see below.
+
 `GITHUB_TOKEN` can't be granted Administration: read, so CI needs an app token. A
 check group app the token can't look up is listed as unverified, along with the
 required checks of every ruleset that uses it.
+
+**Hidden bypass lists:** when GitHub hides a ruleset's bypass list, `policy check`
+still reads how many entries it has, and how the token's own account may bypass the
+ruleset. For each declared ruleset with a hidden list, it:
+
+1. compares the entry count with the number of entries the file declares. A
+   difference is drift, with field `bypass count`.
+2. compares the token's own bypass with the release app's declared mode, when the
+   token belongs to the release app: its login matches `actors.release-app.login`
+   once a trailing `[bot]` is removed from both, so `apollo-marvin` and
+   `apollo-marvin[bot]` both match. If GitHub doesn't return the token's login,
+   the token isn't treated as the release app.
+   `always`, `pull_request` and `exempt` must match, and a release app the ruleset
+   doesn't list must have no bypass. A difference is drift, with field
+   `bypass release-app`. For any other token, such as a maintainer's, the release
+   app's entry isn't compared.
+3. lists each declared entry these don't account for as unverified, needing
+   Administration: write, for example `ruleset "trunk: review" bypass entry
+   dependency-bot (exempt)`. A list is fully verified when it's empty, or holds only
+   the release app and the token is the release app's.
+
+If the entry count can't be read either, the whole bypass list is unverified, needing
+Administration: read.
+
+A change that keeps the count the same, such as swapping one entry for another or
+changing the mode of an entry other than the release app's, needs a run with
+Administration: write to detect.
 
 **Running it in CI:** the `Repository rules` workflow runs `policy check` on
 weekdays, on demand, and on PRs into `main` that change `config.toml` or a
@@ -689,6 +736,10 @@ workflow. It uses the release app, through the repository variable
 that the release workflows also use. The token it mints is limited to the read
 permissions above, without Members: read, so add `permission-members: read` to
 the workflow's token step if `config.toml` names a team.
+
+The release app is never given Administration: write, since the CI token could then
+change the rules it checks. So the bypass entries CI can't identify show as warnings on
+the run, and an admin running `policy check` locally verifies them.
 
 Until the variable is set, the job skips the check, passes, and leaves a warning
 naming what's missing.

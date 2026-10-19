@@ -1,6 +1,6 @@
 //! Turning drift into the GitHub writes that remove it
 
-use super::api::{ADMINISTRATION_READ, ADMINISTRATION_WRITE, Api, Read, VARIABLES_WRITE};
+use super::api::{ADMINISTRATION_WRITE, Api, CONTENTS_WRITE, VARIABLES_WRITE};
 use super::check::{Comparison, LiveRuleset};
 use super::file::{RepositoryFile, RulesetDecl};
 use super::report::{Drift, DriftKind, Report, ShownValue};
@@ -195,12 +195,10 @@ fn companions(changes: &[Drift], api: &Api) -> Result<Map<String, Value>> {
         (false, true) => title,
         _ => return Ok(Map::new()),
     };
-    let Read::Found(repository) = api.repo("")? else {
-        bail!("Can't read the repository: check the token and the repository name");
-    };
+    let repository = api.repository(&[companion])?;
     let value = repository.get(companion).ok_or_else(|| {
         miette!(
-            help = format!("Reading it needs {ADMINISTRATION_READ}."),
+            help = format!("Reading it needs {CONTENTS_WRITE}."),
             "Can't read {companion}, which GitHub requires alongside {}",
             if companion == title { message } else { title }
         )

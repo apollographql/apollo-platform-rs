@@ -1,13 +1,13 @@
 //! The check `release start` and `release ship` make before they change anything
 
-use super::api::{ADMINISTRATION_READ, Api, Read, repo};
+use super::api::{Api, CONTENTS_WRITE, Read, repo};
 use super::check::check;
 use super::file::{MergeMethod, RepositoryFile, release_contract};
 use super::report::DriftKind;
 use crate::services::Context;
 use crate::support::config::CONFIG_FILE;
 use crate::support::refusal::Refusal;
-use miette::{Result, bail};
+use miette::Result;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -19,7 +19,7 @@ struct Findings {
     warnings: Vec<String>,
 }
 
-/// Check the merge settings releases depend on, as `policy check --partial-ok`
+/// Check the merge settings releases depend on, as `policy check`
 /// sees them with the caller's token, and print a warning for anything else
 /// that differs from `config.toml`'s `[policy]` section or can't be read.
 /// Without that section, it only warns. `release_branch` is the branch the
@@ -73,15 +73,14 @@ fn preflight_findings(ctx: &Context, release_branch: &str) -> Result<Findings> {
 
 fn findings(file: &RepositoryFile, api: &Api, release_branch: &str) -> Result<Findings> {
     let mut findings = Findings::default();
-    let Read::Found(repository) = api.repo("")? else {
-        bail!("Can't read the repository: check the token and the repository name");
-    };
     let contract = release_contract();
+    let keys: Vec<&str> = contract.iter().map(|(key, _)| *key).collect();
+    let repository = api.repository(&keys)?;
     for (key, want) in &contract {
         match repository.get(*key) {
-            None => findings.warnings.push(format!(
-                "can't read setting {key} (needs {ADMINISTRATION_READ}); the scheduled policy check verifies it"
-            )),
+            None => findings
+                .warnings
+                .push(format!("can't read setting {key} (needs {CONTENTS_WRITE})")),
             Some(have) if have != want => findings
                 .refusals
                 .push(format!("setting {key} is {have}, and releases need {want}")),

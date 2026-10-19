@@ -172,12 +172,15 @@ fn contract_setting_the_token_cant_read_is_a_warning() {
         .unwrap()
         .remove("squash_merge_commit_title");
 
+    let github = repository(settings)
+        .with_graphql_response("RepositoryMergeSettings", json!({ "repository": null }));
+
     assert_eq!(
-        run(&repository(settings)),
+        run(&github),
         Findings {
             refusals: vec![],
             warnings: vec![
-                "can't read setting squash_merge_commit_title (needs Administration: read); the scheduled policy check verifies it".into()
+                "can't read setting squash_merge_commit_title (needs Contents: write)".into()
             ],
         }
     );

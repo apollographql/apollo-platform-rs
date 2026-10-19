@@ -6,7 +6,7 @@ use super::super::{
 use miette::{IntoDiagnostic, Result, bail};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 /// Real GitHub CLI operations using subprocess calls
 pub(crate) struct RealGithubOps {
@@ -313,11 +313,24 @@ impl GithubOps for RealGithubOps {
     ) -> Result<ApiResponse> {
         self.api(&["--method", method.as_str()], path, body)
     }
+
+    fn graphql(&self, query: &str, variables: &[(&str, &str)]) -> Result<ApiResponse> {
+        let mut args = vec!["-f".to_string(), format!("query={query}")];
+        for (name, value) in variables {
+            args.extend(["-f".to_string(), format!("{name}={value}")]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        graphql_response(&self.output(&args, "graphql", None)?)
+    }
 }
 
 impl RealGithubOps {
     /// Run `gh api` on `path` with `args`, sending `body` as the request body.
     fn api(&self, args: &[&str], path: &str, body: Option<&Value>) -> Result<ApiResponse> {
+        response(&self.output(args, path, body)?, path)
+    }
+
+    fn output(&self, args: &[&str], path: &str, body: Option<&Value>) -> Result<Output> {
         let mut command = Command::new("gh");
         command
             .args(["api", "-H", "X-GitHub-Api-Version: 2022-11-28"])
@@ -340,24 +353,40 @@ impl RealGithubOps {
                 child.wait_with_output().into_diagnostic()?
             }
         };
-
-        if output.status.success() {
-            if output.stdout.iter().all(u8::is_ascii_whitespace) {
-                return Ok(ApiResponse::Found(Value::Null));
-            }
-            return serde_json::from_slice(&output.stdout)
-                .map(ApiResponse::Found)
-                .into_diagnostic();
-        }
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        match http_error(&stderr) {
-            Some((status, message)) => Ok(ApiResponse::Status { status, message }),
-            None => Err(miette::miette!(
-                "Failed to call GitHub API {path}: {stderr}"
-            )),
-        }
+        Ok(output)
     }
+}
+
+/// What `gh api` answered on `path`.
+fn response(output: &Output, path: &str) -> Result<ApiResponse> {
+    if output.status.success() {
+        if output.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(ApiResponse::Found(Value::Null));
+        }
+        return serde_json::from_slice(&output.stdout)
+            .map(ApiResponse::Found)
+            .into_diagnostic();
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match http_error(&stderr) {
+        Some((status, message)) => Ok(ApiResponse::Status { status, message }),
+        None => Err(miette::miette!(
+            "Failed to call GitHub API {path}: {stderr}"
+        )),
+    }
+}
+
+/// What `gh api graphql` answered.
+fn graphql_response(output: &Output) -> Result<ApiResponse> {
+    // gh exits non-zero when some fields answered with errors, but still prints what was read.
+    if !output.status.success()
+        && let Ok(body) = serde_json::from_slice::<Value>(&output.stdout)
+        && body.get("data").is_some()
+    {
+        return Ok(ApiResponse::Found(body));
+    }
+    response(output, "graphql")
 }
 
 /// The status and message from gh's `gh: <message> (HTTP <status>)`.
@@ -370,7 +399,20 @@ fn http_error(stderr: &str) -> Option<(u16, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::http_error;
+    use super::{ApiResponse, graphql_response, http_error, response};
+    use serde_json::json;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+
+    /// What gh leaves behind when it exits with `code`.
+    fn gh(code: i32, stdout: &str, stderr: &str) -> Output {
+        Output {
+            // A wait status keeps the exit code in its second byte.
+            status: ExitStatus::from_raw(code << 8),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        }
+    }
 
     #[test]
     fn reads_http_error_from_gh() {
@@ -379,5 +421,52 @@ mod tests {
             Some((404, "Not Found".to_string()))
         );
         assert_eq!(http_error("error connecting to api.github.com"), None);
+    }
+
+    #[test]
+    fn reads_the_answer_gh_printed() {
+        assert!(matches!(
+            response(&gh(0, r#"{"id": 1}"#, ""), "repos/acme/widgets").unwrap(),
+            ApiResponse::Found(body) if body == json!({ "id": 1 })
+        ));
+        // A 204 No Content prints nothing.
+        assert!(matches!(
+            response(&gh(0, "\n", ""), "repos/acme/widgets").unwrap(),
+            ApiResponse::Found(body) if body.is_null()
+        ));
+    }
+
+    #[test]
+    fn http_errors_are_statuses_and_other_failures_are_errors() {
+        assert!(matches!(
+            response(&gh(1, "", "gh: Forbidden (HTTP 403)\n"), "repos/acme/widgets").unwrap(),
+            ApiResponse::Status { status: 403, message } if message == "Forbidden"
+        ));
+        let error = response(
+            &gh(1, "", "error connecting to api.github.com\n"),
+            "repos/acme/widgets",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("repos/acme/widgets"), "{error}");
+    }
+
+    #[test]
+    fn graphql_errors_beside_data_still_return_the_data() {
+        let body = r#"{"data": {"repository": null}, "errors": [{"type": "NOT_FOUND"}]}"#;
+        assert!(matches!(
+            graphql_response(&gh(1, body, "gh: Could not resolve to a Repository\n")).unwrap(),
+            ApiResponse::Found(found) if found["errors"][0]["type"] == "NOT_FOUND"
+        ));
+    }
+
+    #[test]
+    fn graphql_errors_without_data_are_failures() {
+        // A malformed query answers with errors only.
+        let body = r#"{"errors": [{"message": "Parse error"}]}"#;
+        assert!(graphql_response(&gh(1, body, "gh: Parse error\n")).is_err());
+        assert!(matches!(
+            graphql_response(&gh(1, "", "gh: Bad credentials (HTTP 401)\n")).unwrap(),
+            ApiResponse::Status { status: 401, .. }
+        ));
     }
 }

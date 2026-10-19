@@ -61,10 +61,10 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       # Minted after every checkout and build step, and passed only to the check.
-      # GITHUB_TOKEN can't be granted Administration: read, which rulesets'
-      # bypass lists need, so this uses the release app. That app can write, so
-      # the token is limited to the read permissions policy check needs; add
-      # permission-members: read if config.toml names a team.
+      # GITHUB_TOKEN can't be granted Administration: read, which rulesets need,
+      # so this uses the release app. That app can write, so the token is limited
+      # to the read permissions policy check needs; add permission-members: read
+      # if config.toml names a team.
       - name: Generate app token
         id: app_token
         if: vars.AUTOMATION_APP_CLIENT_ID != ''
@@ -82,6 +82,9 @@ jobs:
           # doesn't declare this input but still passes it to GitHub.
           permission-actions-variables: read
 
+      # Items this token can't read, such as who some bypass entries are, show as
+      # warnings: seeing them needs Administration: write, which would let the
+      # token change the rules it checks. An admin's local policy check sees them.
       - name: Check repository rules
         if: vars.AUTOMATION_APP_CLIENT_ID != ''
         run: apollo-build-tools policy check --workspace rules

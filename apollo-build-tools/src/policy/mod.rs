@@ -15,7 +15,7 @@ pub(crate) use apply::Plan;
 pub(crate) use check::{check, compare};
 pub(crate) use file::{Actor, BypassActor, Policy, RELEASE_APP, RepositoryFile};
 pub(crate) use preflight::release_preflight;
-pub(crate) use report::{Outcome, Report};
+pub(crate) use report::Outcome;
 
 #[cfg(test)]
 mod tests;

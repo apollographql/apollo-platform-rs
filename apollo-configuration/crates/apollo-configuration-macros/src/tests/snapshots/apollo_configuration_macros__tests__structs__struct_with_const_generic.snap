@@ -1,0 +1,45 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/structs.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "GenericConfig_{DEFAULT_LIMIT}")]
+struct GenericConfig<const DEFAULT_LIMIT: u64> {
+    #[serde(
+        default = "_apollo_configuration_default_value_GenericConfig_limit :: < DEFAULT_LIMIT >"
+    )]
+    limit: u64,
+    #[serde(default)]
+    name: String,
+}
+fn _apollo_configuration_default_value_GenericConfig_limit<const DEFAULT_LIMIT: u64>() -> u64 {
+    DEFAULT_LIMIT
+}
+#[automatically_derived]
+impl<const DEFAULT_LIMIT: u64> ::core::default::Default
+for GenericConfig<DEFAULT_LIMIT> {
+    fn default() -> Self {
+        Self {
+            limit: DEFAULT_LIMIT,
+            name: Default::default(),
+        }
+    }
+}
+#[automatically_derived]
+impl<const DEFAULT_LIMIT: u64> ::apollo_configuration::Validate
+for GenericConfig<DEFAULT_LIMIT> {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        self.limit.validate(errors.nest("limit"));
+        self.name.validate(errors.nest("name"));
+    }
+}
+impl<const DEFAULT_LIMIT: u64> ::apollo_configuration::Configuration
+for GenericConfig<DEFAULT_LIMIT> {}

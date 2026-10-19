@@ -1,3 +1,4 @@
+mod common;
 mod enums;
 mod structs;
 
