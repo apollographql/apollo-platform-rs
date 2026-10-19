@@ -734,4 +734,91 @@ mod tests {
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
     }
+
+    /// Builds a logger provider whose only processor is `simple`, with `exporter` given as a
+    /// YAML flow mapping such as `otlp_grpc: { endpoint: "http://localhost:4317" }`.
+    #[allow(dead_code)]
+    fn build_with_simple_exporter(exporter: &str) -> Result<SdkLoggerProvider, InitError> {
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(&format!(
+                "logger_provider:\n  processors:\n    - simple:\n        exporter: {{ {exporter} }}\n"
+            ))
+            .unwrap();
+        build_logger_provider(
+            &config,
+            (&config.resource).into(),
+            SdkLoggerProvider::builder(),
+        )
+    }
+
+    #[cfg(feature = "otlp")]
+    #[tokio::test]
+    async fn build_logger_provider_with_simple_otlp_grpc() {
+        build_with_simple_exporter(r#"otlp_grpc: { endpoint: "http://localhost:4317" }"#).unwrap();
+    }
+
+    #[cfg(feature = "honeycomb")]
+    #[test]
+    fn build_logger_provider_with_simple_honeycomb_http() {
+        build_with_simple_exporter(
+            r#"honeycomb_http: { api_key: test-key, endpoint: "https://api.honeycomb.io" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "honeycomb")]
+    #[tokio::test]
+    async fn build_logger_provider_with_simple_honeycomb_grpc() {
+        build_with_simple_exporter(
+            r#"honeycomb_grpc: { api_key: test-key, endpoint: "https://api.honeycomb.io:443" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "new-relic")]
+    #[test]
+    fn build_logger_provider_with_simple_new_relic_http() {
+        build_with_simple_exporter(
+            r#"new_relic_http: { license_key: test-key, endpoint: "https://otlp.nr-data.net:4318" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "new-relic")]
+    #[tokio::test]
+    async fn build_logger_provider_with_simple_new_relic_grpc() {
+        build_with_simple_exporter(
+            r#"new_relic_grpc: { license_key: test-key, endpoint: "https://otlp.nr-data.net:4317" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "grafana-cloud")]
+    #[test]
+    fn build_logger_provider_with_simple_grafana_cloud() {
+        build_with_simple_exporter(
+            r#"grafana_cloud: { instance_id: "123456", api_key: test-key, endpoint: "https://otlp-gateway.grafana.net/otlp" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[test]
+    fn build_logger_provider_with_simple_datadog_otlp_http() {
+        build_with_simple_exporter(
+            r#"datadog_otlp_http: { api_key: test-key, endpoint: "https://http-intake.logs.datadoghq.com/api/v2/logs" }"#,
+        )
+        .unwrap();
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[tokio::test]
+    async fn build_logger_provider_with_simple_datadog_otlp_grpc() {
+        build_with_simple_exporter(
+            r#"datadog_otlp_grpc: { api_key: test-key, endpoint: "http://localhost:4317" }"#,
+        )
+        .unwrap();
+    }
 }
