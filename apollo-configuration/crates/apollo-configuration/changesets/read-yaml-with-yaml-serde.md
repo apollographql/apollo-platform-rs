@@ -6,6 +6,14 @@ description: report all YAML syntax errors as `ConfigError::ParseError`
 apollo-configuration now reads YAML with `yaml_serde`, rather than the unmaintained
 `serde_yaml`. This changes the error type exposed in `ConfigError::ParseError`.
 
+A configuration file that starts with a byte order mark and then a comment now loads. It used to
+fail with "mapping values are not allowed in this context".
+
+Most errors found while reading values now carry a copy of the document with secret values shown
+as `[REDACTED]`, so when the error has a known position, its miette report can show a snippet.
+Most YAML syntax errors, a mapping that repeats a key and a file with more than one document still
+carry no copy.
+
 `ConfigError::ParseError` now holds an `apollo_configuration::YamlReadError` instead of a
 `serde_yaml::Error`, and `ConfigError::ParseError2` is gone: it is merged into `ParseError`.
 
