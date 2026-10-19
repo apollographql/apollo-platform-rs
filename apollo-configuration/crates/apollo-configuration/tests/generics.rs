@@ -54,7 +54,7 @@ fn const_generic_as_default() {
 }
 
 /// Tests that the generated functions for `min` that _do not_ use the const generic
-/// do not raise an error.
+/// compile despite the unused parameter.
 #[test]
 fn const_generic_and_literal_as_default() {
     let config = MultipleDefaultsConfig::<50>::default();
