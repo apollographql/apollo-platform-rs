@@ -3,19 +3,23 @@ type: feat!
 description: make `InMemoryConfig::limit` non-optional
 ---
 
-`InMemoryConfig::limit` is now a required property. When `limit` is omitted from configuration it
-takes the `DEFAULT_LIMIT` type parameter, and the generated JSON schema no longer accepts `null`.
+The `limit` configuration is no longer nullable.
 
-Use `InMemoryConfig::default()` to get the default limit programmatically.
+For application developers:
+- `InMemoryConfig::limit` is no longer optional. To use its default value, use `InMemoryConfig::default()`.
+  The default is taken from the `DEFAULT_LIMIT` type parameter.
 
-Before:
+  Before:
 
-```rust
-let config = InMemoryConfig::<256> { limit: None };
-```
+  ```rust
+  let config = InMemoryConfig::<256> { limit: None };
+  ```
 
-After:
+  After:
 
-```rust
-let config = InMemoryConfig::<256>::default();
-```
+  ```rust
+  let config = InMemoryConfig::<256>::default();
+  ```
+
+For end users:
+- The `limit` option in configuration no longer accepts `null`. To use the default value, omit the field entirely.
