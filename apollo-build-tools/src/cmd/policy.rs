@@ -2,8 +2,9 @@
 
 mod apply;
 
-use crate::policy::{self, Api, Outcome, Report, RepositoryFile, repo};
+use crate::policy::{self, Api, Outcome, RepositoryFile, repo};
 use crate::services::Context;
+use crate::support::ci;
 use apply::ApplyCmd;
 use clap::{Args, Subcommand};
 use miette::Result;
@@ -12,8 +13,8 @@ use miette::Result;
 pub(crate) enum PolicyCommands {
     /// Compare the rules in .build-tools/config.toml with the repository's live GitHub rules
     ///
-    /// Exits 0 when they match, 1 on an error or an item the token can't read,
-    /// and 2 on drift.
+    /// Exits 0 when they match, 1 on an error, and 2 on drift. Items the token
+    /// can't read are listed as warnings and don't change the exit code.
     Check(CheckCmd),
     /// Change the repository's live GitHub rules to match .build-tools/config.toml
     ///
@@ -39,10 +40,6 @@ pub(crate) struct CheckCmd {
     /// Print the result as JSON
     #[arg(long)]
     json: bool,
-
-    /// Report drift in what the token can read, and list the rest as unverified
-    #[arg(long)]
-    partial_ok: bool,
 }
 
 impl CheckCmd {
@@ -54,25 +51,14 @@ impl CheckCmd {
             println!("{:#}", report.to_json());
         } else {
             print!("{report}");
+            for item in &report.unverified {
+                ci::warning(&ctx.ci, &format!("unverified: {item}"));
+            }
         }
-        let code = exit_code(&report, self.partial_ok);
-        if code == 1 {
-            eprintln!(
-                "Some items couldn't be read. Grant the permissions listed, or pass --partial-ok."
-            );
-        }
-        Ok(code)
-    }
-}
-
-/// An unreadable item fails the check unless `partial_ok`, so it never passes as clean.
-fn exit_code(report: &Report, partial_ok: bool) -> i32 {
-    if !report.unverified.is_empty() && !partial_ok {
-        return 1;
-    }
-    match report.outcome() {
-        Outcome::Drift => 2,
-        Outcome::Clean | Outcome::Partial => 0,
+        Ok(match report.outcome() {
+            Outcome::Drift => 2,
+            Outcome::Clean | Outcome::Partial => 0,
+        })
     }
 }
 
@@ -96,11 +82,22 @@ mod tests {
         [actors.release-app]
         login = "apollo-marvin[bot]"
 
+        [actors.admins]
+        bypass = { role = "admin" }
+
         [policy.variables]
         RELEASE_BOT_LOGIN = { actor = "release-app" }
+
+        [[policy.ruleset]]
+        name = "release branches"
+        branches = ["release/*"]
+        block_deletion = true
+        bypass = [{ actor = "admins", mode = "pull_request" }]
     "#};
 
-    /// A repository whose settings are `settings` and whose `RELEASE_BOT_LOGIN` matches `FILE`.
+    /// A repository whose settings are `settings`, whose `RELEASE_BOT_LOGIN`
+    /// matches `FILE`, and whose "release branches" ruleset matches it but
+    /// hides its one bypass entry from the release app's token.
     fn repository(settings: Value) -> FakeGithubOps {
         FakeGithubOps::new()
             .with_api_response("repos/acme/widgets", settings)
@@ -108,7 +105,34 @@ mod tests {
                 "repos/acme/widgets/actions/variables/RELEASE_BOT_LOGIN",
                 json!({ "name": "RELEASE_BOT_LOGIN", "value": "apollo-marvin[bot]" }),
             )
-            .with_api_response("repos/acme/widgets/rulesets?per_page=100", json!([]))
+            .with_api_response(
+                "repos/acme/widgets/rulesets?per_page=100",
+                json!([{ "id": 1, "name": "release branches", "source_type": "Repository" }]),
+            )
+            .with_api_response(
+                "repos/acme/widgets/rulesets/1",
+                json!({
+                    "id": 1,
+                    "name": "release branches",
+                    "target": "branch",
+                    "enforcement": "active",
+                    "conditions": { "ref_name": { "include": ["refs/heads/release/*"], "exclude": [] } },
+                    "rules": [{ "type": "deletion" }],
+                    "current_user_can_bypass": "never",
+                }),
+            )
+            .with_graphql_response(
+                "Viewer",
+                json!({ "viewer": { "login": "apollo-marvin[bot]" } }),
+            )
+            .with_graphql_response(
+                "RulesetBypassCounts",
+                json!({
+                    "repository": { "rulesets": { "nodes": [
+                        { "name": "release branches", "bypassActors": { "totalCount": 1 } },
+                    ] } },
+                }),
+            )
             .with_api_response(
                 "repos/acme/widgets/branches?protected=true&per_page=100",
                 json!([]),
@@ -124,8 +148,24 @@ mod tests {
         })
     }
 
+    fn drifted_settings() -> Value {
+        json!({
+            "default_branch": "main",
+            "allow_merge_commit": true,
+            "squash_merge_commit_title": "PR_TITLE",
+        })
+    }
+
+    /// A repository where, besides the hidden bypass entry, the variable can't be read.
+    fn unreadable_variable(settings: Value) -> FakeGithubOps {
+        repository(settings).with_api_status(
+            "repos/acme/widgets/actions/variables/RELEASE_BOT_LOGIN",
+            403,
+        )
+    }
+
     /// Run `policy check` against `github` and return its exit code.
-    fn exit_code(github: FakeGithubOps, json: bool, partial_ok: bool) -> i32 {
+    fn exit_code(github: FakeGithubOps, json: bool) -> i32 {
         let fs = FakeFileOps::with_files([("/test/workspace/.build-tools/config.toml", FILE)]);
         let ctx = Context::test_with_all_fakes(
             FakeGitOps::new(),
@@ -136,32 +176,25 @@ mod tests {
             FakeSemverOps::new(),
         )
         .with_github_repo("acme/widgets");
-        PolicyCommands::Check(CheckCmd { json, partial_ok })
-            .run(&ctx)
-            .unwrap()
+        PolicyCommands::Check(CheckCmd { json }).run(&ctx).unwrap()
     }
 
     #[test]
-    fn matching_repository_exits_0_as_text_or_json() {
-        assert_eq!(exit_code(repository(matching_settings()), false, false), 0);
-        assert_eq!(exit_code(repository(matching_settings()), true, false), 0);
+    fn hidden_bypass_entries_are_warnings_that_exit_0_as_text_or_json() {
+        assert_eq!(exit_code(repository(matching_settings()), false), 0);
+        assert_eq!(exit_code(repository(matching_settings()), true), 0);
     }
 
     #[test]
-    fn drift_exits_2_even_with_partial_ok() {
-        let drifted = json!({
-            "default_branch": "main",
-            "allow_merge_commit": true,
-            "squash_merge_commit_title": "PR_TITLE",
-        });
-        assert_eq!(exit_code(repository(drifted.clone()), false, false), 2);
-        assert_eq!(exit_code(repository(drifted), false, true), 2);
+    fn other_unverified_items_are_warnings_that_exit_0() {
+        assert_eq!(
+            exit_code(unreadable_variable(matching_settings()), false),
+            0
+        );
     }
 
     #[test]
-    fn unreadable_items_exit_1_unless_partial_is_accepted() {
-        let hidden = json!({ "default_branch": "main" });
-        assert_eq!(exit_code(repository(hidden.clone()), false, false), 1);
-        assert_eq!(exit_code(repository(hidden), false, true), 0);
+    fn drift_exits_2_alongside_unverified_items() {
+        assert_eq!(exit_code(unreadable_variable(drifted_settings()), false), 2);
     }
 }

@@ -4,7 +4,7 @@
 //! names where it has one, so each difference can be reported by name.
 
 use super::api::{ADMINISTRATION_READ, ActorRef};
-use super::file::{BypassMode, MergeMethod, RulesetDecl};
+use super::file::{BypassMode, MergeMethod, RELEASE_APP, RulesetDecl};
 use super::report::{Drift, DriftKind, Report};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,8 +23,23 @@ pub(crate) struct Ruleset {
     pub bypass: Bypass,
     /// Declared bypass entries whose actors couldn't be looked up.
     pub unresolved: Vec<UnresolvedBypass>,
-    /// Items that couldn't be read, such as [`BYPASS_LIST`], each with what reading it needs.
+    /// Items that couldn't be read, such as [`REQUIRED_CHECKS`], each with what reading it needs.
     pub unread: BTreeMap<&'static str, &'static str>,
+    /// What can be told of a live bypass list GitHub hid, or `None` when it showed the list.
+    pub hidden_bypass: Option<HiddenBypass>,
+}
+
+/// What can be told of a bypass list GitHub hides from a token without
+/// Administration: write.
+#[derive(Debug)]
+pub(crate) struct HiddenBypass {
+    /// How many entries it has, or `None` when that couldn't be read either.
+    pub count: Option<u64>,
+    /// How the caller may bypass the ruleset, as `config.toml` writes a mode,
+    /// with null for never, or `None` when GitHub didn't say.
+    pub caller_mode: Option<Value>,
+    /// The caller is the release app, so `caller_mode` is the release app's.
+    pub caller_is_release_app: bool,
 }
 
 /// A declared bypass entry whose actor couldn't be looked up, so only its kind is known.
@@ -40,6 +55,7 @@ pub(crate) struct UnresolvedBypass {
 }
 
 const BYPASS_LIST: &str = "bypass list";
+const BYPASS_COUNT: &str = "bypass count";
 pub(crate) const REQUIRED_CHECKS: &str = "required_checks";
 const ENFORCEMENT: &str = "enforcement";
 const MERGE_METHODS: &str = "merge_methods";
@@ -218,12 +234,27 @@ pub(crate) fn live(live: &Value, app_name: impl Fn(u64) -> String) -> Ruleset {
                 })
                 .collect();
         }
-        // GitHub leaves the bypass list out unless the token can administer the repository.
+        // GitHub leaves the bypass list out unless the token can edit the ruleset.
         None => {
-            ruleset.unread.insert(BYPASS_LIST, ADMINISTRATION_READ);
+            ruleset.hidden_bypass = Some(HiddenBypass {
+                count: None,
+                caller_mode: caller_mode(&live["current_user_can_bypass"]),
+                caller_is_release_app: false,
+            });
         }
     }
     ruleset
+}
+
+/// A ruleset's `current_user_can_bypass` as `config.toml` writes a bypass
+/// mode, with null for `never`, or `None` when it's missing.
+fn caller_mode(current_user_can_bypass: &Value) -> Option<Value> {
+    match current_user_can_bypass.as_str()? {
+        "never" => Some(Value::Null),
+        "pull_requests_only" => Some(json!(BypassMode::PullRequest)),
+        // `always` and `exempt` are written the same way.
+        _ => Some(current_user_can_bypass.clone()),
+    }
 }
 
 /// Add a field for each live rule and rule parameter that `config.toml` has
@@ -320,8 +351,72 @@ pub(crate) fn diff(
         field_drift(report, name, field.clone(), want, have).critical = critical;
     }
 
-    if !unread.contains_key(BYPASS_LIST) {
-        diff_bypass(name, expected, actual, actor_name, report);
+    match &actual.hidden_bypass {
+        None => diff_bypass(name, expected, actual, actor_name, report),
+        Some(hidden) => diff_hidden_bypass(name, expected, hidden, actor_name, report),
+    }
+}
+
+/// Report what can be told of a bypass list GitHub hid: whether its entry
+/// count matches, and, when the caller is the release app, whether the release
+/// app's mode does. Each declared entry these don't account for is listed as a
+/// hidden bypass entry, so a list is verified only when it's empty or holds
+/// just the release app.
+fn diff_hidden_bypass(
+    name: &str,
+    expected: &Ruleset,
+    hidden: &HiddenBypass,
+    actor_name: impl Fn(&ActorRef) -> String,
+    report: &mut Report,
+) {
+    let Some(count) = hidden.count else {
+        report.unverified(
+            format!("ruleset \"{name}\" {BYPASS_LIST}"),
+            ADMINISTRATION_READ,
+        );
+        return;
+    };
+    let declared: Vec<(String, BypassMode)> = expected
+        .bypass
+        .iter()
+        .map(|(actor, mode)| (actor_name(actor), *mode))
+        .chain(
+            expected
+                .unresolved
+                .iter()
+                .map(|unresolved| (unresolved.actor.clone(), unresolved.mode)),
+        )
+        .collect();
+    if count != declared.len() as u64 {
+        field_drift(
+            report,
+            name,
+            BYPASS_COUNT.into(),
+            json!(declared.len()),
+            json!(count),
+        );
+    }
+
+    let release_app_mode = hidden
+        .caller_mode
+        .as_ref()
+        .filter(|_| hidden.caller_is_release_app);
+    if let Some(have) = release_app_mode {
+        let want = declared
+            .iter()
+            .find_map(|(actor, mode)| (actor == RELEASE_APP).then_some(*mode));
+        if json!(want) != *have {
+            let field = format!("bypass {RELEASE_APP}");
+            field_drift(report, name, field, json!(want), have.clone());
+        }
+    }
+    for (actor, mode) in declared {
+        if actor == RELEASE_APP && release_app_mode.is_some() {
+            continue;
+        }
+        let mode = json!(mode);
+        let mode = mode.as_str().unwrap_or_default();
+        report.hidden_bypass(format!("ruleset \"{name}\" bypass entry {actor} ({mode})"));
     }
 }
 

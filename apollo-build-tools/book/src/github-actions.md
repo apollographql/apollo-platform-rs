@@ -225,7 +225,10 @@ repository permissions on the app's installation:
 | Commit statuses | Read | Read required checks that report as commit statuses |
 
 The scheduled `Repository rules` workflow uses the same app with read-only
-permissions; see `policy check` in the [CLI reference](cli-reference.md).
+permissions; see `policy check` in the [CLI reference](cli-reference.md). The app
+is never given Administration: write, so that workflow can't see who some ruleset
+bypass entries are. `policy check` lists those entries as warnings, which don't
+fail the check.
 
 ### Checking them before a release ships
 
