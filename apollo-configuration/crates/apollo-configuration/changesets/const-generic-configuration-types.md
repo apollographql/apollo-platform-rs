@@ -1,6 +1,6 @@
 ---
 type: feat
-description: support const generic parameters on `#[configuration]` structs
+description: support const generic parameters on `#[configuration]` types
 ---
 
 The `#[configuration]` attribute now supports const generic parameters.
