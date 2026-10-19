@@ -143,13 +143,35 @@ fn struct_with_doc_comments() {
     insta::assert_snapshot!(pretty_print(output));
 }
 
+/// Type parameters are not yet supported.
 #[test]
-fn struct_with_generics() {
-    let output = derive_configuration_struct(
+fn struct_with_type_generic() {
+    let result = derive_configuration_struct(
         Default::default(),
         syn::parse_quote! {
             struct GenericConfig<T> {
                 value: T,
+            }
+        },
+    );
+
+    let Err(err) = result else {
+        panic!("type parameter should return error");
+    };
+    assert_eq!(
+        err.to_string(),
+        "`#[configuration]` does not support type parameters yet; only const parameters are supported"
+    );
+}
+
+#[test]
+fn struct_with_const_generic() {
+    let output = derive_configuration_struct(
+        Default::default(),
+        syn::parse_quote! {
+            struct GenericConfig<const DEFAULT_LIMIT: u64> {
+                #[config(default = DEFAULT_LIMIT)]
+                limit: u64,
                 name: String,
             }
         },
@@ -157,6 +179,27 @@ fn struct_with_generics() {
     .unwrap();
 
     insta::assert_snapshot!(pretty_print(output));
+}
+
+/// Lifetimes are not yet supported.
+#[test]
+fn struct_with_lifetime_generic() {
+    let result = derive_configuration_struct(
+        Default::default(),
+        syn::parse_quote! {
+            struct BorrowedConfig<'a> {
+                name: &'a str,
+            }
+        },
+    );
+
+    let Err(err) = result else {
+        panic!("lifetime parameter should return error");
+    };
+    assert_eq!(
+        err.to_string(),
+        "`#[configuration]` does not support lifetime parameters yet; only const parameters are supported"
+    );
 }
 
 #[test]
