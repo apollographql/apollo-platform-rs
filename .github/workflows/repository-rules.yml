@@ -78,8 +78,9 @@ jobs:
           permission-metadata: read
           permission-pull-requests: read
           permission-statuses: read
-          # Not declared by the action, which still passes it to GitHub.
-          permission-variables: read
+          # Variables: read, which GitHub names actions_variables. The action
+          # doesn't declare this input but still passes it to GitHub.
+          permission-actions-variables: read
 
       - name: Check repository rules
         if: vars.AUTOMATION_APP_CLIENT_ID != ''
