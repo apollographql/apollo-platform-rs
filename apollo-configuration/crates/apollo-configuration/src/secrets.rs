@@ -630,15 +630,20 @@ fn collections_beside_a_scalar<'a>(
                 .any(|(_, hop)| container_shapes(hop) != (false, false))
         })
     };
-    let accepts_scalar = |alternative: &'a Value| {
-        !describes_collection(alternative) && resolver.is_valid(alternative, scalar)
-    };
     ["anyOf", "oneOf"]
         .into_iter()
         .filter_map(|keyword| schema.get(keyword).and_then(Value::as_array))
-        .filter(|alternatives| alternatives.iter().any(accepts_scalar))
-        .flatten()
-        .filter(|alternative| describes_collection(alternative))
+        .flat_map(|alternatives| {
+            // Validating is the costly part, so it waits until there is a collection to skip.
+            let (collections, others): (Vec<_>, Vec<_>) = alternatives
+                .iter()
+                .partition(|alternative| describes_collection(alternative));
+            let skip = !collections.is_empty()
+                && others
+                    .into_iter()
+                    .any(|alternative| resolver.is_valid(alternative, scalar));
+            if skip { collections } else { Vec::new() }
+        })
         .collect()
 }
 

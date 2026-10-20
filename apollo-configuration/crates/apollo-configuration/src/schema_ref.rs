@@ -359,7 +359,8 @@ pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
     resolver.node
 }
 
-/// The JSON pointer from `node` to `target`, found by identity rather than by value.
+/// The JSON pointer from `node` to `target`, found by identity rather than by value, encoded for
+/// a URI fragment.
 fn pointer_to(node: &Value, target: &Value) -> Option<String> {
     if std::ptr::eq(node, target) {
         return Some(String::new());
@@ -376,11 +377,27 @@ fn pointer_to(node: &Value, target: &Value) -> Option<String> {
     };
     children.find_map(|(key, child)| {
         let rest = pointer_to(child, target)?;
-        Some(format!(
-            "/{}{rest}",
-            key.replace('~', "~0").replace('/', "~1")
-        ))
+        Some(format!("/{}{rest}", encode_pointer_segment(&key)))
     })
+}
+
+/// `segment` escaped for a JSON pointer, then percent-encoded for a URI fragment, as schemars
+/// encodes the names it writes into `$ref`. A name such as `One or many` would otherwise not
+/// resolve.
+fn encode_pointer_segment(segment: &str) -> String {
+    let mut encoded = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        match byte {
+            b'~' => encoded.push_str("~0"),
+            b'/' => encoded.push_str("~1"),
+            // Characters RFC 3986 allows in a fragment as they are.
+            b'!' | b'$' | b'&'..=b';' | b'=' | b'?'..=b'Z' | b'_' | b'a'..=b'z' => {
+                encoded.push(char::from(byte));
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
 }
 
 /// Returns `Ok(None)` when the node has no reference, and `Err` when resolution fails.
