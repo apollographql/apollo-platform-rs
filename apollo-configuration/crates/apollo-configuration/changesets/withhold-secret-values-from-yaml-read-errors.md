@@ -32,6 +32,7 @@ quotes keys or values in its read error. This applies to every value in such a d
 ones included. A repeated key fails with `a key is repeated at line L column C (key withheld: the
 document may hold secret values)` instead of `duplicate entry with key "a"`; other errors fail
 with `failed to read value at line L column C (message withheld: the document may hold secret
-values)`. For a repeated key, the line and column are where the mapping that repeats it starts.
-They are left out when that mapping is the whole document, or when the error has no position.
+values)`. For a repeated key, the line and column are where the mapping that repeats it starts,
+not where the key is repeated. They are left out when that mapping starts at the very top of the
+file, or when the error has no position.
 Configurations with no secret field keep the full message.
