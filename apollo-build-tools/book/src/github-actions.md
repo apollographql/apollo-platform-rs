@@ -295,11 +295,11 @@ Both workflows use caching to speed up builds:
 
 ### Prep PR Conflicts
 
-**Symptom**: Prep PR has merge conflicts
+**Symptom**: The Release Prep run fails with "Merging release/<name> into release/<name>-prep conflicts in:" and pushes nothing
 
-**Cause**: Prep branch was manually modified in a way that conflicts with release branch changes
+**Cause**: The release branch changed lines that were also edited on the prep branch
 
-**Fix**: Resolve conflicts manually, or delete prep branch and let CI recreate it
+**Fix**: Run the commands the error lists: merge `origin/release/<name>` into the prep branch locally, resolve the conflicts and push. Then re-run the failed run, which adds the changelog entries for the release branch's new changesets. Deleting the prep branch instead loses every edit made on it
 
 ## Customizing Workflows
 
