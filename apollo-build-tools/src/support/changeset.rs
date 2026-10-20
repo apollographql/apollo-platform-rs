@@ -101,8 +101,7 @@ pub(crate) fn parse(content: &str) -> Result<Changeset> {
         bail!("Description cannot be empty");
     }
 
-    // Extract the body content (everything after frontmatter)
-    let body = extract_body_from_ast(&ast);
+    let body = extract_body(&ast, content);
 
     Ok(Changeset {
         frontmatter,
@@ -192,7 +191,7 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
     }
 
     // Validate no headings in body (headings break changelog extraction)
-    if let Some(heading) = find_heading_in_ast(&ast) {
+    if let Some(heading) = find_heading_in_ast(&ast, content) {
         errors.push(format!(
             "Changeset body must not contain markdown headings. Found: `{}`\n\
              Headings in changesets break changelog extraction. Use **bold text** for emphasis instead.",
@@ -222,23 +221,16 @@ fn parse_type(type_str: &str) -> Result<(String, bool)> {
     Ok((base_type, breaking))
 }
 
-/// Find any heading in the AST (headings can only exist in body, not frontmatter)
-fn find_heading_in_ast(ast: &Node) -> Option<String> {
-    if let Node::Root(root) = ast {
-        for child in &root.children {
-            if let Node::Heading(h) = child {
-                let text: String = h
-                    .children
-                    .iter()
-                    .filter_map(node_to_text)
-                    .collect::<Vec<_>>()
-                    .join("");
-                let prefix = "#".repeat(h.depth as usize);
-                return Some(format!("{} {}", prefix, text));
-            }
-        }
-    }
-    None
+/// Find the first heading in the body, quoted as written in `content`
+fn find_heading_in_ast(ast: &Node, content: &str) -> Option<String> {
+    let Node::Root(root) = ast else {
+        return None;
+    };
+    root.children
+        .iter()
+        .find(|child| matches!(child, Node::Heading(_)))
+        .and_then(|heading| heading.position())
+        .map(|position| content[position.start.offset..position.end.offset].to_string())
 }
 
 /// Extract YAML content from the AST
@@ -253,124 +245,20 @@ fn extract_yaml_from_ast(ast: &Node) -> Option<String> {
     None
 }
 
-/// Extract body content from the AST (everything after frontmatter)
-fn extract_body_from_ast(ast: &Node) -> String {
-    let mut body_parts = Vec::new();
-
-    if let Node::Root(root) = ast {
-        let mut found_frontmatter = false;
-
-        for child in &root.children {
-            match child {
-                Node::Yaml(_) => {
-                    found_frontmatter = true;
-                }
-                _ if found_frontmatter => {
-                    // Convert node back to approximate markdown representation
-                    if let Some(text) = node_to_text(child) {
-                        body_parts.push(text);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    body_parts.join("\n\n").trim().to_string()
-}
-
-/// Convert an AST node back to approximate text representation
-fn node_to_text(node: &Node) -> Option<String> {
-    match node {
-        Node::Paragraph(p) => {
-            let text: String = p
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(text)
-        }
-        Node::Text(t) => Some(t.value.clone()),
-        Node::Strong(s) => {
-            let inner: String = s
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("**{}**", inner))
-        }
-        Node::Emphasis(e) => {
-            let inner: String = e
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("*{}*", inner))
-        }
-        Node::InlineCode(c) => Some(format!("`{}`", c.value)),
-        Node::Code(c) => {
-            let lang = c.lang.as_deref().unwrap_or("");
-            Some(format!("```{}\n{}\n```", lang, c.value))
-        }
-        Node::Link(l) => {
-            let text: String = l
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("[{}]({})", text, l.url))
-        }
-        Node::Heading(h) => {
-            let text: String = h
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            let prefix = "#".repeat(h.depth as usize);
-            Some(format!("{} {}", prefix, text))
-        }
-        Node::List(list) => {
-            let items: Vec<String> = list
-                .children
-                .iter()
-                .filter_map(|item| {
-                    if let Node::ListItem(li) = item {
-                        let text: String = li
-                            .children
-                            .iter()
-                            .filter_map(node_to_text)
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        Some(format!("- {}", text.trim()))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            Some(items.join("\n"))
-        }
-        Node::Blockquote(bq) => {
-            let text: String = bq
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            Some(
-                text.lines()
-                    .map(|l| format!("> {}", l))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            )
-        }
-        Node::ThematicBreak(_) => Some("---".to_string()),
-        _ => None,
-    }
+/// The text after the frontmatter, exactly as written apart from surrounding whitespace
+///
+/// The body is copied rather than re-rendered from the AST so that any Markdown the
+/// author wrote, such as code blocks nested in list items, reaches the changelog intact.
+fn extract_body(ast: &Node, content: &str) -> String {
+    let Node::Root(root) = ast else {
+        return String::new();
+    };
+    root.children
+        .iter()
+        .find(|child| matches!(child, Node::Yaml(_)))
+        .and_then(|frontmatter| frontmatter.position())
+        .map(|position| content[position.end.offset..].trim().to_string())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -488,6 +376,51 @@ fn example() {}
         assert!(result.body.contains("**bold**"));
         assert!(result.body.contains("*italic*"));
         assert!(result.body.contains("```rust"));
+    }
+
+    #[test]
+    fn test_parse_body_keeps_code_blocks_nested_in_list_items() {
+        let body = r#"The `limit` configuration is no longer nullable.
+
+For application developers:
+- `InMemoryConfig::limit` is no longer optional. To use its default value, use `InMemoryConfig::default()`.
+  The default is taken from the `DEFAULT_LIMIT` type parameter.
+
+  Before:
+
+  ```rust
+  let config = InMemoryConfig::<256> { limit: None };
+  ```
+
+  After:
+
+  ```rust
+  let config = InMemoryConfig::<256>::default();
+  ```
+
+For end users:
+- The `limit` option in configuration no longer accepts `null`. To use the default value, omit the field entirely."#;
+        let content =
+            format!("---\ntype: feat!\ndescription: make limit non-optional\n---\n\n{body}\n");
+
+        let result = parse(&content).unwrap();
+        assert_eq!(result.body, body);
+    }
+
+    #[test]
+    fn test_parse_body_keeps_ordered_and_nested_lists() {
+        let body = r#"To migrate:
+
+1. Update the dependency.
+2. Replace the removed options:
+   - `retries` becomes `retry.attempts`
+   - `backoff` becomes `retry.backoff`
+3. Restart the service."#;
+        let content =
+            format!("---\ntype: feat!\ndescription: rename retry options\n---\n\n{body}\n\n");
+
+        let result = parse(&content).unwrap();
+        assert_eq!(result.body, body);
     }
 
     #[test]
