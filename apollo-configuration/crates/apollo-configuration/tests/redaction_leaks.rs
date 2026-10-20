@@ -1519,25 +1519,58 @@ struct WithTokens {
     outer: u32,
 }
 
+#[configuration]
+#[serde(untagged)]
+enum Keys {
+    #[config(default)]
+    Enabled(bool),
+    List(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithKeys {
+    #[config(required)]
+    keys: Keys,
+    #[config(required)]
+    outer: u32,
+}
+
 #[test]
 fn a_scalar_no_alternative_accepts_is_walked_as_a_collection_of_secrets() {
-    // `Mode` accepts only its listed values, so `hunter2` is most likely a secret `List` item.
-    let parser = ConfigParser::<WithTokens>::builder().build().unwrap();
-    for text in [
+    // `Mode` accepts only its listed values and `Enabled` only a boolean, so `hunter2` is most
+    // likely a secret `List` item.
+    let tokens = ConfigParser::<WithTokens>::builder().build().unwrap();
+    let keys = ConfigParser::<WithKeys>::builder().build().unwrap();
+    let leaks: Vec<String> = [
         "tokens: hunter2\nouter: !!int x\n",
         "tokens: !!int hunter2\nouter: 1\n",
         "tokens: hunter2\nouter: 1\n",
-    ] {
-        let err = parser
-            .parse_yaml(text)
-            .expect_err("no alternative accepts the value");
+        "keys: hunter2\nouter: !!int x\n",
+        "keys: !!int hunter2\nouter: 1\n",
+        "keys: hunter2\nouter: 1\n",
+    ]
+    .into_iter()
+    .filter_map(|text| {
+        let err = if text.starts_with("tokens") {
+            tokens.parse_yaml(text).map(drop)
+        } else {
+            keys.parse_yaml(text).map(drop)
+        }
+        .expect_err("no alternative accepts the value");
         let report = print_miette(&err);
-        assert!(
-            !err.to_string().contains("hunter2") && !report.contains("hunter2"),
-            "{text:?}: report was:\n{report}"
-        );
-    }
+        (err.to_string().contains("hunter2") || report.contains("hunter2"))
+            .then(|| format!("{text:?}: report was:\n{report}"))
+    })
+    .collect();
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
 
+    let err = keys
+        .parse_yaml("keys: false\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(report.contains("keys: false"), "report was:\n{report}");
+
+    let parser = tokens;
     let err = parser
         .parse_yaml("tokens: off\nouter: !!int x\n")
         .expect_err("the tag does not match the value");

@@ -614,49 +614,31 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
 ///
 /// `scalar` then most likely belongs to that other alternative, as with `#[serde(untagged)] enum
 /// { One(String), Many(Vec<Redacted<String>>) }`, so it is not walked as one of the collection's
-/// values. An alternative accepts `scalar` when its `type` names a scalar type and, if it lists
-/// values with `enum` or `const`, `scalar` is one of them: a unit enum beside a list of secrets
-/// accepts only its variant names. An alternative without a `type` counts as neither, so it is
-/// still walked.
+/// values. An alternative accepts `scalar` when `scalar` is valid against it, so its `type`,
+/// `enum`, `const`, `pattern` and bounds all count: beside a list of secrets, `Enabled(bool)`
+/// accepts only a boolean and a unit enum only its variant names. An alternative that describes a
+/// collection itself, or can't be validated on its own, doesn't count, so the scalar is walked
+/// and stays hidden.
 fn collections_beside_a_scalar<'a>(
     resolver: &Resolver<'a>,
     schema: &'a Value,
     scalar: &Value,
 ) -> Vec<&'a Value> {
-    let hops_any = |alternative: &'a Value, test: &dyn Fn(&Value) -> bool| {
-        keywords::hops(resolver, alternative)
-            .is_ok_and(|hops| hops.iter().any(|(_, hop)| test(hop)))
+    let describes_collection = |alternative: &'a Value| {
+        keywords::hops(resolver, alternative).is_ok_and(|hops| {
+            hops.iter()
+                .any(|(_, hop)| container_shapes(hop) != (false, false))
+        })
     };
-    let describes_collection = |hop: &Value| container_shapes(hop) != (false, false);
-    let accepts_scalar = |hop: &Value| {
-        let names_scalar = |name: &Value| {
-            matches!(
-                name.as_str(),
-                Some("string" | "number" | "integer" | "boolean")
-            )
-        };
-        let types = match hop.get("type") {
-            Some(Value::Array(names)) => names.iter().any(names_scalar),
-            Some(name) => names_scalar(name),
-            None => false,
-        };
-        let listed = hop
-            .get("enum")
-            .and_then(Value::as_array)
-            .is_none_or(|values| values.contains(scalar))
-            && hop.get("const").is_none_or(|value| value == scalar);
-        types && listed && container_shapes(hop) == (false, false)
+    let accepts_scalar = |alternative: &'a Value| {
+        !describes_collection(alternative) && resolver.is_valid(alternative, scalar)
     };
     ["anyOf", "oneOf"]
         .into_iter()
         .filter_map(|keyword| schema.get(keyword).and_then(Value::as_array))
-        .filter(|alternatives| {
-            alternatives
-                .iter()
-                .any(|alternative| hops_any(alternative, &accepts_scalar))
-        })
+        .filter(|alternatives| alternatives.iter().any(accepts_scalar))
         .flatten()
-        .filter(|alternative| hops_any(alternative, &describes_collection))
+        .filter(|alternative| describes_collection(alternative))
         .collect()
 }
 
@@ -768,9 +750,8 @@ fn walk_hop<'a>(
     } else if !node.data.is_null() {
         // A scalar written where only a list or map is expected is most likely one of its values,
         // so it is walked as one. A struct's named fields are not: the scalar cannot be their
-        // value. Where an `anyOf` or `oneOf` alternative accepts this scalar, by its type and any
-        // values it lists, the alternatives that only describe a collection are skipped below
-        // instead.
+        // value. Where the scalar is valid against another `anyOf` or `oneOf` alternative, the
+        // alternatives that only describe a collection are skipped below instead.
         for subschema in collection_value_subschemas(schema) {
             walk(cx, resolver, subschema, node, depth, seen_refs, spans);
         }
