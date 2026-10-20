@@ -5,6 +5,28 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1]
+
+### ✨ Features
+
+#### support const generic parameters on `#[configuration]` types ([#707](https://github.com/apollographql/apollo-platform-rs/pull/707)) by @goto-bus-stop
+
+The `#[configuration]` attribute now supports const generic parameters.
+
+Const generic parameters can be used in custom defaults and validation functions:
+
+```rust
+#[configuration]
+struct CacheConfig<const DEFAULT_LIMIT: u64> {
+    #[config(default = DEFAULT_LIMIT)]
+    limit: u64,
+}
+```
+
+Type parameters and lifetime parameters are not yet supported.
+
+
+
 ## [0.9.0]
 
 ### 💥 Breaking Changes

@@ -52,6 +52,9 @@
       "version": "0.3.0"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-cache/crates/apollo-cache-memory/changesets/non-optional-limit.md",
+    "apollo-configuration/crates/apollo-configuration/changesets/const-generic-configuration-types.md"
+  ],
   "picks": []
 }

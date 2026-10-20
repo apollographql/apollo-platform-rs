@@ -5,6 +5,29 @@ All notable changes to **apollo-cache-memory** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0]
+
+### 💥 Breaking Changes
+
+#### make `InMemoryConfig::limit` non-optional ([#708](https://github.com/apollographql/apollo-platform-rs/pull/708)) by @goto-bus-stop
+
+The `limit` configuration is no longer nullable.
+
+For application developers:
+
+- `InMemoryConfig::limit` is no longer optional. To use its default value, use `InMemoryConfig::default()`.
+The default is taken from the `DEFAULT_LIMIT` type parameter. Before: ```rust
+let config = InMemoryConfig::<256> { limit: None };
+``` After: ```rust
+let config = InMemoryConfig::<256>::default();
+```
+
+For end users:
+
+- The `limit` option in configuration no longer accepts `null`. To use the default value, omit the field entirely.
+
+
+
 ## [0.2.4]
 
 ### 🔧 Other Changes
