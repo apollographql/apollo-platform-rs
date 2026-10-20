@@ -285,13 +285,13 @@ Both workflows use caching to speed up builds:
 
 **Debug**: Check the workflow run logs in the Actions tab
 
-### Changelog Not Preserved
+### Changelog Entry Added Twice
 
-**Symptom**: Manual changelog edits are lost after CI update
+**Symptom**: After a CI update, an entry you edited on the prep branch appears again in its original wording
 
-**Cause**: Smart merge failed to match entries
+**Cause**: The changeset reached the prep branch again, for example because it was restored on the release branch. CI skips only an exact copy of an entry already in the section.
 
-**Fix**: Ensure entry titles are consistent. The merge algorithm matches by the first line (entry title).
+**Fix**: Delete the duplicate entry on the prep branch.
 
 ### Prep PR Conflicts
 

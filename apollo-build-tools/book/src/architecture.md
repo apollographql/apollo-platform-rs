@@ -246,14 +246,17 @@ Used when updating the prep branch to preserve manual edits:
 
 ```
 smart_merge(existing_changelog, new_entries, version):
-    1. Parse existing version section from CHANGELOG.md
-    2. Group existing entries by type (Breaking, Features, Fixes)
-    3. Collect new entries from changesets/ directory
-    4. For each new entry:
-       - If title not in existing section: add it
-       - If title exists: keep existing (preserve edits)
-    5. Rebuild section with entries sorted by type
-    6. Write updated CHANGELOG.md
+    1. Find the `## [version]` section and its `###` categories,
+       skipping headings inside code fences
+       - No section: fall back to a regular rollup
+    2. Collect new entries from changesets/ directory
+    3. Skip an entry whose exact text already starts a line in the section
+    4. For each change type, in section order:
+       - Category exists: insert the entries after its last line
+       - Category missing: insert a new category before the first known
+         category that sorts after it, else after the last known category,
+         else at the end of the section
+    5. Write CHANGELOG.md; every byte outside the insertions is unchanged
 ```
 
 ## External Dependencies
