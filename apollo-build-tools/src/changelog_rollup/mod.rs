@@ -6,8 +6,8 @@
 
 mod collector;
 mod entry;
-mod markdown;
 mod rollup;
+mod splice;
 
 #[cfg(test)]
 mod tests;

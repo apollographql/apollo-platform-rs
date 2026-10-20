@@ -2,23 +2,13 @@
 
 use super::collector::ChangelogCollector;
 use super::entry::ChangelogEntry;
-use super::markdown::{extract_heading_text, extract_list_items, node_to_markdown};
+use super::splice;
 use crate::services::{Context, FileOps};
 use crate::support::commit_types::ChangeType;
 use crate::support::release_settings::github_repository;
-use miette::{Result, bail};
+use miette::Result;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-/// Parsed changelog structure for AST-based parsing
-struct ParsedChangelog {
-    /// Content before the target version section
-    header: String,
-    /// Sections within the target version (title -> entries)
-    sections: HashMap<String, Vec<String>>,
-    /// Content after the target version section (other versions)
-    footer: String,
-}
 
 /// Generator for beautiful CHANGELOG.md files
 pub(crate) struct ChangelogRollup<'a> {
@@ -245,16 +235,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         Ok(self.generate_version_changelog(&entries, version))
     }
 
-    /// Smart merge changeset entries into an existing CHANGELOG.md
+    /// Add new changeset entries to an existing CHANGELOG.md
     ///
-    /// This method is used when updating the prep branch. It:
-    /// 1. Parses the existing CHANGELOG.md to find the version section
-    /// 2. Collects new entries from the changesets/ directory
-    /// 3. Adds new entries to the appropriate section (sorted by type)
-    /// 4. Preserves any manual edits to existing entries
-    ///
-    /// The key difference from `rollup` is that this preserves manually curated
-    /// changelog text while adding new entries.
+    /// Used when updating the prep branch. Entries are added to the version's section and
+    /// every other part of the file, including manual edits, is left as it was. When the file
+    /// or the version's section doesn't exist yet, this falls back to [`Self::rollup`].
     pub(crate) fn smart_merge(
         &self,
         crate_path: &Path,
@@ -268,29 +253,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         }
 
         let changelog_path = self.workspace_root.join(crate_path).join("CHANGELOG.md");
-        if !fs.exists(&changelog_path) {
-            // No existing changelog, just do a regular rollup
+        let merged_content = if fs.exists(&changelog_path) {
+            self.merge_entries_into_changelog(&fs.read(&changelog_path)?, &entries, version)
+        } else {
+            None
+        };
+        let Some(merged_content) = merged_content else {
             return self.rollup(crate_path, version, false, fs).map(|_| ());
-        }
+        };
 
-        let existing_content = fs.read(&changelog_path)?;
-
-        // Parse existing changelog to extract version sections
-        let version_header = format!("## [{}]", version);
-
-        if !existing_content.contains(&version_header) {
-            // Version section doesn't exist, do a regular rollup
-            return self.rollup(crate_path, version, false, fs).map(|_| ());
-        }
-
-        // Find the version section and merge new entries
-        let merged_content =
-            self.merge_entries_into_changelog(&existing_content, &entries, version)?;
-
-        // Write updated changelog
         fs.write(&changelog_path, &merged_content)?;
 
-        // Delete processed changelog files
         for entry in &entries {
             fs.remove_file(&entry.file_path)?;
         }
@@ -298,214 +271,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
         Ok(())
     }
 
-    /// Merge new entries into an existing changelog, preserving existing content
+    /// Insert new entries into the version's section of an existing changelog
+    ///
+    /// Returns `None` when the changelog has no section for `version`.
     pub(crate) fn merge_entries_into_changelog(
         &self,
         existing: &str,
         new_entries: &[ChangelogEntry],
         version: &str,
-    ) -> Result<String> {
-        let ast = markdown::to_mdast(existing, &markdown::ParseOptions::default())
-            .map_err(|e| miette::miette!("Failed to parse changelog: {}", e))?;
-
-        // Find the version section in the AST
-        let version_pattern = format!("[{}]", version);
-        let mut parsed = self.parse_changelog_ast(&ast, &version_pattern)?;
-
-        // Group new entries by type
-        let mut new_by_type: HashMap<ChangeType, Vec<&ChangelogEntry>> = HashMap::new();
-        for entry in new_entries {
-            new_by_type
-                .entry(entry.change_type)
-                .or_default()
-                .push(entry);
-        }
-
-        // Merge new entries into existing sections
-        for (change_type, entries) in new_by_type {
-            let section_title = change_type.section_title().to_string();
-            let section_entries = parsed.sections.entry(section_title.clone()).or_default();
-
-            for entry in entries {
-                let formatted = self.format_entry(entry);
-
-                // Check if this entry already exists (by description)
-                let exists = section_entries
-                    .iter()
-                    .any(|e| e.contains(&entry.description));
-
-                if !exists {
-                    section_entries.push(formatted);
-                }
-            }
-        }
-
-        // Rebuild the changelog
-        let mut result = String::new();
-        result.push_str(&parsed.header);
-        result.push_str(&format!("## [{}]\n\n", version));
-
-        // Sort sections by change type order
-        let mut section_order: Vec<_> = parsed.sections.keys().collect();
-        section_order.sort_by_key(|title| {
-            if title.contains("Breaking") {
-                0
-            } else if title.contains("Features") {
-                1
-            } else if title.contains("Bug Fixes") {
-                2
-            } else {
-                3
-            }
-        });
-
-        for section_title in section_order {
-            if let Some(entries) = parsed.sections.get(section_title)
-                && !entries.is_empty()
-            {
-                result.push_str(&format!("### {}\n\n", section_title));
-                for entry in entries {
-                    result.push_str(entry);
-                    result.push('\n');
-                }
-                result.push('\n');
-            }
-        }
-
-        result.push_str(&parsed.footer);
-
-        Ok(result)
-    }
-
-    /// Parse a changelog using the markdown AST
-    fn parse_changelog_ast(
-        &self,
-        ast: &markdown::mdast::Node,
-        version_pattern: &str,
-    ) -> Result<ParsedChangelog> {
-        use markdown::mdast::Node;
-
-        let mut header = String::new();
-        let mut sections: HashMap<String, Vec<String>> = HashMap::new();
-        let mut footer = String::new();
-
-        let root = match ast {
-            Node::Root(r) => r,
-            _ => {
-                bail!("Expected root node");
-            }
-        };
-
-        #[derive(PartialEq)]
-        enum ParseState {
-            Before,
-            Current,
-            After,
-        }
-
-        let mut state = ParseState::Before;
-        let mut current_section_title: Option<String> = None;
-        // Track the current h4 entry being built (heading + body paragraphs)
-        let mut current_entry: Option<String> = None;
-
-        // Helper to flush current entry to section
-        let flush_entry = |current_entry: &mut Option<String>,
-                           current_section_title: &Option<String>,
-                           sections: &mut HashMap<String, Vec<String>>| {
-            if let (Some(entry), Some(section_title)) =
-                (current_entry.take(), current_section_title.as_ref())
-            {
-                sections
-                    .entry(section_title.clone())
-                    .or_default()
-                    .push(entry);
-            }
-        };
-
-        for child in &root.children {
-            match child {
-                Node::Heading(h) if h.depth == 2 => {
-                    // Version header (## [x.y.z])
-                    // Flush any pending entry before changing state
-                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
-
-                    let heading_text = extract_heading_text(child);
-                    if heading_text.contains(version_pattern) {
-                        state = ParseState::Current;
-                    } else if state == ParseState::Current {
-                        state = ParseState::After;
-                        footer.push_str(&node_to_markdown(child));
-                        footer.push('\n');
-                    } else if state == ParseState::Before {
-                        header.push_str(&node_to_markdown(child));
-                        header.push('\n');
-                    } else {
-                        footer.push_str(&node_to_markdown(child));
-                        footer.push('\n');
-                    }
-                }
-                Node::Heading(h) if h.depth == 3 && state == ParseState::Current => {
-                    // Section header (### Features, ### Bug Fixes, etc.)
-                    // Flush any pending entry before changing section
-                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
-
-                    let title = extract_heading_text(child);
-                    current_section_title = Some(title);
-                }
-                Node::Heading(h) if h.depth == 4 && state == ParseState::Current => {
-                    // Entry header (#### Description ([#123](url)) by author)
-                    // Flush any previous entry
-                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
-
-                    // Start a new entry with the heading
-                    current_entry = Some(node_to_markdown(child));
-                }
-                Node::Heading(h) if h.depth == 1 => {
-                    // Top-level heading (# Changelog)
-                    if state == ParseState::Before {
-                        header.push_str(&node_to_markdown(child));
-                        header.push('\n');
-                    } else {
-                        footer.push_str(&node_to_markdown(child));
-                        footer.push('\n');
-                    }
-                }
-                Node::List(_) if state == ParseState::Current => {
-                    // List items are changelog entries (old format compatibility)
-                    // Flush any pending h4 entry first
-                    flush_entry(&mut current_entry, &current_section_title, &mut sections);
-
-                    if let Some(ref section_title) = current_section_title {
-                        let entries = sections.entry(section_title.clone()).or_default();
-                        extract_list_items(child, entries);
-                    }
-                }
-                Node::Paragraph(_) if state == ParseState::Current && current_entry.is_some() => {
-                    // Body paragraph for the current h4 entry
-                    if let Some(ref mut entry) = current_entry {
-                        entry.push('\n');
-                        entry.push_str(&node_to_markdown(child));
-                    }
-                }
-                Node::Paragraph(_) if state == ParseState::Before => {
-                    header.push_str(&node_to_markdown(child));
-                    header.push('\n');
-                }
-                _ if state == ParseState::After => {
-                    footer.push_str(&node_to_markdown(child));
-                    footer.push('\n');
-                }
-                _ => {}
-            }
-        }
-
-        // Flush any remaining entry
-        flush_entry(&mut current_entry, &current_section_title, &mut sections);
-
-        Ok(ParsedChangelog {
-            header,
-            sections,
-            footer,
-        })
+    ) -> Option<String> {
+        let formatted: Vec<_> = new_entries
+            .iter()
+            .map(|entry| (entry.change_type, self.format_entry(entry)))
+            .collect();
+        splice::insert_entries(existing, version, &formatted)
     }
 }
