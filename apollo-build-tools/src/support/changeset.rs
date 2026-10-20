@@ -400,8 +400,15 @@ For application developers:
 
 For end users:
 - The `limit` option in configuration no longer accepts `null`. To use the default value, omit the field entirely."#;
-        let content =
-            format!("---\ntype: feat!\ndescription: make limit non-optional\n---\n\n{body}\n");
+        let content = format!(
+            r#"---
+type: feat!
+description: make limit non-optional
+---
+
+{body}
+"#
+        );
 
         let result = parse(&content).unwrap();
         assert_eq!(result.body, body);
@@ -416,8 +423,16 @@ For end users:
    - `retries` becomes `retry.attempts`
    - `backoff` becomes `retry.backoff`
 3. Restart the service."#;
-        let content =
-            format!("---\ntype: feat!\ndescription: rename retry options\n---\n\n{body}\n\n");
+        let content = format!(
+            r#"---
+type: feat!
+description: rename retry options
+---
+
+{body}
+
+"#
+        );
 
         let result = parse(&content).unwrap();
         assert_eq!(result.body, body);
