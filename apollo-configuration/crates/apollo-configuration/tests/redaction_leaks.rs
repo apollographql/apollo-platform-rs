@@ -1495,3 +1495,60 @@ fn a_scalar_another_alternative_accepts_stays_visible() {
     let report = print_miette(&err);
     assert!(!report.contains("hunter2"), "report was:\n{report}");
 }
+
+#[configuration]
+enum Mode {
+    #[config(default)]
+    Off,
+    All,
+}
+
+#[configuration]
+#[serde(untagged)]
+enum Tokens {
+    #[config(default)]
+    Mode(Mode),
+    List(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithTokens {
+    #[config(required)]
+    tokens: Tokens,
+    #[config(required)]
+    outer: u32,
+}
+
+#[test]
+fn a_scalar_no_alternative_accepts_is_walked_as_a_collection_of_secrets() {
+    // `Mode` accepts only its listed values, so `hunter2` is most likely a secret `List` item.
+    let parser = ConfigParser::<WithTokens>::builder().build().unwrap();
+    for text in [
+        "tokens: hunter2\nouter: !!int x\n",
+        "tokens: !!int hunter2\nouter: 1\n",
+        "tokens: hunter2\nouter: 1\n",
+    ] {
+        let err = parser
+            .parse_yaml(text)
+            .expect_err("no alternative accepts the value");
+        let report = print_miette(&err);
+        assert!(
+            !err.to_string().contains("hunter2") && !report.contains("hunter2"),
+            "{text:?}: report was:\n{report}"
+        );
+    }
+
+    let err = parser
+        .parse_yaml("tokens: off\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(report.contains("tokens: off"), "report was:\n{report}");
+
+    let err = parser
+        .parse_yaml("tokens: !!int off\nouter: 1\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"tokens: invalid value: string "off", expected an integer at line 1 column 9"#
+    );
+}

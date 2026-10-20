@@ -18,7 +18,10 @@ too. For `tokens: Vec<Redacted<String>>`, both `tokens: !!int hunter2` and `toke
 used to show `hunter2` in the message and the snippet; now neither does. A value written where a
 struct with a secret field is expected stays visible, because it can't be that field's value. So
 does a value that another alternative accepts: with `#[serde(untagged)] enum OneOrMany {
-One(String), Many(Vec<Redacted<String>>) }`, `v: public-visible` is read as a public `One`.
+One(String), Many(Vec<Redacted<String>>) }`, `v: public-visible` is read as a public `One`. An
+alternative that lists its values, such as a unit enum, accepts only those values: with
+`enum Tokens { Mode(Mode), List(Vec<Redacted<String>>) }`, `tokens: off` stays visible but
+`tokens: hunter2` is hidden.
 
 A secret written inline, such as `password: {a: hunter2}`, is now replaced up to its closing
 bracket. The snippet used to read `password: [REDACTED]}`; it now reads `password: [REDACTED]`.

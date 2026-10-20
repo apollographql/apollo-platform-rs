@@ -27,6 +27,8 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
 use saphyr::MarkedYamlOwned;
+use saphyr::ScalarOwned;
+use saphyr::YamlDataOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
@@ -608,14 +610,20 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
 }
 
 /// The `anyOf` and `oneOf` alternatives of `schema` that only describe a list or map, when another
-/// alternative of the same keyword accepts a scalar.
+/// alternative of the same keyword accepts `scalar`.
 ///
-/// A scalar there most likely belongs to that other alternative, as with `#[serde(untagged)] enum
+/// `scalar` then most likely belongs to that other alternative, as with `#[serde(untagged)] enum
 /// { One(String), Many(Vec<Redacted<String>>) }`, so it is not walked as one of the collection's
-/// values. An alternative accepts a scalar when its `type` names one; an alternative without a
-/// `type` counts as neither, so it is still walked.
-fn collections_beside_a_scalar<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> Vec<&'a Value> {
-    let hops_any = |alternative: &'a Value, test: fn(&Value) -> bool| {
+/// values. An alternative accepts `scalar` when its `type` names a scalar type and, if it lists
+/// values with `enum` or `const`, `scalar` is one of them: a unit enum beside a list of secrets
+/// accepts only its variant names. An alternative without a `type` counts as neither, so it is
+/// still walked.
+fn collections_beside_a_scalar<'a>(
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    scalar: &Value,
+) -> Vec<&'a Value> {
+    let hops_any = |alternative: &'a Value, test: &dyn Fn(&Value) -> bool| {
         keywords::hops(resolver, alternative)
             .is_ok_and(|hops| hops.iter().any(|(_, hop)| test(hop)))
     };
@@ -632,7 +640,12 @@ fn collections_beside_a_scalar<'a>(resolver: &Resolver<'a>, schema: &'a Value) -
             Some(name) => names_scalar(name),
             None => false,
         };
-        types && container_shapes(hop) == (false, false)
+        let listed = hop
+            .get("enum")
+            .and_then(Value::as_array)
+            .is_none_or(|values| values.contains(scalar))
+            && hop.get("const").is_none_or(|value| value == scalar);
+        types && listed && container_shapes(hop) == (false, false)
     };
     ["anyOf", "oneOf"]
         .into_iter()
@@ -640,11 +653,36 @@ fn collections_beside_a_scalar<'a>(resolver: &Resolver<'a>, schema: &'a Value) -
         .filter(|alternatives| {
             alternatives
                 .iter()
-                .any(|alternative| hops_any(alternative, accepts_scalar))
+                .any(|alternative| hops_any(alternative, &accepts_scalar))
         })
         .flatten()
-        .filter(|alternative| hops_any(alternative, describes_collection))
+        .filter(|alternative| hops_any(alternative, &describes_collection))
         .collect()
+}
+
+/// `node`'s value as JSON, when it is a scalar other than null.
+///
+/// A scalar whose tag doesn't match its text, such as `!!int off`, loads as `BadValue` with no
+/// value, so its text as written stands in for it.
+fn scalar_value(location_data: &YamlLocationData, node: &MarkedYamlOwned) -> Option<Value> {
+    match &node.data {
+        YamlDataOwned::Value(ScalarOwned::String(text))
+        | YamlDataOwned::Representation(text, _, _) => Some(Value::String(text.clone())),
+        YamlDataOwned::Value(ScalarOwned::Integer(number)) => Some((*number).into()),
+        YamlDataOwned::Value(ScalarOwned::Boolean(boolean)) => Some((*boolean).into()),
+        YamlDataOwned::Value(ScalarOwned::FloatingPoint(number)) => {
+            serde_json::Number::from_f64(number.0).map(Value::Number)
+        }
+        YamlDataOwned::Tagged(_, inner) => scalar_value(location_data, inner),
+        YamlDataOwned::BadValue => {
+            let span = location_data.to_miette_span(node.span);
+            let text = location_data
+                .source_code
+                .get(span.offset()..span.offset() + span.len())?;
+            Some(Value::String(text.trim_end().to_owned()))
+        }
+        _ => None,
+    }
 }
 
 /// What [`walk`] reads for one document: the document itself, and the indexed schema.
@@ -730,8 +768,9 @@ fn walk_hop<'a>(
     } else if !node.data.is_null() {
         // A scalar written where only a list or map is expected is most likely one of its values,
         // so it is walked as one. A struct's named fields are not: the scalar cannot be their
-        // value. Where an `anyOf` or `oneOf` alternative accepts a scalar, the alternatives that
-        // only describe a collection are skipped below instead.
+        // value. Where an `anyOf` or `oneOf` alternative accepts this scalar, by its type and any
+        // values it lists, the alternatives that only describe a collection are skipped below
+        // instead.
         for subschema in collection_value_subschemas(schema) {
             walk(cx, resolver, subschema, node, depth, seen_refs, spans);
         }
@@ -745,14 +784,9 @@ fn walk_hop<'a>(
         record_secret(cx.location_data, node, spans);
         return;
     };
-    let skipped = if node.data.as_mapping().is_some()
-        || node.data.as_sequence().is_some()
-        || node.data.is_null()
-    {
-        Vec::new()
-    } else {
-        collections_beside_a_scalar(resolver, schema)
-    };
+    let skipped = scalar_value(cx.location_data, node)
+        .map(|scalar| collections_beside_a_scalar(resolver, schema, &scalar))
+        .unwrap_or_default();
     for subschema in keywords::subschemas_of(schema, &[Keyword::InPlace]) {
         if skipped.iter().any(|&other| std::ptr::eq(other, subschema)) {
             continue;
