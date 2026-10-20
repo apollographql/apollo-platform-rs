@@ -568,31 +568,47 @@ fn parse_errors_at_a_public_value_keep_their_message() {
 fn without_positions_the_message_is_withheld_when_the_schema_marks_a_secret() {
     // A repeated key or a second document leaves no positions to tell secret values from public
     // ones. Without a secret in the schema the message is kept, as `keys` pins.
+    const REPEATED: &str = "a key is repeated";
+    const UNREADABLE: &str = "failed to read value";
     let parser = ConfigParser::<WithSecret>::builder().build().unwrap();
-    for (text, position) in [
-        // yaml_serde quotes a duplicate key, which is part of the secret value here.
+    for (text, kind, position) in [
+        // yaml_serde quotes a duplicate key, which is part of the secret value here. It places the
+        // error at the start of the mapping that repeats the key.
         (
             "password: {hunter2: 1, hunter2: 2}\nouter: 1\n",
+            REPEATED,
             " at line 1 column 11",
         ),
         (
             "password:\n  hunter2: 1\n  hunter2: 2\nouter: 1\n",
+            REPEATED,
             " at line 2 column 3",
-        ),
-        // The secret fails to read before yaml_serde reaches the repeated key.
-        (
-            "password: !!int hunter2\nouter: 1\nouter: 2\n",
-            " at line 1 column 11",
         ),
         (
             "outer: {hunter2: 1, hunter2: 2}\npassword: x\n",
+            REPEATED,
             " at line 1 column 8",
         ),
+        // The document's own mapping starts at line 1 column 1, which is no position at all.
+        ("outer: 1\npassword: x\nouter: 2\n", REPEATED, ""),
+        // The secret fails to read before yaml_serde reaches the repeated key.
+        (
+            "password: !!int hunter2\nouter: 1\nouter: 2\n",
+            UNREADABLE,
+            " at line 1 column 11",
+        ),
+        // A value that reads like yaml_serde's wording for a repeated key is still just a value.
+        (
+            "password: !!int 'hunter2: duplicate entry with key'\nouter: 1\nouter: 2\n",
+            UNREADABLE,
+            " at line 1 column 11",
+        ),
         // yaml_serde refuses a second document without reading its values.
-        ("outer: 1\n---\npassword: hunter2\n", ""),
+        ("outer: 1\n---\npassword: hunter2\n", UNREADABLE, ""),
         // saphyr stops at the repeated key, so no document records positions.
         (
             "password: hunter2\n---\npassword: second\npassword: third\n",
+            UNREADABLE,
             "",
         ),
     ] {
@@ -600,12 +616,10 @@ fn without_positions_the_message_is_withheld_when_the_schema_marks_a_secret() {
         let ConfigError::ParseError(_) = &error else {
             panic!("{error:?}");
         };
+        let withheld = if kind == REPEATED { "key" } else { "message" };
         assert_eq!(
             error.to_string(),
-            format!(
-                "failed to read value{position} (message withheld: the document may hold secret \
-                 values)"
-            ),
+            format!("{kind}{position} ({withheld} withheld: the document may hold secret values)"),
             "{text:?}"
         );
         assert!(

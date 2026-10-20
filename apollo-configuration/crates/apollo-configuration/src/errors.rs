@@ -169,7 +169,7 @@ pub enum YamlToJsonError {
 /// If the value an error could not read is secret, its message is withheld and gives only the
 /// position. In a file that repeats a key or has more than one document, which value is secret is
 /// unknown, so the message is withheld whenever the configuration has any secret field. It gives
-/// the position when the error has one.
+/// the position when the error has one, and says when a key is repeated without naming the key.
 #[derive(Debug, Error, Diagnostic)]
 #[error("{message}")]
 #[diagnostic(code(apollo::configuration::parse))]
@@ -189,8 +189,9 @@ impl YamlReadError {
     ///
     /// `yaml_serde` quotes the value it could not read, as in `invalid value: string "hunter2",
     /// expected an integer` for `!!int hunter2`, or the key of a duplicate entry. When that node
-    /// is secret, the message is replaced with one that only gives the position. Without a
-    /// `redaction` no node can be placed, so the message is replaced whenever `marks_secrets`.
+    /// is secret, the message is replaced with one that only gives the position, and says a key is
+    /// repeated when that is the error. Without a `redaction` no node can be placed, so the
+    /// message is replaced whenever `marks_secrets`.
     pub(crate) fn from_yaml_serde(
         error: yaml_serde::Error,
         text: &str,
@@ -205,22 +206,26 @@ impl YamlReadError {
                 .is_some_and(|location| reads_secret(location_data, redaction, location.index())),
             None => marks_secrets,
         };
-        let message = match (&location, withheld) {
-            (_, false) => error.to_string(),
-            (Some(location), true) => format!(
-                "failed to read value at line {} column {} (message withheld: {})",
-                location.line(),
-                location.column(),
+        let location = location.filter(|location| location.line() > 1 || location.column() > 1);
+        let message = if withheld {
+            let message = error.to_string();
+            let (what, withheld) = if is_repeated_key(&message) {
+                ("a key is repeated", "key withheld")
+            } else {
+                ("failed to read value", "message withheld")
+            };
+            let position = location.as_ref().map_or_else(String::new, |location| {
+                format!(" at line {} column {}", location.line(), location.column())
+            });
+            format!(
+                "{what}{position} ({withheld}: {})",
                 withheld_reason(redaction)
-            ),
-            (None, true) => format!(
-                "failed to read value (message withheld: {})",
-                withheld_reason(redaction)
-            ),
+            )
+        } else {
+            error.to_string()
         };
-        let span = location
-            .filter(|location| location.line() > 1 || location.column() > 1)
-            .map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
+        let span =
+            location.map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
         match redaction {
             Some(redaction) => Self {
                 message,
@@ -251,6 +256,17 @@ fn withheld_reason(redaction: Option<&Redaction>) -> &'static str {
         Some(_) => "the value is secret",
         None => "the document may hold secret values",
     }
+}
+
+/// Whether a `yaml_serde` message reports a mapping that repeats a key.
+///
+/// The message is `duplicate entry ...`, after the path to the mapping when it is nested. A
+/// message that quotes a value has a `"` before it, so a match after one is inside a quoted value.
+fn is_repeated_key(message: &str) -> bool {
+    message.starts_with("duplicate entry ")
+        || message
+            .split_once(": duplicate entry ")
+            .is_some_and(|(path, _)| !path.contains('"'))
 }
 
 /// Whether the node `yaml_serde` was reading at byte `offset` is secret.

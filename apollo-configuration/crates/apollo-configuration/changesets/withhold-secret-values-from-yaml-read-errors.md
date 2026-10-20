@@ -22,8 +22,11 @@ A secret written inline, such as `password: {a: hunter2}`, is now replaced up to
 bracket. The snippet used to read `password: [REDACTED]}`; it now reads `password: [REDACTED]`.
 
 **If your configuration has any secret field** (any `Redacted<T>`, or `x-apollo-secret: true` in
-a supplied schema), a document that repeats a key or holds more than one document now fails
+a supplied schema), a document that repeats a key or holds more than one document no longer
+quotes keys or values in its read error. This applies to every value in such a document, public
+ones included. A repeated key fails with `a key is repeated at line L column C (key withheld: the
+document may hold secret values)` instead of `duplicate entry with key "a"`; other errors fail
 with `failed to read value at line L column C (message withheld: the document may hold secret
-values)`. This applies to every value in such a document, public ones included, and replaces
-messages such as `duplicate entry with key "a"`. When the error has a position, the line and
-column are still given. Configurations with no secret field keep the full message.
+values)`. For a repeated key, the line and column are where the mapping that repeats it starts.
+They are left out when that mapping is the whole document, or when the error has no position.
+Configurations with no secret field keep the full message.
