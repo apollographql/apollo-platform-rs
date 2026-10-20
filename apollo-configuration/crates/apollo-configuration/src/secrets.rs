@@ -607,6 +607,46 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
     (mapping, sequence)
 }
 
+/// The `anyOf` and `oneOf` alternatives of `schema` that only describe a list or map, when another
+/// alternative of the same keyword accepts a scalar.
+///
+/// A scalar there most likely belongs to that other alternative, as with `#[serde(untagged)] enum
+/// { One(String), Many(Vec<Redacted<String>>) }`, so it is not walked as one of the collection's
+/// values. An alternative accepts a scalar when its `type` names one; an alternative without a
+/// `type` counts as neither, so it is still walked.
+fn collections_beside_a_scalar<'a>(resolver: &Resolver<'a>, schema: &'a Value) -> Vec<&'a Value> {
+    let hops_any = |alternative: &'a Value, test: fn(&Value) -> bool| {
+        keywords::hops(resolver, alternative)
+            .is_ok_and(|hops| hops.iter().any(|(_, hop)| test(hop)))
+    };
+    let describes_collection = |hop: &Value| container_shapes(hop) != (false, false);
+    let accepts_scalar = |hop: &Value| {
+        let names_scalar = |name: &Value| {
+            matches!(
+                name.as_str(),
+                Some("string" | "number" | "integer" | "boolean")
+            )
+        };
+        let types = match hop.get("type") {
+            Some(Value::Array(names)) => names.iter().any(names_scalar),
+            Some(name) => names_scalar(name),
+            None => false,
+        };
+        types && container_shapes(hop) == (false, false)
+    };
+    ["anyOf", "oneOf"]
+        .into_iter()
+        .filter_map(|keyword| schema.get(keyword).and_then(Value::as_array))
+        .filter(|alternatives| {
+            alternatives
+                .iter()
+                .any(|alternative| hops_any(alternative, accepts_scalar))
+        })
+        .flatten()
+        .filter(|alternative| hops_any(alternative, describes_collection))
+        .collect()
+}
+
 /// What [`walk`] reads for one document: the document itself, and the indexed schema.
 struct WalkContext<'d> {
     location_data: &'d YamlLocationData,
@@ -688,8 +728,10 @@ fn walk_hop<'a>(
             record_secret(cx.location_data, node, spans);
         }
     } else if !node.data.is_null() {
-        // A scalar written where a list or map is expected is most likely one of its values, so it
-        // is walked as one. A struct's named fields are not: the scalar cannot be their value.
+        // A scalar written where only a list or map is expected is most likely one of its values,
+        // so it is walked as one. A struct's named fields are not: the scalar cannot be their
+        // value. Where an `anyOf` or `oneOf` alternative accepts a scalar, the alternatives that
+        // only describe a collection are skipped below instead.
         for subschema in collection_value_subschemas(schema) {
             walk(cx, resolver, subschema, node, depth, seen_refs, spans);
         }
@@ -703,7 +745,18 @@ fn walk_hop<'a>(
         record_secret(cx.location_data, node, spans);
         return;
     };
+    let skipped = if node.data.as_mapping().is_some()
+        || node.data.as_sequence().is_some()
+        || node.data.is_null()
+    {
+        Vec::new()
+    } else {
+        collections_beside_a_scalar(resolver, schema)
+    };
     for subschema in keywords::subschemas_of(schema, &[Keyword::InPlace]) {
+        if skipped.iter().any(|&other| std::ptr::eq(other, subschema)) {
+            continue;
+        }
         walk(cx, resolver, subschema, node, depth, seen_refs, spans);
     }
     for (resolver, target) in &targets {

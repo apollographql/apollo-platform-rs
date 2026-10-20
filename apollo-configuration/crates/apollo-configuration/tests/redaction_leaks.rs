@@ -1450,3 +1450,48 @@ fn a_scalar_where_a_public_list_is_expected_keeps_its_message() {
         r#"tags: invalid value: string "not-a-number", expected an integer at line 1 column 7"#
     );
 }
+
+#[configuration]
+#[serde(untagged)]
+enum OneOrMany {
+    #[config(default)]
+    One(String),
+    Many(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithOneOrMany {
+    #[config(required)]
+    v: OneOrMany,
+    #[config(required)]
+    outer: u32,
+}
+
+#[test]
+fn a_scalar_another_alternative_accepts_stays_visible() {
+    // `Many` holds secrets, but `One` accepts the scalar, so it is most likely a public `One`.
+    let parser = ConfigParser::<WithOneOrMany>::builder().build().unwrap();
+    let err = parser
+        .parse_yaml("v: public-visible\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(
+        report.contains("v: public-visible"),
+        "report was:\n{report}"
+    );
+
+    let err = parser
+        .parse_yaml("v: !!int public-visible\nouter: 1\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"v: invalid value: string "public-visible", expected an integer at line 1 column 4"#
+    );
+
+    // A list is still walked as `Many`, so its items stay hidden.
+    let err = parser
+        .parse_yaml("v: [hunter2]\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(!report.contains("hunter2"), "report was:\n{report}");
+}

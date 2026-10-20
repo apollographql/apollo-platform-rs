@@ -16,7 +16,9 @@ message unchanged.
 A single value written where a list or map of secrets is expected is now treated as a secret
 too. For `tokens: Vec<Redacted<String>>`, both `tokens: !!int hunter2` and `tokens: hunter2`
 used to show `hunter2` in the message and the snippet; now neither does. A value written where a
-struct with a secret field is expected stays visible, because it can't be that field's value.
+struct with a secret field is expected stays visible, because it can't be that field's value. So
+does a value that another alternative accepts: with `#[serde(untagged)] enum OneOrMany {
+One(String), Many(Vec<Redacted<String>>) }`, `v: public-visible` is read as a public `One`.
 
 A secret written inline, such as `password: {a: hunter2}`, is now replaced up to its closing
 bracket. The snippet used to read `password: [REDACTED]}`; it now reads `password: [REDACTED]`.
