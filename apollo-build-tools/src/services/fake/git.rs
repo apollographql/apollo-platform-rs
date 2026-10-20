@@ -35,7 +35,7 @@ struct FakeGitState {
     status_output: String,
     file_contents: HashMap<String, String>,
     equivalent_commits: Vec<String>,
-    merge_fails: bool,
+    merge_conflicts: Vec<String>,
     pushed_tags: Vec<String>,
     tag_targets: HashMap<String, String>,
     protected_remote_branches: HashSet<String>,
@@ -174,8 +174,9 @@ impl FakeGitOps {
         self
     }
 
-    pub fn with_merge_failure(self) -> Self {
-        self.state.borrow_mut().merge_fails = true;
+    /// Makes the next merge stop with conflicts in `paths`.
+    pub fn with_merge_conflicts(self, paths: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.state.borrow_mut().merge_conflicts = paths.into_iter().map(Into::into).collect();
         self
     }
 
@@ -515,7 +516,7 @@ impl GitOps for FakeGitOps {
     }
 
     fn merge(&self, source: &str, message: &str) -> Result<()> {
-        if self.state.borrow().merge_fails {
+        if !self.state.borrow().merge_conflicts.is_empty() {
             miette::bail!("Simulated merge conflict when merging {}", source);
         }
         self.state.borrow_mut().record_commit(message);
@@ -539,11 +540,12 @@ impl GitOps for FakeGitOps {
     }
 
     fn merge_abort(&self) -> Result<()> {
+        self.state.borrow_mut().merge_conflicts.clear();
         Ok(())
     }
 
     fn conflicted_paths(&self) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self.state.borrow().merge_conflicts.clone())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
