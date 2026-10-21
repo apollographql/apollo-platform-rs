@@ -6,7 +6,7 @@ mod deps;
 mod select;
 
 use changelog::ChangelogCmd;
-pub(crate) use changelog::extract_version_section;
+pub(crate) use changelog::{extract_version_section, find_version_section};
 use crates::CratesCmd;
 use deps::DepsCmd;
 use select::{SelectCmd, SelectPathCmd};

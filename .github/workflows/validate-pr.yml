@@ -33,8 +33,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Validate release PR (title, no unprocessed changesets)
+      - name: Validate release PR (title, no unprocessed changesets, changelogs)
         if: startsWith(github.base_ref, 'release/')
-        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets --changelogs
         env:
           GH_TOKEN: ${{ github.token }}
