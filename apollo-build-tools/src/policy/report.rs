@@ -118,22 +118,46 @@ impl fmt::Display for Report {
             return writeln!(f, "The repository matches the rules in config.toml.");
         }
         for drift in &self.items {
-            let critical = if drift.critical { " (critical)" } else { "" };
-            write!(f, "drift{critical}: {} ", drift.kind)?;
-            // Ruleset names can contain spaces, so they're quoted to set them apart from the field.
-            match drift.kind {
-                DriftKind::Ruleset => write!(f, "\"{}\"", drift.name)?,
-                _ => f.write_str(&drift.name)?,
-            }
-            if let Some(field) = &drift.field {
-                write!(f, " {field}")?;
-            }
-            writeln!(f)?;
+            writeln!(f, "{}", Heading(drift))?;
             writeln!(f, "  expected: {}", ShownValue(&drift.expected))?;
             writeln!(f, "  actual:   {}", ShownValue(&drift.actual))?;
         }
         for item in &self.unverified {
             writeln!(f, "unverified: {item}")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Drift {
+    /// One line, such as `drift: ruleset "release branches" dismiss_stale_reviews:
+    /// expected true, actual false`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: expected {}, actual {}",
+            Heading(self),
+            ShownValue(&self.expected),
+            ShownValue(&self.actual)
+        )
+    }
+}
+
+/// What a drift is about, such as `drift (critical): ruleset "trunk" merge_methods`.
+struct Heading<'a>(&'a Drift);
+
+impl fmt::Display for Heading<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let drift = self.0;
+        let critical = if drift.critical { " (critical)" } else { "" };
+        write!(f, "drift{critical}: {} ", drift.kind)?;
+        // Ruleset names can contain spaces, so they're quoted to set them apart from the field.
+        match drift.kind {
+            DriftKind::Ruleset => write!(f, "\"{}\"", drift.name)?,
+            _ => f.write_str(&drift.name)?,
+        }
+        if let Some(field) = &drift.field {
+            write!(f, " {field}")?;
         }
         Ok(())
     }

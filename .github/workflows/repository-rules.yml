@@ -1,7 +1,10 @@
 name: Repository rules
 
 # Reports where the live GitHub settings and rulesets differ from the [policy]
-# rules in .build-tools/config.toml. Read-only: an admin fixes drift.
+# rules in .build-tools/config.toml. Read-only: an admin fixes drift. Drift
+# passes, with a warning annotation for each drifted item, since a PR that
+# changes config.toml drifts until an admin applies it after merge; an error
+# still fails the job.
 
 on:
   schedule:
@@ -85,8 +88,23 @@ jobs:
       # Items this token can't read, such as who some bypass entries are, show as
       # warnings: seeing them needs Administration: write, which would let the
       # token change the rules it checks. An admin's local policy check sees them.
+      # Exit 2 means drift: policy check has already printed a warning for each
+      # drifted item, so add one saying how to fix it and pass. Exit 1 is an
+      # error, such as an invalid config or a GitHub failure, and fails the job.
       - name: Check repository rules
         if: vars.AUTOMATION_APP_CLIENT_ID != ''
-        run: apollo-build-tools policy check --workspace rules
+        run: |
+          status=0
+          apollo-build-tools policy check --workspace rules || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::warning title=Repository rules differ from config.toml::$DRIFT_MESSAGE"
+            echo "$DRIFT_MESSAGE" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$status"
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          DRIFT_MESSAGE: >-
+            The live GitHub rules differ from .build-tools/config.toml. To bring
+            them into line, an admin runs `apollo-build-tools policy apply --prune`
+            locally from main.

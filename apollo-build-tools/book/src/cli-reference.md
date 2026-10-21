@@ -682,6 +682,10 @@ Setting the key requires `merge_methods`.
 
 **Exit codes:** 0 when the repository matches, 1 on an error, and 2 on drift.
 
+In CI, when `CI` is set or `--ci` is passed, each drifted item is also a warning
+annotation on the run, on one line, such as
+`drift: ruleset "release RC branches" restrict_updates: expected true, actual false`.
+
 **Items it can't read** are listed as unverified, each with the permission that would let
 the token read it, and don't change the exit code: `result` is `partial` and the check
 passes. In CI, when `CI` is set or `--ci` is passed, each one is also a warning
@@ -738,6 +742,14 @@ workflow. It uses the release app, through the repository variable
 that the release workflows also use. The token it mints is limited to the read
 permissions above, without Members: read, so add `permission-members: read` to
 the workflow's token step if `config.toml` names a team.
+
+Drift doesn't fail the job. Each drifted item is a warning annotation on the run,
+naming the setting or ruleset, the field, and the expected and actual values. One
+more warning, also written to the run summary, says that an admin brings the rules
+into line by running `apollo-build-tools policy apply --prune` locally from `main`.
+A PR that changes `config.toml` drifts until it merges and an admin applies it, so
+failing there would mark every such PR, and `main` until the apply, red. An error,
+such as an invalid `config.toml` or a GitHub request that fails, still fails the job.
 
 The release app is never given Administration: write, since the CI token could then
 change the rules it checks. So the bypass entries CI can't identify show as warnings on

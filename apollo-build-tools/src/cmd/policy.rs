@@ -2,7 +2,7 @@
 
 mod apply;
 
-use crate::policy::{self, Api, Outcome, RepositoryFile, repo};
+use crate::policy::{self, Api, Outcome, Report, RepositoryFile, repo};
 use crate::services::Context;
 use crate::support::ci;
 use apply::ApplyCmd;
@@ -51,8 +51,8 @@ impl CheckCmd {
             println!("{:#}", report.to_json());
         } else {
             print!("{report}");
-            for item in &report.unverified {
-                ci::warning(&ctx.ci, &format!("unverified: {item}"));
+            for warning in warnings(&report) {
+                ci::warning(&ctx.ci, &warning);
             }
         }
         Ok(match report.outcome() {
@@ -62,9 +62,21 @@ impl CheckCmd {
     }
 }
 
+/// One CI warning for each drifted item, then one for each unverified item, so
+/// a run that passes on drift still names what differs.
+fn warnings(report: &Report) -> Vec<String> {
+    let drift = report.items.iter().map(ToString::to_string);
+    let unverified = report
+        .unverified
+        .iter()
+        .map(|item| format!("unverified: {item}"));
+    drift.chain(unverified).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CheckCmd, PolicyCommands};
+    use super::{CheckCmd, PolicyCommands, warnings};
+    use crate::policy::{self, Api, RepositoryFile, repo};
     use crate::services::{
         Context, FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps,
         FakeSemverOps,
@@ -164,10 +176,10 @@ mod tests {
         )
     }
 
-    /// Run `policy check` against `github` and return its exit code.
-    fn exit_code(github: FakeGithubOps, json: bool) -> i32 {
+    /// A context whose workspace holds `FILE` and whose repository is `github`.
+    fn context(github: FakeGithubOps) -> Context {
         let fs = FakeFileOps::with_files([("/test/workspace/.build-tools/config.toml", FILE)]);
-        let ctx = Context::test_with_all_fakes(
+        Context::test_with_all_fakes(
             FakeGitOps::new(),
             FakeCargoOps::new(),
             github,
@@ -175,8 +187,22 @@ mod tests {
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
         )
-        .with_github_repo("acme/widgets");
-        PolicyCommands::Check(CheckCmd { json }).run(&ctx).unwrap()
+        .with_github_repo("acme/widgets")
+    }
+
+    /// Run `policy check` against `github` and return its exit code.
+    fn exit_code(github: FakeGithubOps, json: bool) -> i32 {
+        PolicyCommands::Check(CheckCmd { json })
+            .run(&context(github))
+            .unwrap()
+    }
+
+    /// The CI warnings `policy check` prints for `github`.
+    fn ci_warnings(github: FakeGithubOps) -> Vec<String> {
+        let ctx = context(github);
+        let file = RepositoryFile::load(ctx.workspace_root(), ctx.fs.as_ref()).unwrap();
+        let report = policy::check(&file, &Api::new(ctx.github.as_ref(), repo(&ctx))).unwrap();
+        warnings(&report)
     }
 
     #[test]
@@ -196,5 +222,26 @@ mod tests {
     #[test]
     fn drift_exits_2_alongside_unverified_items() {
         assert_eq!(exit_code(unreadable_variable(drifted_settings()), false), 2);
+    }
+
+    #[test]
+    fn each_drifted_item_is_a_warning_that_exits_2() {
+        let settings = || {
+            json!({
+                "default_branch": "main",
+                "allow_merge_commit": true,
+                "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
+            })
+        };
+        assert_eq!(
+            ci_warnings(unreadable_variable(settings())),
+            [
+                "drift (critical): setting allow_merge_commit: expected false, actual true",
+                "drift (critical): setting squash_merge_commit_title: expected \"PR_TITLE\", actual \"COMMIT_OR_PR_TITLE\"",
+                "unverified: ruleset \"release branches\" bypass entry admins (pull_request) (not checked: GitHub shows bypass entries only to callers with Administration: write)",
+                "unverified: variable RELEASE_BOT_LOGIN (needs Variables: read)",
+            ]
+        );
+        assert_eq!(exit_code(unreadable_variable(settings()), false), 2);
     }
 }
