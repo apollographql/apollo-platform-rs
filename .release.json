@@ -48,6 +48,8 @@
       "version": "0.3.1"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-configuration/crates/apollo-configuration/changesets/implement-validate-for-floats.md"
+  ],
   "picks": []
 }
