@@ -892,3 +892,73 @@ mod file_ops_tests {
         assert!(!fs.exists(Path::new("/workspace/my-crate/changesets/new-feature.md")));
     }
 }
+
+/// Check a changeset whose body starts on line 6, after four lines of frontmatter and a blank line
+fn check_changeset_body(body: &str) -> Option<String> {
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx).unwrap();
+    let content = format!("---\ntype: feat\ndescription: add feature\n---\n\n{body}");
+    let changeset = crate::support::changeset::parse(&content).unwrap();
+    rollup
+        .check_body(changeset)
+        .map(|problem| problem.to_string())
+}
+
+#[test]
+fn test_check_body_rejects_body_that_swallows_the_next_entry() {
+    let problem =
+        check_changeset_body("Some description.\n\n<!-- a comment that is never closed\n").unwrap();
+
+    assert!(
+        problem.starts_with("Line 8: the HTML block that starts here"),
+        "{problem}"
+    );
+    assert!(
+        problem.contains("swallow the entries that follow"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn test_check_body_accepts_list_item_with_before_and_after_code_blocks() {
+    let body = indoc::indoc! {"
+        For application developers:
+        - `InMemoryConfig::limit` is no longer optional. Use `InMemoryConfig::default()`.
+
+          Before:
+
+          ```rust
+          let config = InMemoryConfig::<256> { limit: None };
+          ```
+
+          After:
+
+          ```rust
+          let config = InMemoryConfig::<256>::default();
+          ```
+
+        For end users:
+        - The `limit` option no longer accepts `null`.
+    "};
+
+    assert_eq!(check_changeset_body(body), None);
+}
+
+#[test]
+fn test_check_body_accepts_tables_lists_links_and_low_headings() {
+    let body = indoc::indoc! {"
+        | Option | Default |
+        |--------|---------|
+        | `retries` | 3 |
+
+        ##### Migrating
+
+        1. Update the dependency.
+        2. Replace the removed options:
+           - `retries` becomes `retry.attempts`
+
+        See the [migration guide](https://example.com/migrate) for details.
+    "};
+
+    assert_eq!(check_changeset_body(body), None);
+}

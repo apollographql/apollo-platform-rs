@@ -476,6 +476,7 @@ apollo-build-tools check pr [PR_NUMBER] [OPTIONS]
 - `--body` - Validate PR body (required sections)
 - `--changesets` - Validate changeset files exist for changed crates
 - `--no-unprocessed-changesets` - Validate no unprocessed changesets remain (for release PRs)
+- `--changelogs` - Validate the release's section of each changed CHANGELOG.md (for release PRs)
 
 At least one validation flag must be specified.
 
@@ -483,8 +484,9 @@ At least one validation flag must be specified.
 
 1. **Title** - Follows conventional commit format, breaking flag matches semver
 2. **Body** - Contains required sections (Change, Impact, Review Strategy)
-3. **Changesets** - Exist for changed crates, valid format, breaking flag matches title
+3. **Changesets** - Exist for changed crates, valid format, breaking flag matches title, body is safe to copy into CHANGELOG.md
 4. **No Unprocessed Changesets** - For release PRs, ensures all changesets have been rolled up
+5. **Changelogs** - For release PRs, the release's section of each changed CHANGELOG.md has no unclosed code blocks or Mermaid diagrams
 
 **Examples:**
 
@@ -492,8 +494,8 @@ At least one validation flag must be specified.
 # Regular PR: validate title and changesets
 apollo-build-tools check pr 123 --title --changesets
 
-# Release PR: validate title and no unprocessed changesets
-apollo-build-tools check pr 123 --title --no-unprocessed-changesets
+# Release PR: validate title, no unprocessed changesets and changelogs
+apollo-build-tools check pr 123 --title --no-unprocessed-changesets --changelogs
 
 # Full validation: title, body, and changesets
 apollo-build-tools check pr 123 --title --body --changesets

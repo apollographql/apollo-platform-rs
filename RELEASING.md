@@ -213,7 +213,7 @@ related_prs: [123]  # optional
 ---
 
 Optional body — extended description, migration notes, examples.
-Use **bold** instead of headings.
+Use `#####`, `######` or **bold** instead of `#` to `####` headings.
 ```
 
 At release time, changesets are rolled up into `CHANGELOG.md` grouped by type and deleted. The `type` field determines both the version bump and the section heading in the changelog.

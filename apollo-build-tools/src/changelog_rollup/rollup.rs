@@ -4,8 +4,11 @@ use super::collector::ChangelogCollector;
 use super::entry::ChangelogEntry;
 use super::splice;
 use crate::services::{Context, FileOps};
+use crate::support::changelog_markdown::{self, MarkdownProblem};
+use crate::support::changeset::Changeset;
 use crate::support::commit_types::ChangeType;
 use crate::support::release_settings::github_repository;
+use chrono::Utc;
 use miette::Result;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -134,6 +137,23 @@ impl<'a> ChangelogRollup<'a> {
         }
 
         output
+    }
+
+    /// Check that a changeset's body keeps its structure once rolled up into CHANGELOG.md
+    ///
+    /// Returns the first block that changes, located by its line in the changeset file.
+    pub(crate) fn check_body(&self, changeset: Changeset) -> Option<MarkdownProblem> {
+        let body = changeset.body.clone();
+        if body.is_empty() {
+            return None;
+        }
+        let lines_before_body = changeset.body_line - 1;
+        let entry = ChangelogEntry::new(PathBuf::new(), changeset, None, Utc::now());
+        // A second entry after this one shows whether the body leaks into the text that follows it
+        let section = self.generate_version_changelog(&[entry.clone(), entry], "0.0.0");
+        let body_start = section.find(&format!("\n\n{body}\n"))? + 2;
+        changelog_markdown::check_in_context(&body, &section, body_start)
+            .map(|problem| problem.offset_by(lines_before_body))
     }
 
     /// Roll up changelog entries into CHANGELOG.md

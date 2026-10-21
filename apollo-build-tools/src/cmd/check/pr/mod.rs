@@ -4,6 +4,7 @@
 //! `pr validate changeset` commands into a single unified command.
 
 mod body;
+mod changelog;
 mod changeset;
 mod title;
 
@@ -36,18 +37,28 @@ pub(crate) struct PrCmd {
     /// Validate no unprocessed changesets remain (for release PRs)
     #[arg(long)]
     pub no_unprocessed_changesets: bool,
+
+    /// Validate the release's section of each changed CHANGELOG.md (for release PRs)
+    #[arg(long)]
+    pub changelogs: bool,
 }
 
 impl PrCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Require at least one validation flag
-        if !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets {
+        if !self.title
+            && !self.body
+            && !self.changesets
+            && !self.no_unprocessed_changesets
+            && !self.changelogs
+        {
             bail!(
                 "No validation flags specified. Use one or more of:\n  \
                  --title        Validate PR title (conventional commit format)\n  \
                  --body         Validate PR body (required sections)\n  \
                  --changesets   Validate changeset files exist for changed crates\n  \
-                 --no-unprocessed-changesets  Validate no unprocessed changesets remain"
+                 --no-unprocessed-changesets  Validate no unprocessed changesets remain\n  \
+                 --changelogs   Validate the release's section of changed CHANGELOG.md files"
             );
         }
 
@@ -107,6 +118,16 @@ impl PrCmd {
             }
         }
 
+        if self.changelogs {
+            match changelog::validate(ctx, &pr_info) {
+                Ok(()) => println!("Changelog validation passed\n"),
+                Err(e) => {
+                    all_passed = false;
+                    eprintln!("Changelog validation failed: {}\n", e);
+                }
+            }
+        }
+
         if all_passed {
             println!("All PR validations passed");
             Ok(())
@@ -159,6 +180,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
         let ctx = Context::test();
 
@@ -183,6 +205,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -202,6 +225,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -222,6 +246,7 @@ mod tests {
             body: true,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -241,6 +266,7 @@ mod tests {
             body: true,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -262,6 +288,7 @@ mod tests {
             body: true,
             changesets: true,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);

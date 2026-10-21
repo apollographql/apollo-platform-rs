@@ -1,6 +1,6 @@
 //! PR changeset validation
 
-use crate::changelog_rollup::ChangelogCollector;
+use crate::changelog_rollup::{ChangelogCollector, ChangelogRollup};
 use crate::cmd::release::ReleaseBranchInfo;
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::services::{Context, PrInfo};
@@ -264,12 +264,20 @@ pub(super) fn validate(ctx: &Context, pr_info: &PrInfo) -> Result<()> {
     println!("  Found {} changeset file(s)", new_changesets.len());
 
     // Validate each changeset file
+    let rollup = ChangelogRollup::new(ctx)?;
     let mut changeset_breaking = false;
     let mut all_errors: Vec<(String, Vec<String>)> = Vec::new();
 
     for changeset_path in &new_changesets {
         let content = ctx.fs.read(changeset_path)?;
-        let validation = changeset::validate(&content);
+        let mut validation = changeset::validate(&content);
+        if let Some(problem) = validation
+            .changeset
+            .take()
+            .and_then(|parsed| rollup.check_body(parsed))
+        {
+            validation.errors.push(problem.to_string());
+        }
         let filename = changeset_path
             .file_name()
             .unwrap()
@@ -724,6 +732,7 @@ mod tests {
             metadata,
             FakeSemverOps::new(),
         )
+        .with_github_repo("test-org/test-repo")
     }
 
     /// Run changeset validation for a PR opened by `author` that changes `changed_files`
@@ -1230,6 +1239,30 @@ mod tests {
         // Should match the first path that matches (parent, not parent-child)
         // because the iteration order matters
         assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn test_validate_rejects_changeset_that_breaks_the_rolled_up_changelog() {
+        let changeset_content =
+            "---\ntype: feat\ndescription: add feature\n---\n\n<!-- never closed\n";
+
+        let git = FakeGitOps::new()
+            .with_changed_files(["my-crate/src/lib.rs", "my-crate/changesets/feature.md"]);
+        let fs = FakeFileOps::with_files([(
+            "/test/workspace/my-crate/changesets/feature.md",
+            changeset_content,
+        )]);
+        let metadata =
+            FakeMetadataOps::new().with_crate(CrateMeta::library("my-crate", "my-crate"));
+
+        let ctx = full_test_context(git, fs, metadata);
+        let pr = make_pr("feat: add feature", "Some body");
+
+        let err_msg = validate(&ctx, &pr).unwrap_err().to_string();
+        assert!(
+            err_msg.contains("**feature.md:**\n  - Line 6: the HTML block that starts here"),
+            "{err_msg}"
+        );
     }
 
     #[test]
