@@ -215,7 +215,13 @@ impl<T: Configuration> ConfigParser<T> {
         let instance = yaml_serde::from_str(text).map_err(|error| {
             // Without positions no secret can be found, so any copy would show them all.
             let redaction = location_data.has_positions().then(|| &*redaction);
-            errors::YamlReadError::from_yaml_serde(error, text, redaction)
+            errors::YamlReadError::from_yaml_serde(
+                error,
+                text,
+                &location_data,
+                redaction,
+                self.schema.marks_secrets(),
+            )
         })?;
         let mut raw_instance: serde_json::Value = if matches!(instance, yaml_serde::Value::Null) {
             serde_json::Value::Object(Default::default())

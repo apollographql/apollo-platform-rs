@@ -27,6 +27,8 @@ use jsonschema::paths::Location;
 use jsonschema::paths::LocationSegment;
 use miette::SourceSpan;
 use saphyr::MarkedYamlOwned;
+use saphyr::ScalarOwned;
+use saphyr::YamlDataOwned;
 use serde_json::Value;
 
 use crate::YamlLocationData;
@@ -309,6 +311,15 @@ fn is_bare_expansion(text: &str) -> bool {
     close == inner.len() - 1 && inner[..close].contains('.') && !inner[..close].contains(":-")
 }
 
+/// Whether `schema`, or any schema nested anywhere inside it, is marked secret.
+pub(crate) fn marks_a_secret(schema: &Value) -> bool {
+    match schema {
+        Value::Object(object) => keywords::is_marked(schema) || object.values().any(marks_a_secret),
+        Value::Array(items) => items.iter().any(marks_a_secret),
+        _ => false,
+    }
+}
+
 /// Strip one matching pair of surrounding `"` or `'` characters from `text`, if present.
 pub(crate) fn strip_matching_quotes(text: &str) -> &str {
     let bytes = text.as_bytes();
@@ -395,7 +406,13 @@ fn record_secret(
 
 fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: &mut SecretSpans) {
     let start = raw.offset();
-    let end = raw.offset() + raw.len();
+    // saphyr ends a flow collection's span before its closing bracket, which would leave the
+    // bracket after the placeholder. The scan may only extend saphyr's span, so a mistake in it can
+    // hide too much but never too little.
+    let raw_end = raw.offset() + raw.len();
+    let end = flow_collection_end(&location_data.source_code, start)
+        .filter(|&end| end >= raw_end)
+        .unwrap_or(raw_end);
 
     // A node's span runs to the start of the next token, so a block or folded scalar's takes the
     // newlines after it along too. Replacing those with the single-line placeholder would delete
@@ -412,6 +429,70 @@ fn record_secret_span(location_data: &YamlLocationData, raw: SourceSpan, spans: 
         spans.to_blank.push(SecretSpan { ..span });
     }
     spans.all_locations.push(span);
+}
+
+/// The byte just past the bracket that closes a flow collection (`{...}` or `[...]`) opening at
+/// `start`, or `None` if `start` doesn't open one or it is never closed.
+///
+/// Brackets inside quoted scalars, verbatim tags and comments are skipped. A plain scalar cannot
+/// contain a flow indicator, so every other bracket opens or closes a nested collection.
+fn flow_collection_end(source: &str, start: usize) -> Option<usize> {
+    if !matches!(source.as_bytes().get(start), Some(b'{' | b'[')) {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut previous = b' ';
+    let mut chars = source[start..].char_indices();
+    while let Some((offset, char)) = chars.next() {
+        // A quote, tag or `#` only has its meaning at the start of a token.
+        let token_start = matches!(
+            previous,
+            b' ' | b'\t' | b'\n' | b'\r' | b'{' | b'[' | b',' | b':'
+        );
+        match char {
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + offset + 1);
+                }
+            }
+            // A value may follow `:` directly only after a quoted or flow key, as in `{"a":'b'}`.
+            // After a plain key, as in `{a:'b}`, the `:` and quote are part of the plain scalar.
+            ':' if matches!(previous, b'\'' | b'"' | b'}' | b']') => {}
+            ':' => {
+                previous = b'a';
+                continue;
+            }
+            '\'' | '"' if token_start => {
+                let mut escaped = false;
+                while let Some((_, quoted)) = chars.next() {
+                    match quoted {
+                        '\\' if char == '"' && !escaped => escaped = true,
+                        // `''` is a single quote written inside a single-quoted scalar.
+                        '\'' if char == '\''
+                            && chars.clone().next().is_some_and(|(_, next)| next == '\'') =>
+                        {
+                            chars.next();
+                        }
+                        quoted if quoted == char && !escaped => break,
+                        _ => escaped = false,
+                    }
+                }
+            }
+            '!' if token_start && source[start + offset + 1..].starts_with('<') => {
+                chars.by_ref().find(|(_, tag)| *tag == '>');
+            }
+            '#' if matches!(previous, b' ' | b'\t' | b'\n' | b'\r') => {
+                chars.by_ref().find(|(_, comment)| *comment == '\n');
+                previous = b'\n';
+                continue;
+            }
+            _ => {}
+        }
+        previous = u8::try_from(char).unwrap_or(b'a');
+    }
+    None
 }
 
 /// A secret alias also makes its source secret. Container aliases retain their children's
@@ -484,6 +565,32 @@ fn subschemas_for_index(schema: &Value, index: usize) -> impl Iterator<Item = &V
         .filter(|subschema| subschema.is_object())
 }
 
+/// The subschemas `schema` applies to every value of a list or map, as opposed to a struct's
+/// named `properties`.
+fn collection_value_subschemas(schema: &Value) -> impl Iterator<Item = &Value> {
+    let prefix_items = schema
+        .get("prefixItems")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    let pattern_properties = schema
+        .get("patternProperties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|patterns| patterns.values());
+    [
+        "items",
+        "unevaluatedItems",
+        "additionalProperties",
+        "unevaluatedProperties",
+    ]
+    .into_iter()
+    .filter_map(|keyword| schema.get(keyword))
+    .chain(prefix_items)
+    .chain(pattern_properties)
+    .filter(|subschema| subschema.is_object())
+}
+
 /// Whether `schema` describes a mapping, and whether it describes a sequence. A schema that
 /// describes neither expresses its shape through in-place subschemas instead, which [`walk`]
 /// recurses into separately.
@@ -500,6 +607,69 @@ fn container_shapes(schema: &Value) -> (bool, bool) {
         || schema.get("prefixItems").is_some_and(Value::is_array)
         || schema.get("unevaluatedItems").is_some_and(Value::is_object);
     (mapping, sequence)
+}
+
+/// The `anyOf` and `oneOf` alternatives of `schema` that only describe a list or map, when another
+/// alternative of the same keyword accepts `scalar`.
+///
+/// `scalar` then most likely belongs to that other alternative, as with `#[serde(untagged)] enum
+/// { One(String), Many(Vec<Redacted<String>>) }`, so it is not walked as one of the collection's
+/// values. An alternative accepts `scalar` when `scalar` is valid against it, so its `type`,
+/// `enum`, `const`, `pattern` and bounds all count: beside a list of secrets, `Enabled(bool)`
+/// accepts only a boolean and a unit enum only its variant names. An alternative that describes a
+/// collection itself, or can't be validated on its own, doesn't count, so the scalar is walked
+/// and stays hidden.
+fn collections_beside_a_scalar<'a>(
+    resolver: &Resolver<'a>,
+    schema: &'a Value,
+    scalar: &Value,
+) -> Vec<&'a Value> {
+    let describes_collection = |alternative: &'a Value| {
+        keywords::hops(resolver, alternative).is_ok_and(|hops| {
+            hops.iter()
+                .any(|(_, hop)| container_shapes(hop) != (false, false))
+        })
+    };
+    ["anyOf", "oneOf"]
+        .into_iter()
+        .filter_map(|keyword| schema.get(keyword).and_then(Value::as_array))
+        .flat_map(|alternatives| {
+            // Validating is the costly part, so it waits until there is a collection to skip.
+            let (collections, others): (Vec<_>, Vec<_>) = alternatives
+                .iter()
+                .partition(|alternative| describes_collection(alternative));
+            let skip = !collections.is_empty()
+                && others
+                    .into_iter()
+                    .any(|alternative| resolver.is_valid(alternative, scalar));
+            if skip { collections } else { Vec::new() }
+        })
+        .collect()
+}
+
+/// `node`'s value as JSON, when it is a scalar other than null.
+///
+/// A scalar whose tag doesn't match its text, such as `!!int off`, loads as `BadValue` with no
+/// value, so its text as written stands in for it.
+fn scalar_value(location_data: &YamlLocationData, node: &MarkedYamlOwned) -> Option<Value> {
+    match &node.data {
+        YamlDataOwned::Value(ScalarOwned::String(text))
+        | YamlDataOwned::Representation(text, _, _) => Some(Value::String(text.clone())),
+        YamlDataOwned::Value(ScalarOwned::Integer(number)) => Some((*number).into()),
+        YamlDataOwned::Value(ScalarOwned::Boolean(boolean)) => Some((*boolean).into()),
+        YamlDataOwned::Value(ScalarOwned::FloatingPoint(number)) => {
+            serde_json::Number::from_f64(number.0).map(Value::Number)
+        }
+        YamlDataOwned::Tagged(_, inner) => scalar_value(location_data, inner),
+        YamlDataOwned::BadValue => {
+            let span = location_data.to_miette_span(node.span);
+            let text = location_data
+                .source_code
+                .get(span.offset()..span.offset() + span.len())?;
+            Some(Value::String(text.trim_end().to_owned()))
+        }
+        _ => None,
+    }
 }
 
 /// What [`walk`] reads for one document: the document itself, and the indexed schema.
@@ -582,6 +752,14 @@ fn walk_hop<'a>(
         } else if describes_mapping && holds_secret() {
             record_secret(cx.location_data, node, spans);
         }
+    } else if !node.data.is_null() {
+        // A scalar written where only a list or map is expected is most likely one of its values,
+        // so it is walked as one. A struct's named fields are not: the scalar cannot be their
+        // value. Where the scalar is valid against another `anyOf` or `oneOf` alternative, the
+        // alternatives that only describe a collection are skipped below instead.
+        for subschema in collection_value_subschemas(schema) {
+            walk(cx, resolver, subschema, node, depth, seen_refs, spans);
+        }
     }
 
     // In-place subschemas and dynamic references describe this same node rather than a step down
@@ -592,7 +770,13 @@ fn walk_hop<'a>(
         record_secret(cx.location_data, node, spans);
         return;
     };
+    let skipped = scalar_value(cx.location_data, node)
+        .map(|scalar| collections_beside_a_scalar(resolver, schema, &scalar))
+        .unwrap_or_default();
     for subschema in keywords::subschemas_of(schema, &[Keyword::InPlace]) {
+        if skipped.iter().any(|&other| std::ptr::eq(other, subschema)) {
+            continue;
+        }
         walk(cx, resolver, subschema, node, depth, seen_refs, spans);
     }
     for (resolver, target) in &targets {

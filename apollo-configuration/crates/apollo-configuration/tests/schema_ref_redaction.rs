@@ -973,3 +973,36 @@ fn a_secret_reached_through_a_dynamic_reference_stays_hidden_after_conversion() 
     assert!(!report.contains("987654"), "{report}");
     assert!(report.contains("maximum"), "{report}");
 }
+
+#[test]
+fn a_scalar_beside_a_secret_list_under_a_name_that_needs_encoding_stays_visible() {
+    // The path to the `type: string` alternative runs through `One or many`, so finding it by
+    // reference needs the space percent-encoded.
+    let schema = json!({
+        "properties": {"value": {"$ref": "#/$defs/One%20or%20many"}},
+        "$defs": {
+            "One or many": {
+                "anyOf": [
+                    {"type": "string"},
+                    {"type": "array", "items": {"type": "string", "x-apollo-secret": true}}
+                ]
+            }
+        }
+    });
+    let parser = ConfigParser::<Config>::builder()
+        .schema(schema)
+        .build()
+        .unwrap();
+
+    let error = parser
+        .parse_yaml("value: public-visible\nouter: !!int x\n")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(report.contains("value: public-visible"), "{report}");
+
+    let error = parser
+        .parse_yaml("value: [hunter2]\nouter: !!int x\n")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("hunter2"), "{report}");
+}

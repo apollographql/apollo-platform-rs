@@ -9,6 +9,9 @@ use crate::secrets::SecretSubtrees;
 
 pub(crate) const BASE_URI: &str = "json-schema:///";
 
+/// The URI [`Resolver::is_valid`] compiles its reference under, apart from [`BASE_URI`].
+const SUBSCHEMA_CHECK_URI: &str = "urn:apollo-configuration:subschema-check";
+
 #[derive(Debug)]
 pub(crate) enum BuildError {
     Registry(referencing::Error),
@@ -54,6 +57,7 @@ pub(crate) struct SchemaIndex {
     draft: Draft,
     anchors: DynamicAnchors,
     secret_subtrees: SecretSubtrees,
+    marks_secrets: bool,
 }
 
 impl SchemaIndex {
@@ -73,7 +77,13 @@ impl SchemaIndex {
             draft,
             anchors,
             secret_subtrees,
+            marks_secrets: crate::secrets::marks_a_secret(schema),
         })
+    }
+
+    /// Whether any schema object in the document is marked secret, reachable or not.
+    pub(crate) fn marks_secrets(&self) -> bool {
+        self.marks_secrets
     }
 
     pub(crate) fn secret_subtrees(&self) -> &SecretSubtrees {
@@ -258,6 +268,25 @@ impl<'a> Resolver<'a> {
         self.inner.base_uri()
     }
 
+    /// Whether `value` is valid against `schema`, a subschema of the configuration's schema, with
+    /// its references resolved as the configuration's own validator resolves them. A subschema
+    /// that can't be located or compiled accepts nothing.
+    pub(crate) fn is_valid(&self, schema: &Value, value: &Value) -> bool {
+        // Compiling `schema` itself would register it at its base URI in place of the
+        // configuration's schema, so `#/$defs/...` would point into `schema`. A reference to its
+        // place in the configuration's schema, compiled under a URI of its own, avoids that.
+        let document = root(&root_resolver(self.registry, self.draft));
+        let Some(pointer) = pointer_to(document, schema) else {
+            return false;
+        };
+        jsonschema::options()
+            .with_registry(self.registry)
+            .with_base_uri(SUBSCHEMA_CHECK_URI)
+            .with_draft(self.draft)
+            .build(&serde_json::json!({ "$ref": format!("{BASE_URI}#{pointer}") }))
+            .is_ok_and(|validator| validator.is_valid(value))
+    }
+
     /// This resolver entered into `node`'s own scope: its `$id` (draft 4 `id`) resolved against
     /// the current base, and its `$schema`. `node` must sit directly in the current scope: a
     /// resource between them that was not entered first would be skipped.
@@ -328,6 +357,47 @@ pub(crate) fn root_resolver<'a>(registry: &'a Registry<'a>, draft: Draft) -> Res
 
 pub(crate) fn root<'a>(resolver: &Resolver<'a>) -> &'a Value {
     resolver.node
+}
+
+/// The JSON pointer from `node` to `target`, found by identity rather than by value, encoded for
+/// a URI fragment.
+fn pointer_to(node: &Value, target: &Value) -> Option<String> {
+    if std::ptr::eq(node, target) {
+        return Some(String::new());
+    }
+    let mut children: Box<dyn Iterator<Item = (String, &Value)>> = match node {
+        Value::Object(entries) => Box::new(entries.iter().map(|(key, child)| (key.clone(), child))),
+        Value::Array(elements) => Box::new(
+            elements
+                .iter()
+                .enumerate()
+                .map(|(index, child)| (index.to_string(), child)),
+        ),
+        _ => return None,
+    };
+    children.find_map(|(key, child)| {
+        let rest = pointer_to(child, target)?;
+        Some(format!("/{}{rest}", encode_pointer_segment(&key)))
+    })
+}
+
+/// `segment` escaped for a JSON pointer, then percent-encoded for a URI fragment, as schemars
+/// encodes the names it writes into `$ref`. A name such as `One or many` would otherwise not
+/// resolve.
+fn encode_pointer_segment(segment: &str) -> String {
+    let mut encoded = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        match byte {
+            b'~' => encoded.push_str("~0"),
+            b'/' => encoded.push_str("~1"),
+            // Characters RFC 3986 allows in a fragment as they are.
+            b'!' | b'$' | b'&'..=b';' | b'=' | b'?'..=b'Z' | b'_' | b'a'..=b'z' => {
+                encoded.push(char::from(byte));
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
 }
 
 /// Returns `Ok(None)` when the node has no reference, and `Err` when resolution fails.
