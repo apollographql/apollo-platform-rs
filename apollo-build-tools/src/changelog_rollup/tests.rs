@@ -7,6 +7,7 @@ use crate::services::{
 };
 use crate::support::commit_types::ChangeType;
 use chrono::Utc;
+use indoc::indoc;
 use std::path::PathBuf;
 
 /// Create a test Context with the given github_repo
@@ -317,16 +318,17 @@ fn test_merge_entries_into_changelog_adds_new_entry() {
     let result = rollup
         .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
         .unwrap();
-    insta::assert_snapshot!(result, @r###"
-        # Changelog
+    insta::assert_snapshot!(result, @"
+    # Changelog
 
-        ## [1.0.0]
+    ## [1.0.0]
 
-        ### ✨ Features
+    ### ✨ Features
 
-        - existing feature ([#100])
-        #### new feature ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
-        "###);
+    - existing feature ([#100])
+
+    #### new feature ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+    ");
 }
 
 #[test]
@@ -368,18 +370,16 @@ fn test_merge_entries_into_changelog_adds_new_section() {
 }
 
 #[test]
-fn test_merge_entries_into_changelog_skips_duplicates() {
-    let ctx = test_context_with_repo("test-org/test-repo");
-    let rollup = ChangelogRollup::new(&ctx).unwrap();
-    let existing = r"# Changelog
+fn test_merge_entries_into_changelog_skips_exact_duplicates() {
+    let existing = indoc! {"
+        # Changelog
 
-## [1.0.0]
+        ## [1.0.0]
 
-### ✨ Features
+        ### ✨ Features
 
-- existing feature ([#100])
-
-";
+        #### existing feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+    "};
     let new_entries = vec![make_entry(
         "existing feature",
         "",
@@ -387,15 +387,40 @@ fn test_merge_entries_into_changelog_skips_duplicates() {
         false,
         Some(make_pr(100)),
     )];
-    let result = rollup
-        .merge_entries_into_changelog(existing, &new_entries, "1.0.0")
-        .unwrap();
-    // Should not duplicate the entry
-    assert_eq!(
-        result.matches("existing feature").count(),
-        1,
-        "Entry should not be duplicated"
-    );
+
+    assert_eq!(merge(existing, &new_entries, "1.0.0"), existing);
+}
+
+#[test]
+fn test_merge_adds_entry_whose_text_appears_in_another_entry() {
+    let existing = indoc! {"
+        # Changelog
+
+        ## [1.0.0]
+
+        ### ✨ Features
+
+        #### add retry with backoff ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+    "};
+    let new_entries = vec![make_entry(
+        "add retry",
+        "",
+        ChangeType::Feature,
+        false,
+        Some(make_pr(101)),
+    )];
+
+    insta::assert_snapshot!(merge(existing, &new_entries, "1.0.0"), @r"
+    # Changelog
+
+    ## [1.0.0]
+
+    ### ✨ Features
+
+    #### add retry with backoff ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+    #### add retry ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+    ");
 }
 
 #[test]
@@ -427,23 +452,23 @@ fn test_merge_entries_preserves_other_versions() {
     let result = rollup
         .merge_entries_into_changelog(existing, &new_entries, "1.1.0")
         .unwrap();
-    insta::assert_snapshot!(result, @r###"
-        # Changelog
+    insta::assert_snapshot!(result, @"
+    # Changelog
 
-        ## [1.1.0]
+    ## [1.1.0]
 
-        ### ✨ Features
+    ### ✨ Features
 
-        - feature in 1.1 ([#200])
-        #### new feature ([#201](https://github.com/test-org/test-repo/pull/201)) by @author
+    - feature in 1.1 ([#200])
 
+    #### new feature ([#201](https://github.com/test-org/test-repo/pull/201)) by @author
 
-        ## [1.0.0]
+    ## [1.0.0]
 
-        ### ✨ Features
+    ### ✨ Features
 
-        - feature in 1.0 ([#100])
-        "###);
+    - feature in 1.0 ([#100])
+    ");
 }
 
 #[test]
@@ -482,6 +507,205 @@ fn test_merge_preserves_h4_entries_with_body() {
 
         Removes the `2` suffix from the registry function.
         "###);
+}
+
+/// Merge `entries` into `existing` with a rollup for the test repository.
+fn merge(existing: &str, entries: &[ChangelogEntry], version: &str) -> String {
+    let ctx = test_context_with_repo("test-org/test-repo");
+    let rollup = ChangelogRollup::new(&ctx).unwrap();
+    rollup
+        .merge_entries_into_changelog(existing, entries, version)
+        .expect("changelog has a section for the version")
+}
+
+fn new_fix() -> ChangelogEntry {
+    make_entry("fix a bug", "", ChangeType::Fix, false, Some(make_pr(101)))
+}
+
+#[test]
+fn test_merge_preserves_intro_paragraphs() {
+    let existing = indoc! {"
+        # Changelog
+
+        All notable changes to **my-crate** will be documented in this file.
+
+        > 1.0 removes the legacy API; see the [migration guide](https://example.com/migrate).
+
+        <!-- curated by hand -->
+
+        ## [1.0.0]
+
+        ### 🐛 Bug Fixes
+
+        #### fix the first bug ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+    "};
+
+    insta::assert_snapshot!(merge(existing, &[new_fix()], "1.0.0"), @r"
+    # Changelog
+
+    All notable changes to **my-crate** will be documented in this file.
+
+    > 1.0 removes the legacy API; see the [migration guide](https://example.com/migrate).
+
+    <!-- curated by hand -->
+
+    ## [1.0.0]
+
+    ### 🐛 Bug Fixes
+
+    #### fix the first bug ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+    #### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+    ");
+}
+
+#[test]
+fn test_merge_preserves_code_block_in_existing_entry() {
+    let existing = indoc! {"
+        ## [1.0.0]
+
+        ### 🐛 Bug Fixes
+
+        #### fix the first bug ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+        Configure it like this:
+
+        ```yaml
+        ## not a heading
+        limit: 10
+        ```
+    "};
+
+    insta::assert_snapshot!(merge(existing, &[new_fix()], "1.0.0"), @r"
+    ## [1.0.0]
+
+    ### 🐛 Bug Fixes
+
+    #### fix the first bug ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+    Configure it like this:
+
+    ```yaml
+    ## not a heading
+    limit: 10
+    ```
+
+    #### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+    ");
+}
+
+#[test]
+fn test_merge_leaves_older_releases_untouched() {
+    let older_release = indoc! {"
+        ## [0.9.0]
+
+        ### ✨ Features
+
+        - the cache is now
+          - fast
+          - small
+    "};
+    let existing =
+        format!("## [1.0.0]\n\n### 🐛 Bug Fixes\n\n- fix the first bug\n\n{older_release}");
+
+    let result = merge(&existing, &[new_fix()], "1.0.0");
+
+    assert!(
+        result.ends_with(&format!("\n\n{older_release}")),
+        "older release changed:\n{result}"
+    );
+}
+
+#[test]
+fn test_merge_preserves_custom_section() {
+    let existing = indoc! {"
+        ## [1.0.0]
+
+        ### ✨ Features
+
+        #### add a feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+        ### 🙏 Thanks
+
+        Thanks to everyone who tested the release candidates.
+    "};
+
+    insta::assert_snapshot!(merge(existing, &[new_fix()], "1.0.0"), @r"
+    ## [1.0.0]
+
+    ### ✨ Features
+
+    #### add a feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+    ### 🐛 Bug Fixes
+
+    #### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+
+    ### 🙏 Thanks
+
+    Thanks to everyone who tested the release candidates.
+    ");
+}
+
+#[test]
+fn test_merge_orders_new_sections_deterministically() {
+    let existing = indoc! {"
+        ## [1.0.0]
+
+        ### ✨ Features
+
+        #### add a feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+        ### Notes
+
+        Read the upgrade notes first.
+    "};
+    let new_entries = vec![
+        make_entry(
+            "speed up",
+            "",
+            ChangeType::Performance,
+            false,
+            Some(make_pr(102)),
+        ),
+        make_entry("fix a bug", "", ChangeType::Fix, false, Some(make_pr(101))),
+        make_entry(
+            "drop a thing",
+            "",
+            ChangeType::Breaking,
+            true,
+            Some(make_pr(103)),
+        ),
+    ];
+
+    let results: std::collections::HashSet<_> = (0..10)
+        .map(|_| merge(existing, &new_entries, "1.0.0"))
+        .collect();
+
+    assert_eq!(results.len(), 1, "merge output varies between runs");
+    insta::assert_snapshot!(results.into_iter().next().unwrap(), @r"
+    ## [1.0.0]
+
+    ### 💥 Breaking Changes
+
+    #### drop a thing ([#103](https://github.com/test-org/test-repo/pull/103)) by @author
+
+    ### ✨ Features
+
+    #### add a feature ([#100](https://github.com/test-org/test-repo/pull/100)) by @author
+
+    ### 🐛 Bug Fixes
+
+    #### fix a bug ([#101](https://github.com/test-org/test-repo/pull/101)) by @author
+
+    ### ⚡ Performance
+
+    #### speed up ([#102](https://github.com/test-org/test-repo/pull/102)) by @author
+
+    ### Notes
+
+    Read the upgrade notes first.
+    ");
 }
 
 // Tests using FakeFileOps for filesystem operations
