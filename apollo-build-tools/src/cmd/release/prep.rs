@@ -557,50 +557,50 @@ The Release Ship workflow will:
 
             // Merge release branch into prep (regular merge, not squash)
             let merge_msg = format!("merge: {} into {}", info.branch_name, prep_branch);
-            match ctx.git.merge(&info.branch_name, &merge_msg) {
-                Ok(_) => {
-                    // After merge, smart-merge any new changesets into changelog
-                    let pending = pending_changesets(ctx, workspace, plan)?;
-                    let rollup = ChangelogRollup::new(ctx)?;
-                    for release in &plan.releases {
-                        let crate_info = workspace.get_crate(&release.name).unwrap();
-
-                        // Smart-merge changesets to preserve manual edits
-                        let crate_path = workspace_root.join(&crate_info.path);
-                        rollup.smart_merge(
-                            &crate_path,
-                            &release.new_version.to_string(),
-                            &*ctx.fs,
-                        )?;
-                    }
-
-                    record_release_contents(ctx, info, manifest, pending)?;
-
-                    // Commit and push
-                    if git::has_uncommitted_changes(&*ctx.git)? {
-                        ctx.git.add_all()?;
-                        ctx.git.commit("chore: merge changesets after merge")?;
-                    }
-
-                    // Push prep branch
-                    ctx.git.push(self.dry_run)?;
+            if let Err(merge_error) = ctx.git.merge(&info.branch_name, &merge_msg) {
+                let conflicts = ctx.git.conflicted_paths()?;
+                if conflicts.is_empty() {
+                    // Git refused to start the merge, so there is nothing to abort.
+                    return Err(merge_error);
                 }
-                Err(e) => {
-                    // Reset any partial merge state before bailing so the workspace
-                    // is left clean for the operator.
-                    let _ = std::process::Command::new("git")
-                        .args(["merge", "--abort"])
-                        .current_dir(workspace_root)
-                        .output();
-                    bail!(
-                        "Failed to merge {} into {}: {}. Resolve the conflicts on the \
-                         prep branch manually, then re-run this command.",
-                        info.branch_name,
-                        prep_branch,
-                        e
-                    );
-                }
+                ctx.git.merge_abort()?;
+                bail!(
+                    "Merging {release} into {prep_branch} conflicts in:\n  {files}\n\
+                     The release branch changed lines that were also edited on the prep branch. \
+                     Nothing was pushed. Resolve the conflicts from any checkout:\n\
+                     \n  git fetch origin\
+                     \n  git switch {prep_branch}\
+                     \n  git pull --ff-only\
+                     \n  git merge origin/{release}      # resolve the conflicts, then commit\
+                     \n  git push\
+                     \n\nThen re-run the failed Release Prep run to add the changelog entries \
+                     for the release branch's new changesets.",
+                    files = conflicts.join("\n  "),
+                    release = info.branch_name,
+                );
             }
+
+            // After merge, smart-merge any new changesets into changelog
+            let pending = pending_changesets(ctx, workspace, plan)?;
+            let rollup = ChangelogRollup::new(ctx)?;
+            for release in &plan.releases {
+                let crate_info = workspace.get_crate(&release.name).unwrap();
+
+                // Smart-merge changesets to preserve manual edits
+                let crate_path = workspace_root.join(&crate_info.path);
+                rollup.smart_merge(&crate_path, &release.new_version.to_string(), &*ctx.fs)?;
+            }
+
+            record_release_contents(ctx, info, manifest, pending)?;
+
+            // Commit and push
+            if git::has_uncommitted_changes(&*ctx.git)? {
+                ctx.git.add_all()?;
+                ctx.git.commit("chore: merge changesets after merge")?;
+            }
+
+            // Push prep branch
+            ctx.git.push(self.dry_run)?;
         }
 
         println!("  {} Prep branch updated", "✓".green());
@@ -681,7 +681,7 @@ mod tests {
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
-    use crate::services::{CrateMeta, PrState};
+    use crate::services::{CrateMeta, GitOps, PrState};
 
     fn test_context(git: FakeGitOps, github: FakeGithubOps) -> Context {
         Context::test_with_all_fakes(
@@ -1002,13 +1002,12 @@ mod tests {
     }
 
     #[test]
-    fn test_prep_merge_conflict_returns_error() {
-        // A merge conflict must propagate as an error so CI fails visibly rather
-        // than silently continuing with a broken prep branch.
+    fn test_prep_merge_conflict_names_files_and_next_steps() {
         let git = FakeGitOps::new()
             .with_current_branch(RELEASE_BRANCH)
             .with_branches([RELEASE_BRANCH, PREP_BRANCH])
-            .with_merge_failure();
+            .with_merge_conflicts(["my-crate/src/lib.rs", "my-crate/CHANGELOG.md"]);
+        let git_ref = git.clone();
 
         let ctx = full_test_context(
             git,
@@ -1023,13 +1022,20 @@ mod tests {
             create_pr: false,
         };
 
-        let result = cmd.run(&ctx);
-        assert!(result.is_err(), "merge conflict must return Err, not Ok");
-        let msg = result.unwrap_err().to_string();
+        let msg = cmd.run(&ctx).unwrap_err().to_string();
         assert!(
-            msg.contains("Failed to merge"),
-            "error message should describe the failed merge: {msg}"
+            msg.contains("conflicts in:\n  my-crate/src/lib.rs\n  my-crate/CHANGELOG.md\n"),
+            "error should list the conflicting files: {msg}"
         );
+        assert!(
+            msg.contains(&format!("git merge origin/{RELEASE_BRANCH}")),
+            "error should say how to resolve the conflict: {msg}"
+        );
+        assert!(
+            git_ref.conflicted_paths().unwrap().is_empty(),
+            "the merge should be aborted"
+        );
+        assert!(git_ref.commits().is_empty(), "nothing should be committed");
     }
 
     #[test]

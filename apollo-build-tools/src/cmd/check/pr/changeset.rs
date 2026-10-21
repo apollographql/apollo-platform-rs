@@ -478,7 +478,8 @@ pub(super) fn validate_no_unprocessed(ctx: &Context, pr_info: &PrInfo) -> Result
                 **How to fix:**\n\
                 1. Cherry-pick the commit onto the release branch (e.g. `release/jolly-farmer`)\n\
                 2. CI will automatically update the `-prep` branch with the rolled-up changelog\n\
-                3. The `-prep` branch should never be modified directly",
+                3. Edit the `-prep` branch directly only to change what is already there, such as \
+                changelog wording or versions. Add code and changesets on the release branch.",
                 details.join("\n\n")
             ),
             None,

@@ -790,8 +790,10 @@ It compares patterns after removing `refs/heads/` or `refs/tags/` and reading
 such as `release/*` and `release/**`, aren't detected; check those yourself.
 
 **apollo-platform-rs:** its `.build-tools/config.toml` excludes `release/*-prep` and
-`release/*-rc` from "release branches" and declares the "release scratch branches" ruleset
-on the same patterns, which match the prep and RC branches the release workflows create.
+`release/*-rc` from "release branches". It declares "release prep branches", which only
+the release app may create but maintainers may push to, and "release RC branches", which
+only the release app may write. These replaced a single "release scratch branches" ruleset
+on both patterns; run `policy apply --prune` to delete it.
 
 **When it refuses:**
 - When any item can't be read, because a change could undo something it didn't see. It

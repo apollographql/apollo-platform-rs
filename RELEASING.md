@@ -35,7 +35,7 @@ gitGraph
 | Branch | Created by | Purpose | Lifetime |
 |---|---|---|---|
 | `release/<name>` | `release start` | Source of truth for the release | Permanent |
-| `release/<name>-prep` | CI | Holds version bumps and rolled-up changelog | Permanent (merged into release via PR) |
+| `release/<name>-prep` | CI | Holds version bumps and rolled-up changelog; maintainers may edit it | Permanent (merged into release via PR) |
 | `release/<name>-rc` | RC workflow | RC testing snapshot | Ephemeral — reset on each new RC |
 
 ---
@@ -106,14 +106,37 @@ sequenceDiagram
     RB->>CI: push triggers workflow
     CI->>CI: apollo-build-tools release ci external-deps
     Note over CI: publishes any git-dep crates to crates.io first
-    CI->>FB: create/reset release/<name>-prep
-    CI->>FB: bump Cargo.toml versions
-    CI->>FB: roll up changesets → CHANGELOG.md
-    CI->>FB: re-pin git dependencies to released tags
+    alt prep branch doesn't exist
+        CI->>FB: create release/<name>-prep
+        CI->>FB: bump Cargo.toml versions
+        CI->>FB: roll up changesets → CHANGELOG.md
+        CI->>FB: re-pin git dependencies to released tags
+    else prep branch exists
+        CI->>FB: merge the release branch in
+        CI->>FB: add entries for new changesets to CHANGELOG.md
+    end
     CI->>GH: open/update prep PR (prep → release branch)
 ```
 
-The workflow also re-runs on every push to the release branch (e.g. cherry-picks), keeping the prep branch and PR up to date automatically. Manual edits to `CHANGELOG.md` on the prep branch are preserved via smart-merge.
+The workflow also re-runs on every push to the release branch (e.g. cherry-picks), keeping the prep branch and PR up to date automatically. It never resets the prep branch or sets versions again, so edits made there stay.
+
+### Editing the prep branch
+
+Maintainers may change anything on `release/<name>-prep` before the prep PR merges: reword a changelog entry, add an introduction to a crate's `CHANGELOG.md`, or fix a version or dependency pin. Push to the branch directly or merge a PR into it; either way the edit reaches the release branch through the prep PR.
+
+```bash
+git fetch origin
+git switch release/jolly-farmer-prep
+git pull --ff-only
+# Edit CHANGELOG.md
+git commit -am "docs: curate changelog"
+git push
+```
+
+- **Code fixes belong on the release branch**, through a pick, so a release candidate can test them. Release candidates are built from the release branch, so code changed only on the prep branch ships untested.
+- **New changesets also belong on the release branch.** When one reaches the prep branch, CI adds its entry under the matching heading in the release's section of `CHANGELOG.md` and leaves the rest of the file as you left it.
+- **A push dismisses the prep PR's approval**, so an edit made after approval needs a fresh review before the PR can merge.
+- **If the release branch later changes lines you edited**, the Release Prep run fails and pushes nothing. Its error lists the conflicting files and the commands to merge the release branch into the prep branch yourself; after you push, re-run the failed run to add the new changelog entries.
 
 ---
 
