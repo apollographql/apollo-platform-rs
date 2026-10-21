@@ -1,6 +1,7 @@
 //! Support utilities for apollo-build-tools
 
 pub(crate) mod cargo;
+pub(crate) mod changelog_markdown;
 pub(crate) mod changeset;
 pub(crate) mod ci;
 pub(crate) mod commit_types;
