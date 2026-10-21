@@ -114,14 +114,14 @@ fn header_value_error_message() {
 
 #[test]
 fn header_name_partial_eq_str() {
-    let name: HeaderName = serde_yaml::from_str("content-type").unwrap();
+    let name: HeaderName = yaml_serde::from_str("content-type").unwrap();
     assert!(name == *"content-type");
     assert!(name != *"accept");
 }
 
 #[test]
 fn method_partial_eq_str() {
-    let method: Method = serde_yaml::from_str("POST").unwrap();
+    let method: Method = yaml_serde::from_str("POST").unwrap();
     assert!(method == *"POST");
     assert!(method != *"GET");
 }
@@ -136,7 +136,7 @@ struct SerializableHttpConfig {
 
 #[test]
 fn http_types_serialize() {
-    let config: SerializableHttpConfig = serde_yaml::from_str(
+    let config: SerializableHttpConfig = yaml_serde::from_str(
         r#"
         method: POST
         uri: /api/v1/data
@@ -145,7 +145,7 @@ fn http_types_serialize() {
         "#,
     )
     .unwrap();
-    let yaml = serde_yaml::to_string(&config).unwrap();
+    let yaml = yaml_serde::to_string(&config).unwrap();
     insta::assert_snapshot!(yaml, @r"
     method: POST
     uri: /api/v1/data

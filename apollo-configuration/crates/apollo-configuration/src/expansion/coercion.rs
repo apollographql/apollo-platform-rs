@@ -427,7 +427,7 @@ fn parse_number(value: &str) -> Option<serde_json::Number> {
 fn yaml_scalar(text: &str) -> Option<Value> {
     #[derive(serde::Deserialize)]
     struct Literal {
-        value: serde_yaml::Value,
+        value: yaml_serde::Value,
     }
 
     // Every YAML null, boolean and number is spelled with these characters. Excluding the rest
@@ -440,13 +440,13 @@ fn yaml_scalar(text: &str) -> Option<Value> {
     if !is_single_scalar {
         return None;
     }
-    match serde_yaml::from_str::<Literal>(&format!("value: {text}"))
+    match yaml_serde::from_str::<Literal>(&format!("value: {text}"))
         .ok()?
         .value
     {
-        serde_yaml::Value::Null => Some(Value::Null),
-        serde_yaml::Value::Bool(boolean) => Some(Value::Bool(boolean)),
-        serde_yaml::Value::Number(number) => crate::yaml_number_to_json(&number).map(Value::Number),
+        yaml_serde::Value::Null => Some(Value::Null),
+        yaml_serde::Value::Bool(boolean) => Some(Value::Bool(boolean)),
+        yaml_serde::Value::Number(number) => crate::yaml_number_to_json(&number).map(Value::Number),
         _ => None,
     }
 }

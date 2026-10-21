@@ -212,8 +212,12 @@ impl<T: Configuration> ConfigParser<T> {
         let location_data = YamlLocationData::parse(text)?;
         let redaction = Redaction::lazy(&location_data, Arc::clone(&self.schema));
 
-        let instance = serde_yaml::from_str(text)?;
-        let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
+        let instance = yaml_serde::from_str(text).map_err(|error| {
+            // Without positions no secret can be found, so any copy would show them all.
+            let redaction = location_data.has_positions().then(|| &*redaction);
+            errors::YamlReadError::from_yaml_serde(error, text, redaction)
+        })?;
+        let mut raw_instance: serde_json::Value = if matches!(instance, yaml_serde::Value::Null) {
             serde_json::Value::Object(Default::default())
         } else {
             yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {

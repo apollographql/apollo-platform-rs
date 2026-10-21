@@ -9,7 +9,7 @@ pub(super) struct Alias {
     pub(super) anchor: Span,
 }
 
-/// `serde_yaml` refuses a document whose aliases expand more than this many times its own events.
+/// `yaml_serde` refuses a document whose aliases expand more than this many times its own events.
 const REPETITION_LIMIT: usize = 100;
 
 pub(super) fn load(source: &str) -> Result<(Vec<MarkedYamlOwned>, Vec<Alias>), ScanError> {
@@ -22,7 +22,15 @@ pub(super) fn load(source: &str) -> Result<(Vec<MarkedYamlOwned>, Vec<Alias>), S
     for (event, span) in receiver.events {
         loader.on_event(event, span);
     }
-    Ok((loader.into_documents(), receiver.aliases))
+    // The loader stops at a mapping that repeats a key and keeps only the documents before it.
+    // Accepting the key would keep only its last value's position, and keeping those documents
+    // would leave the rest of the text without positions, so a secret could not be hidden either
+    // way. `yaml_serde` reports the repeated key.
+    let documents = match loader.error() {
+        Some(_) => Vec::new(),
+        None => loader.into_documents(),
+    };
+    Ok((documents, receiver.aliases))
 }
 
 #[derive(Default)]
@@ -71,11 +79,11 @@ impl<'input> SpannedEventReceiver<'input> for AliasReceiver<'input> {
     }
 }
 
-/// Counts alias expansions as `serde_yaml` does: reading an alias costs one expansion plus every
+/// Counts alias expansions as `yaml_serde` does: reading an alias costs one expansion plus every
 /// expansion inside the node it refers to.
 #[derive(Default)]
 struct Repetitions {
-    /// Every event except stream and document boundaries, which `serde_yaml` does not count.
+    /// Every event except stream and document boundaries, which `yaml_serde` does not count.
     events: usize,
     /// Expansions so far. It saturates, because a count that large is past any document's limit.
     total: usize,
@@ -222,7 +230,7 @@ mod tests {
 
         let error = YamlLocationData::parse(source).unwrap_err();
 
-        assert!(matches!(error, ConfigError::ParseError2 { .. }));
+        assert!(matches!(error, ConfigError::ParseError(_)));
         // The last alias on `l4` crosses the limit; nothing is expanded before the refusal.
         assert_eq!(
             error.to_string(),
@@ -231,12 +239,12 @@ mod tests {
     }
 
     #[test]
-    fn the_repetition_limit_matches_serde_yaml() {
+    fn the_repetition_limit_matches_yaml_serde() {
         for levels in 1..=6 {
             for width in 1..=12 {
                 let source = laughs(levels, width);
-                let serde_yaml_accepts = serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok();
-                assert_eq!(load(&source).is_ok(), serde_yaml_accepts, "{source}");
+                let yaml_serde_accepts = yaml_serde::from_str::<yaml_serde::Value>(&source).is_ok();
+                assert_eq!(load(&source).is_ok(), yaml_serde_accepts, "{source}");
             }
         }
     }
@@ -256,8 +264,8 @@ mod tests {
             let uses = |n: usize| format!("{anchor}uses: [{}]\n", vec!["*s"; n].join(", "));
             for (n, accepted) in [(last_accepted, true), (last_accepted + 1, false)] {
                 let source = uses(n);
-                let serde_yaml_accepts = serde_yaml::from_str::<serde_yaml::Value>(&source).is_ok();
-                assert_eq!(serde_yaml_accepts, accepted, "serde_yaml with {n} aliases");
+                let yaml_serde_accepts = yaml_serde::from_str::<yaml_serde::Value>(&source).is_ok();
+                assert_eq!(yaml_serde_accepts, accepted, "yaml_serde with {n} aliases");
                 assert_eq!(load(&source).is_ok(), accepted, "{n} aliases");
             }
         }

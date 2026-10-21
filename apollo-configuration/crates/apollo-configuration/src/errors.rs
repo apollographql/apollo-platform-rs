@@ -3,6 +3,8 @@ use miette::Diagnostic;
 use miette::SourceSpan;
 use std::sync::Arc;
 
+use crate::secrets::Redaction;
+
 #[derive(Debug, Diagnostic, Error)]
 #[diagnostic()]
 pub(crate) enum ExpandErrorKind {
@@ -150,24 +152,75 @@ pub enum YamlToJsonError {
     },
 }
 
+/// A document that could not be read as YAML.
+///
+/// The label marks where reading stopped, when the error has a known position.
+///
+/// Most errors found while reading values carry a copy of the document with its secrets hidden,
+/// so the diagnostic shows a snippet. These errors carry no source:
+///
+/// - most YAML syntax errors;
+/// - a mapping that repeats a key;
+/// - a file with more than one document.
+///
+/// The label of an error without a source is a byte offset into the original document.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::parse))]
+pub struct YamlReadError {
+    message: String,
+    #[source_code]
+    source_code: Option<Arc<str>>,
+    #[label]
+    span: Option<SourceSpan>,
+}
+
+impl YamlReadError {
+    /// `yaml_serde` counts its locations in bytes. Like its own messages, this treats a location
+    /// at the first line and column as unknown: errors it cannot place are reported there.
+    ///
+    /// With a `redaction`, the error carries its copy of the document and the label moves onto it.
+    pub(crate) fn from_yaml_serde(
+        error: yaml_serde::Error,
+        text: &str,
+        redaction: Option<&Redaction>,
+    ) -> Self {
+        let span = error
+            .location()
+            .filter(|location| location.line() > 1 || location.column() > 1)
+            .map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
+        let message = error.to_string();
+        match redaction {
+            Some(redaction) => Self {
+                message,
+                source_code: Some(redaction.source_code()),
+                span: redaction.map_span_option(span),
+            },
+            None => Self {
+                message,
+                source_code: None,
+                span,
+            },
+        }
+    }
+
+    /// `offset` is the byte offset of the error's marker, which `saphyr` counts in characters.
+    pub(crate) fn from_saphyr(error: saphyr::ScanError, offset: usize) -> Self {
+        Self {
+            message: error.to_string(),
+            source_code: None,
+            span: Some(SourceSpan::new(offset.into(), 0)),
+        }
+    }
+}
+
 /// Top-level error type.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum ConfigError {
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    ParseError {
-        #[from]
-        error: serde_yaml::Error,
-    },
-
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    // TODO: Split this between parse error and JsonConversionError?
-    ParseError2 {
-        #[from]
-        error: saphyr::ScanError,
-    },
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    ParseError(#[from] YamlReadError),
 
     // XXX(@goto-bus-stop): I don't love the way this looks in CLI error reports. There is a
     // tension between providing useful enough context in the main message in text formats like
