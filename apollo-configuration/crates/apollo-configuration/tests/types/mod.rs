@@ -1,6 +1,7 @@
 mod arc;
 mod boxed;
 mod duration;
+mod float;
 mod grpc;
 mod hashmap;
 mod http;

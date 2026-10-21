@@ -294,6 +294,8 @@ impl Validate for i64 {}
 impl Validate for u64 {}
 impl Validate for isize {}
 impl Validate for usize {}
+impl Validate for f32 {}
+impl Validate for f64 {}
 impl Validate for std::num::NonZeroI8 {}
 impl Validate for std::num::NonZeroU8 {}
 impl Validate for std::num::NonZeroI16 {}
