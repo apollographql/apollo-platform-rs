@@ -5,6 +5,16 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0]
+
+### ✨ Features
+
+#### support `f32` and `f64` fields in `#[configuration]` types ([#751](https://github.com/apollographql/apollo-platform-rs/pull/751)) by @BrynCooke
+
+`#[configuration]` structs and enums can now have `f32` and `f64` fields.
+
+
+
 ## [0.9.1]
 
 ### ✨ Features
