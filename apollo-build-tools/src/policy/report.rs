@@ -129,6 +129,20 @@ impl fmt::Display for Report {
     }
 }
 
+impl fmt::Display for Drift {
+    /// One line, such as `drift: ruleset "release branches" dismiss_stale_reviews:
+    /// expected true, actual false`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: expected {}, actual {}",
+            Heading(self),
+            ShownValue(&self.expected),
+            ShownValue(&self.actual)
+        )
+    }
+}
+
 /// What a drift is about, such as `drift (critical): ruleset "trunk" merge_methods`.
 struct Heading<'a>(&'a Drift);
 

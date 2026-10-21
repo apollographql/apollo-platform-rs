@@ -682,6 +682,10 @@ Setting the key requires `merge_methods`.
 
 **Exit codes:** 0 when the repository matches, 1 on an error, and 2 on drift.
 
+In CI, when `CI` is set or `--ci` is passed, each drifted item is also a warning
+annotation on the run, on one line, such as
+`drift: ruleset "release RC branches" restrict_updates: expected true, actual false`.
+
 **Items it can't read** are listed as unverified, each with the permission that would let
 the token read it, and don't change the exit code: `result` is `partial` and the check
 passes. In CI, when `CI` is set or `--ci` is passed, each one is also a warning
