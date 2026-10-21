@@ -1,0 +1,53 @@
+{
+  "branch": "release/keen-torrent",
+  "primary_crate": "apollo-configuration",
+  "version": "0.10.0",
+  "releases": [
+    {
+      "name": "apollo-configuration",
+      "version": "0.10.0"
+    },
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.12.4"
+    },
+    {
+      "name": "apollo-redis-client",
+      "version": "0.6.6"
+    },
+    {
+      "name": "apollo-http-server-telemetry",
+      "version": "0.4.6"
+    },
+    {
+      "name": "apollo-http-client",
+      "version": "0.7.6"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.4.6"
+    },
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.5.6"
+    },
+    {
+      "name": "apollo-cors",
+      "version": "0.4.6"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.10.4"
+    },
+    {
+      "name": "apollo-cache-redis",
+      "version": "0.2.6"
+    },
+    {
+      "name": "apollo-cache-memory",
+      "version": "0.3.1"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
