@@ -743,6 +743,14 @@ that the release workflows also use. The token it mints is limited to the read
 permissions above, without Members: read, so add `permission-members: read` to
 the workflow's token step if `config.toml` names a team.
 
+Drift doesn't fail the job. Each drifted item is a warning annotation on the run,
+naming the setting or ruleset, the field, and the expected and actual values. One
+more warning, also written to the run summary, says that an admin brings the rules
+into line by running `apollo-build-tools policy apply --prune` locally from `main`.
+A PR that changes `config.toml` drifts until it merges and an admin applies it, so
+failing there would mark every such PR, and `main` until the apply, red. An error,
+such as an invalid `config.toml` or a GitHub request that fails, still fails the job.
+
 The release app is never given Administration: write, since the CI token could then
 change the rules it checks. So the bypass entries CI can't identify show as warnings on
 the run, and an admin running `policy check` locally verifies them.
