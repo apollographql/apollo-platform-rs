@@ -83,6 +83,13 @@ flowchart TD
 1. **Changeset exists** - If library crates are modified, a changeset file is required
 2. **Format is valid** - YAML frontmatter with `type` and `description` fields
 3. **Breaking flag matches** - If changeset has `!`, PR title must also have `!`
+4. **Body is safe to copy** - No `#` to `####` headings at any depth (`#####` and `######`
+   are allowed), no unclosed code blocks or Mermaid diagrams, and the body renders the same
+   once the rollup writes it into `CHANGELOG.md`. Errors name the
+   changeset and the line to fix; `just changeset-preview <crate>` shows the rendered entry.
+
+Release PRs run `--changelogs` instead, which applies the code block and Mermaid checks to
+the release's section of each `CHANGELOG.md` the PR changes.
 
 ### Required Format
 
