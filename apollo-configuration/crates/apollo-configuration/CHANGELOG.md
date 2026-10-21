@@ -5,6 +5,89 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0]
+
+### 💥 Breaking Changes
+
+#### report all YAML syntax errors as `ConfigError::ParseError` ([#711](https://github.com/apollographql/apollo-platform-rs/pull/711)) by @SharkBaitDLS
+
+apollo-configuration now reads YAML with `yaml_serde`, rather than the unmaintained
+`serde_yaml`. This changes the error type exposed in `ConfigError::ParseError`.
+
+A configuration file that starts with a byte order mark and then a comment now loads. It used to
+fail with "mapping values are not allowed in this context".
+
+Most errors found while reading values now carry a copy of the document with secret values shown
+as `[REDACTED]`, so when the error has a known position, its miette report can show a snippet.
+Most YAML syntax errors, a mapping that repeats a key and a file with more than one document still
+carry no copy.
+
+`ConfigError::ParseError` now holds an `apollo_configuration::YamlReadError` instead of a
+`serde_yaml::Error`, and `ConfigError::ParseError2` is gone: it is merged into `ParseError`.
+
+**Migration:** code that formats errors with miette or `Display` needs no change. Code that
+matches on the variants changes as follows:
+
+```rust
+// Before
+match error {
+    ConfigError::ParseError { error } => report(error.to_string()),
+    ConfigError::ParseError2 { error } => report(error.to_string()),
+    _ => {}
+}
+
+// After
+match error {
+    ConfigError::ParseError(error) => report(error.to_string()),
+    _ => {}
+}
+```
+
+Code that read the position from `serde_yaml::Error::location` can use the diagnostic's label
+instead. The label is a byte offset into the diagnostic's source code: the copy of the document
+with secrets hidden for errors that carry one, the original document for errors without one.
+
+
+### 🐛 Bug Fixes
+
+#### keep secret values out of YAML read error messages ([#733](https://github.com/apollographql/apollo-platform-rs/pull/733)) by @SharkBaitDLS
+
+When `ConfigParser::parse_yaml` could not read a value, the error message could quote it. For
+example, `password: !!int hunter2` failed with `invalid value: string "hunter2", expected an
+integer`, even when `password` is a `Redacted<T>` field or marked `x-apollo-secret: true` in a
+supplied schema. The same happened with `!!bool`, `!!float` and `!!null` tags.
+
+When the value is secret, the message now gives only its position:
+`failed to read value at line 1 column 11 (message withheld: the value is secret)`. The
+attached snippet still shows the value as `[REDACTED]`. Errors at other values keep their
+message unchanged.
+
+A single value written where a list or map of secrets is expected is now treated as a secret
+too. For `tokens: Vec<Redacted<String>>`, both `tokens: !!int hunter2` and `tokens: hunter2`
+used to show `hunter2` in the message and the snippet; now neither does. A value written where a
+struct with a secret field is expected stays visible, because it can't be that field's value. So
+does a value that another alternative accepts: with `#[serde(untagged)] enum OneOrMany {
+One(String), Many(Vec<Redacted<String>>) }`, `v: public-visible` is read as a public `One`. An
+alternative accepts a value only when the value is valid against it: with
+`enum Keys { Enabled(bool), List(Vec<Redacted<String>>) }`, `keys: false` stays visible but
+`keys: hunter2` is hidden, and a unit enum accepts only its variant names.
+
+A secret written inline, such as `password: {a: hunter2}`, is now replaced up to its closing
+bracket. The snippet used to read `password: [REDACTED]}`; it now reads `password: [REDACTED]`.
+
+**If your configuration has any secret field** (any `Redacted<T>`, or `x-apollo-secret: true` in
+a supplied schema), a document that repeats a key or holds more than one document no longer
+quotes keys or values in its read error. This applies to every value in such a document, public
+ones included. A repeated key fails with `a key is repeated at line L column C (key withheld: the
+document may hold secret values)` instead of `duplicate entry with key "a"`; other errors fail
+with `failed to read value at line L column C (message withheld: the document may hold secret
+values)`. For a repeated key, the line and column are where the mapping that repeats it starts,
+not where the key is repeated. They are left out when that mapping starts at the very top of the
+file, or when the error has no position.
+Configurations with no secret field keep the full message.
+
+
+
 ## [0.10.0]
 
 ### ✨ Features
