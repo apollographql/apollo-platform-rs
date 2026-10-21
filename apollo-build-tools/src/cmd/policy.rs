@@ -164,10 +164,10 @@ mod tests {
         )
     }
 
-    /// Run `policy check` against `github` and return its exit code.
-    fn exit_code(github: FakeGithubOps, json: bool) -> i32 {
+    /// A context whose workspace holds `FILE` and whose repository is `github`.
+    fn context(github: FakeGithubOps) -> Context {
         let fs = FakeFileOps::with_files([("/test/workspace/.build-tools/config.toml", FILE)]);
-        let ctx = Context::test_with_all_fakes(
+        Context::test_with_all_fakes(
             FakeGitOps::new(),
             FakeCargoOps::new(),
             github,
@@ -175,8 +175,14 @@ mod tests {
             FakeMetadataOps::new(),
             FakeSemverOps::new(),
         )
-        .with_github_repo("acme/widgets");
-        PolicyCommands::Check(CheckCmd { json }).run(&ctx).unwrap()
+        .with_github_repo("acme/widgets")
+    }
+
+    /// Run `policy check` against `github` and return its exit code.
+    fn exit_code(github: FakeGithubOps, json: bool) -> i32 {
+        PolicyCommands::Check(CheckCmd { json })
+            .run(&context(github))
+            .unwrap()
     }
 
     #[test]
