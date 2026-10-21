@@ -1,5 +1,6 @@
 //! Changelog entry types
 
+use crate::support::changeset::Changeset;
 use crate::support::commit_types::ChangeType;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -42,4 +43,25 @@ pub(crate) struct ChangelogEntry {
     /// Related PR numbers from frontmatter
     #[serde(default)]
     pub related_prs: Vec<u32>,
+}
+
+impl ChangelogEntry {
+    /// The entry for a parsed changeset read from `file_path`
+    pub(crate) fn new(
+        file_path: PathBuf,
+        changeset: Changeset,
+        pr: Option<PrMetadata>,
+        added_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            file_path,
+            change_type: ChangeType::from_commit(&changeset.base_type, changeset.breaking),
+            description: changeset.frontmatter.description,
+            body: changeset.body,
+            breaking: changeset.breaking,
+            pr,
+            added_at,
+            related_prs: changeset.frontmatter.related_prs,
+        }
+    }
 }

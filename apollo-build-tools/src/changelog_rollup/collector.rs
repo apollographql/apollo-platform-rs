@@ -3,7 +3,6 @@
 use super::entry::{ChangelogEntry, PrMetadata};
 use crate::services::{Context, FileOps, GitOps, GithubOps};
 use crate::support::changeset;
-use crate::support::commit_types::ChangeType;
 use chrono::{DateTime, Utc};
 use miette::{IntoDiagnostic, Result, bail};
 use regex::Regex;
@@ -92,18 +91,12 @@ impl<'a> ChangelogCollector<'a> {
             .get_file_added_date(file_path)
             .unwrap_or_else(|_| Utc::now());
 
-        let change_type = ChangeType::from_commit(&parsed.base_type, parsed.breaking);
-
-        Ok(ChangelogEntry {
-            file_path: file_path.to_path_buf(),
-            description: parsed.frontmatter.description,
-            body: parsed.body,
-            breaking: parsed.breaking,
-            change_type,
+        Ok(ChangelogEntry::new(
+            file_path.to_path_buf(),
+            parsed,
             pr,
             added_at,
-            related_prs: parsed.frontmatter.related_prs,
-        })
+        ))
     }
 
     /// Find the PR that added a file by tracing git history
