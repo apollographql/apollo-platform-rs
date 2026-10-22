@@ -3,7 +3,8 @@
 //!
 //! Each test points an exporter at a port nothing listens on, using an endpoint with a username,
 //! password, query token and fragment, so every export fails and every secret has a chance to leak.
-//! The tests share one process-wide logger and tell their WARNs apart by that port.
+//! The tests share one process-wide logger and tell their WARNs apart by that port, which the
+//! endpoint also carries in its path because the WARN hides the host and port.
 
 mod common;
 
@@ -53,19 +54,20 @@ fn refused_endpoint() -> (u16, String) {
         .local_addr()
         .unwrap()
         .port();
-    let endpoint = format!("http://agentuser:p4ssw0rd@127.0.0.1:{port}/v1/x?api-key=s3cret#frag");
+    let endpoint =
+        format!("http://agentuser:p4ssw0rd@127.0.0.1:{port}/v1/{port}?api-key=s3cret#frag");
     (port, endpoint)
 }
 
 /// Returns the export-failure WARNs logged for `port`, after checking none of them leaks a secret.
 fn export_failure_warnings(signal: &str, port: u16) -> Vec<String> {
     let prefix =
-        format!("otlp_http {signal} export failed (endpoint http://127.0.0.1:{port}/v1/x)");
+        format!("otlp_http {signal} export failed (endpoint ****/v1/{port}?api-key=****#****)");
     let warnings: Vec<String> = WARNINGS
         .lock()
         .unwrap()
         .iter()
-        .filter(|warning| warning.contains(&format!(":{port}")))
+        .filter(|warning| warning.contains(&format!("/v1/{port}")))
         .cloned()
         .collect();
     for warning in &warnings {

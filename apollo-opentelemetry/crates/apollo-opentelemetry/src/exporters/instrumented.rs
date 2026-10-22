@@ -13,6 +13,8 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use apollo_redaction::Redacted;
+use apollo_redaction::strategy::UrlHostRedactor;
 use opentelemetry::metrics::{Counter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
 use opentelemetry_sdk::Resource;
@@ -170,21 +172,10 @@ fn export_failure_warning(
         Some(endpoint) => format!(
             "{} {signal} export failed (endpoint {}): {error}",
             kind.as_str(),
-            redacted_endpoint(endpoint)
+            Redacted::<_, UrlHostRedactor>::new(endpoint)
         ),
         None => format!("{} {signal} export failed: {error}", kind.as_str()),
     }
-}
-
-// The endpoint without its userinfo, query or fragment, any of which can carry a credential.
-fn redacted_endpoint(endpoint: &Url) -> Url {
-    let mut endpoint = endpoint.clone();
-    // These fail only for URLs that cannot have userinfo, so there is nothing to remove.
-    let _ = endpoint.set_username("");
-    let _ = endpoint.set_password(None);
-    endpoint.set_query(None);
-    endpoint.set_fragment(None);
-    endpoint
 }
 
 impl<E: Debug> Debug for InstrumentedSpanExporter<E> {
@@ -377,7 +368,7 @@ mod tests {
             &OTelSdkError::InternalFailure("connection refused".to_string()),
         );
         assert!(message.contains("datadog_native"), "{message}");
-        assert!(message.contains("http://localhost:8126/"), "{message}");
+        assert!(message.contains("(endpoint ****)"), "{message}");
         assert!(message.contains("connection refused"), "{message}");
 
         let credentialed =
@@ -390,9 +381,10 @@ mod tests {
             &OTelSdkError::InternalFailure("forbidden".to_string()),
         );
         assert!(
-            message.contains("(endpoint https://collector.example.com:4318/v1/traces)"),
+            message.contains("(endpoint ****/v1/traces?api-key=****#****)"),
             "{message}"
         );
+        assert!(!message.contains("collector.example.com"), "{message}");
         assert!(!message.contains("s3cret"), "{message}");
         assert!(!message.contains("t0ken"), "{message}");
     }
