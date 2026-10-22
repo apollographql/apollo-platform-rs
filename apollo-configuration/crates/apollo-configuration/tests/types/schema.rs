@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
 use apollo_configuration::configuration;
 use apollo_configuration::types::{
     Duration, HeaderName, HeaderValue, IpAddr, Ipv4Addr, Ipv6Addr, Method, Regex, SocketAddr,
@@ -64,6 +66,12 @@ struct AllTypesConfig {
     option_field: Option<String>,
     #[config(required)]
     vec_field: Vec<String>,
+    #[config(required)]
+    deque_field: VecDeque<String>,
+    #[config(required)]
+    hashmap_field: HashMap<String, u64>,
+    #[config(required)]
+    btreemap_field: BTreeMap<String, u64>,
     #[config(required)]
     redacted_field: Redacted<String>,
     #[config(required)]

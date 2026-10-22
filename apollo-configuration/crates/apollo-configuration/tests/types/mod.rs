@@ -1,9 +1,9 @@
 mod arc;
 mod boxed;
+mod collections;
 mod duration;
 mod float;
 mod grpc;
-mod hashmap;
 mod http;
 mod ip;
 mod option;
@@ -13,4 +13,3 @@ mod schema;
 mod socket;
 mod unit;
 mod url;
-mod vec;

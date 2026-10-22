@@ -11,8 +11,30 @@ expression: schema
     "bool_field": {
       "type": "boolean"
     },
+    "btreemap_field": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "deque_field": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "duration_field": {
       "$ref": "#/$defs/Duration"
+    },
+    "hashmap_field": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
     },
     "header_name_field": {
       "$ref": "#/$defs/HeaderName"
@@ -120,6 +142,9 @@ expression: schema
     "duration_field",
     "regex_field",
     "vec_field",
+    "deque_field",
+    "hashmap_field",
+    "btreemap_field",
     "redacted_field",
     "redacted_url_field"
   ],

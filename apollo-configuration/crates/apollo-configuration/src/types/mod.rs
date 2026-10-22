@@ -5,9 +5,8 @@
 
 mod arc;
 mod boxed;
-mod hashmap;
+mod collections;
 mod option;
-mod vec;
 
 #[cfg(feature = "duration")]
 mod duration;
