@@ -11,7 +11,7 @@
 
 use std::fmt::Debug;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use apollo_redaction::Redacted;
 use apollo_redaction::strategy::UrlHostRedactor;
@@ -153,11 +153,61 @@ pub struct InstrumentedSpanExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
-    kind: ExporterKind,
-    endpoint: Option<Url>,
+    failure_log: ExportFailureLog,
     // Track dropped spans for shutdown reporting
     total_exported: AtomicU64,
     total_failed: AtomicU64,
+}
+
+/// The `log` target of export-failure messages.
+///
+/// The log and tracing bridges filter this target out. Through a bridge, the message would be
+/// exported by the OpenTelemetry pipeline that may be the one failing, and logging it from inside a
+/// `simple` processor's export panics when the logger provider also has a `simple` processor.
+pub(crate) const EXPORT_FAILURE_LOG_TARGET: &str = "apollo_opentelemetry::export_failure";
+
+/// Logs when an exporter starts and stops failing.
+///
+/// A failed export is logged at WARN unless the previous export also failed, and a successful
+/// export at INFO only if the previous one failed, so an outage logs two lines however many spans
+/// or batches fail during it. The export metrics still count every failure.
+struct ExportFailureLog {
+    signal: &'static str,
+    kind: ExporterKind,
+    endpoint: Option<Url>,
+    failing: AtomicBool,
+}
+
+impl ExportFailureLog {
+    fn new(signal: &'static str, kind: ExporterKind, endpoint: Option<&Url>) -> Self {
+        Self {
+            signal,
+            kind,
+            endpoint: endpoint.cloned(),
+            failing: AtomicBool::new(false),
+        }
+    }
+
+    fn record(&self, result: &OTelSdkResult) {
+        let failed = result.is_err();
+        if self.failing.swap(failed, Ordering::Relaxed) == failed {
+            return;
+        }
+        match result {
+            Err(error) => log::warn!(
+                target: EXPORT_FAILURE_LOG_TARGET,
+                "{}",
+                export_failure_warning(self.signal, self.kind, self.endpoint.as_ref(), error)
+            ),
+            Ok(()) => log::info!(
+                target: EXPORT_FAILURE_LOG_TARGET,
+                "{} {} export recovered{}",
+                self.kind.as_str(),
+                self.signal,
+                endpoint_suffix(self.endpoint.as_ref())
+            ),
+        }
+    }
 }
 
 // Describes a failed export for an operator: which exporter, where it was pointed, and why it
@@ -168,14 +218,23 @@ fn export_failure_warning(
     endpoint: Option<&Url>,
     error: &OTelSdkError,
 ) -> String {
-    match endpoint {
-        Some(endpoint) => format!(
-            "{} {signal} export failed (endpoint {}): {error}",
-            kind.as_str(),
-            Redacted::<_, UrlHostRedactor>::new(endpoint)
-        ),
-        None => format!("{} {signal} export failed: {error}", kind.as_str()),
-    }
+    format!(
+        "{} {signal} export failed{}: {error}; further failures are counted in \
+         otel.sdk.exporter.{signal}.exported until an export succeeds",
+        kind.as_str(),
+        endpoint_suffix(endpoint)
+    )
+}
+
+fn endpoint_suffix(endpoint: Option<&Url>) -> String {
+    endpoint
+        .map(|endpoint| {
+            format!(
+                " (endpoint {})",
+                Redacted::<_, UrlHostRedactor>::new(endpoint)
+            )
+        })
+        .unwrap_or_default()
 }
 
 impl<E: Debug> Debug for InstrumentedSpanExporter<E> {
@@ -204,8 +263,7 @@ impl<E> InstrumentedSpanExporter<E> {
                 instance_id,
             )),
             instance_id,
-            kind: exporter,
-            endpoint: endpoint.cloned(),
+            failure_log: ExportFailureLog::new("span", exporter, endpoint),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -234,12 +292,7 @@ impl<E: SpanExporter> SpanExporter for InstrumentedSpanExporter<E> {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
         }
 
-        if let Err(error) = &result {
-            log::warn!(
-                "{}",
-                export_failure_warning("span", self.kind, self.endpoint.as_ref(), error)
-            );
-        }
+        self.failure_log.record(&result);
 
         result
     }
@@ -269,8 +322,7 @@ pub struct InstrumentedLogExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
-    kind: ExporterKind,
-    endpoint: Option<Url>,
+    failure_log: ExportFailureLog,
     total_exported: AtomicU64,
     total_failed: AtomicU64,
 }
@@ -301,8 +353,7 @@ impl<E> InstrumentedLogExporter<E> {
                 instance_id,
             )),
             instance_id,
-            kind: exporter,
-            endpoint: endpoint.cloned(),
+            failure_log: ExportFailureLog::new("log", exporter, endpoint),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -331,12 +382,7 @@ impl<E: LogExporter> LogExporter for InstrumentedLogExporter<E> {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
         }
 
-        if let Err(error) = &result {
-            log::warn!(
-                "{}",
-                export_failure_warning("log", self.kind, self.endpoint.as_ref(), error)
-            );
-        }
+        self.failure_log.record(&result);
 
         result
     }
