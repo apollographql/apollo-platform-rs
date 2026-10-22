@@ -7,6 +7,7 @@ mod arc;
 mod boxed;
 mod collections;
 mod option;
+mod slice;
 
 #[cfg(feature = "duration")]
 mod duration;

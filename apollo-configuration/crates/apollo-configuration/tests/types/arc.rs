@@ -3,6 +3,7 @@ use std::sync::Arc;
 use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
+use apollo_configuration::types::Url;
 
 #[configuration]
 struct DurationConfig {
@@ -47,4 +48,21 @@ fn arc_str_in_vec_parses() {
         .unwrap();
 
     assert_eq!(&*config.names[1], "router");
+}
+
+#[configuration]
+struct ArcSliceConfig {
+    #[config(required)]
+    urls: Arc<[Url]>,
+}
+
+#[test]
+fn arc_slice_parses() {
+    let config: ArcSliceConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(r#"urls: ["https://a.example.com", "https://b.example.com"]"#)
+        .unwrap();
+
+    assert_eq!(config.urls[1].as_str(), "https://b.example.com/");
 }

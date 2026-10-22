@@ -80,6 +80,8 @@ struct AllTypesConfig {
     #[config(required)]
     arc_field: Arc<str>,
     #[config(required)]
+    boxed_slice_field: Box<[Url]>,
+    #[config(required)]
     redacted_field: Redacted<String>,
     #[config(required)]
     redacted_url_field: Redacted<Url>,

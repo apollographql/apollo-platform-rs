@@ -14,6 +14,12 @@ expression: schema
     "bool_field": {
       "type": "boolean"
     },
+    "boxed_slice_field": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Url"
+      }
+    },
     "btreemap_field": {
       "type": "object",
       "additionalProperties": {
@@ -160,6 +166,7 @@ expression: schema
     "hashmap_field",
     "btreemap_field",
     "arc_field",
+    "boxed_slice_field",
     "redacted_field",
     "redacted_url_field",
     "index_set_field"

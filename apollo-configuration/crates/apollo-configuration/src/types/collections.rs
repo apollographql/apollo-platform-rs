@@ -7,10 +7,8 @@ use crate::ErrorCollector;
 use crate::Validate;
 
 impl<T: Validate> Validate for Vec<T> {
-    fn validate(&self, mut errors: ErrorCollector<'_>) {
-        for (index, element) in self.iter().enumerate() {
-            element.validate(errors.nest(index));
-        }
+    fn validate(&self, errors: ErrorCollector<'_>) {
+        self.as_slice().validate(errors);
     }
 }
 
