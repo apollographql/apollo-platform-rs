@@ -4,6 +4,7 @@
 //! configuration.
 
 mod arc;
+mod array;
 mod boxed;
 mod collections;
 mod option;
