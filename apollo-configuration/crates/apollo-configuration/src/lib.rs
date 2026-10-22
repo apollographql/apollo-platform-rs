@@ -230,6 +230,7 @@
 //!
 //! Available newtypes:
 //! - [`types::Duration`] - human-readable format (`30s`, `5m`, `1h30m`, `100ms`)
+//! - [`types::ByteSize`] - human-readable format (`1KB`, `20 GiB`)
 //! - [`types::IpAddr`], [`types::Ipv4Addr`], [`types::Ipv6Addr`]
 //! - [`types::SocketAddr`], [`types::SocketAddrV4`], [`types::SocketAddrV6`]
 //! - [`types::Url`]

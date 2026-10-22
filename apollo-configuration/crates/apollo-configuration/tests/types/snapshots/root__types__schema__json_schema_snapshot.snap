@@ -28,6 +28,9 @@ expression: schema
         "minimum": 0
       }
     },
+    "byte_size_field": {
+      "$ref": "#/$defs/ByteSize"
+    },
     "deque_field": {
       "type": "array",
       "items": {
@@ -165,6 +168,7 @@ expression: schema
     "header_map_field",
     "duration_field",
     "regex_field",
+    "byte_size_field",
     "vec_field",
     "deque_field",
     "hashmap_field",
@@ -176,6 +180,23 @@ expression: schema
     "index_set_field"
   ],
   "$defs": {
+    "ByteSize": {
+      "description": "A size in bytes, as an integer byte count or a string with a unit.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "examples": [
+        "512KiB",
+        "10 MiB",
+        "1.5GB"
+      ]
+    },
     "Duration": {
       "type": "string"
     },

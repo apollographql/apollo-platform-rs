@@ -1,6 +1,7 @@
 mod arc;
 mod array;
 mod boxed;
+mod bytesize;
 mod collections;
 mod duration;
 mod float;

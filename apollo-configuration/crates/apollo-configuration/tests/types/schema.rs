@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::{
-    Duration, HeaderMap, HeaderName, HeaderValue, IpAddr, Ipv4Addr, Ipv6Addr, Method, Regex,
-    SocketAddr, SocketAddrV4, SocketAddrV6, Uri, Url,
+    ByteSize, Duration, HeaderMap, HeaderName, HeaderValue, IpAddr, Ipv4Addr, Ipv6Addr, Method,
+    Regex, SocketAddr, SocketAddrV4, SocketAddrV6, Uri, Url,
 };
 use apollo_redaction::Redacted;
 use indexmap::IndexSet;
@@ -68,6 +68,8 @@ struct AllTypesConfig {
     duration_field: Duration,
     #[config(required)]
     regex_field: Regex,
+    #[config(required)]
+    byte_size_field: ByteSize,
 
     // Wrapper types
     option_field: Option<String>,

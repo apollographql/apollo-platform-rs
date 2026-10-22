@@ -6,6 +6,8 @@
 mod arc;
 mod array;
 mod boxed;
+#[cfg(feature = "bytesize")]
+mod bytesize;
 mod collections;
 mod option;
 mod slice;
@@ -25,6 +27,8 @@ mod socket;
 #[cfg(feature = "url")]
 mod url;
 
+#[cfg(feature = "bytesize")]
+pub use bytesize::ByteSize;
 #[cfg(feature = "duration")]
 pub use duration::Duration;
 #[cfg(feature = "grpc")]

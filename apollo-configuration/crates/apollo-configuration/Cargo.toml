@@ -33,6 +33,10 @@ features = [
     "rc",
 ]
 
+[dependencies.bytesize]
+workspace = true
+optional = true
+
 [dependencies.humantime-serde]
 workspace = true
 optional = true
@@ -60,8 +64,9 @@ optional = true
 features = ["serde"]
 
 [features]
-default = ["duration", "grpc", "http", "indexmap", "regex", "url"]
+default = ["bytesize", "duration", "grpc", "http", "indexmap", "regex", "url"]
 
+bytesize = ["dep:bytesize"]
 duration = ["dep:humantime-serde"]
 grpc = ["dep:tonic"]
 http = ["dep:http"]
