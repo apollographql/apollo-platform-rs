@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::{
@@ -26,6 +27,8 @@ struct AllTypesConfig {
     usize_field: usize,
     #[config(required)]
     string_field: String,
+    #[config(required)]
+    path_buf_field: PathBuf,
 
     // URL types
     #[config(required)]

@@ -9,6 +9,7 @@ mod http;
 mod indexmap;
 mod ip;
 mod option;
+mod path;
 mod redacted;
 mod regex;
 mod schema;

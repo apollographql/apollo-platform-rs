@@ -308,6 +308,7 @@ impl Validate for std::num::NonZeroIsize {}
 impl Validate for std::num::NonZeroUsize {}
 impl Validate for str {}
 impl Validate for String {}
+impl Validate for std::path::PathBuf {}
 impl Validate for () {}
 
 // Blanket impl for Redacted<T> - delegates validation to the inner type.

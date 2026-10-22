@@ -76,6 +76,9 @@ expression: schema
       ],
       "default": null
     },
+    "path_buf_field": {
+      "type": "string"
+    },
     "redacted_field": {
       "type": "string",
       "x-apollo-secret": true
@@ -135,6 +138,7 @@ expression: schema
     "u64_field",
     "usize_field",
     "string_field",
+    "path_buf_field",
     "url_field",
     "ip_addr_field",
     "ipv4_addr_field",
