@@ -49,6 +49,13 @@
       groupName: 'all non-major packages >= 1.0',
       groupSlug: 'all-non-major-gte-1.0',
     },
+    // Group interdependent JSON schema related packages
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['jsonschema', 'referencing'],
+      groupName: 'jsonschema packages',
+      groupSlug: 'jsonschema',
+    },
     // Handle exact version pins (versions starting with =) in Cargo.toml files
     // separately. Put them in individual PRs and require dashboard approval
     // since they were explicitly pinned for a reason. This must stay last so it
