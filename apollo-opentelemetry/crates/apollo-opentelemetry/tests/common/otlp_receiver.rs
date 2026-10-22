@@ -92,8 +92,8 @@ impl ReceiverState {
 
 /// Mock OTLP receiver that captures exported spans.
 ///
-/// Spawn one per test. The receiver runs for the life of the returned value; dropping it does not
-/// shut the server down, but the port is released when the process exits.
+/// Spawn one per test. The server runs as a task on the test's Tokio runtime: dropping the returned
+/// value does not stop it, but it stops and frees its port when that runtime shuts down.
 pub struct MockOtlpReceiver {
     addr: SocketAddr,
     state: ReceiverState,
@@ -127,7 +127,7 @@ impl MockOtlpReceiver {
 
     /// Spawn a receiver speaking OTLP over gRPC, without TLS.
     ///
-    /// The status override does not apply; a gRPC exporter reports transport failures differently.
+    /// Only [`MockOtlpReceiver::spawn_http`] honours [`MockOtlpReceiver::set_response_status`].
     pub async fn spawn_grpc() -> Self {
         use opentelemetry_proto::tonic::collector::trace::v1::trace_service_server::TraceServiceServer;
 
@@ -173,7 +173,7 @@ impl MockOtlpReceiver {
         self.state.headers.lock().unwrap().clear();
     }
 
-    /// Makes subsequent HTTP exports fail with `status`, so callers can exercise error handling.
+    /// Makes subsequent HTTP exports respond with `status`, so a test can make them fail and recover.
     ///
     /// The payload is still decoded and captured, so a test can assert what the exporter sent
     /// before the failure.
