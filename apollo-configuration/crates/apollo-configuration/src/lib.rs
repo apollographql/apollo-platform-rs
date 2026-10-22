@@ -233,7 +233,8 @@
 //! - [`types::IpAddr`], [`types::Ipv4Addr`], [`types::Ipv6Addr`]
 //! - [`types::SocketAddr`], [`types::SocketAddrV4`], [`types::SocketAddrV6`]
 //! - [`types::Url`]
-//! - [`types::Method`], [`types::Uri`], [`types::HeaderName`], [`types::HeaderValue`]
+//! - [`types::Method`], [`types::Uri`], [`types::HeaderName`], [`types::HeaderValue`],
+//!   [`types::HeaderMap`]
 //! - [`types::MetadataKey`], [`types::MetadataValue`] - gRPC metadata types
 //! - [`types::Regex`]
 //!

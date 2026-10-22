@@ -30,7 +30,7 @@ pub use duration::Duration;
 #[cfg(feature = "grpc")]
 pub use grpc::{MetadataKey, MetadataValue};
 #[cfg(feature = "http")]
-pub use http::{HeaderName, HeaderValue, Method, Uri};
+pub use http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
 pub use ip::{IpAddr, Ipv4Addr, Ipv6Addr};
 #[cfg(feature = "regex")]
 pub use regex::Regex;
