@@ -136,6 +136,9 @@ governor = "0.10"
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
 quanta = "0.13.0"
 
+# Collections
+indexmap = "2.14.2"
+
 # Text
 regex = "1.12.2"
 shellexpand = "3.1.1"

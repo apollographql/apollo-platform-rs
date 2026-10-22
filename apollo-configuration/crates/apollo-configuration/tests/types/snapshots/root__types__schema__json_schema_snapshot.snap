@@ -50,6 +50,13 @@ expression: schema
       "type": "integer",
       "format": "int64"
     },
+    "index_set_field": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "ip_addr_field": {
       "$ref": "#/$defs/IpAddr"
     },
@@ -146,7 +153,8 @@ expression: schema
     "hashmap_field",
     "btreemap_field",
     "redacted_field",
-    "redacted_url_field"
+    "redacted_url_field",
+    "index_set_field"
   ],
   "$defs": {
     "Duration": {

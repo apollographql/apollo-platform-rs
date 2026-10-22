@@ -14,6 +14,8 @@ mod duration;
 mod grpc;
 #[cfg(feature = "http")]
 mod http;
+#[cfg(feature = "indexmap")]
+mod indexmap;
 mod ip;
 #[cfg(feature = "regex")]
 mod regex;

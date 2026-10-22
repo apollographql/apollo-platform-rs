@@ -5,6 +5,8 @@ mod duration;
 mod float;
 mod grpc;
 mod http;
+#[cfg(feature = "indexmap")]
+mod indexmap;
 mod ip;
 mod option;
 mod redacted;

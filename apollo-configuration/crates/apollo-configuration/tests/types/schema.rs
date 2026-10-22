@@ -6,6 +6,7 @@ use apollo_configuration::types::{
     SocketAddrV4, SocketAddrV6, Uri, Url,
 };
 use apollo_redaction::Redacted;
+use indexmap::IndexSet;
 
 /// A configuration struct containing all supported types for schema snapshot testing.
 #[configuration]
@@ -76,6 +77,8 @@ struct AllTypesConfig {
     redacted_field: Redacted<String>,
     #[config(required)]
     redacted_url_field: Redacted<Url>,
+    #[config(required)]
+    index_set_field: IndexSet<String>,
 }
 
 #[test]

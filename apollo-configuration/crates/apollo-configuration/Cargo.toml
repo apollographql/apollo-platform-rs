@@ -41,6 +41,11 @@ optional = true
 workspace = true
 optional = true
 
+[dependencies.indexmap]
+workspace = true
+optional = true
+features = ["serde"]
+
 [dependencies.regex]
 workspace = true
 optional = true
@@ -55,11 +60,12 @@ optional = true
 features = ["serde"]
 
 [features]
-default = ["duration", "grpc", "http", "regex", "url"]
+default = ["duration", "grpc", "http", "indexmap", "regex", "url"]
 
 duration = ["dep:humantime-serde"]
 grpc = ["dep:tonic"]
 http = ["dep:http"]
+indexmap = ["schemars/indexmap2", "dep:indexmap"]
 regex = ["dep:regex"]
 url = ["schemars/url2", "dep:url"]
 # Checks every schema index against a slower, independent computation. For this crate's tests.
