@@ -31,3 +31,20 @@ fn arc_config_parses() {
 
     assert_eq!(*config.shared.timeout, std::time::Duration::from_secs(20));
 }
+
+#[configuration]
+struct ArcStrConfig {
+    #[config(required)]
+    names: Vec<Arc<str>>,
+}
+
+#[test]
+fn arc_str_in_vec_parses() {
+    let config: ArcStrConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("names: [apollo, router]")
+        .unwrap();
+
+    assert_eq!(&*config.names[1], "router");
+}

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::{
@@ -76,6 +77,8 @@ struct AllTypesConfig {
     hashmap_field: HashMap<String, u64>,
     #[config(required)]
     btreemap_field: BTreeMap<String, u64>,
+    #[config(required)]
+    arc_field: Arc<str>,
     #[config(required)]
     redacted_field: Redacted<String>,
     #[config(required)]

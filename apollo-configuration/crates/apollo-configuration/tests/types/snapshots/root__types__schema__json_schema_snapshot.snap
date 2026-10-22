@@ -8,6 +8,9 @@ expression: schema
   "description": "A configuration struct containing all supported types for schema snapshot testing.",
   "type": "object",
   "properties": {
+    "arc_field": {
+      "type": "string"
+    },
     "bool_field": {
       "type": "boolean"
     },
@@ -156,6 +159,7 @@ expression: schema
     "deque_field",
     "hashmap_field",
     "btreemap_field",
+    "arc_field",
     "redacted_field",
     "redacted_url_field",
     "index_set_field"

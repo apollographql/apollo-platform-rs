@@ -29,3 +29,20 @@ fn boxed_config_parses() {
 
     assert_eq!(*config.inner.timeout, std::time::Duration::from_secs(10));
 }
+
+#[configuration]
+struct BoxedStrConfig {
+    #[config(required)]
+    names: Vec<Box<str>>,
+}
+
+#[test]
+fn boxed_str_in_vec_parses() {
+    let config: BoxedStrConfig = ConfigParser::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("names: [apollo, router]")
+        .unwrap();
+
+    assert_eq!(&*config.names[1], "router");
+}
