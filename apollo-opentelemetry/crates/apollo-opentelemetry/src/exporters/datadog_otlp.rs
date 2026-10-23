@@ -12,9 +12,6 @@ use crate::error::ExporterKind;
 /// Build an HTTP span exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP trace endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_span_exporter(
     config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
@@ -34,9 +31,6 @@ pub(crate) fn build_http_span_exporter(
 /// Build a gRPC span exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP trace endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_span_exporter(
     config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::SpanExporter, InitError> {
@@ -56,9 +50,6 @@ pub(crate) fn build_grpc_span_exporter(
 /// Build an HTTP log exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP logs endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_log_exporter(
     config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
@@ -78,9 +69,6 @@ pub(crate) fn build_http_log_exporter(
 /// Build a gRPC log exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP logs endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_log_exporter(
     config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::LogExporter, InitError> {
@@ -100,9 +88,6 @@ pub(crate) fn build_grpc_log_exporter(
 /// Build an HTTP metric exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP metrics endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_http_metric_exporter(
     config: &DatadogOtlpHttpConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
@@ -122,9 +107,6 @@ pub(crate) fn build_http_metric_exporter(
 /// Build a gRPC metric exporter for Datadog OTLP intake.
 ///
 /// See [Datadog OTLP metrics endpoint](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc).
-///
-/// # Errors
-/// Returns [`InitError::Exporter`] if the exporter cannot be constructed.
 pub(crate) fn build_grpc_metric_exporter(
     config: &DatadogOtlpGrpcConfig,
 ) -> Result<opentelemetry_otlp::MetricExporter, InitError> {
@@ -141,7 +123,7 @@ pub(crate) fn build_grpc_metric_exporter(
         })
 }
 
-/// The HTTP headers that authenticate with Datadog's cloud intake; a local agent needs none.
+/// Returns the `DD-API-KEY` header for the configured API key, or no headers without one.
 fn http_headers(config: &DatadogOtlpHttpConfig) -> Result<HashMap<String, String>, InitError> {
     let Some(api_key) = &config.api_key else {
         return Ok(HashMap::new());
@@ -159,7 +141,7 @@ fn http_headers(config: &DatadogOtlpHttpConfig) -> Result<HashMap<String, String
     )]))
 }
 
-/// The gRPC metadata that authenticates with Datadog's cloud intake; a local agent needs none.
+/// Returns the `dd-api-key` metadata for the configured API key, or empty metadata without one.
 fn grpc_metadata(config: &DatadogOtlpGrpcConfig) -> tonic::metadata::MetadataMap {
     let mut metadata = tonic::metadata::MetadataMap::new();
     if let Some(api_key) = &config.api_key {

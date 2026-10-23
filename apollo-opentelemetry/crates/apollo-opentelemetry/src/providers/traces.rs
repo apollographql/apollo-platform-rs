@@ -143,7 +143,7 @@ impl DatadogSetup {
         }
     }
 
-    /// Returns how to add the processor for one configured exporter.
+    /// Returns the [`Route`] for `processor`'s exporter.
     #[cfg_attr(not(feature = "datadog-otlp"), allow(unused_variables))]
     fn route(self, processor: &SpanProcessor) -> Route {
         Route {
@@ -154,7 +154,6 @@ impl DatadogSetup {
     }
 }
 
-/// Returns the exporter from a span processor config.
 #[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
 fn processor_exporter(processor: &SpanProcessor) -> &SpanExporter {
     match processor {

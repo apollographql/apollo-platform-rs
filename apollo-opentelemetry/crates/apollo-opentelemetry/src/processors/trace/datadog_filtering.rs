@@ -1,8 +1,4 @@
-//! Datadog agent sampling filter processor.
-//!
-//! Drops unsampled spans from exporters other than a local Datadog agent. The agent receives
-//! every recorded span for APM metric computation; this processor restores the configured
-//! sampling rate for other exporters.
+//! Datadog filtering processor.
 
 use opentelemetry_sdk::trace::SpanData;
 
@@ -10,9 +6,9 @@ use super::span_edit::{SpanEdit, SpanEditProcessor};
 
 /// Span processor that passes only sampled spans to the wrapped processor.
 ///
-/// Wrap every other processor with this when a local Datadog agent is configured. The agent
-/// receives every recorded span; this processor discards unsampled spans before they reach
-/// exporters that should honour the configured sampling rate.
+/// When a local Datadog agent is configured, spans the configured sampler rejected are still
+/// recorded for it. Every other processor is wrapped with this, so its exporter receives only the
+/// spans the configured sampler kept.
 pub(crate) type DatadogFilteringProcessor<P> = SpanEditProcessor<KeepSampled, P>;
 
 /// Drops unsampled spans for [`DatadogFilteringProcessor`].
@@ -37,8 +33,6 @@ mod tests {
 
     use super::super::test_helpers::CapturingProcessor;
     use super::*;
-
-    // ── Test helpers ──────────────────────────────────────────────────────────
 
     fn make_span(sampled: bool) -> SpanData {
         let flags = if sampled {
@@ -77,8 +71,6 @@ mod tests {
         let proc = DatadogFilteringProcessor::new(cap.clone());
         (proc, cap)
     }
-
-    // ── Filtering behaviour ───────────────────────────────────────────────────
 
     #[test]
     fn passes_sampled_spans() {

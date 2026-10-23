@@ -8,9 +8,8 @@ use super::span_edit::{SpanEdit, SpanEditProcessor};
 /// Span processor that marks every span sampled before it reaches the wrapped processor.
 ///
 /// Wrap Datadog processors with this so the agent receives the full span stream and can compute
-/// APM metrics from it. The base sampler's decision travels separately in
-/// `_sampling_priority_v1` and the trace state, so the agent still learns which spans the
-/// application would have dropped.
+/// APM metrics from it. The configured sampler's decision travels separately, in the Datadog
+/// sampling priority, so the agent still learns which traces to drop.
 ///
 /// This is the counterpart to [`DatadogFilteringProcessor`], which drops unsampled spans on the
 /// way to non-Datadog exporters.

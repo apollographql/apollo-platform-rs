@@ -1,4 +1,4 @@
-//! Datadog agent sampling sampler wrapper.
+//! Sampler that adds a Datadog sampling priority to every span.
 
 use opentelemetry::trace::{Link, SpanKind, TraceContextExt, TraceId};
 use opentelemetry::{Context, KeyValue};
@@ -176,8 +176,6 @@ mod tests {
         attribute(result, DECISION_MAKER).map(|v| v.as_str().into_owned())
     }
 
-    // ── Fresh traces: the configured sampler decides both ─────────────────────
-
     #[test]
     fn kept_trace_is_sampled_with_auto_keep_priority() {
         let result = sample(&DatadogAgentSampler::new(Sampler::AlwaysOn), None);
@@ -229,8 +227,6 @@ mod tests {
         assert_eq!(priority_attribute(&result), Some(AUTO_REJECT));
     }
 
-    // ── Inbound priority: Datadog priority only ───────────────────────────────
-
     /// An upstream Datadog service asked to keep the trace, but the configured sampler drops it:
     /// Datadog keeps the trace while every other exporter still sees the configured rate.
     #[test]
@@ -261,8 +257,6 @@ mod tests {
         );
         assert_eq!(sampling_priority(&result.trace_state), Some(AUTO_KEEP));
     }
-
-    // ── Decision maker tag ────────────────────────────────────────────────────
 
     #[test]
     fn kept_local_decision_claims_the_default_mechanism() {

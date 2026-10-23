@@ -11,22 +11,19 @@ use super::otlp::{Compression, TlsConfig};
 
 /// Datadog OTLP HTTP exporter configuration.
 ///
-/// Sends telemetry to Datadog's OTLP intake over HTTP. For cloud endpoints, set `api_key` to
-/// your Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.
+/// Sends telemetry over HTTP to a local Datadog agent's OTLP receiver or to Datadog's cloud
+/// intake.
 #[configuration]
 pub(crate) struct DatadogOtlpHttpConfig {
     /// Datadog API key.
     ///
-    /// Required for cloud intake endpoints. Omit when targeting a local agent.
-    ///
-    /// Setting a key marks the endpoint as Datadog's cloud intake, which receives only the traces
-    /// the configured sampler keeps. Without one the endpoint is treated as a local agent, which
-    /// receives every trace, tagged with its sampling priority, so it can compute APM metrics.
+    /// Set it for Datadog's cloud intake, which then receives only the traces the configured
+    /// sampler keeps. Leave it out for a local agent, which receives every trace, tagged with its
+    /// sampling priority, so it can compute APM metrics.
     pub(crate) api_key: Option<Redacted<HeaderValue>>,
 
-    /// Datadog OTLP intake endpoint URL.
-    ///
-    /// Use the local agent's OTLP receiver, or the cloud intake endpoint for your Datadog site.
+    /// Endpoint URL: the local agent's OTLP receiver, or the cloud intake endpoint for your
+    /// Datadog site.
     /// See [Sending traces without an Agent](https://docs.datadoghq.com/opentelemetry/setup/agentless/traces/).
     #[config(required)]
     pub(crate) endpoint: Url,
@@ -44,22 +41,19 @@ pub(crate) struct DatadogOtlpHttpConfig {
 
 /// Datadog OTLP gRPC exporter configuration.
 ///
-/// Sends telemetry to Datadog's OTLP intake over gRPC. For cloud endpoints, set `api_key` to
-/// your Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.
+/// Sends telemetry over gRPC to a local Datadog agent's OTLP receiver or to Datadog's cloud
+/// intake.
 #[configuration]
 pub(crate) struct DatadogOtlpGrpcConfig {
     /// Datadog API key.
     ///
-    /// Required for cloud intake endpoints. Omit when targeting a local agent.
-    ///
-    /// Setting a key marks the endpoint as Datadog's cloud intake, which receives only the traces
-    /// the configured sampler keeps. Without one the endpoint is treated as a local agent, which
-    /// receives every trace, tagged with its sampling priority, so it can compute APM metrics.
+    /// Set it for Datadog's cloud intake, which then receives only the traces the configured
+    /// sampler keeps. Leave it out for a local agent, which receives every trace, tagged with its
+    /// sampling priority, so it can compute APM metrics.
     pub(crate) api_key: Option<Redacted<MetadataValue>>,
 
-    /// Datadog OTLP intake endpoint URL.
-    ///
-    /// Use the local agent's OTLP receiver, or the cloud intake endpoint for your Datadog site.
+    /// Endpoint URL: the local agent's OTLP receiver, or the cloud intake endpoint for your
+    /// Datadog site.
     /// See [Sending traces without an Agent](https://docs.datadoghq.com/opentelemetry/setup/agentless/traces/).
     #[config(required)]
     pub(crate) endpoint: Url,

@@ -27,8 +27,6 @@ impl SpanEdit for Measure {
     const NAME: &'static str = "DatadogMeasuredProcessor";
 
     fn edit(mut span: SpanData) -> Option<SpanData> {
-        // If instrumentation has already set _dd.measured, respect it. Otherwise
-        // apply the default: measure all non-Internal spans, suppress Internal ones.
         let measured = find_measured(&span).unwrap_or(span.span_kind != SpanKind::Internal);
         span.attributes.retain(|kv| kv.key.as_str() != DD_MEASURED);
         span.attributes
@@ -59,8 +57,6 @@ mod tests {
 
     use super::super::test_helpers::CapturingProcessor;
     use super::*;
-
-    // ── Test helpers ──────────────────────────────────────────────────────────
 
     fn make_span(kind: SpanKind) -> SpanData {
         make_span_with_attrs(kind, vec![])
@@ -106,8 +102,6 @@ mod tests {
         }
     }
 
-    // ── Default behaviour ─────────────────────────────────────────────────────
-
     #[test]
     fn server_span_is_measured() {
         let (proc, cap) = make_processor();
@@ -142,8 +136,6 @@ mod tests {
         proc.on_end(make_span(SpanKind::Internal));
         assert_eq!(measured_attr(&cap.captured()[0]), Some(0));
     }
-
-    // ── Explicit override ─────────────────────────────────────────────────────
 
     #[test]
     fn explicit_measured_1_on_internal_span_is_preserved() {
