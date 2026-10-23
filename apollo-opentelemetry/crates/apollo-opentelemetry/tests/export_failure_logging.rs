@@ -96,19 +96,9 @@ fn export_failure_warnings(signal: &str, port: u16) -> Vec<String> {
     warnings
 }
 
-fn export_spans(processor: &str, endpoint: &str, spans: usize) {
-    let yaml = format!(
-        indoc! {"
-            tracer_provider:
-              processors:
-                - {}:
-                    exporter:
-                      otlp_http:
-                        endpoint: ${{env.ENDPOINT}}
-        "},
-        processor
-    );
-    let config = parse_config_with_vars(&yaml, &[("ENDPOINT", endpoint)]);
+/// Builds telemetry from `yaml`, whose `${env.ENDPOINT}` is `endpoint`, and ends `spans` spans.
+fn export_spans(yaml: &str, endpoint: &str, spans: usize) {
+    let config = parse_config_with_vars(yaml, &[("ENDPOINT", endpoint)]);
     let telemetry = TelemetryBuilder::new(config).build().unwrap();
     let provider = telemetry.tracer_provider().unwrap().clone();
     let tracer = provider.tracer("test");
@@ -118,19 +108,10 @@ fn export_spans(processor: &str, endpoint: &str, spans: usize) {
     let _ = provider.force_flush();
 }
 
-fn export_logs(processor: &str, endpoint: &str, records: usize) {
-    let yaml = format!(
-        indoc! {"
-            logger_provider:
-              processors:
-                - {}:
-                    exporter:
-                      otlp_http:
-                        endpoint: ${{env.ENDPOINT}}
-        "},
-        processor
-    );
-    let config = parse_config_with_vars(&yaml, &[("ENDPOINT", endpoint)]);
+/// Builds telemetry from `yaml`, whose `${env.ENDPOINT}` is `endpoint`, and emits `records` log
+/// records.
+fn export_logs(yaml: &str, endpoint: &str, records: usize) {
+    let config = parse_config_with_vars(yaml, &[("ENDPOINT", endpoint)]);
     let telemetry = TelemetryBuilder::new(config).build().unwrap();
     let provider = telemetry.logger_provider().unwrap().clone();
     let logger = provider.logger("test");
@@ -147,7 +128,18 @@ fn simple_processor_warns_once_while_spans_keep_failing() {
     capture_export_failures();
     let (port, endpoint) = refused_endpoint();
 
-    export_spans("simple", &endpoint, 2);
+    export_spans(
+        indoc! {"
+            tracer_provider:
+              processors:
+                - simple:
+                    exporter:
+                      otlp_http:
+                        endpoint: ${env.ENDPOINT}
+        "},
+        &endpoint,
+        2,
+    );
 
     assert_eq!(export_failure_warnings("span", port).len(), 1);
 }
@@ -157,7 +149,18 @@ fn batch_processor_warns_once_for_a_failed_batch() {
     capture_export_failures();
     let (port, endpoint) = refused_endpoint();
 
-    export_spans("batch", &endpoint, 2);
+    export_spans(
+        indoc! {"
+            tracer_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        endpoint: ${env.ENDPOINT}
+        "},
+        &endpoint,
+        2,
+    );
 
     assert_eq!(export_failure_warnings("span", port).len(), 1);
 }
@@ -167,7 +170,18 @@ fn simple_log_processor_warns_once_while_records_keep_failing() {
     capture_export_failures();
     let (port, endpoint) = refused_endpoint();
 
-    export_logs("simple", &endpoint, 2);
+    export_logs(
+        indoc! {"
+            logger_provider:
+              processors:
+                - simple:
+                    exporter:
+                      otlp_http:
+                        endpoint: ${env.ENDPOINT}
+        "},
+        &endpoint,
+        2,
+    );
 
     assert_eq!(export_failure_warnings("log", port).len(), 1);
 }
@@ -177,7 +191,18 @@ fn batch_log_processor_warns_once_for_a_failed_batch() {
     capture_export_failures();
     let (port, endpoint) = refused_endpoint();
 
-    export_logs("batch", &endpoint, 2);
+    export_logs(
+        indoc! {"
+            logger_provider:
+              processors:
+                - batch:
+                    exporter:
+                      otlp_http:
+                        endpoint: ${env.ENDPOINT}
+        "},
+        &endpoint,
+        2,
+    );
 
     assert_eq!(export_failure_warnings("log", port).len(), 1);
 }
