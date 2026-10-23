@@ -473,6 +473,7 @@ dependencies = [
  "tower",
  "tower-test",
  "tracing",
+ "tracing-log",
  "tracing-subscriber",
  "url",
 ]

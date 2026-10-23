@@ -82,6 +82,7 @@ indoc = "2"
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
 tracing = { workspace = true }
+tracing-log = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 axum = { workspace = true }
 reqwest = { workspace = true }

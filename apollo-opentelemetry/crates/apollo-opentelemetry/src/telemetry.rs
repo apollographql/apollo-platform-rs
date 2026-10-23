@@ -620,7 +620,10 @@ fn setup_tracing_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitE
         // Keep export-failure lines out of the pipeline they report on, for the same reasons as
         // the log bridge: through the bridge a line logged inside a `simple` exporter panics in a
         // `simple` log processor's nested `block_on`, and a failing pipeline can't reliably carry
-        // the report of its own failure.
+        // the report of its own failure. These lines are `log` records, so they reach this
+        // subscriber only when the application forwards `log` into `tracing`, for example through
+        // `tracing-subscriber`'s `tracing-log` feature, which makes `try_init` install `LogTracer`.
+        // This crate doesn't enable that feature, but applications can, so keep the directive.
         .add_directive(format!("{EXPORT_FAILURE_LOG_TARGET}=off").parse().unwrap());
 
     tracing_subscriber::registry()
