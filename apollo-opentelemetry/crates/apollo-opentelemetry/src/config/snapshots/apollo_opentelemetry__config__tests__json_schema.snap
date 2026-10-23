@@ -312,11 +312,18 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
     },
     "DatadogOtlpGrpcConfig": {
       "additionalProperties": false,
-      "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over gRPC.",
+      "description": "Datadog OTLP gRPC exporter configuration.\n\nSends telemetry to Datadog's OTLP intake over gRPC. For cloud endpoints, set `api_key` to\nyour Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/Redacted_MetadataValue",
-          "description": "Datadog API key."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Redacted_MetadataValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Datadog API key.\n\nRequired for cloud intake endpoints. Omit when targeting a local agent.\n\nSetting a key marks the endpoint as Datadog's cloud intake, which receives only the traces\nthe configured sampler keeps. Without one the endpoint is treated as a local agent, which\nreceives every trace, tagged with its sampling priority, so it can compute APM metrics."
         },
         "compression": {
           "$ref": "#/$defs/Compression",
@@ -324,7 +331,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
-          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlpgrpc)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com:4317`\n- EU1: `https://trace-otlp.intake.datadoghq.eu:4317`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com:4317`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com:4317`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com:4317`\n- GOV: `https://trace-otlp.intake.ddog-gov.com:4317`"
+          "description": "Datadog OTLP intake endpoint URL.\n\nUse the local agent's OTLP receiver, or the cloud intake endpoint for your Datadog site.\nSee [Sending traces without an Agent](https://docs.datadoghq.com/opentelemetry/setup/agentless/traces/)."
         },
         "timeout": {
           "default": 10000,
@@ -346,18 +353,24 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       },
       "required": [
-        "api_key",
         "endpoint"
       ],
       "type": "object"
     },
     "DatadogOtlpHttpConfig": {
       "additionalProperties": false,
-      "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry directly to Datadog's OTLP intake endpoints (agentless) over HTTP.",
+      "description": "Datadog OTLP HTTP exporter configuration.\n\nSends telemetry to Datadog's OTLP intake over HTTP. For cloud endpoints, set `api_key` to\nyour Datadog API key. Omit `api_key` when sending to a local Datadog agent's OTLP receiver.",
       "properties": {
         "api_key": {
-          "$ref": "#/$defs/Redacted_HeaderValue",
-          "description": "Datadog API key."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Redacted_HeaderValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Datadog API key.\n\nRequired for cloud intake endpoints. Omit when targeting a local agent.\n\nSetting a key marks the endpoint as Datadog's cloud intake, which receives only the traces\nthe configured sampler keeps. Without one the endpoint is treated as a local agent, which\nreceives every trace, tagged with its sampling priority, so it can compute APM metrics."
         },
         "compression": {
           "$ref": "#/$defs/Compression",
@@ -365,7 +378,7 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         },
         "endpoint": {
           "$ref": "#/$defs/Url",
-          "description": "Datadog OTLP intake endpoint URL.\n\nSee [Datadog OTLP Ingest](https://docs.datadoghq.com/opentelemetry/interoperability/otlp_ingest_in_the_agent/#sending-traces-metrics-and-logs-over-otlphttp)\nfor endpoint URLs by region:\n- US1: `https://trace-otlp.intake.datadoghq.com/api/v0.2/traces`\n- EU1: `https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces`\n- US3: `https://trace-otlp.intake.us3.datadoghq.com/api/v0.2/traces`\n- US5: `https://trace-otlp.intake.us5.datadoghq.com/api/v0.2/traces`\n- AP1: `https://trace-otlp.intake.ap1.datadoghq.com/api/v0.2/traces`\n- GOV: `https://trace-otlp.intake.ddog-gov.com/api/v0.2/traces`"
+          "description": "Datadog OTLP intake endpoint URL.\n\nUse the local agent's OTLP receiver, or the cloud intake endpoint for your Datadog site.\nSee [Sending traces without an Agent](https://docs.datadoghq.com/opentelemetry/setup/agentless/traces/)."
         },
         "timeout": {
           "default": 10000,
@@ -387,7 +400,6 @@ expression: "apollo_configuration::export_json_schema::< OpenTelemetryConfig, >(
         }
       },
       "required": [
-        "api_key",
         "endpoint"
       ],
       "type": "object"

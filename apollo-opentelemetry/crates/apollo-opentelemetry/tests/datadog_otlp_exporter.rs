@@ -260,6 +260,23 @@ fn export_unsampled_span(api_key: Option<&str>) -> Vec<common::CapturedOtlpSpan>
     receiver.captured_spans()
 }
 
+/// Without an API key the endpoint is a local agent, which needs every span to compute APM
+/// metrics, so even a span the sampler dropped arrives, tagged so the agent drops the trace.
+#[test]
+fn local_agent_receives_unsampled_spans_with_a_drop_priority() {
+    let spans = export_unsampled_span(None);
+    let span = spans
+        .iter()
+        .find(|s| s.name == "unsampled")
+        .expect("the local agent should receive the unsampled span");
+    assert_eq!(
+        span.attributes
+            .get("_sampling_priority_v1")
+            .map(String::as_str),
+        Some("0")
+    );
+}
+
 /// With an API key the endpoint is Datadog's cloud intake, which bills for every span it ingests,
 /// so spans the sampler dropped never leave the process.
 #[test]
