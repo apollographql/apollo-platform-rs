@@ -11,7 +11,7 @@ positive priority.
 
 The configured sampler still decides which traces are sampled: other exporters, including those
 added in code through `TelemetryBuilder`, receive exactly the traces it keeps, as before. The
-Datadog priority starts from that decision, and changes only what Datadog keeps: a priority received from an upstream service, including a user keep (`2`)
-or reject (`-1`), is kept for the whole trace.
+Datadog priority starts from that decision and changes only what Datadog keeps. A trace
+continued from an upstream service using this crate keeps the priority that service chose.
 
 Priorities need the `datadog-otlp` feature, which is on by default.
