@@ -51,7 +51,7 @@ Trace-state entries from other vendors are carried over unchanged.
 |---|---|---|
 | `datadog_otlp_*` without `api_key` (local agent) | every span | `_dd.measured` |
 | `datadog_otlp_*` with `api_key` (cloud intake) | sampled spans | `_dd.measured` |
-| any other exporter | sampled spans | none |
+| any other exporter, including those added in code | sampled spans | none |
 
 Every span sent to a local agent carries its priority, which tells the agent whether to keep
 the trace. Datadog derives span naming and error tags for OTLP spans itself.
