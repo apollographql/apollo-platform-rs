@@ -17,7 +17,7 @@ use crate::datadog_tags::{DD_MEASURED, span_attr};
 /// span, set `_dd.measured: 1` (or `true`) on it directly in instrumentation; this processor
 /// honours the explicit value and writes it as the `0`/`1` integer Datadog reads as a metric.
 ///
-/// Place this processor before exporters in the provider chain.
+/// Wrap the Datadog exporter's processor with this; it sets the tag before passing each span on.
 pub(crate) type DatadogMeasuredProcessor<P> = SpanEditProcessor<Measure, P>;
 
 /// Sets `_dd.measured` for [`DatadogMeasuredProcessor`].
