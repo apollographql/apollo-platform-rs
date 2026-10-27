@@ -2,7 +2,7 @@
 rust = {version = "1.99.0", profile = "default"}
 just = "1.58.0"
 "cargo:cargo-binstall" = "1.26.0"
-"cargo:cargo-expand" = "1.0.121"
+"cargo:cargo-expand" = "1.0.127"
 "cargo:cargo-insta" = "1.46.3"
 "cargo:cargo-llvm-cov" = "0.9.0"
 "cargo:cargo-semver-checks" = "0.51.0"
