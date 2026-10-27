@@ -48,6 +48,9 @@
       "version": "0.3.2"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-configuration/crates/apollo-configuration/changesets/read-yaml-with-yaml-serde.md",
+    "apollo-configuration/crates/apollo-configuration/changesets/withhold-secret-values-from-yaml-read-errors.md"
+  ],
   "picks": []
 }
