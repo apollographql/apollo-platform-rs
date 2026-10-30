@@ -1,0 +1,65 @@
+name: Release Cleanup
+run-name: "Release cleanup: ${{ inputs.release || github.event.pull_request.head.ref }}"
+
+# Deletes a release's branches once its merge-back PR has merged. A branch
+# holding commits no release tag covers is kept, and the run fails listing them.
+# Running it again is safe: branches already gone count as deleted.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
+        required: true
+        type: string
+
+# A manual run and a merged PR for the same release share a group, so their
+# deletes never race. Per-release rather than global, because GitHub cancels all
+# but one pending run in a group and a burst of merges would drop a cleanup.
+concurrency:
+  group: release-cleanup-${{ inputs.release && format('reconcile/{0}', inputs.release) || github.event.pull_request.head.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete Release Branches
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'reconcile/'))
+    runs-on: rust-8c
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git auth
+        uses: ./.github/actions/setup-git-auth
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Delete the release's branches
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          RELEASE: ${{ inputs.release }}
+          MERGE_BACK_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          slug="${RELEASE:-${MERGE_BACK_BRANCH#reconcile/}}"
+          apollo-build-tools release ci cleanup "release/${slug}"

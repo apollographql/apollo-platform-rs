@@ -5,6 +5,140 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0]
+
+### ✨ Features
+
+#### support `f32` and `f64` fields in `#[configuration]` types ([#751](https://github.com/apollographql/apollo-platform-rs/pull/751)) by @BrynCooke
+
+`#[configuration]` structs and enums can now have `f32` and `f64` fields.
+
+
+
+## [0.9.1]
+
+### ✨ Features
+
+#### support const generic parameters on `#[configuration]` types ([#707](https://github.com/apollographql/apollo-platform-rs/pull/707)) by @goto-bus-stop
+
+The `#[configuration]` attribute now supports const generic parameters.
+
+Const generic parameters can be used in custom defaults and validation functions:
+
+```rust
+#[configuration]
+struct CacheConfig<const DEFAULT_LIMIT: u64> {
+    #[config(default = DEFAULT_LIMIT)]
+    limit: u64,
+}
+```
+
+Type parameters and lifetime parameters are not yet supported.
+
+
+
+## [0.9.0]
+
+### 💥 Breaking Changes
+
+#### reject custom schemas that use the same `#Name` id twice ([#569](https://github.com/apollographql/apollo-platform-rs/pull/569)) by @BrynCooke
+
+`ConfigParser::builder().build()` now returns an `invalid_schema` error when a custom schema
+written for an older JSON Schema draft (4, 6 or 7) gives two parts the same `"$id": "#Name"`
+(`"id": "#Name"` in draft 4). A reference to that name could pick either part, so a value marked
+secret could appear in an error message.
+
+**Migration:** rename one of the two ids and update the references to it.
+
+Error messages also stop hiding a value reached only through `$dynamicRef` or `$recursiveRef` in
+schema drafts where validation ignores those keywords.
+
+
+### 🐛 Bug Fixes
+
+#### refuse YAML with exponentially nested aliases within milliseconds ([#679](https://github.com/apollographql/apollo-platform-rs/pull/679)) by @SharkBaitDLS
+
+`ConfigParser::parse_yaml` used to spend time and memory that grew tenfold with each level of
+nesting before refusing a document whose aliases nest exponentially (a "billion laughs"
+document), so a few hundred bytes of YAML could take minutes and exhaust memory. Such documents
+are now refused within milliseconds with `repetition limit exceeded`, and the error gives the
+line and column of the alias that crosses the limit.
+
+Documents that loaded before still load: the limit is unchanged, and aliases may still expand to
+about 100 times the document's own size.
+
+
+
+## [0.8.0]
+
+### 💥 Breaking Changes
+
+#### type whole-value expansions by the type the schema declares ([#601](https://github.com/apollographql/apollo-platform-rs/pull/601)) by @BrynCooke
+
+A whole-value reference such as `rate: ${env.RATE}` now takes the type the schema declares at its
+position, including through unions. Alternatives that cannot hold the value are left aside, so a
+position that is a number or one of a list of named constants receives the number: `RATE=0.5`
+gives `0.5`. Where alternatives declare different types, the text stays.
+
+**Migration.** Three cases change the value a configuration receives:
+
+- A position the schema leaves unconstrained, such as a `serde_json::Value` field or a free-form
+map value, receives the YAML value instead of a string. `SIZE=50` arrives as `50` rather than
+`"50"`, `ENABLED=true` as `true`, and an empty or `~` value as `null`. Code that reads such a
+field as a string should accept numbers, booleans and null too, or declare the field as a
+string.
+- A boolean field accepts `True` and `TRUE` as well as `true`, and the same forms of `false`.
+`yes`, `on` and `1` remain expansion errors.
+- Empty or `~` text at a field that declares a number or boolean and also admits null, such as
+`Option<u32>`, gives `null` instead of an expansion error.
+
+Fields declared as strings keep the expanded text, and other text that does not spell a declared
+integer, number or boolean is still an expansion error.
+
+
+
+## [0.7.2]
+
+### 🐛 Bug Fixes
+
+#### keep integers above i64::MAX exact ([#655](https://github.com/apollographql/apollo-platform-rs/pull/655)) by @BrynCooke
+
+A YAML integer between `9223372036854775808` and `18446744073709551615` became a rounded
+floating-point number, so a `u64` field could not receive it. Such integers now keep their exact
+value.
+
+#### redact secrets behind every schema keyword and under non-string keys ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Diagnostics for an invalid document printed a secret in full when a supplied schema reached its
+`x-apollo-secret` mark through `if`/`then`/`else`, `dependentSchemas`, `dependencies`, a keyword
+beside a `$ref`, or `$dynamicRef`/`$recursiveRef`. Such secrets are now redacted from both the
+source snippet and the error message. If a supplied schema can reach a secret through a keyword
+such as `not` or `propertyNames`, diagnostics hide the whole value that keyword applies to, or the
+whole document when that is the root.
+
+A value under a mapping key that is not a string, such as `1` or `~`, is now redacted when the
+schema marks a value there secret. This also applies to generated schemas. Generated schemas
+otherwise keep their public values visible in diagnostics.
+
+
+### ⚡ Performance
+
+#### build parsers for large schemas faster, and parse valid documents faster ([#600](https://github.com/apollographql/apollo-platform-rs/pull/600)) by @BrynCooke
+
+Building a `ConfigParser` now takes time in proportion to the size of its schema. In release
+builds, a parser for a schema of around 400 KB builds in about 5 ms instead of 17 ms. Parsing a
+document that has no errors also skips finding its secret values, which only diagnostics need.
+
+
+### 🔧 Other Changes
+
+#### require Rust 1.99 or newer ([#654](https://github.com/apollographql/apollo-platform-rs/pull/654)) by @rohan-b99
+
+The crate now declares Rust 1.99 as its minimum supported Rust version. Cargo
+reports the required version up front when an older toolchain tries to build it.
+
+
+
 ## [0.7.1]
 
 ### ✨ Features

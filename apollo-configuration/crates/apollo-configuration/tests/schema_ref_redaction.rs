@@ -363,18 +363,23 @@ fn diagnostics_redact_through_reference_chains_and_escaped_pointer_segments() {
 
 #[test]
 fn missing_reference_returns_an_invalid_schema_diagnostic() {
-    let error = ConfigParser::<Config>::builder()
-        .schema(json!({
-            "properties": {"value": {"$ref": "#/definitions/Missing"}}
-        }))
-        .build()
-        .unwrap_err();
-    let report = print_miette(&error);
+    for reference in [
+        json!({"$ref": "#/definitions/Missing"}),
+        json!({"$dynamicRef": "#missing"}),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "properties": {"value": reference}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
 
-    assert!(
-        report.contains("apollo::configuration::invalid_schema"),
-        "{report}"
-    );
+        assert!(
+            report.contains("apollo::configuration::invalid_schema"),
+            "{reference}: {report}"
+        );
+    }
 }
 
 // `hops` includes the reference on `value` and those in definitions.
@@ -668,6 +673,58 @@ fn two_schemas_claiming_one_anchor_name_are_refused() {
     assert!(report.contains("claim the anchor 'Shared'"), "{report}");
 }
 
+/// Drafts 4, 6 and 7 name an anchor with a fragment-only id rather than `$anchor`.
+#[test]
+fn two_schemas_claiming_one_fragment_id_are_refused() {
+    for (dialect, id) in [
+        ("http://json-schema.org/draft-04/schema#", "id"),
+        ("http://json-schema.org/draft-06/schema#", "$id"),
+        ("http://json-schema.org/draft-07/schema#", "$id"),
+    ] {
+        let error = ConfigParser::<Config>::builder()
+            .schema(json!({
+                "$schema": dialect,
+                "definitions": {
+                    "A": {id: "#Same", "type": "string", "x-apollo-secret": true},
+                    "B": {id: "#Same", "type": "integer"}
+                },
+                "properties": {"value": {"$ref": "#Same"}}
+            }))
+            .build()
+            .unwrap_err();
+        let report = print_miette(&error);
+        assert!(
+            report.contains("claim the anchor 'Same'"),
+            "{dialect}: {report}"
+        );
+    }
+}
+
+/// `referencing` indexes an anchor only where it walks the keywords a draft defines as holding
+/// schemas, and following a reference doesn't add to that index. So `#Shared` resolves to
+/// `$defs.Public`, never to the copy under `custom` that only `$defs.Unused` reaches, and the
+/// secret there can't be applied to `value`. If this starts failing, an anchor reached only through
+/// a reference has become resolvable, and two such anchors can collide.
+#[test]
+fn an_anchor_reached_only_through_a_reference_is_never_resolved() {
+    let parser = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "type": "object",
+            "$defs": {
+                "Public": {"$anchor": "Shared", "type": "integer"},
+                "Unused": {"$ref": "#/custom/Secret"}
+            },
+            "custom": {
+                "Secret": {"$anchor": "Shared", "type": "string", "x-apollo-secret": true}
+            },
+            "properties": {"value": {"$ref": "#Shared"}}
+        }))
+        .build()
+        .unwrap();
+    assert_eq!(parser.parse_yaml("value: 1").unwrap().value, json!(1));
+    parser.parse_yaml("value: text").unwrap_err();
+}
+
 #[test]
 fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
     let config = ConfigParser::<Config>::builder()
@@ -683,4 +740,269 @@ fn one_schema_may_spell_the_same_name_as_both_anchor_kinds() {
         .parse_yaml("value: 7")
         .expect("distinct anchor kinds on one node name a single location");
     assert_eq!(config.value, json!(7));
+}
+
+/// Renders the diagnostic for `yaml`, where `value` holds a secret and `port` a public value the
+/// document gets wrong.
+fn rendered(schema: Value, yaml: &str) -> String {
+    let error = ConfigParser::<Config>::builder()
+        .schema(schema)
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+        .unwrap_err();
+    print_miette(&error)
+}
+
+/// A string schema at `target`, secret when `secret` is set. `id` names the identifier keyword,
+/// which draft 4 spells `id`.
+fn scope_target(id: &str, target: &str, secret: bool) -> Value {
+    let mut schema = json!({id: target, "type": "string"});
+    if secret {
+        schema["x-apollo-secret"] = json!(true);
+    }
+    schema
+}
+
+/// Draft 4 names a resource with `id`. A relative reference beneath it resolves against that `id`
+/// whether the walk follows the keyword above it or not, so the public decoy at the outer base is
+/// never mistaken for the secret.
+#[test]
+fn a_draft_4_id_scopes_the_references_beneath_it() {
+    let nested = json!({"id": "nested/", "allOf": [{"$ref": "target"}]});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": nested}}})),
+        (
+            "allOf",
+            json!({"allOf": [{"properties": {"token": nested}}]}),
+        ),
+        ("properties", json!({"properties": {"token": nested}})),
+    ] {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "id": "https://example.test/",
+            "definitions": {
+                "Decoy": scope_target("id", "target", false),
+                "Secret": scope_target("id", "nested/target", true)
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// Before draft 2019-09, a `$ref` replaces every keyword beside it, `$id` included, so the
+/// reference resolves against the outer base. Reading it against the sibling `$id` instead would
+/// reach the public schema here and print the secret the validator applies.
+#[test]
+fn a_draft_7_id_beside_a_ref_does_not_scope_it() {
+    let nested = json!({"$id": "nested/", "$ref": "target"});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": nested}}})),
+        ("properties", json!({"properties": {"token": nested}})),
+    ] {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$id": "https://example.test/",
+            "definitions": {
+                "Secret": scope_target("$id", "target", true),
+                "Public": scope_target("$id", "nested/target", false)
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// A JSON pointer into the middle of a resource lands in that resource's scope, so a relative
+/// reference at the pointer's target resolves against the `$id` the pointer passed through.
+#[test]
+fn a_pointer_through_a_nested_id_keeps_its_scope() {
+    let pointer = json!({"$ref": "#/$defs/Nested/properties/token"});
+    for (keyword, value) in [
+        ("not", json!({"not": {"properties": {"token": pointer}}})),
+        ("properties", json!({"properties": {"token": pointer}})),
+    ] {
+        let schema = json!({
+            "$id": "https://example.test/",
+            "$defs": {
+                "Decoy": scope_target("$id", "target", false),
+                "Secret": scope_target("$id", "nested/target", true),
+                "Nested": {"$id": "nested/", "properties": {"token": {"$ref": "target"}}}
+            },
+            "properties": {"value": value, "port": {"type": "integer"}}
+        });
+        let report = rendered(
+            schema,
+            "value: {token: private-literal}\nport: public-port\n",
+        );
+        assert!(!report.contains("private-literal"), "{keyword}: {report}");
+        assert!(report.contains("public-port"), "{keyword}: {report}");
+    }
+}
+
+/// A document container of the wrong shape is redacted whole when its schema holds a secret. That
+/// search resolves references beneath a nested `$id` against it, not against the outer base.
+#[test]
+fn a_container_mismatch_finds_a_secret_beneath_a_nested_id() {
+    let schema = json!({
+        "$id": "https://example.test/",
+        "$defs": {
+            "Decoy": scope_target("$id", "target", false),
+            "Secret": scope_target("$id", "nested/target", true)
+        },
+        "properties": {
+            "value": {"$id": "nested/", "properties": {"token": {"$ref": "target"}}},
+            "port": {"type": "integer"}
+        }
+    });
+    let report = rendered(schema, "value: [private-literal]\nport: public-port\n");
+    assert!(!report.contains("private-literal"), "{report}");
+    assert!(report.contains("public-port"), "{report}");
+}
+
+#[test]
+fn dynamic_ref_is_not_applied_to_draft7() {
+    let error = ConfigParser::<Config>::builder()
+        .draft(Draft::Draft7)
+        .schema(json!({
+            "definitions": {
+                "Secret": {
+                    "$id": "#Secret",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {
+                "value": {
+                    "$dynamicRef": "#Secret",
+                    "type": "integer"
+                }
+            }
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: public-literal")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(report.contains("public-literal"), "{report}");
+    assert!(!report.contains("[REDACTED]"), "{report}");
+}
+
+fn rendered_under(draft: Draft, value: Value) -> String {
+    let error = ConfigParser::<Config>::builder()
+        .draft(draft)
+        .schema(json!({
+            "$id": "https://example.test/config",
+            "$defs": {
+                "Secret": {
+                    "$id": "https://example.test/secret",
+                    "type": "integer",
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {"value": value}
+        }))
+        .build()
+        .unwrap()
+        .parse_yaml("value: some-literal")
+        .unwrap_err();
+    print_miette(&error)
+}
+
+#[test]
+fn dynamic_ref_marks_secrets_only_in_draft_2020_12() {
+    let value = json!({"$dynamicRef": "https://example.test/secret", "type": "integer"});
+    let report = rendered_under(Draft::Draft202012, value.clone());
+    assert!(!report.contains("some-literal"), "{report}");
+
+    let report = rendered_under(Draft::Draft201909, value);
+    assert!(report.contains("some-literal"), "{report}");
+}
+
+#[test]
+fn recursive_ref_marks_secrets_only_in_draft_2019_09() {
+    let value = json!({"$recursiveRef": "https://example.test/secret", "type": "integer"});
+    let report = rendered_under(Draft::Draft201909, value.clone());
+    assert!(!report.contains("some-literal"), "{report}");
+
+    let report = rendered_under(Draft::Draft202012, value);
+    assert!(report.contains("some-literal"), "{report}");
+}
+
+/// The expanded text converts to an integer and then fails `maximum`. A schema error prints the
+/// value unless the secret mark reached through `$dynamicRef` redacts it.
+#[test]
+fn a_secret_reached_through_a_dynamic_reference_stays_hidden_after_conversion() {
+    use apollo_configuration::expansion::MapVariables;
+    use std::collections::HashMap;
+
+    let error = ConfigParser::<Config>::builder()
+        .schema(json!({
+            "$defs": {
+                "Secret": {
+                    "$dynamicAnchor": "secret",
+                    "type": "integer",
+                    "maximum": 10,
+                    "x-apollo-secret": true
+                }
+            },
+            "properties": {"value": {"$dynamicRef": "#secret"}}
+        }))
+        .add_variables(MapVariables(HashMap::from([(
+            "SECRET".to_owned(),
+            "987654".to_owned(),
+        )])))
+        .build()
+        .unwrap()
+        .parse_yaml("value: ${env.SECRET}")
+        .unwrap_err();
+    let report = print_miette(&error);
+
+    assert!(!report.contains("987654"), "{report}");
+    assert!(report.contains("maximum"), "{report}");
+}
+
+#[test]
+fn a_scalar_beside_a_secret_list_under_a_name_that_needs_encoding_stays_visible() {
+    // The path to the `type: string` alternative runs through `One or many`, so finding it by
+    // reference needs the space percent-encoded.
+    let schema = json!({
+        "properties": {"value": {"$ref": "#/$defs/One%20or%20many"}},
+        "$defs": {
+            "One or many": {
+                "anyOf": [
+                    {"type": "string"},
+                    {"type": "array", "items": {"type": "string", "x-apollo-secret": true}}
+                ]
+            }
+        }
+    });
+    let parser = ConfigParser::<Config>::builder()
+        .schema(schema)
+        .build()
+        .unwrap();
+
+    let error = parser
+        .parse_yaml("value: public-visible\nouter: !!int x\n")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(report.contains("value: public-visible"), "{report}");
+
+    let error = parser
+        .parse_yaml("value: [hunter2]\nouter: !!int x\n")
+        .unwrap_err();
+    let report = print_miette(&error);
+    assert!(!report.contains("hunter2"), "{report}");
 }

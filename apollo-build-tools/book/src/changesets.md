@@ -107,9 +107,21 @@ impl Cache for MyCache {
 
 Breaking changes always result in a major version bump.
 
-> **No markdown headings in the body.** The rollup wraps each changeset
-> under its own heading; any `#`/`##`/`###` you add will break changelog
-> extraction. Use `**bold**` for emphasis instead.
+> **No `#` to `####` headings in the body.** `CHANGELOG.md` uses those
+> levels for its releases, change types and entries; each changeset becomes
+> a `####` entry. A level 1 to 4 heading anywhere in the body, including
+> inside a list or a quote, and including underlined (`===`/`---`) headings,
+> breaks changelog extraction. Use `#####`, `######` or `**bold**` instead.
+
+The body is copied into `CHANGELOG.md` as written, so it must not break the
+file around it:
+
+- **Close every code block.** A fence that is never closed turns the rest of
+  the changelog into code.
+- **No Mermaid diagrams.** Describe the change in words, or link to
+  documentation that shows the diagram.
+- **Keep the body self-contained.** An HTML block or comment left open swallows
+  the entries that follow it.
 
 ## Validation
 
@@ -118,6 +130,13 @@ PR validation checks that:
 1. **Changeset exists** - If library crates are modified, a changeset is required
 2. **Format is valid** - YAML frontmatter with required fields
 3. **Breaking flag matches** - If changeset is breaking, PR title must also be breaking
+4. **Body is safe to copy** - No `#` to `####` headings at any depth, no unclosed code
+   blocks or Mermaid diagrams, and the body renders the same once the rollup writes it
+   into `CHANGELOG.md`
+
+Release PRs check the release's section of each `CHANGELOG.md` they change for
+unclosed code blocks and Mermaid diagrams, so hand edits on the prep branch
+follow the same rules.
 
 ### Bypass
 

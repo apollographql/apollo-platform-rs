@@ -4,6 +4,7 @@
 //! `pr validate changeset` commands into a single unified command.
 
 mod body;
+mod changelog;
 mod changeset;
 mod title;
 
@@ -36,18 +37,28 @@ pub(crate) struct PrCmd {
     /// Validate no unprocessed changesets remain (for release PRs)
     #[arg(long)]
     pub no_unprocessed_changesets: bool,
+
+    /// Validate the release's section of each changed CHANGELOG.md (for release PRs)
+    #[arg(long)]
+    pub changelogs: bool,
 }
 
 impl PrCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
         // Require at least one validation flag
-        if !self.title && !self.body && !self.changesets && !self.no_unprocessed_changesets {
+        if !self.title
+            && !self.body
+            && !self.changesets
+            && !self.no_unprocessed_changesets
+            && !self.changelogs
+        {
             bail!(
                 "No validation flags specified. Use one or more of:\n  \
                  --title        Validate PR title (conventional commit format)\n  \
                  --body         Validate PR body (required sections)\n  \
                  --changesets   Validate changeset files exist for changed crates\n  \
-                 --no-unprocessed-changesets  Validate no unprocessed changesets remain"
+                 --no-unprocessed-changesets  Validate no unprocessed changesets remain\n  \
+                 --changelogs   Validate the release's section of changed CHANGELOG.md files"
             );
         }
 
@@ -107,6 +118,16 @@ impl PrCmd {
             }
         }
 
+        if self.changelogs {
+            match changelog::validate(ctx, &pr_info) {
+                Ok(()) => println!("Changelog validation passed\n"),
+                Err(e) => {
+                    all_passed = false;
+                    eprintln!("Changelog validation failed: {}\n", e);
+                }
+            }
+        }
+
         if all_passed {
             println!("All PR validations passed");
             Ok(())
@@ -135,6 +156,7 @@ mod tests {
             title: title.to_string(),
             body: body.to_string(),
             base_ref_name: base.to_string(),
+            ..Default::default()
         }
     }
 
@@ -158,6 +180,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
         let ctx = Context::test();
 
@@ -182,6 +205,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -201,6 +225,7 @@ mod tests {
             body: false,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -221,6 +246,7 @@ mod tests {
             body: true,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -240,6 +266,7 @@ mod tests {
             body: true,
             changesets: false,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -261,6 +288,7 @@ mod tests {
             body: true,
             changesets: true,
             no_unprocessed_changesets: false,
+            changelogs: false,
         };
 
         let result = cmd.run(&ctx);
@@ -289,25 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn test_is_dependency_update_pr() {
-        assert!(changeset::is_dependency_update_pr(
-            "chore(deps): update rust crate serde to v1.0.200"
-        ));
-        assert!(changeset::is_dependency_update_pr(
-            "fix(deps): update rust crate tokio to v1.38.0"
-        ));
-        assert!(!changeset::is_dependency_update_pr("feat: add new feature"));
-        assert!(!changeset::is_dependency_update_pr(
-            "chore: update documentation"
-        ));
-    }
-
-    #[test]
-    fn test_is_reconciliation_pr() {
-        assert!(body::is_reconciliation_pr(
+    fn test_is_merge_back_pr() {
+        assert!(body::is_merge_back_pr(
             "chore(reconcile): apollo-errors v0.1.0 release"
         ));
-        assert!(!body::is_reconciliation_pr("chore: reconcile something"));
-        assert!(!body::is_reconciliation_pr("feat: add new feature"));
+        assert!(!body::is_merge_back_pr("chore: reconcile something"));
+        assert!(!body::is_merge_back_pr("feat: add new feature"));
     }
 }

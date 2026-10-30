@@ -2,6 +2,7 @@
 
 use super::{DependencyState, ExternalGitDep};
 use crate::commits::BumpLevel;
+use crate::support::release_settings::Tags;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -105,20 +106,31 @@ impl CrateInfo {
 /// The workspace model - represents the complete state of the workspace
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Workspace {
-    /// Repository URL for pinned dependencies
-    pub repository: String,
+    /// How the crates' release tags are named
+    #[serde(skip)]
+    pub tags: Tags,
     /// All crates in the workspace, keyed by name
     pub crates: HashMap<String, CrateInfo>,
 }
 
 impl Workspace {
-    /// Create a workspace from a list of crates
-    pub(crate) fn from_crates(repository: impl Into<String>, crates: Vec<CrateInfo>) -> Self {
+    /// Create a workspace from a list of crates, with the default tag names
+    pub(crate) fn from_crates(crates: Vec<CrateInfo>) -> Self {
         let crates_map = crates.into_iter().map(|c| (c.name.clone(), c)).collect();
         Self {
-            repository: repository.into(),
+            tags: Tags::default(),
             crates: crates_map,
         }
+    }
+
+    /// The version `crate_info` was last released at, read from its last release tag
+    pub(crate) fn last_release(&self, crate_info: &CrateInfo) -> Option<Version> {
+        let tag = crate_info.last_tag.as_deref()?;
+        Version::parse(
+            self.tags
+                .version(&crate_info.name, tag, self.crates.keys())?,
+        )
+        .ok()
     }
 
     /// Get a crate by name
@@ -269,28 +281,25 @@ mod tests {
 
     #[test]
     fn test_workspace_crates_with_unpinned_dep() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
-                {
-                    let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
-                    c.internal_deps
-                        .insert("crate-a".to_string(), DependencyState::Unpinned);
-                    c
-                },
-                {
-                    let mut c = CrateInfo::new("crate-c", Version::new(0, 1, 0), "crates/c");
-                    c.internal_deps.insert(
-                        "crate-a".to_string(),
-                        DependencyState::Pinned {
-                            tag: "crate-a@0.1.0".to_string(),
-                        },
-                    );
-                    c
-                },
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+            {
+                let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
+                c.internal_deps
+                    .insert("crate-a".to_string(), DependencyState::Unpinned);
+                c
+            },
+            {
+                let mut c = CrateInfo::new("crate-c", Version::new(0, 1, 0), "crates/c");
+                c.internal_deps.insert(
+                    "crate-a".to_string(),
+                    DependencyState::Pinned {
+                        tag: "crate-a@0.1.0".to_string(),
+                    },
+                );
+                c
+            },
+        ]);
 
         // Check that crate-b has unpinned dep to crate-a
         let crate_b = workspace.get_crate("crate-b").unwrap();
@@ -303,24 +312,21 @@ mod tests {
 
     #[test]
     fn test_workspace_topological_sort() {
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
-                {
-                    let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
-                    c.internal_deps
-                        .insert("crate-a".to_string(), DependencyState::Unpinned);
-                    c
-                },
-                {
-                    let mut c = CrateInfo::new("crate-c", Version::new(0, 1, 0), "crates/c");
-                    c.internal_deps
-                        .insert("crate-b".to_string(), DependencyState::Unpinned);
-                    c
-                },
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+            {
+                let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
+                c.internal_deps
+                    .insert("crate-a".to_string(), DependencyState::Unpinned);
+                c
+            },
+            {
+                let mut c = CrateInfo::new("crate-c", Version::new(0, 1, 0), "crates/c");
+                c.internal_deps
+                    .insert("crate-b".to_string(), DependencyState::Unpinned);
+                c
+            },
+        ]);
 
         let sorted = workspace
             .topological_sort(&["crate-a", "crate-b", "crate-c"])
@@ -331,22 +337,19 @@ mod tests {
     #[test]
     fn test_workspace_topological_sort_with_pinned_deps() {
         // Pinned deps should also be considered for ordering (needed for cargo publish)
-        let workspace = Workspace::from_crates(
-            "https://github.com/test/repo",
-            vec![
-                CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
-                {
-                    let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
-                    c.internal_deps.insert(
-                        "crate-a".to_string(),
-                        DependencyState::Pinned {
-                            tag: "crate-a@0.1.0".to_string(),
-                        },
-                    );
-                    c
-                },
-            ],
-        );
+        let workspace = Workspace::from_crates(vec![
+            CrateInfo::new("crate-a", Version::new(0, 1, 0), "crates/a"),
+            {
+                let mut c = CrateInfo::new("crate-b", Version::new(0, 1, 0), "crates/b");
+                c.internal_deps.insert(
+                    "crate-a".to_string(),
+                    DependencyState::Pinned {
+                        tag: "crate-a@0.1.0".to_string(),
+                    },
+                );
+                c
+            },
+        ]);
 
         let sorted = workspace.topological_sort(&["crate-a", "crate-b"]).unwrap();
         // crate-a should come first even though the dep is pinned
@@ -360,7 +363,7 @@ mod tests {
             .internal_deps
             .insert("unknown".to_string(), DependencyState::Unpinned);
 
-        let workspace = Workspace::from_crates("https://github.com/test/repo", vec![crate_a]);
+        let workspace = Workspace::from_crates(vec![crate_a]);
 
         // Unknown dep should still be present (we just don't validate anymore)
         let crate_a = workspace.get_crate("crate-a").unwrap();

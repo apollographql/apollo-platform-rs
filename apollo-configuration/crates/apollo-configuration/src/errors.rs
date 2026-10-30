@@ -3,6 +3,9 @@ use miette::Diagnostic;
 use miette::SourceSpan;
 use std::sync::Arc;
 
+use crate::YamlLocationData;
+use crate::secrets::Redaction;
+
 #[derive(Debug, Diagnostic, Error)]
 #[diagnostic()]
 pub(crate) enum ExpandErrorKind {
@@ -150,24 +153,141 @@ pub enum YamlToJsonError {
     },
 }
 
+/// A document that could not be read as YAML.
+///
+/// The label marks where reading stopped, when the error has a known position.
+///
+/// Most errors found while reading values carry a copy of the document with its secrets hidden,
+/// so the diagnostic shows a snippet. These errors carry no source:
+///
+/// - most YAML syntax errors;
+/// - a mapping that repeats a key;
+/// - a file with more than one document.
+///
+/// The label of an error without a source is a byte offset into the original document.
+///
+/// If the value an error could not read is secret, its message is withheld and gives only the
+/// position. In a file that repeats a key or has more than one document, which value is secret is
+/// unknown, so the message is withheld whenever the configuration has any secret field. It gives
+/// the position when the error has one, and says when a key is repeated without naming the key.
+#[derive(Debug, Error, Diagnostic)]
+#[error("{message}")]
+#[diagnostic(code(apollo::configuration::parse))]
+pub struct YamlReadError {
+    message: String,
+    #[source_code]
+    source_code: Option<Arc<str>>,
+    #[label]
+    span: Option<SourceSpan>,
+}
+
+impl YamlReadError {
+    /// `yaml_serde` counts its locations in bytes. Like its own messages, this treats a location
+    /// at the first line and column as unknown: errors it cannot place are reported there.
+    ///
+    /// With a `redaction`, the error carries its copy of the document and the label moves onto it.
+    ///
+    /// `yaml_serde` quotes the value it could not read, as in `invalid value: string "hunter2",
+    /// expected an integer` for `!!int hunter2`, or the key of a duplicate entry. When that node
+    /// is secret, the message is replaced with one that only gives the position, and says a key is
+    /// repeated when that is the error. Without a `redaction` no node can be placed, so the
+    /// message is replaced whenever `marks_secrets`.
+    pub(crate) fn from_yaml_serde(
+        error: yaml_serde::Error,
+        text: &str,
+        location_data: &YamlLocationData,
+        redaction: Option<&Redaction>,
+        marks_secrets: bool,
+    ) -> Self {
+        let location = error.location();
+        let withheld = match redaction {
+            Some(redaction) => location
+                .as_ref()
+                .is_some_and(|location| reads_secret(location_data, redaction, location.index())),
+            None => marks_secrets,
+        };
+        let location = location.filter(|location| location.line() > 1 || location.column() > 1);
+        let message = if withheld {
+            let message = error.to_string();
+            let (what, withheld) = if is_repeated_key(&message) {
+                ("a key is repeated", "key withheld")
+            } else {
+                ("failed to read value", "message withheld")
+            };
+            let position = location.as_ref().map_or_else(String::new, |location| {
+                format!(" at line {} column {}", location.line(), location.column())
+            });
+            format!(
+                "{what}{position} ({withheld}: {})",
+                withheld_reason(redaction)
+            )
+        } else {
+            error.to_string()
+        };
+        let span =
+            location.map(|location| SourceSpan::new(location.index().min(text.len()).into(), 0));
+        match redaction {
+            Some(redaction) => Self {
+                message,
+                source_code: Some(redaction.source_code()),
+                span: redaction.map_span_option(span),
+            },
+            None => Self {
+                message,
+                source_code: None,
+                span,
+            },
+        }
+    }
+
+    /// `offset` is the byte offset of the error's marker, which `saphyr` counts in characters.
+    pub(crate) fn from_saphyr(error: saphyr::ScanError, offset: usize) -> Self {
+        Self {
+            message: error.to_string(),
+            source_code: None,
+            span: Some(SourceSpan::new(offset.into(), 0)),
+        }
+    }
+}
+
+/// Why a `yaml_serde` message was replaced.
+fn withheld_reason(redaction: Option<&Redaction>) -> &'static str {
+    match redaction {
+        Some(_) => "the value is secret",
+        None => "the document may hold secret values",
+    }
+}
+
+/// Whether a `yaml_serde` message reports a mapping that repeats a key.
+///
+/// The message is `duplicate entry ...`, after the path to the mapping when it is nested. A
+/// message that quotes a value has a `"` before it, so a match after one is inside a quoted value.
+fn is_repeated_key(message: &str) -> bool {
+    message.starts_with("duplicate entry ")
+        || message
+            .split_once(": duplicate entry ")
+            .is_some_and(|(path, _)| !path.contains('"'))
+}
+
+/// Whether the node `yaml_serde` was reading at byte `offset` is secret.
+///
+/// `yaml_serde` places the error at the start of the node's tag or anchor, which the node's own
+/// span leaves out, so this checks the first node that starts at or after `offset`. Only that
+/// node's start is compared: its span runs on over the whitespace after it, which a secret's
+/// recorded span does not.
+fn reads_secret(location_data: &YamlLocationData, redaction: &Redaction, offset: usize) -> bool {
+    location_data
+        .first_node_from(offset)
+        .is_some_and(|span| redaction.is_secret(SourceSpan::new(span.offset().into(), 0)))
+}
+
 /// Top-level error type.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum ConfigError {
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    ParseError {
-        #[from]
-        error: serde_yaml::Error,
-    },
-
-    #[error("{error}")]
-    #[diagnostic(code(apollo::configuration::parse))]
-    // TODO: Split this between parse error and JsonConversionError?
-    ParseError2 {
-        #[from]
-        error: saphyr::ScanError,
-    },
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    ParseError(#[from] YamlReadError),
 
     // XXX(@goto-bus-stop): I don't love the way this looks in CLI error reports. There is a
     // tension between providing useful enough context in the main message in text formats like

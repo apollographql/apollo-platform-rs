@@ -2,14 +2,14 @@
 
 use crate::changelog_rollup::ChangelogRollup;
 use crate::services::Context;
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{Result, bail};
+use miette::Result;
 
 #[derive(Args)]
 pub(crate) struct PreviewCmd {
-    /// Name of the crate (interactive selection if not specified)
+    /// Name of the crate (asked for in a terminal if not specified)
     #[arg(value_name = "CRATE")]
     pub crate_name: Option<String>,
 
@@ -23,10 +23,11 @@ impl PreviewCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => bail!("No crate specified. Usage: changeset preview <CRATE>"),
-            },
+            None => interactive::select_crate(
+                Interactivity::detect(ctx, false),
+                workspace_root,
+                &*ctx.fs,
+            )?,
         };
 
         // Validate crate exists and get its path
@@ -36,7 +37,7 @@ impl PreviewCmd {
             .ok_or_else(|| miette::miette!("Crate '{}' not found in workspace", crate_name))?;
         let full_crate_path = workspace_root.join(&crate_info.path);
 
-        let rollup = ChangelogRollup::new(ctx);
+        let rollup = ChangelogRollup::new(ctx)?;
         let preview = rollup.preview(&full_crate_path, &self.version, &*ctx.fs)?;
         println!("{preview}");
         Ok(())

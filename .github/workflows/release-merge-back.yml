@@ -1,0 +1,67 @@
+name: Release Merge Back
+run-name: "Release merge-back: ${{ inputs.release || github.event.workflow_run.head_branch || github.event.check_run.check_suite.head_branch }}"
+
+# Merges a merge-back PR once the trunk's required checks pass on the commit the
+# release app pushed (`release ci land`). It runs when a check finishes on a
+# reconcile/ branch: workflow_run for the GitHub Actions workflows that report
+# required checks, because GitHub sends no check events for their suites, and
+# check_run for other apps' checks, such as Codecov's. Renaming one of the
+# workflows below stops automatic merging until this list is updated; a manual
+# dispatch still works.
+on:
+  workflow_run:
+    workflows: [CI, PR checks]
+    types: [completed]
+    branches: ['reconcile/**']
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
+        required: true
+        type: string
+
+# Every trigger keys on the merge-back branch, so a manual dispatch queues
+# behind event runs for the same release.
+concurrency:
+  group: release-merge-back-${{ inputs.release && format('reconcile/{0}', inputs.release) || github.event.workflow_run.head_branch || github.event.check_run.check_suite.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  land:
+    name: Merge the Merge-Back PR
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'check_run' &&
+       github.event.check_run.app.slug != 'github-actions' &&
+       github.event.check_run.name != 'Release: merge-back' &&
+       startsWith(github.event.check_run.check_suite.head_branch, 'reconcile/'))
+    runs-on: rust-8c
+    steps:
+      - name: Generate app token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          ref: main
+
+      - name: Setup build tools
+        uses: ./.github/actions/setup-build-tools
+
+      - name: Merge the PR if its checks passed
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          RELEASE: ${{ inputs.release }}
+          MERGE_BACK_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.check_run.check_suite.head_branch }}
+        run: |
+          slug="${RELEASE:-${MERGE_BACK_BRANCH#reconcile/}}"
+          apollo-build-tools release ci land "release/${slug}"

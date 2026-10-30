@@ -1,12 +1,13 @@
 //! Create git tags for a release
 //!
-//! This command is used by CI to tag releases after the final PR is merged.
+//! This command is used by CI to tag releases after the prep PR is merged.
 
 use crate::cmd::release::manifest::ReleaseManifest;
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
 use crate::support::git;
-use crate::version::tag_name;
+use crate::support::release_settings::ReleaseSettings;
+use crate::support::self_dependency::validate_no_self_dependencies;
 use crate::workspace::Workspace;
 use clap::Args;
 use colored::Colorize;
@@ -16,7 +17,7 @@ use semver::Version;
 
 /// Create git tags for a release
 ///
-/// This command is used by CI. After the final PR is merged,
+/// This command is used by CI. After the prep PR is merged,
 /// CI calls this command to create git tags for all crates in the release.
 ///
 /// By default, tags are created locally only (safe for CI pre-build).
@@ -43,21 +44,27 @@ impl TagCmd {
             None => ctx.git.current_branch()?,
         };
 
+        let settings = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?;
         // Determine if this is an RC or final tag based on branch name
         if branch.ends_with("-rc") {
-            self.tag_rc(ctx, &branch)
-        } else if branch.ends_with("-final") {
-            self.tag_final_branch(ctx, &branch)
+            self.tag_rc(ctx, &settings, &branch)
+        } else if branch.ends_with("-prep") {
+            self.tag_prep_branch(ctx, &settings, &branch)
         } else {
-            self.tag_final(ctx, &branch)
+            self.tag_final(ctx, &settings, &branch)
         }
     }
 
-    /// Tag from a final branch
-    fn tag_final_branch(&self, ctx: &Context, branch: &str) -> Result<()> {
+    /// Tag from a prep branch
+    fn tag_prep_branch(
+        &self,
+        ctx: &Context,
+        settings: &ReleaseSettings,
+        branch: &str,
+    ) -> Result<()> {
         let base_branch = branch
-            .strip_suffix("-final")
-            .ok_or_else(|| miette::miette!("Invalid final branch name: {}", branch))?;
+            .strip_suffix("-prep")
+            .ok_or_else(|| miette::miette!("Invalid prep branch name: {}", branch))?;
 
         ReleaseBranchInfo::parse(base_branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", base_branch))?;
@@ -73,13 +80,13 @@ impl TagCmd {
         let tags: Vec<String> = manifest
             .releases
             .iter()
-            .map(|e| format!("{}@{}", e.name, e.version))
+            .map(|e| settings.tags.name(&e.name, &e.version))
             .collect();
         self.handle_tags(ctx, &tags)
     }
 
     /// Tag an RC release
-    fn tag_rc(&self, ctx: &Context, branch: &str) -> Result<()> {
+    fn tag_rc(&self, ctx: &Context, settings: &ReleaseSettings, branch: &str) -> Result<()> {
         let base_branch = branch
             .strip_suffix("-rc")
             .ok_or_else(|| miette::miette!("Invalid RC branch name: {}", branch))?;
@@ -106,7 +113,7 @@ impl TagCmd {
             .ok_or_else(|| miette::miette!("No .release.json found on branch '{}'", base_branch))?;
         let primary_crate = manifest.primary_crate.clone();
 
-        let current_rc = self.get_current_rc_number(ctx, &workspace, &primary_crate)?;
+        let current_rc = self.get_current_rc_number(ctx, settings, &workspace, &primary_crate)?;
 
         println!("Tagging RC.{} for release '{}'...", current_rc, base_branch);
         println!();
@@ -117,8 +124,8 @@ impl TagCmd {
             .map(|entry| {
                 let final_version =
                     Version::parse(&entry.version).unwrap_or_else(|_| Version::new(0, 0, 0));
-                let rc_version = crate::version::make_rc_version(&final_version, current_rc);
-                tag_name(&entry.name, &rc_version)
+                let rc_version = settings.prerelease.version(&final_version, current_rc);
+                settings.tags.name(&entry.name, rc_version)
             })
             .collect();
 
@@ -126,7 +133,7 @@ impl TagCmd {
     }
 
     /// Tag a final release
-    fn tag_final(&self, ctx: &Context, branch: &str) -> Result<()> {
+    fn tag_final(&self, ctx: &Context, settings: &ReleaseSettings, branch: &str) -> Result<()> {
         let info = ReleaseBranchInfo::parse(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
 
@@ -152,15 +159,18 @@ impl TagCmd {
         let tags: Vec<String> = manifest
             .releases
             .iter()
-            .map(|e| format!("{}@{}", e.name, e.version))
+            .map(|e| settings.tags.name(&e.name, &e.version))
             .collect();
         self.handle_tags(ctx, &tags)?;
 
         if self.push {
             println!();
             println!("Next steps:");
-            println!("  1. Merge {} to main (reconciliation)", info.branch_name);
-            println!("  2. Delete release branches after reconciliation");
+            println!(
+                "  1. Merge {} to {} (merge-back)",
+                info.branch_name, settings.branches.trunk
+            );
+            println!("  2. Delete release branches after the merge-back");
         }
 
         Ok(())
@@ -168,6 +178,10 @@ impl TagCmd {
 
     /// Create or push tags, skipping any that already exist.
     fn handle_tags(&self, ctx: &Context, tags: &[String]) -> Result<()> {
+        // A self-dependency stops publishing, so tagging first would leave tags on a commit that
+        // never publishes
+        validate_no_self_dependencies(&*ctx.metadata)?;
+
         if self.push {
             println!("{}", "Creating and pushing tags:".bold());
             let mut any_created = false;
@@ -213,6 +227,7 @@ impl TagCmd {
     fn get_current_rc_number(
         &self,
         ctx: &Context,
+        settings: &ReleaseSettings,
         workspace: &Workspace,
         primary_crate: &str,
     ) -> Result<u32> {
@@ -233,17 +248,14 @@ impl TagCmd {
             .map(|m| m.as_str())
             .ok_or_else(|| miette::miette!("Could not find version in Cargo.toml"))?;
 
-        let rc_re =
-            Regex::new(r"-rc\.(\d+)$").map_err(|e| miette::miette!("Invalid regex: {}", e))?;
-
-        rc_re
-            .captures(version_str)
-            .and_then(|caps| caps.get(1))
-            .and_then(|m| m.as_str().parse::<u32>().ok())
+        Version::parse(version_str)
+            .ok()
+            .and_then(|version| settings.prerelease.number(&version))
             .ok_or_else(|| {
                 miette::miette!(
-                    "Version '{}' does not appear to be an RC version (expected -rc.N suffix)",
-                    version_str
+                    "Version '{}' does not appear to be an RC version (expected -{}.N suffix)",
+                    version_str,
+                    settings.prerelease.identifier
                 )
             })
     }
@@ -252,10 +264,10 @@ impl TagCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::CrateMeta;
     use crate::services::fake::{
         FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
     };
+    use crate::services::{CrateMeta, GitOps};
 
     fn test_context(git: FakeGitOps) -> Context {
         Context::test_with_all_fakes(
@@ -331,8 +343,8 @@ mod tests {
     }
 
     #[test]
-    fn test_tag_invalid_final_branch_name() {
-        let git = FakeGitOps::new().with_current_branch("invalid-final");
+    fn test_tag_invalid_prep_branch_name() {
+        let git = FakeGitOps::new().with_current_branch("invalid-prep");
         let ctx = test_context(git);
 
         let result = TagCmd {
@@ -469,5 +481,31 @@ mod tests {
             "expected my-crate@1.0.0 pushed, got: {:?}",
             git_ref.pushed_tags()
         );
+    }
+
+    #[test]
+    fn test_tag_creates_no_tag_when_a_crate_depends_on_itself() {
+        let git = git_with_bumped_crate("release/my-crate@1.0.0");
+        let git_ref = git.clone();
+        let manifest = manifest_for("1.0.0");
+        let fs = FakeFileOps::with_files([("/test/workspace/.release.json", manifest.as_str())]);
+        let metadata = FakeMetadataOps::new().with_crate(
+            CrateMeta::library("my-crate", "crates/my-crate")
+                .with_version("1.0.0")
+                .with_self_dependency("dev-dependencies"),
+        );
+        let ctx = full_test_context(git, fs, metadata);
+
+        let err = TagCmd {
+            branch: Some("release/my-crate@1.0.0".to_string()),
+            push: true,
+            dry_run: false,
+        }
+        .run(&ctx)
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("my-crate lists itself"), "got: {err}");
+        assert!(!git_ref.tag_exists("my-crate@1.0.0").unwrap());
+        assert!(git_ref.pushed_tags().is_empty());
     }
 }

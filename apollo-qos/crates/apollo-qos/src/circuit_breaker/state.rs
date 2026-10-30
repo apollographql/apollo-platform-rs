@@ -26,15 +26,16 @@ use opentelemetry::{Context, KeyValue};
 
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
 
-const STATE_TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.state.transitions";
-const ATTR_STATE_FROM: &str = "apollo.qos.circuit_breaker.state.from";
-const ATTR_STATE_TO: &str = "apollo.qos.circuit_breaker.state.to";
-const STATE_CHANGED_EVENT: &str = "apollo.qos.circuit_breaker.state.changed";
+const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
+const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
+const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
+const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
 
 /// Identifies the epoch a permit was issued in.
 ///
-/// Every state transition starts a new epoch, so an outcome reported against a stale
-/// generation belongs to a request the circuit has already moved on from.
+/// Every state transition starts a new epoch, as does a dropped probe, so an outcome
+/// reported against a stale generation belongs to a request the circuit has already moved
+/// on from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Generation(u64);
 
@@ -63,7 +64,7 @@ impl StateChange {
     pub(crate) fn record_on_current_span(self) {
         Context::current()
             .span()
-            .add_event(STATE_CHANGED_EVENT, self.attributes);
+            .add_event(TRANSITION_EVENT, self.attributes);
     }
 }
 
@@ -113,11 +114,12 @@ impl CircuitState {
 /// - `min_requests` have been seen and the failure rate ≥ `failure_rate_threshold`.
 ///
 /// After `open_duration`, one probe is allowed through. A successful probe
-/// closes the circuit. Every other end to the trial reopens the circuit and
-/// restarts the timer: a failed probe, one dropped before it reports, and one
-/// still in flight `open_duration` after dispatch. The probe decides alone, so
-/// no counter feeds any of them, and the deadline is what stops a hang
-/// stranding the circuit in HalfOpen.
+/// closes the circuit. A failed probe reopens the circuit and restarts the
+/// timer, as does one still in flight `open_duration` after dispatch. The probe
+/// decides alone, so no counter feeds either, and the deadline is what stops a
+/// hang stranding the circuit in HalfOpen. A probe dropped before it reports
+/// says nothing about the dependency, so it releases its permit instead: the
+/// circuit stays HalfOpen and the next request becomes the probe.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -125,10 +127,12 @@ pub(crate) struct Circuit {
     window: SlidingWindow,
     // Consecutive-failure fast path; reset on any success.
     consecutive_failures: u32,
-    // Bumped on every transition, so outcomes from a superseded epoch can be discarded.
+    // Bumped on every transition and dropped probe, so outcomes from a superseded epoch can
+    // be discarded.
     generation: Generation,
-    // When the circuit entered its current state, or `None` while Closed. Dates the probe
-    // deadline in Open, and the outstanding probe in HalfOpen.
+    // In Open, when the circuit opened, dating the probe deadline. In HalfOpen, when the
+    // outstanding probe was dispatched, or `None` once a dropped probe has released its
+    // permit. Always `None` while Closed.
     state_since: Option<Instant>,
     // Most recent transition, until the caller takes it for the request's span.
     pending_state_change: Option<StateChange>,
@@ -150,7 +154,7 @@ impl Circuit {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
         let transition_counter = meter
-            .u64_counter(STATE_TRANSITIONS_COUNTER)
+            .u64_counter(TRANSITIONS_COUNTER)
             .with_description("Number of circuit breaker state transitions")
             .with_unit("{transition}")
             .build();
@@ -212,8 +216,9 @@ impl Circuit {
             CircuitState::Closed => false,
             // A probe is in flight, or is stranded past its deadline. Either way the request
             // is rejected, so there is nothing to gain from acquiring inner readiness first —
-            // `reject` moves a stranded probe on without needing it.
-            CircuitState::HalfOpen => true,
+            // `reject` moves a stranded probe on without needing it. Once a dropped probe has
+            // released its permit, the next request becomes the probe.
+            CircuitState::HalfOpen => self.state_since.is_some(),
             CircuitState::Open => {
                 let opened_at = self.state_since.expect("state_since set when Open");
                 now.duration_since(opened_at) < self.open_duration
@@ -241,8 +246,9 @@ impl Circuit {
     /// Attempt to acquire a permit for one request.
     ///
     /// When the circuit is Open and `open_duration` has elapsed, transitions to
-    /// HalfOpen and allows the current request through as the probe. When a probe has been
-    /// outstanding for `open_duration` without reporting, reopens the circuit.
+    /// HalfOpen and allows the current request through as the probe. In HalfOpen with no
+    /// probe outstanding, allows the current request through as the probe. When a probe has
+    /// been outstanding for `open_duration` without reporting, reopens the circuit.
     pub(crate) fn try_permit(&mut self, now: Instant) -> Permit {
         self.expire_stranded_probe(now);
         match self.state {
@@ -266,9 +272,15 @@ impl Circuit {
             // A probe is already in flight. The actual wait is however long that probe
             // takes — potentially milliseconds — so returning open_duration would massively
             // over-estimate. Use 1 s as the smallest honest hint.
-            CircuitState::HalfOpen => Permit::Rejected {
+            CircuitState::HalfOpen if self.state_since.is_some() => Permit::Rejected {
                 retry_after_secs: 1,
             },
+
+            // A dropped probe released its permit, so this request takes it over.
+            CircuitState::HalfOpen => {
+                self.state_since = Some(now);
+                Permit::Probe(self.generation)
+            }
         }
     }
 
@@ -277,11 +289,9 @@ impl Circuit {
     /// The probe has neither reported nor been dropped, so no outcome is ever going to
     /// arrive for it. Reopen rather than leaving the circuit in HalfOpen with no route out.
     fn expire_stranded_probe(&mut self, now: Instant) {
-        if self.state != CircuitState::HalfOpen {
-            return;
-        }
-        let dispatched_at = self.state_since.expect("state_since set when HalfOpen");
-        if now.duration_since(dispatched_at) >= self.open_duration {
+        if let (CircuitState::HalfOpen, Some(dispatched_at)) = (self.state, self.state_since)
+            && now.duration_since(dispatched_at) >= self.open_duration
+        {
             self.enter_open(now);
         }
     }
@@ -297,7 +307,7 @@ impl Circuit {
         match self.state {
             CircuitState::Closed => self.window.record(false),
             CircuitState::HalfOpen => self.enter_closed(),
-            // Permits are only issued in Closed or on entry to HalfOpen, and every
+            // Permits are only issued in Closed or HalfOpen, and every
             // transition bumps the generation, so a current generation rules Open out.
             CircuitState::Open => {}
         }
@@ -322,22 +332,25 @@ impl Circuit {
             }
             // The probe decides on its own, so no counter feeds this transition.
             CircuitState::HalfOpen => self.enter_open(now),
-            // Permits are only issued in Closed or on entry to HalfOpen, and every
+            // Permits are only issued in Closed or HalfOpen, and every
             // transition bumps the generation, so a current generation rules Open out.
             CircuitState::Open => {}
         }
     }
 
-    /// Reopen the circuit after the outstanding probe was dropped before it reported.
+    /// Release the permit of a call that ends without an outcome: dropped before it reported,
+    /// or answered with a response its classifier ignored.
     ///
-    /// A drop is not an outcome, so the Closed state ignores it entirely. It does end the
-    /// trial: reopening restarts the timer, so the next probe follows `open_duration` later
-    /// rather than being handed to whichever request arrives next.
-    pub(crate) fn abandon_probe(&mut self, now: Instant, generation: Generation) {
+    /// Neither says anything about the dependency. The Closed state therefore ignores it
+    /// entirely, and in HalfOpen the circuit stays put, with no transition, and hands the probe
+    /// to the next request. The generation still advances, so nothing the call reports later
+    /// can decide the next trial.
+    pub(crate) fn release_probe(&mut self, generation: Generation) {
         if self.state != CircuitState::HalfOpen || generation != self.generation {
             return;
         }
-        self.enter_open(now);
+        self.state_since = None;
+        self.advance_generation();
     }
 
     /// Take the transition recorded by the most recent call, for the caller to attach to the
@@ -383,8 +396,12 @@ impl Circuit {
         self.record_transition(from);
     }
 
-    fn record_transition(&mut self, from: CircuitState) {
+    fn advance_generation(&mut self) {
         self.generation = Generation(self.generation.0.wrapping_add(1));
+    }
+
+    fn record_transition(&mut self, from: CircuitState) {
+        self.advance_generation();
 
         let from_str = from.as_str();
         let to_str = self.state.as_str();
@@ -394,15 +411,15 @@ impl Circuit {
             1,
             &[
                 KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_STATE_FROM, from_str),
-                KeyValue::new(ATTR_STATE_TO, to_str),
+                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
+                KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
         );
         self.pending_state_change = Some(StateChange {
             attributes: vec![
                 KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_STATE_FROM, from_str),
-                KeyValue::new(ATTR_STATE_TO, to_str),
+                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
+                KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
         });
     }
@@ -589,7 +606,7 @@ mod tests {
         ));
     }
 
-    /// Drives a circuit to HalfOpen with a probe that never reports and is never abandoned.
+    /// Drives a circuit to HalfOpen with a probe that never reports and is never dropped.
     /// Without a deadline the circuit would sit in HalfOpen rejecting every request for the
     /// rest of the process's life. Returns the circuit and the instant the probe was
     /// dispatched; its deadline is `open_duration` (30s) later.
@@ -645,53 +662,74 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_probe_reopens_the_circuit_without_counting_a_failure() {
-        let mut c = circuit(100, 1, 100);
-        let t = Instant::now();
-        c.record_failure_now(t);
+    fn dropped_probe_hands_the_probe_to_the_next_request() {
+        let (mut c, dispatched) = circuit_with_stranded_probe();
+        let dropped = c.generation;
+        drop(c.take_state_change()); // the Open → HalfOpen transition
 
-        let dispatched = t + Duration::from_secs(31);
-        let Permit::Probe(probe) = c.try_permit(dispatched) else {
-            panic!("open duration has elapsed");
+        c.release_probe(dropped);
+        assert_eq!(c.state(), CircuitState::HalfOpen, "no transition on a drop");
+        assert!(c.take_state_change().is_none(), "no transition on a drop");
+        assert!(
+            !c.would_reject(dispatched),
+            "the next request needs inner readiness to probe"
+        );
+
+        // With no time advanced, the next request takes the probe over under a new epoch.
+        let Permit::Probe(next) = c.try_permit(dispatched) else {
+            panic!("the released permit goes to the next request");
         };
-        c.abandon_probe(dispatched, probe);
-        assert_eq!(c.state(), CircuitState::Open);
-
-        // The abandoned epoch is spent: nothing it reports later moves the circuit.
-        c.record_success(probe);
-        c.record_failure(dispatched, probe);
-        c.abandon_probe(dispatched, probe);
-        assert_eq!(c.state(), CircuitState::Open);
+        assert_ne!(next, dropped, "the dropped call's epoch is spent");
+        assert!(
+            matches!(c.try_permit(dispatched), Permit::Rejected { .. }),
+            "still one probe at a time"
+        );
     }
 
-    /// A client that connects and drops in a loop must not be able to pump requests through
-    /// a half-open circuit: every dropped probe costs a full `open_duration` before the
-    /// next one is handed out.
     #[test]
-    fn abandoned_probe_restarts_the_open_timer() {
-        let mut c = circuit(100, 1, 100);
-        let t = Instant::now();
-        c.record_failure_now(t);
+    fn dropped_probe_reporting_late_does_not_decide_the_next_trial() {
+        let (mut c, dispatched) = circuit_with_stranded_probe();
+        let dropped = c.generation;
+        c.release_probe(dropped);
+        let Permit::Probe(next) = c.try_permit(dispatched) else {
+            panic!("the released permit goes to the next request");
+        };
 
-        let mut now = t + Duration::from_secs(31);
-        for _ in 0..3 {
-            let Permit::Probe(probe) = c.try_permit(now) else {
-                panic!("open duration has elapsed");
-            };
-            c.abandon_probe(now, probe);
+        // The inner call behind the dropped probe completes after the new probe started.
+        c.record_success(dropped);
+        c.record_failure(dispatched, dropped);
+        c.release_probe(dropped);
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        assert!(
+            c.would_reject(dispatched),
+            "the new probe is still outstanding"
+        );
 
-            assert!(matches!(
-                c.try_permit(now),
-                Permit::Rejected {
-                    retry_after_secs: 30
-                }
-            ));
-            assert!(matches!(
-                c.try_permit(now + Duration::from_secs(29)),
-                Permit::Rejected { .. }
-            ));
-            now += Duration::from_secs(30);
-        }
+        // The new probe alone decides.
+        c.record_success(next);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn replacement_probe_has_its_own_deadline() {
+        let (mut c, dispatched) = circuit_with_stranded_probe();
+        c.release_probe(c.generation);
+
+        let replaced = dispatched + Duration::from_secs(20);
+        assert!(matches!(c.try_permit(replaced), Permit::Probe(_)));
+
+        // The first probe's deadline has passed, but the replacement's has not.
+        let first_deadline = dispatched + Duration::from_secs(30);
+        assert!(matches!(c.reject(first_deadline), Permit::Rejected { .. }));
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+
+        // The replacement strands in turn, and reopens the circuit.
+        let Permit::Rejected { retry_after_secs } = c.reject(replaced + Duration::from_secs(30))
+        else {
+            panic!("a stranded probe still rejects");
+        };
+        assert_eq!(c.state(), CircuitState::Open);
+        assert_eq!(retry_after_secs, 30, "the open timer restarted");
     }
 
     #[test]
@@ -701,7 +739,7 @@ mod tests {
         let Permit::Allowed(generation) = c.try_permit(t) else {
             panic!("a closed circuit admits");
         };
-        c.abandon_probe(t, generation);
+        c.release_probe(generation);
         c.record_failure_now(t);
         c.record_failure_now(t);
         assert_eq!(c.state(), CircuitState::Closed);

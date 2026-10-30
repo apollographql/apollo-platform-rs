@@ -124,7 +124,9 @@ impl<T: Configuration> ConfigParserBuilder<T> {
     /// The supplied schema must include redaction metadata for all secret fields. Preserve the
     /// `x-apollo-secret: true` annotations that [`apollo_redaction::Redacted`] adds to the
     /// generated schema. Missing annotations can expose secret values in error messages and
-    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`.
+    /// YAML snippets, even when the corresponding fields in `T` use `Redacted`. If the schema can
+    /// reach a secret through a keyword such as `not` or `propertyNames`, diagnostics hide the
+    /// whole value that keyword applies to, or the whole document when that is the root.
     ///
     /// Values must still deserialize into `T` and pass its [`Validate`](crate::Validate)
     /// implementation.
@@ -208,10 +210,20 @@ impl<T: Configuration> ConfigParser<T> {
     /// Returns a [`ConfigError`] describing why the document is not a valid `T`.
     pub fn parse_yaml(&self, text: &str) -> Result<T, ConfigError> {
         let location_data = YamlLocationData::parse(text)?;
-        let redaction = Redaction::new(&location_data, Arc::clone(&self.schema));
+        let redaction = Redaction::lazy(&location_data, Arc::clone(&self.schema));
 
-        let instance = serde_yaml::from_str(text)?;
-        let mut raw_instance: serde_json::Value = if matches!(instance, serde_yaml::Value::Null) {
+        let instance = yaml_serde::from_str(text).map_err(|error| {
+            // Without positions no secret can be found, so any copy would show them all.
+            let redaction = location_data.has_positions().then(|| &*redaction);
+            errors::YamlReadError::from_yaml_serde(
+                error,
+                text,
+                &location_data,
+                redaction,
+                self.schema.marks_secrets(),
+            )
+        })?;
+        let mut raw_instance: serde_json::Value = if matches!(instance, yaml_serde::Value::Null) {
             serde_json::Value::Object(Default::default())
         } else {
             yaml_to_json(&location_data, LazyLocation::new(), instance).map_err(|mut err| {
@@ -245,8 +257,7 @@ impl<T: Configuration> ConfigParser<T> {
                 &mut raw_instance,
                 &self.variables,
                 Some(&location_data),
-                self.schema.registry(),
-                self.schema.draft(),
+                &self.validator,
                 &injected,
             )
         {

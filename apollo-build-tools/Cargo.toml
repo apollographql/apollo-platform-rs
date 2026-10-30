@@ -2,6 +2,7 @@
 name = "apollo-build-tools"
 version = "0.1.0"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 description = "Build and development tools for apollo-platform-rs workspace"
@@ -12,14 +13,15 @@ publish = false
 clap = { version = "4.5", features = ["derive", "env"] }
 
 # Cargo metadata parsing
-cargo_metadata = "0.19"
+cargo_metadata = "0.23"
 
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
 serde_yaml = { workspace = true }
-toml = "0.9"
-toml_edit = "0.23"
+toml = "1"
+toml_edit = "0.25"
 
 # Markdown parsing
 markdown = "1.0"
@@ -42,10 +44,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Terminal output
 colored = "3"
-cliclack = "0.3"
-
-# Interactive prompts (legacy, migrating to cliclack)
-dialoguer = { version = "0.12", default-features = false, features = ["fuzzy-select"] }
+cliclack = "0.5"
 
 # URL encoding for Slack messages
 urlencoding = "2.1"
@@ -54,4 +53,5 @@ urlencoding = "2.1"
 reqwest = { version = "0.13", features = ["blocking", "json"] }
 
 [dev-dependencies]
+indoc = { workspace = true }
 insta = "1.44"

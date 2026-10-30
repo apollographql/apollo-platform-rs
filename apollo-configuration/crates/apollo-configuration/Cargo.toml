@@ -3,8 +3,9 @@ name = "apollo-configuration"
 description = "A typed, friendly configuration system for Apollo products."
 categories = ["config"]
 keywords = ["apollo-platform", "config", "configuration", "yaml"]
-version = "0.7.1"
+version = "0.10.0"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 
@@ -19,8 +20,8 @@ saphyr = { workspace = true }
 saphyr-parser = { workspace = true }
 schemars = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 shellexpand = { workspace = true }
+yaml_serde = { workspace = true }
 derive_more = { workspace = true, features = ["deref", "from", "from_str", "display"] }
 serde_path_to_error = { workspace = true }
 
@@ -61,6 +62,8 @@ grpc = ["dep:tonic"]
 http = ["dep:http"]
 regex = ["dep:regex"]
 url = ["schemars/url2", "dep:url"]
+# Checks every schema index against a slower, independent computation. For this crate's tests.
+__check-secret-facts = []
 
 [dev-dependencies]
 indoc = { workspace = true }
@@ -68,3 +71,7 @@ insta.workspace = true
 miette = { workspace = true, features = ["fancy"] }
 tempfile.workspace = true
 tinystr = { workspace = true, features = ["serde"] } # Just for a docs example!
+
+[[test]]
+name = "schema_keyword_coverage"
+required-features = ["__check-secret-facts"]

@@ -22,33 +22,25 @@ lint-commits base="origin/main":
 semver-check crate="" baseline="origin/main":
     cargo semver-checks --package {{ if crate != "" { crate } else { `cargo run -q -p apollo-build-tools -- info select` } }} --baseline-rev {{baseline}}
 
-# Generate release plan (interactive if crate not specified)
-release-plan crate="":
-    cargo run -p apollo-build-tools -- release plan {{ if crate != "" { crate } else { "" } }}
+# Preview a release plan: just release-plan [CRATE] [OPTIONS]
+release-plan *args:
+    cargo run -p apollo-build-tools -- release plan {{args}}
 
-# Generate release plan as JSON (interactive if crate not specified)
-release-plan-json crate="":
-    cargo run -p apollo-build-tools -- release plan {{ if crate != "" { crate } else { "" } }} --format json
+# Start a release: just release-start [CRATE] [OPTIONS]
+release-start *args:
+    cargo run -p apollo-build-tools -- release start {{args}}
 
-# Start a release (creates release branch, CI creates final branch and PR)
-release-start crate="":
-    cargo run -p apollo-build-tools -- release start {{ if crate != "" { crate } else { "" } }}
+# Cut the next RC of a release: just release-rc [BRANCH] [OPTIONS]
+release-rc *args:
+    cargo run -p apollo-build-tools -- release rc {{args}}
 
-# Start a release with a specific version
-release-start-version crate version:
-    cargo run -p apollo-build-tools -- release start {{crate}} --version={{version}}
+# Ship a release once its prep PR has merged: just release-ship [BRANCH] [OPTIONS]
+release-ship *args:
+    cargo run -p apollo-build-tools -- release ship {{args}}
 
-# Create an RC release for testing
-release-rc branch="":
-    cargo run -p apollo-build-tools -- release rc {{ if branch != "" { branch } else { "" } }}
-
-# Finish a release (trigger publish workflow after final PR is merged)
-release-finish branch="":
-    cargo run -p apollo-build-tools -- release finish {{ if branch != "" { branch } else { "" } }}
-
-# Abort an in-progress release (deletes all associated branches)
-release-abort branch="":
-    cargo run -p apollo-build-tools -- release abort {{ if branch != "" { branch } else { "" } }}
+# Abort a release in progress: just release-abort [BRANCH] [OPTIONS]
+release-abort *args:
+    cargo run -p apollo-build-tools -- release abort {{args}}
 
 # List all workspace crates
 list-crates:
@@ -69,6 +61,10 @@ deps crate="":
 # Validate publishable crates carry the expected LICENSE
 license-check:
     cargo run -p apollo-build-tools -- check licenses
+
+# Validate no workspace crate depends on itself
+self-dependency-check:
+    cargo run -p apollo-build-tools -- check self-dependencies
 
 # Validate PR (title, body, changesets)
 pr-check pr="" crate="":

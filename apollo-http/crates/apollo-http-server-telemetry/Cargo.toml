@@ -1,7 +1,8 @@
 [package]
 name = "apollo-http-server-telemetry"
-version = "0.4.1"
+version = "0.4.6"
 edition = { workspace = true }
+rust-version = { workspace = true }
 license = "MIT"
 repository = { workspace = true }
 description = "HTTP server telemetry for Apollo platform following OpenTelemetry semantic conventions"

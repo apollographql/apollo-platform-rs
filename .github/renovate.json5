@@ -5,6 +5,12 @@
     ':semanticCommits',
     ':preserveSemverRanges',
   ],
+  // Automerge through GitHub's auto-merge, so GitHub merges only once the
+  // trunk's required checks pass. Squash is the only merge method the trunk
+  // allows.
+  automergeType: 'pr',
+  automergeStrategy: 'squash',
+  platformAutomerge: true,
   packageRules: [
     // serde_yaml 0.9.34+ prints deprecation warnings. We use 0.9 in Cargo.toml
     // to allow downstream users flexibility, but pin the lockfile to 0.9.33.
@@ -13,21 +19,22 @@
       matchPackageNames: ['serde_yaml'],
       enabled: false,
     },
-    // Handle exact version pins (versions starting with =) in Cargo.toml files
-    // separately. Put them in individual PRs and require dashboard approval
-    // since they were explicitly pinned for a reason.
+    // Automerge non-major cargo updates once CI passes. Major version bumps
+    // still require a human to review and merge.
     {
       matchManagers: ['cargo'],
-      matchCurrentValue: '/^=/',
-      dependencyDashboardApproval: true,
-      automerge: false,
-      groupName: null,
-      groupSlug: null,
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+        'pin',
+        'digest',
+      ],
+      automerge: true,
     },
-    // Bunch up all non-major dependencies into a single PR.  In the common case
-    // where the upgrades apply cleanly, this causes less noise and is resolved faster
-    // than starting a bunch of upgrades in parallel for what may turn out to be
-    // a suite of related packages all released at once.
+    // Bunch up all non-major cargo dependencies at or above 1.0 into a single PR.
+    // In the common case where the upgrades apply cleanly, this causes less noise
+    // and is resolved faster than starting a bunch of upgrades in parallel for
+    // what may turn out to be a suite of related packages all released at once.
     {
       matchCurrentVersion: '>= 1.0.0',
       matchManagers: [
@@ -41,7 +48,25 @@
       ],
       groupName: 'all non-major packages >= 1.0',
       groupSlug: 'all-non-major-gte-1.0',
-      automerge: true,
+    },
+    // Group interdependent JSON schema related packages
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['jsonschema', 'referencing'],
+      groupName: 'jsonschema packages',
+      groupSlug: 'jsonschema',
+    },
+    // Handle exact version pins (versions starting with =) in Cargo.toml files
+    // separately. Put them in individual PRs and require dashboard approval
+    // since they were explicitly pinned for a reason. This must stay last so it
+    // overrides the automerge rule above for pinned dependencies.
+    {
+      matchManagers: ['cargo'],
+      matchCurrentValue: '/^=/',
+      dependencyDashboardApproval: true,
+      automerge: false,
+      groupName: null,
+      groupSlug: null,
     },
   ],
 }

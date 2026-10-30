@@ -13,6 +13,29 @@ use crate::ir::FieldValidator;
 
 pub(crate) use enums::parse_variant;
 
+/// Check that generics on a configuration type are actually supported by the macro.
+pub(crate) fn check_generics(generics: &syn::Generics) -> syn::Result<()> {
+    for param in &generics.params {
+        match param {
+            syn::GenericParam::Const(_) => {}
+            syn::GenericParam::Type(_) => {
+                return Err(syn::Error::new_spanned(
+                    param,
+                    "`#[configuration]` does not support type parameters yet; only const parameters are supported",
+                ));
+            }
+            syn::GenericParam::Lifetime(_) => {
+                return Err(syn::Error::new_spanned(
+                    param,
+                    "`#[configuration]` does not support lifetime parameters yet; only const parameters are supported",
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// Attributes partitioned by their role in code generation.
 pub(crate) struct PartitionedAttrs {
     /// `#[config(...)]` attributes that configure the macro behavior.
@@ -169,10 +192,19 @@ pub(crate) fn parse_named_field(input: syn::Field) -> syn::Result<FieldDefinitio
         attrs,
         colon_token: _,
         ident,
-        mutability: _,
+        modifiers,
         ty,
         vis,
+        default,
     } = input;
+
+    modifiers.require_empty()?;
+    if let Some((eq_token, _)) = default {
+        return Err(syn::Error::new(
+            eq_token.span,
+            "field default values are not supported, use #[config(default = ...)] instead",
+        ));
+    }
 
     let ident = ident.expect("must be a named field");
 
@@ -239,6 +271,17 @@ mod tests {
             panic!("should error on duplicate required");
         };
         assert_eq!(err.to_string(), "duplicate #[config] attribute `required`");
+    }
+
+    #[test]
+    fn field_default_value_is_rejected() {
+        let Err(err) = parse_named_field(parse_quote!(port: u16 = 8080)) else {
+            panic!("should error on a field default value");
+        };
+        assert_eq!(
+            err.to_string(),
+            "field default values are not supported, use #[config(default = ...)] instead"
+        );
     }
 
     #[test]

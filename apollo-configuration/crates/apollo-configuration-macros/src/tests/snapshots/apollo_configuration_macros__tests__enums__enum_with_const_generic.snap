@@ -1,0 +1,39 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/enums.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[schemars(rename = "Mode_{N}")]
+enum Mode<const N: u64> {
+    Fixed {
+        #[serde(
+            default = "_apollo_configuration_default_value_Mode_Fixed_size :: < N >"
+        )]
+        size: u64,
+    },
+    Auto,
+}
+fn _apollo_configuration_default_value_Mode_Fixed_size<const N: u64>() -> u64 {
+    N
+}
+#[automatically_derived]
+impl<const N: u64> ::apollo_configuration::Validate for Mode<N> {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Fixed { size } => {
+                let mut errors = errors.nest("fixed");
+                size.validate(errors.nest("size"));
+            }
+            Self::Auto => {}
+        }
+    }
+}
+impl<const N: u64> ::apollo_configuration::Configuration for Mode<N> {}

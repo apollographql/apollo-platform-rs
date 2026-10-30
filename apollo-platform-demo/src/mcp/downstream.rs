@@ -137,14 +137,10 @@ impl DownstreamConnection {
         &self,
         #[attr("tool.name")] tool_name: &str,
         arguments: Option<serde_json::Map<String, serde_json::Value>>,
-        task: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult, ConnectionError> {
         let mut req = CallToolRequestParams::new(tool_name.to_string());
         if let Some(a) = arguments {
             req = req.with_arguments(a);
-        }
-        if let Some(t) = task {
-            req = req.with_task(t);
         }
         self.client.call_tool(req).await.map_err(|e| {
             log::warn!(

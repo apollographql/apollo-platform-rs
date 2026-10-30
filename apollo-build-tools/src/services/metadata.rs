@@ -17,6 +17,9 @@ pub(crate) struct CrateMeta {
     pub is_publishable: bool,
     /// Internal dependencies (workspace members only)
     pub internal_deps: Vec<InternalDep>,
+    /// Dependency tables in which this crate lists itself, such as `dev-dependencies` or
+    /// `target.'cfg(unix)'.dev-dependencies`
+    pub self_dependency_tables: Vec<String>,
 }
 
 /// Internal dependency info
@@ -40,7 +43,4 @@ pub(crate) trait MetadataOps {
 
     /// Get full metadata for all workspace crates
     fn all_crates(&self) -> Result<Vec<CrateMeta>>;
-
-    /// Get repository URL from workspace metadata
-    fn repository_url(&self) -> Result<Option<String>>;
 }

@@ -43,8 +43,7 @@ where
         name: impl Into<String>,
         config: crate::InMemoryConfig<DEFAULT_LIMIT>,
     ) -> Self {
-        let limit = config.resolved_limit();
-        Self::build(name.into(), Arc::new(Cache::new(limit)))
+        Self::build(name.into(), Arc::new(Cache::new(config.limit)))
     }
 }
 
@@ -266,7 +265,7 @@ mod tests {
     }
 
     fn test_config() -> InMemoryConfig<512> {
-        InMemoryConfig { limit: None }
+        InMemoryConfig::default()
     }
 
     #[tokio::test]
@@ -431,7 +430,7 @@ mod tests {
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
             .layer(InMemoryCacheLayer::new(
                 "test",
-                InMemoryConfig::<LIMIT> { limit: None },
+                InMemoryConfig::<LIMIT>::default(),
             ))
             .service(mock);
 
@@ -463,7 +462,7 @@ mod tests {
         let svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
             .layer(InMemoryCacheLayer::new(
                 "my_cache",
-                InMemoryConfig::<512> { limit: None },
+                InMemoryConfig::<512>::default(),
             ))
             .service(mock);
 

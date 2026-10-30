@@ -174,13 +174,13 @@ All notable changes to **apollo-cache** will be documented in this file.
 
 ## Smart Merging
 
-When the final branch is updated, apollo-build-tools smart-merges changelogs:
+When the prep branch is updated, apollo-build-tools adds the new changesets' entries to the release's section of each `CHANGELOG.md`:
 
-- **Preserves manual edits** to existing entries
-- **Prevents duplicates** by matching on description
-- **Maintains structure** using markdown AST parsing
+- **Each entry goes under its type's heading**, after the entries already there. A missing heading is added in the usual order (breaking changes, features, bug fixes, performance, documentation, other), next to the headings it sorts between.
+- **Everything else stays as you left it**: older releases, introductions, custom sections, code blocks, quotes, HTML and edited entries.
+- **An entry already in the section isn't added again.** Only an exact copy counts; a new entry whose description appears inside another entry is still added.
 
-This means you can safely edit the changelog on the final branch and your changes won't be lost when CI updates it.
+This means you can safely edit the changelog on the prep branch and your changes won't be lost when CI updates it.
 
 ## Best Practices
 

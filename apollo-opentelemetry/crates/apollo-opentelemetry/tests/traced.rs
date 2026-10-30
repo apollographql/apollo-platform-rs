@@ -118,6 +118,22 @@ fn test_traced_sync_returns_value() {
     "#);
 }
 
+#[test]
+fn test_traced_sync_returns_impl_trait() {
+    #[traced("evens")]
+    fn evens() -> impl Iterator<Item = u32> {
+        (0..6).filter(|n| n % 2 == 0)
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(evens().collect::<Vec<_>>(), [0, 2, 4]);
+    assert_spans_snapshot!(ctx, @r#"
+    - name: evens
+      span_kind: Internal
+      is_sampled: true
+    "#);
+}
+
 // ============ Basic async function tests ============
 
 #[tokio::test]
@@ -316,6 +332,98 @@ async fn test_traced_nested_async() {
     - name: async-outer
       span_kind: Internal
       is_sampled: true
+    "#);
+}
+
+// ============ Result status tests ============
+
+/// An error type that deliberately does not implement `Display`.
+#[derive(Debug, PartialEq)]
+struct OpaqueError;
+
+#[test]
+fn test_traced_result_display_error_sets_error_description() {
+    #[traced]
+    fn fails() -> Result<(), &'static str> {
+        Err("something failed")
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(fails(), Err("something failed"));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: fails
+      span_kind: Internal
+      is_sampled: true
+      status: "Error: something failed"
+    "#);
+}
+
+#[test]
+fn test_traced_result_non_display_error_sets_error_status() {
+    #[traced]
+    fn fails() -> Result<(), OpaqueError> {
+        Err(OpaqueError)
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(fails(), Err(OpaqueError));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: fails
+      span_kind: Internal
+      is_sampled: true
+      status: Error
+    "#);
+}
+
+#[test]
+fn test_traced_result_non_display_ok_sets_ok_status() {
+    #[traced]
+    fn succeeds() -> Result<i32, OpaqueError> {
+        Ok(42)
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(succeeds(), Ok(42));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: succeeds
+      span_kind: Internal
+      is_sampled: true
+      status: Ok
+    "#);
+}
+
+#[test]
+fn test_traced_result_non_display_array_ok_sets_ok_status() {
+    // The array length is a literal inside the return type, which must still pin the error type.
+    #[traced]
+    fn pair() -> Result<[u8; 2], OpaqueError> {
+        Ok([1, 2])
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(pair(), Ok([1, 2]));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: pair
+      span_kind: Internal
+      is_sampled: true
+      status: Ok
+    "#);
+}
+
+#[tokio::test]
+async fn test_traced_async_result_non_display_error_sets_error_status() {
+    #[traced]
+    async fn fails() -> Result<(), OpaqueError> {
+        Err(OpaqueError)
+    }
+
+    let ctx = TelemetryContext::new();
+    assert_eq!(fails().await, Err(OpaqueError));
+    assert_spans_snapshot!(ctx, @r#"
+    - name: fails
+      span_kind: Internal
+      is_sampled: true
+      status: Error
     "#);
 }
 

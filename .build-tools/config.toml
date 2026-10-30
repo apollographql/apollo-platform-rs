@@ -1,0 +1,148 @@
+# Configuration for apollo-build-tools.
+version = 1
+
+[strategy]
+publish = "crates-io"
+
+# Added to newly published crates. The listed crates publish under MIT; the
+# rest use `license`.
+[crates_io]
+owner = "github:apollographql:runtime-readiness"
+license = "Elastic-2.0"
+mit_crates = [
+  "apollo-http-client",
+  "apollo-http-shared",
+  "apollo-http-server-telemetry",
+  "apollo-healthcheck",
+  "apollo-configuration",
+  "apollo-configuration-macros",
+  "apollo-redaction",
+  "apollo-errors",
+  "apollo-errors-derive",
+  "apollo-opentelemetry",
+  "apollo-opentelemetry-macros",
+  "apollo-opentelemetry-stdout",
+]
+
+# Pushes release branches and tags, and merges merge-back PRs once CI passes.
+# The app is private, so its ID is given here rather than looked up.
+[actors.release-app]
+login = "apollo-marvin[bot]"
+bypass = { app = "apollo-marvin", id = 2990044 }
+
+# The account Renovate opens dependency PRs as.
+[actors.dependency-bot]
+login = "svc-secops"
+bypass = { user = "svc-secops" }
+
+# Repository admins, who can merge a PR past a broken required check or a
+# missing approval, but can't push to the trunk or release branches directly.
+[actors.admins]
+bypass = { role = "admin" }
+
+# GitHub rules for this repository. `apollo-build-tools policy check` reports
+# where the live settings and rulesets differ from [policy].
+[policy.settings]
+allow_squash_merge = true
+allow_merge_commit = false
+allow_rebase_merge = false
+allow_auto_merge = true
+delete_branch_on_merge = true
+allow_update_branch = true
+# Release planning reads squash commit titles, and CI validates PR titles.
+squash_merge_commit_title = "PR_TITLE"
+squash_merge_commit_message = "COMMIT_MESSAGES"
+
+# Repository Actions variables. release-prep.yml reads RELEASE_BOT_LOGIN to skip
+# the release app's own pushes.
+[policy.variables]
+RELEASE_BOT_LOGIN = { actor = "release-app" }
+
+[policy.checks.actions]
+app = "github-actions"
+names = ["Test (linux)", "Test (macos)", "Validate PR"]
+
+# Coverage. Codecov reports these as check runs on PRs and as commit statuses
+# on pushed commits; either counts.
+[policy.checks.codecov]
+app = "codecov"
+names = ["codecov/patch", "codecov/project"]
+
+# Only an admin can skip CI on the trunk, and only by merging a PR, so a broken
+# check can't block every merge. The release app and dependency bot can't.
+[[policy.ruleset]]
+name = "trunk: merge gate"
+branches = ["~DEFAULT_BRANCH"]
+merge_methods = ["squash"]
+# Has no effect without required approvals; set so GitHub's default (on) isn't drift.
+copilot_extra_approval = false
+required_checks = ["actions", "codecov"]
+linear_history = true
+block_force_push = true
+block_deletion = true
+bypass = [{ actor = "admins", mode = "pull_request" }]
+
+# Separate from the merge gate because a bypass covers a whole ruleset: these
+# actors skip review only. Admins can merge a PR without an approval.
+[[policy.ruleset]]
+name = "trunk: review"
+branches = ["~DEFAULT_BRANCH"]
+merge_methods = ["squash"]
+required_approvals = 1
+dismiss_stale_reviews = true
+copilot_extra_approval = true
+bypass = [
+  { actor = "release-app", mode = "pull_request" },
+  { actor = "dependency-bot", mode = "exempt" },
+  { actor = "admins", mode = "pull_request" },
+]
+
+# Deletable, because cleanup and `release abort` delete them. The release
+# app bypasses to push the manifest commit and direct picks. Admins can merge
+# a PR past a broken check or without an approval; everyone else merges a
+# reviewed PR. A push dismisses approvals, so an edit pushed to the prep
+# branch after its PR was approved needs a fresh approval.
+[[policy.ruleset]]
+name = "release branches"
+branches = ["release/*"]
+exclude = ["release/*-prep", "release/*-rc"]
+merge_methods = ["squash"]
+required_checks = "actions"
+required_approvals = 1
+dismiss_stale_reviews = true
+copilot_extra_approval = true
+bypass = [
+  { actor = "release-app", mode = "always" },
+  { actor = "admins", mode = "pull_request" },
+]
+
+# Only the release app creates prep branches. Maintainers may then push to one
+# or merge a PR into it; every edit reaches the release branch through the
+# reviewed prep PR.
+[[policy.ruleset]]
+name = "release prep branches"
+branches = ["release/*-prep"]
+restrict_creation = true
+bypass = [{ actor = "release-app", mode = "always" }]
+
+# Only the release app writes RC branches.
+[[policy.ruleset]]
+name = "release RC branches"
+branches = ["release/*-rc"]
+restrict_creation = true
+restrict_updates = true
+bypass = [{ actor = "release-app", mode = "always" }]
+
+[[policy.ruleset]]
+name = "long-lived lines"
+branches = ["lts/**"]
+block_deletion = true
+block_force_push = true
+
+[[policy.ruleset]]
+name = "release tags"
+tags = ["*@*"]
+restrict_creation = true
+restrict_updates = true
+block_deletion = true
+bypass = [{ actor = "release-app", mode = "always" }]

@@ -17,8 +17,8 @@ just fmt
 # 3. Commit using conventional commit format (see "Commits" below).
 git commit -m 'feat(apollo-cache): add LRU eviction policy'
 
-# 4. Add a changeset for any library crate you modified
-#    (see "Changesets" below). Commit it.
+# 4. Add a changeset if users of a library crate will notice
+#    the change (see "Changesets" below). Commit it.
 git add apollo-cache/changesets/add-lru-eviction.md
 git commit -m 'docs(apollo-cache): changeset for LRU eviction'
 
@@ -82,9 +82,10 @@ Validate locally with `just lint-commits`.
 
 ## Changesets
 
-Every PR that modifies a library crate must include a changeset. Changesets
-are rolled up into `CHANGELOG.md` at release time, so they are written **for
-the users of the crate** — not for reviewers of the PR.
+A PR must include a changeset when it changes a library crate in a way its
+users will notice or need to handle. Changesets are rolled up into
+`CHANGELOG.md` at release time, so they are written **for the users of the
+crate** — not for reviewers of the PR.
 
 ### Authoring a Changeset
 
@@ -130,9 +131,15 @@ impl Serializer for MySerializer {
 ```
 ```
 
-> **No markdown headings in the body.** The rollup wraps each changeset
-> under its own heading; any `#`/`##`/`###` you add will break changelog
-> extraction. Use `**bold**` for emphasis instead.
+> **No `#` to `####` headings in the body.** `CHANGELOG.md` uses those
+> levels for its releases, change types and entries; each changeset becomes
+> a `####` entry. A level 1 to 4 heading anywhere in the body, including
+> inside a list or a quote, and including underlined (`===`/`---`) headings,
+> breaks changelog extraction. Use `#####`, `######` or `**bold**` instead.
+>
+> **Close every code block, and leave out Mermaid diagrams.** The body is
+> copied into `CHANGELOG.md` as written, so an unclosed fence turns the rest
+> of the changelog into code. CI rejects both.
 
 #### Frontmatter fields
 
@@ -225,9 +232,16 @@ does not affect any library crate's users. Valid reasons:
 - CI/workflow-only changes
 - Internal tooling that does not surface to consumers
 - Repo-level documentation (this file, root `README.md`)
+- Dependency updates that consumers don't see, such as bumping a dependency
+  used only internally
 
-Anything that changes a crate's public API, runtime behaviour, dependencies,
-MSRV, or feature flags **needs a changeset**, even if the change feels small.
+Anything that changes a crate's public API, runtime behaviour, MSRV, or
+feature flags **needs a changeset**, even if the change feels small. This
+includes a dependency update that consumers see: for example, moving a
+dependency whose types appear in the crate's public API to a new major
+version. CI skips the changeset check only for the dependency bot's PRs that
+change nothing but `Cargo.toml`, `Cargo.lock` or workflow files; when one of
+those needs a changeset, add it yourself.
 
 ## Pull Requests
 

@@ -165,18 +165,27 @@
 //! Write `$$` for a literal dollar sign while expansion is enabled. Without variable providers,
 //! a parser leaves expansion syntax unchanged.
 //!
-//! Whole-value references expand to integers, numbers or booleans when the schema declares
-//! an unambiguous scalar type. Numeric values must be finite; booleans accept `true` or `false`.
-//! Invalid values produce expansion errors. Partial substitutions and ambiguous types stay strings.
+//! A whole-value reference such as `port: ${env.PORT}` takes the type the schema declares at its
+//! position:
 //!
-//! Type lookup supports object properties, map values, array and tuple elements, nullable types,
-//! and `$ref` references to JSON Pointers, `$id` resources, and named anchors within the schema.
-//! Type lookup does not follow `$dynamicRef` or `$recursiveRef`.
-//! `anyOf` and `oneOf` alternatives must agree on the
-//! scalar type; their bounds and other validation constraints may differ. `allOf` resolves types
-//! through nested references and ignores members that declare no type. Conflicting or unsupported
-//! declared types preserve the expanded string. Other schema shapes
-//! retain the expanded string and are checked by schema validation.
+//! - An integer, number or boolean position converts the text: `8080` becomes a number, and
+//!   `true`, `True` or `TRUE` a boolean. Integer and number positions also accept text such as
+//!   `0042`, and numbers must be finite. Empty or `~` text is null where the position also
+//!   admits null, as in `Option<u32>`; other text that does not spell the declared type
+//!   produces an expansion error.
+//! - A position declared as a string keeps the text, so `name: ${env.N}` with `N=42` gives `"42"`.
+//! - Where the alternatives of a union or enum declare different types, the text stays. An
+//!   alternative that cannot hold the value does not count, such as `null` in an `Option`, a
+//!   constant the text is not, or an enum variant that does not have the field.
+//! - A position the schema leaves unconstrained, such as a `serde_json::Value` field, takes the
+//!   text's plain YAML reading: `8080` becomes a number, `true` a boolean, and `~` or empty text
+//!   null. Where only an object alternative leaves it unconstrained, as in a string-or-map union,
+//!   the text stays.
+//!
+//! Partial substitutions such as `count-${env.N}` stay strings.
+//!
+//! The declared type is found through references too: `$ref`, and `$dynamicRef` in draft
+//! 2020-12 or `$recursiveRef` in draft 2019-09 schemas.
 //!
 //! ```rust
 //! use apollo_configuration::configuration;
@@ -400,6 +409,7 @@ use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
+use saphyr::YamlDataOwned;
 use schemars::JsonSchema;
 use schemars::SchemaGenerator;
 use serde::Deserialize;
@@ -484,6 +494,17 @@ fn empty_span() -> SourceSpan {
     SourceSpan::new(0.into(), 0)
 }
 
+/// Returns `None` for NaN and infinities, which JSON cannot represent.
+fn yaml_number_to_json(number: &yaml_serde::Number) -> Option<serde_json::Number> {
+    if let Some(integer) = number.as_i64() {
+        Some(integer.into())
+    } else if let Some(integer) = number.as_u64() {
+        Some(integer.into())
+    } else {
+        number.as_f64().and_then(serde_json::Number::from_f64)
+    }
+}
+
 // We have to do multiple things with our YAML values.
 // 1. Validate according to JSON Schema: this requires a dynamic `serde_json::Value`.
 // 2. Report errors with source location. This requires a parse tree with location data
@@ -492,7 +513,7 @@ fn empty_span() -> SourceSpan {
 fn yaml_to_json<'a, 'b>(
     location_data: &YamlLocationData,
     location: LazyLocation<'a, 'b>,
-    yaml: serde_yaml::Value,
+    yaml: yaml_serde::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
     let source_code = location_data.source_code.clone();
     let make_span = || {
@@ -502,28 +523,19 @@ fn yaml_to_json<'a, 'b>(
     };
 
     Ok(match yaml {
-        serde_yaml::Value::Null => serde_json::Value::Null,
-        serde_yaml::Value::Bool(value) => serde_json::Value::Bool(value),
-        serde_yaml::Value::Number(value) => {
-            serde_json::Value::Number(if let Some(inner) = value.as_i64() {
-                inner.into()
-            } else if let Some(inner) = value.as_f64() {
-                serde_json::Number::from_f64(inner).ok_or_else(|| {
-                    YamlToJsonError::InvalidNumberError {
-                        source_code: source_code.clone(),
-                        label: make_span(),
-                    }
-                })?
-            } else {
-                return Err(YamlToJsonError::InvalidNumberError {
+        yaml_serde::Value::Null => serde_json::Value::Null,
+        yaml_serde::Value::Bool(value) => serde_json::Value::Bool(value),
+        yaml_serde::Value::Number(value) => {
+            serde_json::Value::Number(yaml_number_to_json(&value).ok_or_else(|| {
+                YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
                     label: make_span(),
-                });
-            })
+                }
+            })?)
         }
-        serde_yaml::Value::String(value) => serde_json::Value::String(value),
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
-        serde_yaml::Value::Mapping(value) => serde_json::Value::Object(
+        yaml_serde::Value::String(value) => serde_json::Value::String(value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
+        yaml_serde::Value::Mapping(value) => serde_json::Value::Object(
             value
                 .into_iter()
                 .map(|(key, value)| {
@@ -540,7 +552,7 @@ fn yaml_to_json<'a, 'b>(
                 })
                 .collect::<Result<_, _>>()?,
         ),
-        serde_yaml::Value::Sequence(value) => serde_json::Value::Array(
+        yaml_serde::Value::Sequence(value) => serde_json::Value::Array(
             value
                 .into_iter()
                 .enumerate()
@@ -562,27 +574,43 @@ struct YamlLocationData {
     /// advances it once per `char`. Every offset this crate uses is a byte offset, so the two have
     /// to be reconciled somewhere. For an all-ASCII document the two are equal and this stays
     /// `None`, which is the common case and costs nothing.
+    ///
+    /// Entry `i` is the offset of the `i`th character `saphyr` read, so a leading byte order mark,
+    /// which it does not read, has no entry.
     char_offsets: Option<Vec<usize>>,
+    /// Whether every value in the text has a recorded position. `saphyr` keeps no document for a
+    /// mapping that repeats a key, and only the first of several documents is recorded.
+    complete: bool,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
-        let source_code: Arc<str> = Arc::from(text);
-        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
-        let char_offsets = (!source_code.is_ascii()).then(|| {
-            source_code
-                .char_indices()
-                .map(|(offset, _)| offset)
-                .collect()
-        });
+        // `yaml_serde` skips a leading byte order mark, but `saphyr` would read it as part of the
+        // first key, which then matches no field and is never found to be secret.
+        let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let skipped_chars = usize::from(body.len() < text.len());
+        let mut location_data = Self {
+            source_code: Arc::from(text),
+            char_offsets: (!text.is_ascii()).then(|| {
+                text.char_indices()
+                    .skip(skipped_chars)
+                    .map(|(offset, _)| offset)
+                    .collect()
+            }),
+            ..Self::empty()
+        };
+        let (loaded, aliases) = yaml_aliases::load(body).map_err(|error| {
+            let offset = location_data.byte_offset(error.marker().index());
+            errors::YamlReadError::from_saphyr(error, offset)
+        })?;
 
-        match loaded.len() {
-            0 => Ok(Self::empty()),
-            _ => Ok(Self {
-                source_code,
-                marked_yaml: loaded.remove(0),
+        location_data.complete = loaded.len() == 1;
+        match loaded.into_iter().next() {
+            None => Ok(Self::empty()),
+            Some(marked_yaml) => Ok(Self {
+                marked_yaml,
                 aliases,
-                char_offsets,
+                ..location_data
             }),
         }
     }
@@ -593,7 +621,13 @@ impl YamlLocationData {
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
             aliases: Vec::new(),
             char_offsets: None,
+            complete: false,
         }
+    }
+
+    /// Whether the positions of every value in the text are known, so its secrets can be hidden.
+    fn has_positions(&self) -> bool {
+        self.complete
     }
 
     /// Convert one of `saphyr`'s character-counted markers to a byte offset into
@@ -650,6 +684,35 @@ impl YamlLocationData {
             }
         }
         None
+    }
+
+    /// The span of the first node, in document order, that starts at or after byte `offset`.
+    fn first_node_from(&self, offset: usize) -> Option<SourceSpan> {
+        fn find(
+            location_data: &YamlLocationData,
+            node: &MarkedYamlOwned,
+            offset: usize,
+        ) -> Option<SourceSpan> {
+            let span = location_data.to_miette_span(node.span);
+            if span.offset() >= offset {
+                return Some(span);
+            }
+            if span.offset() + span.len() < offset {
+                return None;
+            }
+            match &node.data {
+                YamlDataOwned::Mapping(mapping) => mapping
+                    .iter()
+                    .flat_map(|(key, value)| [key, value])
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Sequence(sequence) => sequence
+                    .iter()
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Tagged(_, child) => find(location_data, child, offset),
+                _ => None,
+            }
+        }
+        find(self, &self.marked_yaml, offset)
     }
 
     fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
@@ -849,6 +912,12 @@ mod tests {
         ] {
             assert_eq!(ours.to_jsonschema(), theirs, "wrong mapping for {ours:?}");
         }
+    }
+
+    #[test]
+    fn integers_above_i64_max_keep_their_precision() {
+        let number: yaml_serde::Number = yaml_serde::from_str("18446744073709551615").unwrap();
+        assert_eq!(crate::yaml_number_to_json(&number), Some(u64::MAX.into()));
     }
 
     #[test]
