@@ -56,6 +56,12 @@
       groupName: 'jsonschema packages',
       groupSlug: 'jsonschema',
     },
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['saphyr', 'saphyr-parser'],
+      groupName: 'saphyr',
+      groupSlug: 'saphyr',
+    },
     // Handle exact version pins (versions starting with =) in Cargo.toml files
     // separately. Put them in individual PRs and require dashboard approval
     // since they were explicitly pinned for a reason. This must stay last so it
