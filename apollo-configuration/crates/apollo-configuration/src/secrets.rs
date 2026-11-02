@@ -666,7 +666,12 @@ fn scalar_value(location_data: &YamlLocationData, node: &MarkedYamlOwned) -> Opt
             let text = location_data
                 .source_code
                 .get(span.offset()..span.offset() + span.len())?;
-            Some(Value::String(text.trim_end().to_owned()))
+            // The span starts at the node's tag or anchor, which are not part of the value.
+            let mut text = text.trim_end();
+            while text.starts_with(['!', '&']) {
+                text = text.split_once(char::is_whitespace)?.1.trim_start();
+            }
+            Some(Value::String(text.to_owned()))
         }
         _ => None,
     }

@@ -11,7 +11,7 @@ Error: apollo::configuration::validation
 
   × "wrong" is not of type "integer"
    ╭────
- 1 │ {defaults: &password [REDACTED], value: [REDACTED], port: wrong}
-   ·                                                           ──┬──
-   ·                                                             ╰── "wrong" is not of type "integer"
+ 1 │ {defaults: [REDACTED], value: [REDACTED], port: wrong}
+   ·                                                 ──┬──
+   ·                                                   ╰── "wrong" is not of type "integer"
    ╰────

@@ -160,8 +160,8 @@ mod tests {
                 third: *value
             "}),
             [
-                ("*value".into(), "sécřet".into()),
-                ("*value".into(), "sécřet".into())
+                ("*value".into(), "&value sécřet".into()),
+                ("*value".into(), "&value sécřet".into())
             ]
         );
     }
@@ -176,8 +176,11 @@ mod tests {
                 third: *sequence
             "}),
             [
-                ("*mapping".into(), "values: &sequence [one, two]".into()),
-                ("*sequence".into(), "[one, two".into()),
+                (
+                    "*mapping".into(),
+                    "&mapping\n  values: &sequence [one, two]".into()
+                ),
+                ("*sequence".into(), "&sequence [one, two".into()),
             ]
         );
     }
@@ -192,7 +195,7 @@ mod tests {
                 first: &value later
                 second: *value
             "}),
-            [("*value".into(), "original".into())]
+            [("*value".into(), "&value original".into())]
         );
         assert!(references("---\n---\nfirst: &value later\nsecond: *value\n").is_empty());
     }

@@ -504,7 +504,7 @@ fn parse_errors_do_not_quote_a_secret_value() {
         "failed to read value at line 1 column 11 (message withheld: the value is secret)"
     );
     assert!(!report.contains("hunter2"), "{report}");
-    assert!(report.contains("password: !!int [REDACTED]"), "{report}");
+    assert!(report.contains("password: [REDACTED]"), "{report}");
 
     for text in [
         "password: !!bool hunter2\nouter: 1\n",
@@ -543,7 +543,7 @@ fn parse_errors_do_not_quote_a_value_the_supplied_schema_marks_secret() {
         "failed to read value at line 1 column 8 (message withheld: the value is secret)"
     );
     assert!(!report.contains("hunter2"), "{report}");
-    assert!(report.contains("outer: !!int [REDACTED]"), "{report}");
+    assert!(report.contains("outer: [REDACTED]"), "{report}");
 }
 
 #[test]
