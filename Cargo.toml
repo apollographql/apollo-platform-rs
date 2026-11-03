@@ -31,6 +31,7 @@ bytes = "1.0"
 
 # HTTP client
 hyper = { version = "1", features = ["client", "http2"] }
+reqwest = { version = "0.13", features = ["json"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "client-pool", "tokio", "http1", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["native-tokio", "http1", "http2", "tls12", "aws-lc-rs"] }
 hickory-resolver = "0.26"
@@ -59,6 +60,8 @@ serde_path_to_error = "0.1.20"
 saphyr = "0.2"
 saphyr-parser = "0.2"
 humantime-serde = "1.1.1"
+prost = "0.14"
+tokio-stream = "0.1"
 
 # Encoding
 base64 = "0.23"
@@ -89,6 +92,7 @@ opentelemetry-proto = { version = "0.33.0", features = [
     "with-serde",
 ] }
 tracing = "0.1"
+tracing-log = "0.2"
 tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
@@ -97,8 +101,8 @@ log = "0.4.29"
 
 # JSON Schema
 schemars = "1"
-jsonschema = { version = "0.58", default-features = false }
-referencing = "0.58"
+jsonschema = { version = "0.60", default-features = false }
+referencing = "0.60"
 
 # Proc macro
 syn = { version = "3.0.3", features = ["full", "extra-traits"] }
