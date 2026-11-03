@@ -10,23 +10,22 @@
 //! The instant is a [`tokio::time::Instant`], so tests that drive the layer
 //! can move time with [`tokio::time::advance`].
 
+mod instruments;
 mod window;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use instruments::Instruments;
 use tokio::time::Instant;
 use window::SlidingWindow;
 
-use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
-use opentelemetry::metrics::Counter;
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
+use crate::metrics::CircuitBreakerCounter;
 
-const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
 const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
 const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
 const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
@@ -93,6 +92,12 @@ pub(crate) enum CircuitState {
 }
 
 impl CircuitState {
+    const ALL: [CircuitState; 3] = [
+        CircuitState::Closed,
+        CircuitState::Open,
+        CircuitState::HalfOpen,
+    ];
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             CircuitState::Closed => "closed",
@@ -141,45 +146,15 @@ pub(crate) struct Circuit {
     failure_rate_threshold: f64,
     consecutive_failures_threshold: u32,
     open_duration: Duration,
-    // Telemetry, updated on every state transition.
+    // Telemetry, updated on every request and state transition.
     name: Arc<str>,
-    // Holds the state the circuit is in at 1 and the other two at 0, and drops all three to 0
-    // when the circuit is torn down.
-    state_tracker: TrackGuard<i64>,
-    transition_counter: Counter<u64>,
+    instruments: Instruments,
 }
 
 impl Circuit {
     pub(crate) fn new(name: &str, config: &CircuitBreakerConfig) -> Self {
-        let meter =
-            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
-        let transition_counter = meter
-            .u64_counter(TRANSITIONS_COUNTER)
-            .with_description("Number of circuit breaker state transitions")
-            .with_unit("{transition}")
-            .build();
         let name: Arc<str> = Arc::from(name);
-        let state_counter = meter
-            .i64_up_down_counter(STATE)
-            .with_description("Whether a circuit breaker is in the labelled state")
-            .with_unit("1")
-            .build();
-        // Report the states the circuit is not in as zero from the start, so a consumer summing
-        // by state sees all three from the first export rather than only once the circuit has
-        // been in them.
-        for state in [CircuitState::Open, CircuitState::HalfOpen] {
-            state_counter.add(
-                0,
-                &[
-                    KeyValue::new(ATTR_NAME, name.clone()),
-                    KeyValue::new(STATE, state.as_str()),
-                ],
-            );
-        }
-        let state_tracker = state_counter.track([
-            KeyValue::new(ATTR_NAME, name.clone()),
-            KeyValue::new(STATE, CircuitState::Closed.as_str()),
-        ]);
+        let instruments = Instruments::new(&name, CircuitState::Closed);
         Self {
             state: CircuitState::Closed,
             window: SlidingWindow::new(config.window_size),
@@ -192,13 +167,17 @@ impl Circuit {
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
             name,
-            state_tracker,
-            transition_counter,
+            instruments,
         }
     }
 
     pub(crate) fn state(&self) -> CircuitState {
         self.state
+    }
+
+    /// The counter each request through this circuit is recorded in.
+    pub(crate) fn requests_counter(&self) -> &CircuitBreakerCounter {
+        &self.instruments.requests
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].
@@ -406,8 +385,10 @@ impl Circuit {
         let from_str = from.as_str();
         let to_str = self.state.as_str();
 
-        self.state_tracker.set(KeyValue::new(STATE, to_str));
-        self.transition_counter.add(
+        self.instruments
+            .state_tracker
+            .set(KeyValue::new(STATE, to_str));
+        self.instruments.transitions.add(
             1,
             &[
                 KeyValue::new(ATTR_NAME, self.name.clone()),

@@ -8,8 +8,6 @@ use opentelemetry::KeyValue;
 use tokio::time::Instant;
 use tower::{BoxError, Layer, Service};
 
-use crate::metrics::CircuitBreakerCounter;
-
 use super::error::CircuitOpen;
 use super::future::ResponseFuture;
 use super::state::{Circuit, Permit, lock};
@@ -95,7 +93,6 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
     circuit: Arc<Mutex<Circuit>>,
-    counter: CircuitBreakerCounter,
     classifier: C,
 }
 
@@ -116,7 +113,6 @@ impl<C> CircuitBreakerLayer<C> {
     pub fn new(name: &str, config: super::CircuitBreakerConfig, classifier: C) -> Self {
         Self {
             circuit: Arc::new(Mutex::new(Circuit::new(name, &config))),
-            counter: CircuitBreakerCounter::new(name),
             classifier,
         }
     }
@@ -129,7 +125,6 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
         CircuitBreakerService {
             inner,
             circuit: Arc::clone(&self.circuit),
-            counter: self.counter.clone(),
             classifier: self.classifier.clone(),
             inner_ready: false,
         }
@@ -143,7 +138,6 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
 pub struct CircuitBreakerService<C, S> {
     inner: S,
     circuit: Arc<Mutex<Circuit>>,
-    counter: CircuitBreakerCounter,
     classifier: C,
     /// Whether the last `poll_ready` obtained readiness from the inner service.
     inner_ready: bool,
@@ -154,7 +148,6 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
         Self {
             inner: self.inner.clone(),
             circuit: Arc::clone(&self.circuit),
-            counter: self.counter.clone(),
             classifier: self.classifier.clone(),
             inner_ready: false,
         }
@@ -196,7 +189,7 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let now = Instant::now();
         let inner_ready = std::mem::replace(&mut self.inner_ready, false);
-        let (permit, state_str, state_change) = {
+        let (permit, state_str, state_change, counter) = {
             let mut circuit = lock(&self.circuit);
             let permit = if inner_ready {
                 circuit.try_permit(now)
@@ -204,10 +197,15 @@ where
                 circuit.reject(now)
             };
             let state_str = circuit.state().as_str();
-            (permit, state_str, circuit.take_state_change())
+            (
+                permit,
+                state_str,
+                circuit.take_state_change(),
+                circuit.requests_counter().clone(),
+            )
         };
 
-        self.counter.record(&permit);
+        counter.record(&permit);
 
         let response = match permit {
             Permit::Rejected { retry_after_secs } => {
@@ -224,7 +222,7 @@ where
             ),
         };
 
-        self.counter.instrument(
+        counter.instrument(
             response,
             SPAN_NAME,
             std::iter::once(KeyValue::new(STATE, state_str)),
