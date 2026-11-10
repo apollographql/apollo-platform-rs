@@ -1205,6 +1205,57 @@ fn flattened_field_reports_the_parent_key() {
 }
 
 #[test]
+fn untagged_variants_report_their_value_location() -> Result<(), Box<dyn std::error::Error>> {
+    use miette::Diagnostic;
+
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    #[serde(untagged)]
+    enum Untagged {
+        Newtype(Inner),
+        Tuple(usize, Inner),
+        Named {
+            #[config(validate = always_errors)]
+            named_field: usize,
+        },
+    }
+
+    #[configuration]
+    enum Config {
+        Tagged(Inner),
+        #[serde(untagged)]
+        Untagged(Untagged),
+    }
+
+    let parser = ConfigParser::<Config>::builder().build()?;
+    for yaml in [
+        "tagged: { erroring_field: 17 }",
+        "{ erroring_field: 17 }",
+        "[1, { erroring_field: 17 }]",
+        "{ named_field: 17 }",
+    ] {
+        let error = parser.parse_yaml(yaml).err().ok_or("expected rejection")?;
+        let mut related = error.related().ok_or("missing field diagnostic")?;
+        let diagnostic = related.next().ok_or("missing field diagnostic")?;
+        assert!(related.next().is_none());
+        assert_eq!(diagnostic.to_string(), "you're cooked");
+        let mut labels = diagnostic.labels().ok_or("missing field label")?;
+        let label = labels.next().ok_or("missing field label")?;
+        assert!(labels.next().is_none());
+        assert_eq!(
+            yaml.get(label.offset()..label.offset() + label.len()),
+            Some("17")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn flattened_variant_field_reports_the_variant_key() {
     #[configuration]
     struct Inner {

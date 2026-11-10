@@ -162,8 +162,149 @@ impl RedisCacheConfig {
 mod tests {
     use apollo_configuration::ConfigParser;
     use indoc::indoc;
+    use miette::Diagnostic;
 
     use super::*;
+
+    #[test]
+    fn rejects_invalid_redis_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        let parser = ConfigParser::<RedisCacheConfig>::builder().build()?;
+        for (yaml, value, message) in [
+            (
+                indoc! {"
+                name: my_cache
+                redis: { connection_timeout: 0s, response_timeout: 1s }
+            "},
+                "0s",
+                "timeout must be greater than zero",
+            ),
+            (
+                indoc! {"
+                name: my_cache
+                redis: { response_timeout: 0s, connection_timeout: 1s }
+            "},
+                "0s",
+                "timeout must be greater than zero",
+            ),
+            (
+                indoc! {"
+                name: my_cache
+                redis: { pool: { max_size: 1, min_idle: 2 } }
+            "},
+                "2",
+                "min_idle must be less than or equal to max_size",
+            ),
+            (
+                indoc! {"
+                name: my_cache
+                redis:
+                  cluster: { urls: [redis://localhost:6379] }
+                  connection_timeout: 0ns
+                  response_timeout: 1s
+            "},
+                "0ns",
+                "timeout must be greater than zero",
+            ),
+            (
+                indoc! {"
+                name: my_cache
+                redis:
+                  cluster: { urls: [redis://localhost:6379] }
+                  response_timeout: 0ms
+                  connection_timeout: 1s
+            "},
+                "0ms",
+                "timeout must be greater than zero",
+            ),
+            (
+                indoc! {"
+                name: my_cache
+                redis:
+                  cluster: { urls: [redis://localhost:6379] }
+                  pool: { max_size: 1, min_idle: 2 }
+            "},
+                "2",
+                "min_idle must be less than or equal to max_size",
+            ),
+        ] {
+            let error = parser
+                .parse_yaml(yaml)
+                .err()
+                .ok_or("invalid Redis configuration was accepted")?;
+            let apollo_configuration::ConfigError::ValidationError(errors) = error else {
+                return Err("expected a validation error".into());
+            };
+            assert_eq!(
+                errors.code().ok_or("missing root code")?.to_string(),
+                "apollo::configuration::schema"
+            );
+            let mut related = errors.related().ok_or("missing field diagnostic")?;
+            let diagnostic = related.next().ok_or("missing field diagnostic")?;
+            assert!(related.next().is_none());
+            assert_eq!(diagnostic.to_string(), message);
+            assert_eq!(
+                diagnostic.code().ok_or("missing field code")?.to_string(),
+                "apollo::configuration::validation"
+            );
+            let mut labels = diagnostic.labels().ok_or("missing field label")?;
+            let label = labels.next().ok_or("missing field label")?;
+            assert!(labels.next().is_none());
+            let source = errors
+                .source_code()
+                .ok_or("missing diagnostic source")?
+                .read_span(label.inner(), 0, 0)?;
+            let offset = label.offset() - source.span().offset();
+            assert_eq!(
+                source.data().get(offset..offset + label.len()),
+                Some(value.as_bytes())
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn build_rejects_invalid_client_before_checkout() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let parser = ConfigParser::<RedisCacheConfig>::builder().build()?;
+        for redis in [
+            serde_json::json!({ "connection_timeout": "0s" }),
+            serde_json::json!({
+                "cluster": { "urls": ["redis://127.0.0.1:1"] },
+                "pool": { "max_size": 1, "min_idle": 2 }
+            }),
+        ] {
+            for required_to_start in [false, true] {
+                let mut config = parser.parse_yaml(indoc! {"name: bounds"})?;
+                // Deserialization supplies a typed value without parser validation.
+                config.redis = serde_json::from_value(redis.clone())?;
+                config.required_to_start = required_to_start;
+                let error = config
+                    .clone()
+                    .build()
+                    .await
+                    .err()
+                    .ok_or("invalid client configuration was accepted")?;
+                assert_eq!(
+                    error.code().ok_or("missing cache error code")?.to_string(),
+                    "apollo::cache::redis::config"
+                );
+                let BuildError::Client { source } = error else {
+                    return Err("expected the client configuration error before checkout".into());
+                };
+                assert_eq!(
+                    source.kind(),
+                    apollo_redis_client::redis::ErrorKind::InvalidClientConfig
+                );
+
+                config.ttl = std::time::Duration::from_millis(500).into();
+                assert!(matches!(
+                    config.build().await,
+                    Err(BuildError::TtlTooShort { ttl_millis: 500 })
+                ));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn parse_minimal_config() {
