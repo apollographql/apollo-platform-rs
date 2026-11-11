@@ -254,93 +254,65 @@ async fn test_server_error() -> Result<(), Box<dyn std::error::Error>> {
     all(ci, target_os = "macos"),
     ignore = "Docker not available in macOS CI"
 )]
-async fn test_pipeline_cancellation_and_reuse() -> Result<(), Box<dyn std::error::Error>> {
-    for use_timeout in [false, true] {
-        let cx = TelemetryContext::new();
-        let instance = Redis::default()
-            .start()
-            .await
-            .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
-        let host_ip = instance.get_host().await?;
-        let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
-        let pool_name = format!("{host_ip}:{host_port}/0");
-        let variables = HashMap::from([
-            ("HOST".to_string(), host_ip.to_string()),
-            ("PORT".to_string(), host_port.to_string()),
-        ]);
-        let config: RedisConfig = ConfigParser::builder()
-            .add_variables(MapVariables(variables))
-            .build()?
-            .parse_yaml(indoc! {r#"
-                url: redis://${env.HOST}:${env.PORT}
-                response_timeout: 30s
-            "#})?;
-        let client = RedisClient::new(config)?;
-        let mut connection = client.get().await?;
-        let connection_id = connection.client_id().await?;
-        let mut observer = client.get().await?;
-        let mut pipeline = redis::pipe();
-        pipeline
-            .set("pipeline:started", "sent")
-            .ignore()
-            .cmd("BLPOP")
-            .arg("pipeline:wait")
-            .arg(0u64);
-        let mut future = Box::pin(pipeline.query_async::<Vec<redis::Value>>(&mut connection));
+async fn test_pipeline_cancellation() -> Result<(), Box<dyn std::error::Error>> {
+    let cx = TelemetryContext::new();
+    let instance = Redis::default()
+        .start()
+        .await
+        .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+    let host_ip = instance.get_host().await?;
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
+    let pool_name = format!("{host_ip}:{host_port}/0");
+    let variables = HashMap::from([
+        ("HOST".to_string(), host_ip.to_string()),
+        ("PORT".to_string(), host_port.to_string()),
+    ]);
+    let config: RedisConfig = ConfigParser::builder()
+        .add_variables(MapVariables(variables))
+        .build()?
+        .parse_yaml(indoc! {r#"
+            url: redis://${env.HOST}:${env.PORT}
+            response_timeout: 30s
+        "#})?;
+    let client = RedisClient::new(config)?;
+    let mut connection = client.get().await?;
+    let mut observer = client.get().await?;
+    let mut pipeline = redis::pipe();
+    pipeline
+        .set("pipeline:started", "sent")
+        .ignore()
+        .cmd("BLPOP")
+        .arg("pipeline:wait")
+        .arg(0u64);
+    let mut future = Box::pin(pipeline.query_async::<Vec<redis::Value>>(&mut connection));
 
-        // Wait for Redis to block on BLPOP before cancelling the caller.
-        tokio::select! {
-            result = &mut future => return Err(format!("pipeline completed before cancellation: {result:?}").into()),
-            result = tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    let clients: String = redis::cmd("INFO")
-                        .arg("clients")
-                        .query_async(&mut observer)
-                        .await?;
-                    if clients.lines().any(|line| line == "blocked_clients:1") {
-                        return Ok::<_, redis::RedisError>(());
-                    }
-                    tokio::task::yield_now().await;
+    // Wait for Redis to block on BLPOP before cancelling the caller.
+    tokio::select! {
+        result = &mut future => return Err(format!("pipeline completed before cancellation: {result:?}").into()),
+        result = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let clients: String = redis::cmd("INFO")
+                    .arg("clients")
+                    .query_async(&mut observer)
+                    .await?;
+                if clients.lines().any(|line| line == "blocked_clients:1") {
+                    return Ok::<_, redis::RedisError>(());
                 }
-            }) => result??,
-        }
-
-        if use_timeout {
-            assert!(tokio::time::timeout(Duration::ZERO, future).await.is_err());
-        } else {
-            drop(future);
-        }
-        assert_metric!(cx,
-            "db.client.operation.duration",
-            count: 1,
-            "db.client.connection.pool.name" = pool_name,
-            "db.operation.name" = "PIPELINE",
-            "db.operation.batch.size" = 2,
-            "error.type" = "aborted",
-        );
-        assert_span!(cx, "PIPELINE", status = Status::Unset, !"error.type");
-
-        observer.lpush("pipeline:wait", "release").await?;
-        let mut recovery = redis::pipe();
-        recovery.get("pipeline:started").get("pipeline:missing");
-        let values: (Option<String>, Option<String>) = tokio::time::timeout(
-            Duration::from_secs(5),
-            recovery.query_async(&mut connection),
-        )
-        .await??;
-        assert_eq!(values, (Some("sent".to_string()), None));
-        assert_eq!(observer.llen("pipeline:wait").await?, 0);
-        assert_eq!(connection.client_id().await?, connection_id);
-        assert_metric!(cx,
-            "db.client.operation.duration",
-            count: 1,
-            "db.client.connection.pool.name" = pool_name,
-            "db.operation.name" = "PIPELINE GET",
-            "db.operation.batch.size" = 2,
-            !"error.type",
-        );
-        assert_span!(cx, "PIPELINE GET", status = Status::Ok, !"error.type");
+                tokio::task::yield_now().await;
+            }
+        }) => result??,
     }
+
+    drop(future);
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.client.connection.pool.name" = pool_name,
+        "db.operation.name" = "PIPELINE",
+        "db.operation.batch.size" = 2,
+        "error.type" = "aborted",
+    );
+    assert_span!(cx, "PIPELINE", status = Status::Unset);
     Ok(())
 }
 

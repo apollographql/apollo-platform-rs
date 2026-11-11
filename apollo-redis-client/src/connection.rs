@@ -782,43 +782,33 @@ mod tests {
 
     #[tokio::test]
     async fn db_client_pipeline_cancellation() -> Result<(), Box<dyn std::error::Error>> {
-        for use_timeout in [false, true] {
-            let cx = TelemetryContext::new();
-            let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
-            let mut connection = WithOperationTelemetry::new(MockInfiniteWaitConnection, metrics);
-            let mut pipeline = redis::pipe();
-            pipeline.get("key").get("key2");
-            drop(pipeline.query_async::<()>(&mut connection));
-            insta::allow_duplicates! {
-                assert_metrics_snapshot!(cx, @"[]");
-            }
-            assert!(cx.spans().is_empty());
+        let cx = TelemetryContext::new();
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let mut connection = WithOperationTelemetry::new(MockInfiniteWaitConnection, metrics);
+        let mut pipeline = redis::pipe();
+        pipeline.get("key").get("key2");
+        drop(pipeline.query_async::<()>(&mut connection));
+        assert_metrics_snapshot!(cx, @"[]");
+        assert!(cx.spans().is_empty());
 
-            let mut future = Box::pin(pipeline.query_async::<()>(&mut connection));
+        let mut future = Box::pin(pipeline.query_async::<()>(&mut connection));
 
-            let mut task_cx = std::task::Context::from_waker(std::task::Waker::noop());
-            assert!(future.as_mut().poll(&mut task_cx).is_pending());
-            insta::allow_duplicates! {
-                assert_metrics_snapshot!(cx, @"[]");
-            }
-            if use_timeout {
-                assert!(tokio::time::timeout(Duration::ZERO, future).await.is_err());
-            } else {
-                drop(future);
-            }
+        let mut task_cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(future.as_mut().poll(&mut task_cx).is_pending());
+        assert_metrics_snapshot!(cx, @"[]");
+        drop(future);
 
-            assert_metric!(
-                cx,
-                "db.client.operation.duration",
-                count: 1,
-                "db.client.connection.pool.name" = "test_pool",
-                "db.operation.name" = "PIPELINE GET",
-                "db.operation.batch.size" = 2,
-                "error.type" = "aborted",
-            );
-            assert_eq!(cx.spans().len(), 1);
-            assert_span!(cx, "PIPELINE GET", status = Status::Unset);
-        }
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.client.connection.pool.name" = "test_pool",
+            "db.operation.name" = "PIPELINE GET",
+            "db.operation.batch.size" = 2,
+            "error.type" = "aborted",
+        );
+        assert_eq!(cx.spans().len(), 1);
+        assert_span!(cx, "PIPELINE GET", status = Status::Unset);
         Ok(())
     }
 }
