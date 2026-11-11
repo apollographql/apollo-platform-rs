@@ -284,6 +284,8 @@ where
                     span_ok!();
                 }
 
+                guard.finish();
+
                 result
             }
             .with_context(cx),
@@ -297,6 +299,7 @@ mod tests {
 
     use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
+    use apollo_opentelemetry_test::assert_metrics_snapshot;
     use apollo_opentelemetry_test::assert_span;
     use apollo_opentelemetry_test::assert_spans_snapshot;
     use opentelemetry::trace::Status;
@@ -395,7 +398,7 @@ mod tests {
             _offset: usize,
             _count: usize,
         ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
-            unimplemented!()
+            Box::pin(std::future::pending())
         }
     }
 
@@ -547,16 +550,31 @@ mod tests {
         ]);
         let mut connection = WithOperationTelemetry::new(connection, metrics);
 
-        redis::pipe()
+        let Err(error) = redis::pipe()
             .get("key")
             .get("key")
             .get("key")
             .query_async::<()>(&mut connection)
             .await
-            .err()
-            .ok_or("mocked error")?;
+        else {
+            return Err("pipeline should return the server error".into());
+        };
+        assert_eq!(
+            error.kind(),
+            redis::ErrorKind::Server(redis::ServerErrorKind::ResponseError)
+        );
+        assert_eq!(error.code(), Some("ERR"));
 
-        // We should _not_ have a batch size here
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.operation.name" = "PIPELINE GET",
+            "db.operation.batch.size" = 3,
+            "db.response.status_code" = "ERR",
+            "error.type" = "ResponseError",
+        );
+
         assert_spans_snapshot!(cx, @r#"
         - name: PIPELINE GET
           span_kind: Client
@@ -580,16 +598,26 @@ mod tests {
 
         let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection =
-            MockConnection::new(vec![Ok(redis::Value::Int(161)), Ok(redis::Value::Int(161))]);
+            MockConnection::new(vec![Ok(redis::Value::Int(161)), Ok(redis::Value::Int(162))]);
         let mut connection = WithOperationTelemetry::new(connection, metrics);
 
-        redis::pipe()
+        let values = redis::pipe()
             .get("key")
-            .get("key")
-            .query_async::<()>(&mut connection)
+            .get("key2")
+            .query_async::<Vec<i64>>(&mut connection)
             .await?;
+        assert_eq!(values, [161, 162]);
 
-        // We should _not_ have a batch size here
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.client.connection.pool.name" = "test_pool",
+            "db.operation.name" = "PIPELINE GET",
+            "db.operation.batch.size" = 2,
+            !"error.type",
+        );
+
         assert_spans_snapshot!(cx, @r#"
         - name: PIPELINE GET
           span_kind: Client
@@ -619,7 +647,15 @@ mod tests {
             .query_async::<()>(&mut connection)
             .await?;
 
-        // We should _not_ have a batch size here
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.operation.name" = "PIPELINE SET",
+            !"db.operation.batch.size",
+            !"error.type",
+        );
+
         assert_spans_snapshot!(cx, @r#"
         - name: PIPELINE SET
           span_kind: Client
@@ -631,6 +667,158 @@ mod tests {
             db.system.name: redis
           status: Ok
         "#);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn db_operation_batch_size_on_empty_pipeline() -> Result<(), Box<dyn std::error::Error>> {
+        let cx = TelemetryContext::new();
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let mut connection = WithOperationTelemetry::new(MockConnection::new(vec![]), metrics);
+
+        let values = redis::pipe()
+            .query_async::<Vec<redis::Value>>(&mut connection)
+            .await?;
+        assert!(values.is_empty());
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.operation.name" = "PIPELINE",
+            !"db.operation.batch.size",
+            !"error.type",
+        );
+        assert_eq!(cx.spans().len(), 1);
+        assert_span!(
+            cx,
+            "PIPELINE",
+            status = Status::Ok,
+            !"db.operation.batch.size"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn db_operation_batch_size_with_ignored_replies() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let cx = TelemetryContext::new();
+        let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+        let connection = MockConnection::new(vec![Ok(redis::Value::Okay), Ok(redis::Value::Okay)]);
+        let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+        let values = redis::pipe()
+            .set("key", 1)
+            .ignore()
+            .set("key2", 2)
+            .ignore()
+            .query_async::<Vec<redis::Value>>(&mut connection)
+            .await?;
+        assert!(values.is_empty());
+        assert_metric!(
+            cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.operation.name" = "PIPELINE SET",
+            "db.operation.batch.size" = 2,
+            !"error.type",
+        );
+        assert_eq!(cx.spans().len(), 1);
+        assert_span!(
+            cx,
+            "PIPELINE SET",
+            status = Status::Ok,
+            "db.operation.batch.size" = 2
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn db_client_pipeline_transport_errors() -> Result<(), Box<dyn std::error::Error>> {
+        for (kind, error_type) in [
+            (std::io::ErrorKind::ConnectionReset, "Io"),
+            (std::io::ErrorKind::TimedOut, "Timeout"),
+        ] {
+            let cx = TelemetryContext::new();
+            let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+            let connection = MockConnection::new(vec![
+                Ok(redis::Value::Int(161)),
+                Err(std::io::Error::new(kind, "pipeline transport failed").into()),
+            ]);
+            let mut connection = WithOperationTelemetry::new(connection, metrics);
+
+            let Err(error) = redis::pipe()
+                .get("key")
+                .get("key2")
+                .query_async::<Vec<i64>>(&mut connection)
+                .await
+            else {
+                return Err("pipeline should return the transport error".into());
+            };
+            assert_eq!(error.kind(), redis::ErrorKind::Io);
+            assert_eq!(error.code(), None);
+            assert_eq!(error.is_timeout(), kind == std::io::ErrorKind::TimedOut);
+            assert_eq!(error.to_string(), "pipeline transport failed");
+            assert_metric!(
+                cx,
+                "db.client.operation.duration",
+                count: 1,
+                "db.client.connection.pool.name" = "test_pool",
+                "db.operation.name" = "PIPELINE GET",
+                "db.operation.batch.size" = 2,
+                "error.type" = error_type,
+                !"db.response.status_code",
+            );
+            assert_eq!(cx.spans().len(), 1);
+            assert_span!(
+                cx,
+                "PIPELINE GET",
+                status = Status::Error { .. },
+                "error.type" = error_type,
+                !"db.response.status_code",
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn db_client_pipeline_cancellation() -> Result<(), Box<dyn std::error::Error>> {
+        for use_timeout in [false, true] {
+            let cx = TelemetryContext::new();
+            let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
+            let mut connection = WithOperationTelemetry::new(MockInfiniteWaitConnection, metrics);
+            let mut pipeline = redis::pipe();
+            pipeline.get("key").get("key2");
+            drop(pipeline.query_async::<()>(&mut connection));
+            insta::allow_duplicates! {
+                assert_metrics_snapshot!(cx, @"[]");
+            }
+            assert!(cx.spans().is_empty());
+
+            let mut future = Box::pin(pipeline.query_async::<()>(&mut connection));
+
+            let mut task_cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(future.as_mut().poll(&mut task_cx).is_pending());
+            insta::allow_duplicates! {
+                assert_metrics_snapshot!(cx, @"[]");
+            }
+            if use_timeout {
+                assert!(tokio::time::timeout(Duration::ZERO, future).await.is_err());
+            } else {
+                drop(future);
+            }
+
+            assert_metric!(
+                cx,
+                "db.client.operation.duration",
+                count: 1,
+                "db.client.connection.pool.name" = "test_pool",
+                "db.operation.name" = "PIPELINE GET",
+                "db.operation.batch.size" = 2,
+                "error.type" = "aborted",
+            );
+            assert_eq!(cx.spans().len(), 1);
+            assert_span!(cx, "PIPELINE GET", status = Status::Unset);
+        }
         Ok(())
     }
 }

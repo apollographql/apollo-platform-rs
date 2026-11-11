@@ -11,6 +11,7 @@ use indoc::indoc;
 use opentelemetry::trace::SpanKind;
 use opentelemetry::trace::Status;
 use std::collections::HashMap;
+use std::time::Duration;
 use testcontainers_modules::redis::REDIS_PORT;
 use testcontainers_modules::redis::Redis;
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
@@ -70,6 +71,31 @@ async fn test_single_redis_server() -> Result<(), Box<dyn std::error::Error>> {
         "server.address" = host_ip.to_string(),
         "server.port" = i64::from(host_port),
     );
+
+    let values: (i64,) = redis::pipe()
+        .set("pipeline:key", 67)
+        .ignore()
+        .get("pipeline:key")
+        .query_async(&mut connection)
+        .await?;
+    assert_eq!(values, (67,));
+    assert_metric!(
+        cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.operation.name" = "PIPELINE",
+        "db.operation.batch.size" = 2,
+        !"error.type",
+    );
+    assert_span!(
+        cx,
+        "PIPELINE",
+        kind = SpanKind::Client,
+        status = Status::Ok,
+        "db.operation.batch.size" = 2,
+        !"error.type",
+    );
+
     // and connection telemetry once the connection is returned to the pool:
     drop(connection);
     assert_metric!(
@@ -86,6 +112,7 @@ async fn test_single_redis_server() -> Result<(), Box<dyn std::error::Error>> {
     ignore = "Docker not available in macOS CI"
 )]
 async fn test_single_valkey_server() -> Result<(), Box<dyn std::error::Error>> {
+    let cx = TelemetryContext::new();
     let instance = Valkey::default()
         .start()
         .await
@@ -108,6 +135,21 @@ async fn test_single_valkey_server() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut connection = client.get().await?;
     connection.client_id().await?;
+    let values: (i64,) = redis::pipe()
+        .set("pipeline:key", 67)
+        .ignore()
+        .get("pipeline:key")
+        .query_async(&mut connection)
+        .await?;
+    assert_eq!(values, (67,));
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.operation.name" = "PIPELINE",
+        "db.operation.batch.size" = 2,
+        !"error.type",
+    );
+    assert_span!(cx, "PIPELINE", status = Status::Ok, !"error.type");
     Ok(())
 }
 
@@ -144,34 +186,41 @@ async fn test_server_error() -> Result<(), Box<dyn std::error::Error>> {
     // Check a command that causes a server error reports an error metric
     const CMD_LIST_KEY: &str = "cmd:list";
     connection.lpush(CMD_LIST_KEY, "a").await?;
-    connection
-        .hget(CMD_LIST_KEY, "nonExistentKey")
-        .await
-        .err()
-        .ok_or("should return err")?;
+    let Err(error) = connection.hget(CMD_LIST_KEY, "nonExistentKey").await else {
+        return Err("command should return WRONGTYPE".into());
+    };
+    assert_eq!(error.kind(), redis::ErrorKind::Extension);
+    assert_eq!(error.code(), Some("WRONGTYPE"));
     assert_metric!(cx,
         "db.client.operation.duration",
         count: 1,
         "db.response.status_code" = "WRONGTYPE",
+        "error.type" = "Extension",
     );
 
     // Check a pipeline that causes a server error reports an error metric
     const PIPELINE_LIST_KEY: &str = "pipeline:list";
-    redis::pipe()
+    let Err(error) = redis::pipe()
         .lpush(PIPELINE_LIST_KEY, "a")
         .lpush(PIPELINE_LIST_KEY, "b")
         .lpush(PIPELINE_LIST_KEY, "c")
         .hget(PIPELINE_LIST_KEY, "nonExistentMember")
         .query_async::<((), (), (), Option<String>)>(&mut connection)
         .await
-        .err()
-        .ok_or("should return err")?;
+    else {
+        return Err("pipeline should return WRONGTYPE".into());
+    };
+    assert_eq!(error.kind(), redis::ErrorKind::Extension);
+    // redis-rs aggregates pipeline errors without retaining a single response code.
+    assert_eq!(error.code(), None);
+    assert!(error.to_string().contains("WRONGTYPE"));
 
     assert_metric!(cx,
         "db.client.operation.duration",
         count: 1,
         "db.operation.batch.size" = 4, // 3 lpush + 1 hget
         "db.response.status_code" = "WRONGTYPE",
+        "error.type" = "Extension",
     );
 
     assert_span!(
@@ -181,7 +230,117 @@ async fn test_server_error() -> Result<(), Box<dyn std::error::Error>> {
         status = Status::Error { .. },
         "db.operation.batch.size" = 4,
         "db.response.status_code" = "WRONGTYPE",
+        "error.type" = "Extension",
     );
+    let (values, length): (Vec<String>, usize) = redis::pipe()
+        .lrange(PIPELINE_LIST_KEY, 0, -1)
+        .llen(PIPELINE_LIST_KEY)
+        .query_async(&mut connection)
+        .await?;
+    assert_eq!(values, ["c", "b", "a"]);
+    assert_eq!(length, 3);
+    assert_metric!(cx,
+        "db.client.operation.duration",
+        count: 1,
+        "db.operation.name" = "PIPELINE",
+        "db.operation.batch.size" = 2,
+        !"error.type",
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(
+    all(ci, target_os = "macos"),
+    ignore = "Docker not available in macOS CI"
+)]
+async fn test_pipeline_cancellation_and_reuse() -> Result<(), Box<dyn std::error::Error>> {
+    for use_timeout in [false, true] {
+        let cx = TelemetryContext::new();
+        let instance = Redis::default()
+            .start()
+            .await
+            .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+        let host_ip = instance.get_host().await?;
+        let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
+        let pool_name = format!("{host_ip}:{host_port}/0");
+        let variables = HashMap::from([
+            ("HOST".to_string(), host_ip.to_string()),
+            ("PORT".to_string(), host_port.to_string()),
+        ]);
+        let config: RedisConfig = ConfigParser::builder()
+            .add_variables(MapVariables(variables))
+            .build()?
+            .parse_yaml(indoc! {r#"
+                url: redis://${env.HOST}:${env.PORT}
+                response_timeout: 30s
+            "#})?;
+        let client = RedisClient::new(config)?;
+        let mut connection = client.get().await?;
+        let connection_id = connection.client_id().await?;
+        let mut observer = client.get().await?;
+        let mut pipeline = redis::pipe();
+        pipeline
+            .set("pipeline:started", "sent")
+            .ignore()
+            .cmd("BLPOP")
+            .arg("pipeline:wait")
+            .arg(0u64);
+        let mut future = Box::pin(pipeline.query_async::<Vec<redis::Value>>(&mut connection));
+
+        // Wait for Redis to block on BLPOP before cancelling the caller.
+        tokio::select! {
+            result = &mut future => return Err(format!("pipeline completed before cancellation: {result:?}").into()),
+            result = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let clients: String = redis::cmd("INFO")
+                        .arg("clients")
+                        .query_async(&mut observer)
+                        .await?;
+                    if clients.lines().any(|line| line == "blocked_clients:1") {
+                        return Ok::<_, redis::RedisError>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }) => result??,
+        }
+
+        if use_timeout {
+            assert!(tokio::time::timeout(Duration::ZERO, future).await.is_err());
+        } else {
+            drop(future);
+        }
+        assert_metric!(cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.client.connection.pool.name" = pool_name,
+            "db.operation.name" = "PIPELINE",
+            "db.operation.batch.size" = 2,
+            "error.type" = "aborted",
+        );
+        assert_span!(cx, "PIPELINE", status = Status::Unset, !"error.type");
+
+        observer.lpush("pipeline:wait", "release").await?;
+        let mut recovery = redis::pipe();
+        recovery.get("pipeline:started").get("pipeline:missing");
+        let values: (Option<String>, Option<String>) = tokio::time::timeout(
+            Duration::from_secs(5),
+            recovery.query_async(&mut connection),
+        )
+        .await??;
+        assert_eq!(values, (Some("sent".to_string()), None));
+        assert_eq!(observer.llen("pipeline:wait").await?, 0);
+        assert_eq!(connection.client_id().await?, connection_id);
+        assert_metric!(cx,
+            "db.client.operation.duration",
+            count: 1,
+            "db.client.connection.pool.name" = pool_name,
+            "db.operation.name" = "PIPELINE GET",
+            "db.operation.batch.size" = 2,
+            !"error.type",
+        );
+        assert_span!(cx, "PIPELINE GET", status = Status::Ok, !"error.type");
+    }
     Ok(())
 }
 
