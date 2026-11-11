@@ -22,19 +22,22 @@ This may be because Docker was not reachable.
 If you are running Colima on macOS, you may need to configure your $DOCKER_HOST environment variable:
     export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 
-panic reason"#;
+error reason"#;
 
 #[tokio::test]
 #[cfg_attr(
     all(ci, target_os = "macos"),
     ignore = "Docker not available in macOS CI"
 )]
-async fn test_single_redis_server() {
+async fn test_single_redis_server() -> Result<(), Box<dyn std::error::Error>> {
     let cx = TelemetryContext::new();
 
-    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
-    let host_ip = instance.get_host().await.unwrap();
-    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+    let instance = Redis::default()
+        .start()
+        .await
+        .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+    let host_ip = instance.get_host().await?;
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
 
     let variables = HashMap::from([
         ("HOST".to_string(), host_ip.to_string()),
@@ -42,20 +45,15 @@ async fn test_single_redis_server() {
     ]);
     let config: RedisConfig = ConfigParser::builder()
         .add_variables(MapVariables(variables))
-        .build()
-        .unwrap()
+        .build()?
         .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#})
-        .expect("config should parse");
+        "#})?;
 
-    let client = RedisClient::new(config).expect("valid config");
+    let client = RedisClient::new(config)?;
 
-    let mut connection = client.get().await.expect("should have a connection");
-    connection
-        .client_id()
-        .await
-        .expect("should be able to talk to the server");
+    let mut connection = client.get().await?;
+    connection.client_id().await?;
 
     // Check that we have...
     // pool telemetry:
@@ -79,6 +77,7 @@ async fn test_single_redis_server() {
         "db.client.connection.use_time",
         "db.system.name" = "redis",
     );
+    Ok(())
 }
 
 #[tokio::test]
@@ -86,10 +85,13 @@ async fn test_single_redis_server() {
     all(ci, target_os = "macos"),
     ignore = "Docker not available in macOS CI"
 )]
-async fn test_single_valkey_server() {
-    let instance = Valkey::default().start().await.expect(REDIS_SETUP_ERR);
-    let host_ip = instance.get_host().await.unwrap();
-    let host_port = instance.get_host_port_ipv4(VALKEY_PORT).await.unwrap();
+async fn test_single_valkey_server() -> Result<(), Box<dyn std::error::Error>> {
+    let instance = Valkey::default()
+        .start()
+        .await
+        .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+    let host_ip = instance.get_host().await?;
+    let host_port = instance.get_host_port_ipv4(VALKEY_PORT).await?;
 
     let variables = HashMap::from([
         ("HOST".to_string(), host_ip.to_string()),
@@ -97,20 +99,16 @@ async fn test_single_valkey_server() {
     ]);
     let config: RedisConfig = ConfigParser::builder()
         .add_variables(MapVariables(variables))
-        .build()
-        .unwrap()
+        .build()?
         .parse_yaml(indoc! {r#"
             url: valkey://${env.HOST}:${env.PORT}
-        "#})
-        .expect("config should parse");
+        "#})?;
 
-    let client = RedisClient::new(config).expect("valid config");
+    let client = RedisClient::new(config)?;
 
-    let mut connection = client.get().await.expect("should have a connection");
-    connection
-        .client_id()
-        .await
-        .expect("should be able to talk to the server");
+    let mut connection = client.get().await?;
+    connection.client_id().await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -118,12 +116,15 @@ async fn test_single_valkey_server() {
     all(ci, target_os = "macos"),
     ignore = "Docker not available in macOS CI"
 )]
-async fn test_server_error() {
+async fn test_server_error() -> Result<(), Box<dyn std::error::Error>> {
     let cx = TelemetryContext::new();
 
-    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
-    let host_ip = instance.get_host().await.unwrap();
-    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+    let instance = Redis::default()
+        .start()
+        .await
+        .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+    let host_ip = instance.get_host().await?;
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
 
     let variables = HashMap::from([
         ("HOST".to_string(), host_ip.to_string()),
@@ -131,27 +132,23 @@ async fn test_server_error() {
     ]);
     let config: RedisConfig = ConfigParser::builder()
         .add_variables(MapVariables(variables))
-        .build()
-        .unwrap()
+        .build()?
         .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
-        "#})
-        .expect("config should parse");
+        "#})?;
 
-    let client = RedisClient::new(config).expect("valid config");
+    let client = RedisClient::new(config)?;
 
-    let mut connection = client.get().await.expect("should have a connection");
+    let mut connection = client.get().await?;
 
     // Check a command that causes a server error reports an error metric
     const CMD_LIST_KEY: &str = "cmd:list";
-    connection
-        .lpush(CMD_LIST_KEY, "a")
-        .await
-        .expect("should initialize a list");
+    connection.lpush(CMD_LIST_KEY, "a").await?;
     connection
         .hget(CMD_LIST_KEY, "nonExistentKey")
         .await
-        .expect_err("should return err");
+        .err()
+        .ok_or("should return err")?;
     assert_metric!(cx,
         "db.client.operation.duration",
         count: 1,
@@ -167,7 +164,8 @@ async fn test_server_error() {
         .hget(PIPELINE_LIST_KEY, "nonExistentMember")
         .query_async::<((), (), (), Option<String>)>(&mut connection)
         .await
-        .expect_err("should return err");
+        .err()
+        .ok_or("should return err")?;
 
     assert_metric!(cx,
         "db.client.operation.duration",
@@ -184,18 +182,17 @@ async fn test_server_error() {
         "db.operation.batch.size" = 4,
         "db.response.status_code" = "WRONGTYPE",
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn test_connection_timeout() {
+async fn test_connection_timeout() -> Result<(), Box<dyn std::error::Error>> {
     let cx = TelemetryContext::new();
 
     // Bind a local TCP listener that accepts TCP connections but never sends any data.
     // This causes the redis client to hang waiting for the server greeting, so the connection always times out.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("failed to bind test listener");
-    let addr = listener.local_addr().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
     tokio::spawn(async move {
         let mut held = Vec::new();
         while let Ok((stream, _)) = listener.accept().await {
@@ -209,19 +206,17 @@ async fn test_connection_timeout() {
     ]);
     let config: RedisConfig = ConfigParser::builder()
         .add_variables(MapVariables(variables))
-        .build()
-        .unwrap()
+        .build()?
         .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             connection_timeout: 1ns
-        "#})
-        .expect("config should parse");
+        "#})?;
 
-    let client = RedisClient::new(config).expect("valid config");
+    let client = RedisClient::new(config)?;
 
     match client.get().await {
-        Ok(_) => panic!("should have timed out while setting up connection"),
-        Err(bb8::RunError::User(err)) => panic!("expected timeout, got {err}"),
+        Ok(_) => return Err("should have timed out while setting up connection".into()),
+        Err(bb8::RunError::User(err)) => return Err(format!("expected timeout, got {err}").into()),
         Err(bb8::RunError::TimedOut) => {}
     }
 
@@ -238,6 +233,7 @@ async fn test_connection_timeout() {
         count: 1,
         "error.type" = "Timeout",
     );
+    Ok(())
 }
 
 #[tokio::test]
@@ -245,12 +241,15 @@ async fn test_connection_timeout() {
     all(ci, target_os = "macos"),
     ignore = "Docker not available in macOS CI"
 )]
-async fn test_response_timeout() {
+async fn test_response_timeout() -> Result<(), Box<dyn std::error::Error>> {
     let cx = TelemetryContext::new();
 
-    let instance = Redis::default().start().await.expect(REDIS_SETUP_ERR);
-    let host_ip = instance.get_host().await.unwrap();
-    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+    let instance = Redis::default()
+        .start()
+        .await
+        .map_err(|error| format!("{REDIS_SETUP_ERR}: {error}"))?;
+    let host_ip = instance.get_host().await?;
+    let host_port = instance.get_host_port_ipv4(REDIS_PORT).await?;
 
     let variables = HashMap::from([
         ("HOST".to_string(), host_ip.to_string()),
@@ -258,17 +257,15 @@ async fn test_response_timeout() {
     ]);
     let config: RedisConfig = ConfigParser::builder()
         .add_variables(MapVariables(variables))
-        .build()
-        .unwrap()
+        .build()?
         .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
             response_timeout: 1ns
-        "#})
-        .expect("config should parse");
+        "#})?;
 
-    let client = RedisClient::new(config).expect("valid config");
+    let client = RedisClient::new(config)?;
 
-    let mut connection = client.get().await.expect("should have a connection");
+    let mut connection = client.get().await?;
 
     // BLPOP with timeout 0 blocks the server indefinitely until an element is pushed to the key.
     // This guarantees the client's response_timeout fires before the server ever responds.
@@ -279,9 +276,13 @@ async fn test_response_timeout() {
         .query_async::<Option<(String, String)>>(&mut connection)
         .await
     {
-        Ok(val) => panic!("should have timed out while waiting for response, got {val:?}"),
+        Ok(val) => {
+            return Err(
+                format!("should have timed out while waiting for response, got {val:?}").into(),
+            );
+        }
         Err(err) if err.is_timeout() => {}
-        Err(err) => panic!("expected timeout, got {err}"),
+        Err(err) => return Err(format!("expected timeout, got {err}").into()),
     }
 
     assert_metric!(cx,
@@ -294,4 +295,5 @@ async fn test_response_timeout() {
         status = Status::Error { description } if description == "timed out",
         "error.type" = "Timeout",
     );
+    Ok(())
 }

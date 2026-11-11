@@ -536,13 +536,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn db_client_operation_span_error_pipeline() {
+    async fn db_client_operation_span_error_pipeline() -> Result<(), Box<dyn std::error::Error>> {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
         let connection = MockConnection::new(vec![
             Ok(redis::Value::Int(161)),
-            Ok(redis::parse_redis_value(b"-ERR it broke\r\n").unwrap()),
+            Ok(redis::parse_redis_value(b"-ERR it broke\r\n")?),
             Ok(redis::Value::Int(161)),
         ]);
         let mut connection = WithOperationTelemetry::new(connection, metrics);
@@ -553,7 +553,8 @@ mod tests {
             .get("key")
             .query_async::<()>(&mut connection)
             .await
-            .expect_err("mocked error");
+            .err()
+            .ok_or("mocked error")?;
 
         // We should _not_ have a batch size here
         assert_spans_snapshot!(cx, @r#"
@@ -570,10 +571,11 @@ mod tests {
             error.type: ResponseError
           status: "Error: ResponseError: it broke"
         "#);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn db_operation_batch_size() {
+    async fn db_operation_batch_size() -> Result<(), Box<dyn std::error::Error>> {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
@@ -585,8 +587,7 @@ mod tests {
             .get("key")
             .get("key")
             .query_async::<()>(&mut connection)
-            .await
-            .expect("mocked response");
+            .await?;
 
         // We should _not_ have a batch size here
         assert_spans_snapshot!(cx, @r#"
@@ -601,10 +602,12 @@ mod tests {
             db.system.name: redis
           status: Ok
         "#);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn db_operation_batch_size_on_single_command_pipeline() {
+    async fn db_operation_batch_size_on_single_command_pipeline()
+    -> Result<(), Box<dyn std::error::Error>> {
         let cx = TelemetryContext::new();
 
         let metrics = Arc::new(Metrics::new(base_attributes("test_pool")));
@@ -614,8 +617,7 @@ mod tests {
         redis::pipe()
             .set("key", 1)
             .query_async::<()>(&mut connection)
-            .await
-            .expect("mocked response");
+            .await?;
 
         // We should _not_ have a batch size here
         assert_spans_snapshot!(cx, @r#"
@@ -629,5 +631,6 @@ mod tests {
             db.system.name: redis
           status: Ok
         "#);
+        Ok(())
     }
 }
