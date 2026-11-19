@@ -144,6 +144,7 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// min_requests: 10
 /// open_duration: 30s
 /// consecutive_failures: 5
+/// max_sample_age: 10m
 /// recovery:
 ///   trials: 1
 ///   failure_rate_threshold: 0.5
@@ -197,6 +198,18 @@ pub struct CircuitBreakerConfig {
     ///
     /// Defaults to a single trial request judged against `failure_rate_threshold`.
     pub recovery: RecoveryConfig,
+
+    /// How old an outcome may be and still count towards opening the circuit.
+    ///
+    /// Each time the circuit records an outcome, it first drops the outcomes at least this old
+    /// from the window, so a dependency called rarely is not judged on failures from hours
+    /// ago. `min_requests` counts only the outcomes left, and the `consecutive_failures` count
+    /// starts again once its most recent failure is this old. Trial requests during recovery
+    /// are not aged. Must be greater than zero and at most `24h`; ages are measured in whole
+    /// milliseconds, so a value below `1ms` acts as `1ms`. When absent, outcomes leave the
+    /// window only as newer ones push them out.
+    #[config(validate = validate_max_sample_age)]
+    pub max_sample_age: Option<Duration>,
 }
 
 /// How an open circuit lets traffic back.
@@ -281,6 +294,18 @@ fn validate_recovery_failure_rate_threshold(value: &Option<f64>, mut errors: Err
         errors.report_simple(
             "recovery.failure_rate_threshold must be greater than 0.0 and at most 1.0",
         );
+    }
+}
+
+/// Longest `max_sample_age` accepted. The window stamps each outcome in 32-bit
+/// milliseconds, which this bound keeps in range.
+const MAX_SAMPLE_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn validate_max_sample_age(value: &Option<Duration>, mut errors: ErrorCollector) {
+    if let Some(age) = value
+        && (age.is_zero() || **age > MAX_SAMPLE_AGE)
+    {
+        errors.report_simple("max_sample_age must be greater than zero and at most 24h");
     }
 }
 
@@ -505,6 +530,27 @@ mod tests {
     fn recovery_failure_rate_threshold_outside_its_range_is_rejected() {
         parse("recovery: { failure_rate_threshold: 0 }").expect_err("0 should be rejected");
         parse("recovery: { failure_rate_threshold: 1.1 }").expect_err("1.1 should be rejected");
+    }
+
+    #[test]
+    fn max_sample_age_is_absent_by_default() {
+        let config = parse("{}").expect("empty config should be valid");
+        assert_eq!(config.max_sample_age, None);
+    }
+
+    #[test]
+    fn max_sample_age_up_to_a_day_is_accepted() {
+        let config = parse("max_sample_age: 24h").expect("24h is valid");
+        assert_eq!(
+            config.max_sample_age.map(|age| *age),
+            Some(super::MAX_SAMPLE_AGE)
+        );
+    }
+
+    #[test]
+    fn max_sample_age_outside_its_range_is_rejected() {
+        parse("max_sample_age: 0s").expect_err("0s should be rejected");
+        parse("max_sample_age: 25h").expect_err("more than 24h should be rejected");
     }
 
     #[test]

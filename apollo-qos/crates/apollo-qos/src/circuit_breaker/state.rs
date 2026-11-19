@@ -114,6 +114,9 @@ impl CircuitState {
 /// - `consecutive_failures_threshold` consecutive failures occur (fast path); or
 /// - `min_requests` have been seen and the failure rate ≥ `failure_rate_threshold`.
 ///
+/// With `max_sample_age`, both count only recent evidence: outcomes at least that old leave
+/// the window, and the consecutive count restarts once its latest failure is that old.
+///
 /// After `open_duration`, the circuit admits up to `recovery.trials` trials, which may
 /// run at once, and judges them against `recovery.failure_rate_threshold`, or
 /// `failure_rate_threshold` when that is absent. It reopens, restarting
@@ -126,10 +129,14 @@ impl CircuitState {
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
-    // recovered circuit is judged on fresh traffic only.
+    // recovered circuit is judged on fresh traffic only. Also holds `max_sample_age`.
     window: SlidingWindow,
-    // Consecutive-failure fast path; reset on any success.
+    // Consecutive-failure fast path; reset on any success, and once its latest failure is
+    // `max_sample_age` old.
     consecutive_failures: u32,
+    // When the latest closed-circuit failure was recorded, to restart `consecutive_failures`
+    // once that failure is `max_sample_age` old.
+    last_failure_at: Option<Instant>,
     // Bumped on every transition, so outcomes from a superseded epoch can be discarded.
     generation: Generation,
     // When the circuit opened, while it is Open; `None` otherwise.
@@ -150,8 +157,9 @@ impl Circuit {
     pub(crate) fn new(config: &CircuitBreakerConfig) -> Self {
         Self {
             state: CircuitState::Closed,
-            window: SlidingWindow::new(config.window_size),
+            window: SlidingWindow::new(config.window_size, max_sample_age(config)),
             consecutive_failures: 0,
+            last_failure_at: None,
             generation: Generation(0),
             opened_at: None,
             evaluation: Evaluation::default(),
@@ -308,8 +316,10 @@ impl Circuit {
                 if generation == self.generation =>
             {
                 self.window.record(now, failed);
+                self.forget_stale_failures(now);
                 if failed {
                     self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+                    self.last_failure_at = Some(now);
                     if self.should_open() {
                         self.enter_open(now);
                     }
@@ -346,6 +356,19 @@ impl Circuit {
     /// change cannot be attributed to a concurrent request.
     pub(crate) fn take_transition(&mut self) -> Option<Transition> {
         self.pending_transition.take()
+    }
+
+    /// Restart the consecutive-failure count once its latest failure is `max_sample_age` old.
+    ///
+    /// Keyed on the latest failure rather than the first, so a slow, steady run of failures
+    /// still trips the circuit.
+    fn forget_stale_failures(&mut self, now: Instant) {
+        if let (Some(max_age), Some(last_failure_at)) =
+            (self.window.max_age(), self.last_failure_at)
+            && now.saturating_duration_since(last_failure_at) >= max_age
+        {
+            self.consecutive_failures = 0;
+        }
     }
 
     fn should_open(&self) -> bool {
@@ -392,6 +415,10 @@ impl Circuit {
     }
 }
 
+fn max_sample_age(config: &CircuitBreakerConfig) -> Option<Duration> {
+    config.max_sample_age.map(|age| *age)
+}
+
 fn trial_rule(config: &CircuitBreakerConfig) -> TrialRule {
     TrialRule::new(
         config.recovery.trials.get(),
@@ -426,6 +453,7 @@ mod tests {
             open_duration: std::time::Duration::from_secs(30).into(),
             consecutive_failures: nz(consecutive_failures),
             recovery: RecoveryConfig::default(),
+            max_sample_age: None,
         }
     }
 
@@ -1197,6 +1225,122 @@ mod tests {
         let trials = admit_trials(&mut c, second, 3);
         c.record_failure(second, trials[0]);
         assert_eq!(c.state(), CircuitState::HalfOpen);
+    }
+
+    // ── Sample age ───────────────────────────────────────────────────────────
+
+    const SECOND: Duration = Duration::from_secs(1);
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    fn with_max_sample_age(config: CircuitBreakerConfig, age: Duration) -> CircuitBreakerConfig {
+        CircuitBreakerConfig {
+            max_sample_age: Some(age.into()),
+            ..config
+        }
+    }
+
+    /// Record a closed-circuit outcome at `now`.
+    fn record_at(c: &mut Circuit, now: Instant, failed: bool) {
+        let ticket = c.ticket();
+        if failed {
+            c.record_failure(now, ticket);
+        } else {
+            c.record_success(now, ticket);
+        }
+    }
+
+    #[test]
+    fn min_requests_counts_only_outcomes_in_date() {
+        // Ten outcomes reach min_requests; 9 stale successes must not make up the number.
+        let mut c = Circuit::new(&with_max_sample_age(config(100, 10, 100), MINUTE));
+        let t0 = Instant::now();
+        for _ in 0..9 {
+            record_at(&mut c, t0, false);
+        }
+        record_at(&mut c, t0 + MINUTE, true);
+        assert_eq!(
+            c.state(),
+            CircuitState::Closed,
+            "one fresh failure is not a 100% failure rate over ten requests"
+        );
+    }
+
+    #[test]
+    fn the_failure_rate_ignores_stale_outcomes() {
+        let mut c = Circuit::new(&with_max_sample_age(config(100, 4, 100), MINUTE));
+        let t0 = Instant::now();
+        for _ in 0..4 {
+            record_at(&mut c, t0, false);
+        }
+        let later = t0 + 2 * MINUTE;
+        for _ in 0..3 {
+            record_at(&mut c, later, true);
+        }
+        assert_eq!(
+            c.state(),
+            CircuitState::Closed,
+            "3 fresh outcomes are below min_requests"
+        );
+        record_at(&mut c, later, false);
+        assert_eq!(
+            c.state(),
+            CircuitState::Closed,
+            "3 of 4 fresh outcomes failed: 75%"
+        );
+        record_at(&mut c, later, true);
+        assert_eq!(c.state(), CircuitState::Open);
+    }
+
+    #[test]
+    fn the_consecutive_count_restarts_once_its_latest_failure_is_stale() {
+        // Four failures in the morning and one in the afternoon are not five in a row.
+        let mut c = Circuit::new(&with_max_sample_age(config(1000, 1000, 5), MINUTE));
+        let morning = Instant::now();
+        for _ in 0..4 {
+            record_at(&mut c, morning, true);
+        }
+        record_at(&mut c, morning + 6 * 60 * MINUTE, true);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn a_slow_steady_run_of_failures_still_trips() {
+        // A failure every 30 s under a 60 s limit: each failure is fresh when the next arrives.
+        let mut c = Circuit::new(&with_max_sample_age(config(1000, 1000, 5), MINUTE));
+        let t0 = Instant::now();
+        for i in 0..4 {
+            record_at(&mut c, t0 + i * 30 * SECOND, true);
+        }
+        assert_eq!(c.state(), CircuitState::Closed);
+        record_at(&mut c, t0 + 4 * 30 * SECOND, true);
+        assert_eq!(
+            c.state(),
+            CircuitState::Open,
+            "the fifth failure, 2 minutes after the first"
+        );
+    }
+
+    #[test]
+    fn a_failure_exactly_max_sample_age_old_is_stale() {
+        let mut c = Circuit::new(&with_max_sample_age(config(1000, 1000, 2), MINUTE));
+        let t0 = Instant::now();
+        record_at(&mut c, t0, true);
+        record_at(&mut c, t0 + MINUTE, true);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn half_open_trials_are_not_aged() {
+        let config = with_max_sample_age(with_trials(config(100, 1, 100), 3, 0.5), SECOND);
+        let mut c = Circuit::new(&config);
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 3);
+
+        c.record_failure(recovering, trials[0]);
+        c.record_failure(recovering + Duration::from_secs(20), trials[1]);
+        assert_eq!(c.state(), CircuitState::Open, "both failed trials count");
     }
 
     // ── Retry-After hint ─────────────────────────────────────────────────────
