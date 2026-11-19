@@ -2,6 +2,8 @@
 
 use std::num::NonZeroU32;
 
+use tokio::time::Instant;
+
 /// Records the most recent `capacity` call outcomes, evicting the oldest as new ones arrive.
 ///
 /// The failure rate is therefore always measured over current behaviour rather than over the
@@ -29,7 +31,7 @@ impl SlidingWindow {
     }
 
     /// Record one outcome, evicting the oldest once the window is full.
-    pub(super) fn record(&mut self, failure: bool) {
+    pub(super) fn record(&mut self, _now: Instant, failure: bool) {
         if self.len == self.capacity() {
             if self.outcomes[self.head] {
                 self.failures -= 1;
@@ -88,8 +90,8 @@ mod tests {
     #[test]
     fn tracks_rate_while_filling() {
         let mut w = window(4);
-        w.record(true);
-        w.record(false);
+        w.record(Instant::now(), true);
+        w.record(Instant::now(), false);
         assert_eq!(w.len(), 2);
         assert_eq!(w.failure_rate(), 0.5);
     }
@@ -97,18 +99,18 @@ mod tests {
     #[test]
     fn evicts_oldest_outcome_once_full() {
         let mut w = window(3);
-        w.record(true);
-        w.record(true);
-        w.record(true);
+        w.record(Instant::now(), true);
+        w.record(Instant::now(), true);
+        w.record(Instant::now(), true);
         assert_eq!(w.failure_rate(), 1.0);
 
         // Each success evicts one of the original failures.
-        w.record(false);
+        w.record(Instant::now(), false);
         assert_eq!(w.len(), 3, "length is capped at capacity");
         assert!((w.failure_rate() - 2.0 / 3.0).abs() < f64::EPSILON);
 
-        w.record(false);
-        w.record(false);
+        w.record(Instant::now(), false);
+        w.record(Instant::now(), false);
         assert_eq!(w.failure_rate(), 0.0, "every failure has aged out");
     }
 
@@ -116,8 +118,8 @@ mod tests {
     fn wraps_around_repeatedly() {
         let mut w = window(2);
         for _ in 0..100 {
-            w.record(true);
-            w.record(false);
+            w.record(Instant::now(), true);
+            w.record(Instant::now(), false);
         }
         assert_eq!(w.len(), 2);
         assert_eq!(w.failure_rate(), 0.5);
@@ -126,8 +128,8 @@ mod tests {
     #[test]
     fn clear_discards_history() {
         let mut w = window(4);
-        w.record(true);
-        w.record(true);
+        w.record(Instant::now(), true);
+        w.record(Instant::now(), true);
         w.clear();
         assert_eq!(w.len(), 0);
         assert_eq!(w.failure_rate(), 0.0);

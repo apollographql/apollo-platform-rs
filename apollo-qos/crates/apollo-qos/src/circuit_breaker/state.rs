@@ -307,7 +307,7 @@ impl Circuit {
             (CircuitState::Closed, Admission::Closed(generation))
                 if generation == self.generation =>
             {
-                self.window.record(failed);
+                self.window.record(now, failed);
                 if failed {
                     self.consecutive_failures = self.consecutive_failures.saturating_add(1);
                     if self.should_open() {
