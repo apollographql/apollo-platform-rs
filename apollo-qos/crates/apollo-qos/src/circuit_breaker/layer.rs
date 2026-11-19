@@ -236,12 +236,12 @@ where
             }
             // Both reach the inner service and have their outcome recorded; the counter
             // still separates them, under status "accepted" and "probe".
-            Permit::Allowed(generation) | Permit::Probe(generation) => ResponseFuture::recorded(
+            Permit::Allowed(ticket) | Permit::Probe(ticket) => ResponseFuture::recorded(
                 self.inner.call(req),
                 Arc::clone(&self.circuit),
                 Arc::clone(&self.instruments),
                 self.classifier.clone(),
-                generation,
+                ticket,
                 state_change,
             ),
         };

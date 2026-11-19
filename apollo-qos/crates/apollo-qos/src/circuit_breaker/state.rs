@@ -25,14 +25,19 @@ use super::CircuitBreakerConfig;
 /// reported against a stale generation belongs to a request the circuit has already moved
 /// on from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Generation(u64);
+struct Generation(u64);
+
+/// Issued with every admitted request, and handed back with its outcome so the circuit can
+/// tell whether that outcome still belongs to what it is doing now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Ticket(Generation);
 
 /// Outcome of [`Circuit::try_permit`].
 pub(crate) enum Permit {
     /// Request forwarded to the inner service; circuit is closed.
-    Allowed(Generation),
+    Allowed(Ticket),
     /// Request forwarded as a half-open probe.
-    Probe(Generation),
+    Probe(Ticket),
     Rejected {
         /// Ceiling of the remaining wait, in whole seconds.
         retry_after_secs: u64,
@@ -201,14 +206,14 @@ impl Circuit {
     pub(crate) fn try_permit(&mut self, now: Instant) -> Permit {
         self.expire_stranded_probe(now);
         match self.state {
-            CircuitState::Closed => Permit::Allowed(self.generation),
+            CircuitState::Closed => Permit::Allowed(Ticket(self.generation)),
 
             CircuitState::Open => {
                 let opened_at = self.state_since.expect("state_since set when Open");
                 let elapsed = now.duration_since(opened_at);
                 if elapsed >= self.open_duration {
                     self.enter_half_open(now);
-                    Permit::Probe(self.generation)
+                    Permit::Probe(Ticket(self.generation))
                 } else {
                     Permit::Rejected {
                         retry_after_secs: retry_after_secs(
@@ -228,7 +233,7 @@ impl Circuit {
             // A dropped probe released its permit, so this request takes it over.
             CircuitState::HalfOpen => {
                 self.state_since = Some(now);
-                Permit::Probe(self.generation)
+                Permit::Probe(Ticket(self.generation))
             }
         }
     }
@@ -245,11 +250,11 @@ impl Circuit {
         }
     }
 
-    /// Record a successful call made under `generation`.
+    /// Record a successful call admitted with `ticket`.
     ///
     /// In HalfOpen the caller holds the probe, so this closes the circuit.
-    pub(crate) fn record_success(&mut self, generation: Generation) {
-        if generation != self.generation {
+    pub(crate) fn record_success(&mut self, _now: Instant, ticket: Ticket) {
+        if ticket.0 != self.generation {
             return;
         }
         self.consecutive_failures = 0;
@@ -262,13 +267,13 @@ impl Circuit {
         }
     }
 
-    /// Record a failed call made under `generation`.
+    /// Record a failed call admitted with `ticket`.
     ///
     /// In Closed: records the outcome and opens if either trip condition is met.
     /// In HalfOpen the caller holds the probe, so this reopens the circuit and restarts
     /// the open timer.
-    pub(crate) fn record_failure(&mut self, now: Instant, generation: Generation) {
-        if generation != self.generation {
+    pub(crate) fn record_failure(&mut self, now: Instant, ticket: Ticket) {
+        if ticket.0 != self.generation {
             return;
         }
         match self.state {
@@ -294,8 +299,8 @@ impl Circuit {
     /// entirely, and in HalfOpen the circuit stays put, with no transition, and hands the probe
     /// to the next request. The generation still advances, so nothing the call reports later
     /// can decide the next trial.
-    pub(crate) fn release_probe(&mut self, generation: Generation) {
-        if self.state != CircuitState::HalfOpen || generation != self.generation {
+    pub(crate) fn release(&mut self, ticket: Ticket) {
+        if self.state != CircuitState::HalfOpen || ticket.0 != self.generation {
             return;
         }
         self.state_since = None;
@@ -388,14 +393,19 @@ mod tests {
     }
 
     /// Record against the circuit's current epoch, as an in-flight request from that epoch
-    /// would. Tests that care about staleness pass a generation explicitly.
+    /// would. Tests that care about staleness pass a ticket explicitly.
     impl Circuit {
+        /// The ticket a request admitted now would carry.
+        fn ticket(&self) -> Ticket {
+            Ticket(self.generation)
+        }
+
         fn record_success_now(&mut self) {
-            self.record_success(self.generation);
+            self.record_success(Instant::now(), self.ticket());
         }
 
         fn record_failure_now(&mut self, now: Instant) {
-            self.record_failure(now, self.generation);
+            self.record_failure(now, self.ticket());
         }
     }
 
@@ -594,7 +604,7 @@ mod tests {
     #[test]
     fn dropped_probe_hands_the_probe_to_the_next_request() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        let dropped = c.generation;
+        let dropped = c.ticket();
         assert_eq!(
             c.take_transition(),
             Some(Transition {
@@ -604,7 +614,7 @@ mod tests {
             "admitting the probe moved the circuit to half-open"
         );
 
-        c.release_probe(dropped);
+        c.release(dropped);
         assert_eq!(c.state(), CircuitState::HalfOpen, "no transition on a drop");
         assert!(c.take_transition().is_none(), "no transition on a drop");
         assert!(
@@ -626,16 +636,16 @@ mod tests {
     #[test]
     fn dropped_probe_reporting_late_does_not_decide_the_next_trial() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        let dropped = c.generation;
-        c.release_probe(dropped);
+        let dropped = c.ticket();
+        c.release(dropped);
         let Permit::Probe(next) = c.try_permit(dispatched) else {
             panic!("the released permit goes to the next request");
         };
 
         // The inner call behind the dropped probe completes after the new probe started.
-        c.record_success(dropped);
+        c.record_success(dispatched, dropped);
         c.record_failure(dispatched, dropped);
-        c.release_probe(dropped);
+        c.release(dropped);
         assert_eq!(c.state(), CircuitState::HalfOpen);
         assert!(
             c.would_reject(dispatched),
@@ -643,14 +653,14 @@ mod tests {
         );
 
         // The new probe alone decides.
-        c.record_success(next);
+        c.record_success(dispatched, next);
         assert_eq!(c.state(), CircuitState::Closed);
     }
 
     #[test]
     fn replacement_probe_has_its_own_deadline() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        c.release_probe(c.generation);
+        c.release(c.ticket());
 
         let replaced = dispatched + Duration::from_secs(20);
         assert!(matches!(c.try_permit(replaced), Permit::Probe(_)));
@@ -673,10 +683,10 @@ mod tests {
     fn dropping_a_closed_request_does_not_record_a_failure() {
         let mut c = consecutive_circuit(); // threshold=3
         let t = Instant::now();
-        let Permit::Allowed(generation) = c.try_permit(t) else {
+        let Permit::Allowed(ticket) = c.try_permit(t) else {
             panic!("a closed circuit admits");
         };
-        c.release_probe(generation);
+        c.release(ticket);
         c.record_failure_now(t);
         c.record_failure_now(t);
         assert_eq!(c.state(), CircuitState::Closed);
@@ -717,7 +727,7 @@ mod tests {
         let t = Instant::now();
 
         // A request admitted while closed, before anything trips.
-        let stale = c.generation;
+        let stale = c.ticket();
         c.record_failure_now(t); // → Open
         assert_eq!(c.state(), CircuitState::Open);
 
@@ -725,7 +735,7 @@ mod tests {
 
         // The long-running request from the closed epoch finally succeeds. It says nothing
         // about the downstream's health now, so it must not stand in for the probe.
-        c.record_success(stale);
+        c.record_success(t, stale);
         assert_eq!(c.state(), CircuitState::HalfOpen);
     }
 
@@ -734,7 +744,7 @@ mod tests {
         let mut c = circuit(100, 1, 100);
         let t = Instant::now();
 
-        let stale = c.generation;
+        let stale = c.ticket();
         c.record_failure_now(t); // → Open
 
         let t1 = t + Duration::from_secs(31);
@@ -748,8 +758,8 @@ mod tests {
         );
 
         // The probe itself still decides the outcome.
-        let probe_generation = c.generation;
-        c.record_success(probe_generation);
+        let probe = c.ticket();
+        c.record_success(t1, probe);
         assert_eq!(c.state(), CircuitState::Closed);
     }
 
@@ -854,8 +864,8 @@ mod tests {
                         let now = Instant::now();
                         let mut locked = c.lock().expect("circuit not poisoned");
                         match locked.try_permit(now) {
-                            Permit::Allowed(generation) | Permit::Probe(generation) => {
-                                locked.record_failure(now, generation);
+                            Permit::Allowed(ticket) | Permit::Probe(ticket) => {
+                                locked.record_failure(now, ticket);
                             }
                             Permit::Rejected { .. } => {
                                 rejections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
