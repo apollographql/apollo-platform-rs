@@ -85,9 +85,8 @@ struct OutcomeRecorder<C> {
     /// its outcome causes.
     instruments: Arc<Instruments>,
     classifier: C,
-    /// Ticket the permit was issued with. If the circuit has opened since this request started,
-    /// and a half-open probe is also underway, then completion of _this_ request should not
-    /// close the circuit.
+    /// Ticket the permit was issued with. An outcome reported after the circuit has moved on
+    /// from that epoch or trial is discarded.
     ticket: Ticket,
     completed: bool,
 }
@@ -131,7 +130,7 @@ impl<C> Drop for OutcomeRecorder<C> {
         }
         // A drop is not an outcome: a client disconnect says nothing about the dependency,
         // and a timeout that should count belongs inside this layer, where it completes as
-        // an error. The one effect is releasing a half-open probe this request was holding,
+        // an error. The one effect is releasing a half-open trial this request was holding,
         // which moves the circuit to no other state.
         lock(&self.circuit).release(self.ticket);
     }

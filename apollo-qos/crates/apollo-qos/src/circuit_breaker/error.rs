@@ -28,8 +28,9 @@ impl CircuitOpen {
         }
     }
 
-    /// How long until the circuit next admits a request — a single probe, whose outcome decides
-    /// whether the circuit closes or stays open for another round.
+    /// How long until the circuit next admits a request as a trial of recovery.
+    ///
+    /// One second while every trial is outstanding, since a trial can report at any moment.
     ///
     /// Rounded to whole seconds, because that is the resolution of the `Retry-After` header this
     /// error carries.

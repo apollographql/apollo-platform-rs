@@ -10,33 +10,42 @@
 //! The instant is a [`tokio::time::Instant`], so tests that drive the layer
 //! can move time with [`tokio::time::advance`].
 
+mod evaluation;
 mod window;
 
 use std::time::Duration;
 
+use evaluation::{Evaluation, TrialId, TrialRule, Verdict};
 use tokio::time::Instant;
 use window::SlidingWindow;
 
 use super::CircuitBreakerConfig;
 
-/// Identifies the epoch a permit was issued in.
+/// Identifies the epoch a closed-circuit permit was issued in.
 ///
-/// Every state transition starts a new epoch, as does a dropped probe, so an outcome
-/// reported against a stale generation belongs to a request the circuit has already moved
-/// on from.
+/// Every state transition starts a new epoch, so an outcome reported against a stale
+/// generation belongs to a request the circuit has already moved on from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Generation(u64);
 
 /// Issued with every admitted request, and handed back with its outcome so the circuit can
 /// tell whether that outcome still belongs to what it is doing now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Ticket(Generation);
+pub(crate) struct Ticket(Admission);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Admission {
+    /// Admitted while closed; counts only while the circuit is still in that epoch.
+    Closed(Generation),
+    /// Admitted as a half-open trial; counts only while that trial is outstanding.
+    Trial(TrialId),
+}
 
 /// Outcome of [`Circuit::try_permit`].
 pub(crate) enum Permit {
     /// Request forwarded to the inner service; circuit is closed.
     Allowed(Ticket),
-    /// Request forwarded as a half-open probe.
+    /// Request forwarded as a half-open trial.
     Probe(Ticket),
     Rejected {
         /// Ceiling of the remaining wait, in whole seconds.
@@ -105,13 +114,15 @@ impl CircuitState {
 /// - `consecutive_failures_threshold` consecutive failures occur (fast path); or
 /// - `min_requests` have been seen and the failure rate ≥ `failure_rate_threshold`.
 ///
-/// After `open_duration`, one probe is allowed through. A successful probe
-/// closes the circuit. A failed probe reopens the circuit and restarts the
-/// timer, as does one still in flight `open_duration` after dispatch. The probe
-/// decides alone, so no counter feeds either, and the deadline is what stops a
-/// hang stranding the circuit in HalfOpen. A probe dropped before it reports
-/// says nothing about the dependency, so it releases its permit instead: the
-/// circuit stays HalfOpen and the next request becomes the probe.
+/// After `open_duration`, the circuit admits up to `recovery.trials` trials, which may
+/// run at once, and judges them against `recovery.failure_rate_threshold`, or
+/// `failure_rate_threshold` when that is absent. It reopens, restarting
+/// the timer, as soon as enough trials have failed to reach the threshold, and closes as
+/// soon as enough have succeeded that the rest can no longer reach it. A trial still in
+/// flight `open_duration` after it was sent counts as a failure, which stops a hang
+/// stranding the circuit in HalfOpen. A trial dropped before it reports, or answered
+/// `Ignored`, says nothing about the dependency, so it frees its slot for the next request
+/// instead.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -119,13 +130,12 @@ pub(crate) struct Circuit {
     window: SlidingWindow,
     // Consecutive-failure fast path; reset on any success.
     consecutive_failures: u32,
-    // Bumped on every transition and dropped probe, so outcomes from a superseded epoch can
-    // be discarded.
+    // Bumped on every transition, so outcomes from a superseded epoch can be discarded.
     generation: Generation,
-    // In Open, when the circuit opened, dating the probe deadline. In HalfOpen, when the
-    // outstanding probe was dispatched, or `None` once a dropped probe has released its
-    // permit. Always `None` while Closed.
-    state_since: Option<Instant>,
+    // When the circuit opened, while it is Open; `None` otherwise.
+    opened_at: Option<Instant>,
+    // Trials of the half-open evaluation; empty outside HalfOpen.
+    evaluation: Evaluation,
     // Most recent transition, until the caller takes it to report.
     pending_transition: Option<Transition>,
     // Config (copied in at construction).
@@ -133,6 +143,7 @@ pub(crate) struct Circuit {
     failure_rate_threshold: f64,
     consecutive_failures_threshold: u32,
     open_duration: Duration,
+    trial_rule: TrialRule,
 }
 
 impl Circuit {
@@ -142,12 +153,14 @@ impl Circuit {
             window: SlidingWindow::new(config.window_size),
             consecutive_failures: 0,
             generation: Generation(0),
-            state_since: None,
+            opened_at: None,
+            evaluation: Evaluation::default(),
             pending_transition: None,
             min_requests: config.min_requests.get(),
             failure_rate_threshold: config.failure_rate_threshold,
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
+            trial_rule: trial_rule(config),
         }
     }
 
@@ -168,13 +181,23 @@ impl Circuit {
     pub(crate) fn would_reject(&self, now: Instant) -> bool {
         match self.state {
             CircuitState::Closed => false,
-            // A probe is in flight, or is stranded past its deadline. Either way the request
-            // is rejected, so there is nothing to gain from acquiring inner readiness first —
-            // `reject` moves a stranded probe on without needing it. Once a dropped probe has
-            // released its permit, the next request becomes the probe.
-            CircuitState::HalfOpen => self.state_since.is_some(),
+            // Judged as `try_permit` would, without changing anything: trials past their
+            // deadline count as failures. A reopening circuit rejects, and `reject` reopens it
+            // without needing inner readiness.
+            CircuitState::HalfOpen => {
+                let failures =
+                    self.evaluation.failures() + self.evaluation.expired(now, self.open_duration);
+                match self
+                    .trial_rule
+                    .verdict(failures, self.evaluation.successes())
+                {
+                    Some(Verdict::Reopen) => true,
+                    Some(Verdict::Close) => false,
+                    None => !self.evaluation.has_room(self.trial_rule.trials()),
+                }
+            }
             CircuitState::Open => {
-                let opened_at = self.state_since.expect("state_since set when Open");
+                let opened_at = self.opened_at.expect("opened_at set when Open");
                 now.duration_since(opened_at) < self.open_duration
             }
         }
@@ -182,11 +205,11 @@ impl Circuit {
 
     /// Rejection for a request the inner service must not receive.
     ///
-    /// Reopens the circuit when the outstanding probe has passed its deadline; otherwise
+    /// Settles a half-open evaluation that trials past their deadline have decided; otherwise
     /// leaves the circuit untouched.
     pub(crate) fn reject(&mut self, now: Instant) -> Permit {
-        self.expire_stranded_probe(now);
-        let remaining = match (self.state, self.state_since) {
+        self.settle_half_open(now);
+        let remaining = match (self.state, self.opened_at) {
             (CircuitState::Open, Some(opened_at)) => self
                 .open_duration
                 .saturating_sub(now.duration_since(opened_at)),
@@ -199,21 +222,21 @@ impl Circuit {
 
     /// Attempt to acquire a permit for one request.
     ///
-    /// When the circuit is Open and `open_duration` has elapsed, transitions to
-    /// HalfOpen and allows the current request through as the probe. In HalfOpen with no
-    /// probe outstanding, allows the current request through as the probe. When a probe has
-    /// been outstanding for `open_duration` without reporting, reopens the circuit.
+    /// When the circuit is Open and `open_duration` has elapsed, transitions to HalfOpen and
+    /// admits the current request as the first trial. In HalfOpen, first settles an
+    /// evaluation that is already decided, then admits the request as a trial while a slot
+    /// is free.
     pub(crate) fn try_permit(&mut self, now: Instant) -> Permit {
-        self.expire_stranded_probe(now);
+        self.settle_half_open(now);
         match self.state {
-            CircuitState::Closed => Permit::Allowed(Ticket(self.generation)),
+            CircuitState::Closed => Permit::Allowed(Ticket(Admission::Closed(self.generation))),
 
             CircuitState::Open => {
-                let opened_at = self.state_since.expect("state_since set when Open");
+                let opened_at = self.opened_at.expect("opened_at set when Open");
                 let elapsed = now.duration_since(opened_at);
                 if elapsed >= self.open_duration {
-                    self.enter_half_open(now);
-                    Permit::Probe(Ticket(self.generation))
+                    self.enter_half_open();
+                    self.admit_trial(now)
                 } else {
                     Permit::Rejected {
                         retry_after_secs: retry_after_secs(
@@ -223,72 +246,84 @@ impl Circuit {
                 }
             }
 
-            // A probe is already in flight. The actual wait is however long that probe
-            // takes — potentially milliseconds — so returning open_duration would massively
-            // over-estimate. Use 1 s as the smallest honest hint.
-            CircuitState::HalfOpen if self.state_since.is_some() => Permit::Rejected {
+            CircuitState::HalfOpen if self.evaluation.has_room(self.trial_rule.trials()) => {
+                self.admit_trial(now)
+            }
+
+            // Every slot is taken. A trial can report at any moment, so open_duration would
+            // overstate the wait; 1 s is the shortest Retry-After.
+            CircuitState::HalfOpen => Permit::Rejected {
                 retry_after_secs: 1,
             },
-
-            // A dropped probe released its permit, so this request takes it over.
-            CircuitState::HalfOpen => {
-                self.state_since = Some(now);
-                Permit::Probe(Ticket(self.generation))
-            }
         }
     }
 
-    /// Reopen the circuit when the outstanding probe has passed its deadline.
+    fn admit_trial(&mut self, now: Instant) -> Permit {
+        Permit::Probe(Ticket(Admission::Trial(self.evaluation.admit(now))))
+    }
+
+    /// Count trials past their deadline as failures, then end the evaluation if it is
+    /// decided.
     ///
-    /// The probe has neither reported nor been dropped, so no outcome is ever going to
-    /// arrive for it. Reopen rather than leaving the circuit in HalfOpen with no route out.
-    fn expire_stranded_probe(&mut self, now: Instant) {
-        if let (CircuitState::HalfOpen, Some(dispatched_at)) = (self.state, self.state_since)
-            && now.duration_since(dispatched_at) >= self.open_duration
-        {
-            self.enter_open(now);
+    /// The trials past their deadline have neither reported nor been dropped, so no outcome
+    /// is ever going to arrive for them. Counting them stops a hang leaving the circuit in
+    /// HalfOpen with no route out.
+    fn settle_half_open(&mut self, now: Instant) {
+        if self.state == CircuitState::HalfOpen {
+            self.evaluation.expire(now, self.open_duration);
+            self.apply_verdict(now);
+        }
+    }
+
+    /// Reopen or close a half-open circuit whose evaluation is decided.
+    fn apply_verdict(&mut self, now: Instant) {
+        let verdict = self
+            .trial_rule
+            .verdict(self.evaluation.failures(), self.evaluation.successes());
+        match verdict {
+            Some(Verdict::Reopen) => self.enter_open(now),
+            Some(Verdict::Close) => self.enter_closed(),
+            None => {}
         }
     }
 
     /// Record a successful call admitted with `ticket`.
     ///
-    /// In HalfOpen the caller holds the probe, so this closes the circuit.
-    pub(crate) fn record_success(&mut self, _now: Instant, ticket: Ticket) {
-        if ticket.0 != self.generation {
-            return;
-        }
-        self.consecutive_failures = 0;
-        match self.state {
-            CircuitState::Closed => self.window.record(false),
-            CircuitState::HalfOpen => self.enter_closed(),
-            // Permits are only issued in Closed or HalfOpen, and every
-            // transition bumps the generation, so a current generation rules Open out.
-            CircuitState::Open => {}
-        }
+    /// In HalfOpen it counts towards the evaluation, which it may decide.
+    pub(crate) fn record_success(&mut self, now: Instant, ticket: Ticket) {
+        self.record(now, ticket, false);
     }
 
     /// Record a failed call admitted with `ticket`.
     ///
-    /// In Closed: records the outcome and opens if either trip condition is met.
-    /// In HalfOpen the caller holds the probe, so this reopens the circuit and restarts
-    /// the open timer.
+    /// In Closed: records the outcome and opens if either trip condition is met. In HalfOpen
+    /// it counts towards the evaluation, which it may decide.
     pub(crate) fn record_failure(&mut self, now: Instant, ticket: Ticket) {
-        if ticket.0 != self.generation {
-            return;
-        }
-        match self.state {
-            CircuitState::Closed => {
-                self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-                self.window.record(true);
-                if self.should_open() {
-                    self.enter_open(now);
+        self.record(now, ticket, true);
+    }
+
+    fn record(&mut self, now: Instant, ticket: Ticket, failed: bool) {
+        match (self.state, ticket.0) {
+            (CircuitState::Closed, Admission::Closed(generation))
+                if generation == self.generation =>
+            {
+                self.window.record(failed);
+                if failed {
+                    self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+                    if self.should_open() {
+                        self.enter_open(now);
+                    }
+                } else {
+                    self.consecutive_failures = 0;
                 }
             }
-            // The probe decides on its own, so no counter feeds this transition.
-            CircuitState::HalfOpen => self.enter_open(now),
-            // Permits are only issued in Closed or HalfOpen, and every
-            // transition bumps the generation, so a current generation rules Open out.
-            CircuitState::Open => {}
+            (CircuitState::HalfOpen, Admission::Trial(id))
+                if self.evaluation.report(id, failed) =>
+            {
+                self.apply_verdict(now);
+            }
+            // From an epoch or evaluation the circuit has moved on from.
+            _ => {}
         }
     }
 
@@ -296,15 +331,12 @@ impl Circuit {
     /// or answered with a response its classifier ignored.
     ///
     /// Neither says anything about the dependency. The Closed state therefore ignores it
-    /// entirely, and in HalfOpen the circuit stays put, with no transition, and hands the probe
-    /// to the next request. The generation still advances, so nothing the call reports later
-    /// can decide the next trial.
+    /// entirely, and in HalfOpen the trial frees its slot for the next request, with no
+    /// transition and no effect on the other trials. Nothing the call reports later counts.
     pub(crate) fn release(&mut self, ticket: Ticket) {
-        if self.state != CircuitState::HalfOpen || ticket.0 != self.generation {
-            return;
+        if let (CircuitState::HalfOpen, Admission::Trial(id)) = (self.state, ticket.0) {
+            self.evaluation.release(id);
         }
-        self.state_since = None;
-        self.advance_generation();
     }
 
     /// Take the transition made by the most recent call, for the caller to report as caused by
@@ -327,14 +359,15 @@ impl Circuit {
     fn enter_open(&mut self, now: Instant) {
         let from = self.state;
         self.state = CircuitState::Open;
-        self.state_since = Some(now);
+        self.opened_at = Some(now);
+        self.evaluation.restart();
         self.record_transition(from);
     }
 
-    fn enter_half_open(&mut self, now: Instant) {
+    fn enter_half_open(&mut self) {
         let from = self.state;
         self.state = CircuitState::HalfOpen;
-        self.state_since = Some(now);
+        self.opened_at = None;
         // Discard the pre-trip window so re-entry to Closed starts fresh.
         self.window.clear();
         self.consecutive_failures = 0;
@@ -344,18 +377,14 @@ impl Circuit {
     fn enter_closed(&mut self) {
         let from = self.state;
         self.state = CircuitState::Closed;
-        self.state_since = None;
+        self.evaluation.restart();
         self.window.clear();
         self.consecutive_failures = 0;
         self.record_transition(from);
     }
 
-    fn advance_generation(&mut self) {
-        self.generation = Generation(self.generation.0.wrapping_add(1));
-    }
-
     fn record_transition(&mut self, from: CircuitState) {
-        self.advance_generation();
+        self.generation = Generation(self.generation.0.wrapping_add(1));
         self.pending_transition = Some(Transition {
             from,
             to: self.state,
@@ -363,9 +392,20 @@ impl Circuit {
     }
 }
 
+fn trial_rule(config: &CircuitBreakerConfig) -> TrialRule {
+    TrialRule::new(
+        config.recovery.trials.get(),
+        config
+            .recovery
+            .failure_rate_threshold
+            .unwrap_or(config.failure_rate_threshold),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::circuit_breaker::RecoveryConfig;
     use std::num::NonZeroU32;
     use std::sync::{Arc, Mutex};
 
@@ -385,6 +425,7 @@ mod tests {
             min_requests: nz(min_requests),
             open_duration: std::time::Duration::from_secs(30).into(),
             consecutive_failures: nz(consecutive_failures),
+            recovery: RecoveryConfig::default(),
         }
     }
 
@@ -392,12 +433,16 @@ mod tests {
         Circuit::new(&config(window_size, min_requests, consecutive_failures))
     }
 
-    /// Record against the circuit's current epoch, as an in-flight request from that epoch
-    /// would. Tests that care about staleness pass a ticket explicitly.
+    /// Record against the circuit's current epoch, or its newest trial, as the request
+    /// admitted most recently would. Tests that care about staleness pass a ticket explicitly.
     impl Circuit {
-        /// The ticket a request admitted now would carry.
+        /// The ticket of the request admitted most recently: the newest outstanding trial
+        /// while half-open, otherwise a closed-circuit request from the current epoch.
         fn ticket(&self) -> Ticket {
-            Ticket(self.generation)
+            match self.evaluation.newest() {
+                Some(id) if self.state == CircuitState::HalfOpen => Ticket(Admission::Trial(id)),
+                _ => Ticket(Admission::Closed(self.generation)),
+            }
         }
 
         fn record_success_now(&mut self) {
@@ -816,6 +861,342 @@ mod tests {
             CircuitState::Closed,
             "a lone failure in a healthy window must not trip the circuit"
         );
+    }
+
+    // ── Several trials ───────────────────────────────────────────────────────
+
+    fn with_trials(
+        config: CircuitBreakerConfig,
+        trials: u32,
+        failure_rate_threshold: f64,
+    ) -> CircuitBreakerConfig {
+        CircuitBreakerConfig {
+            recovery: RecoveryConfig {
+                trials: nz(trials),
+                ..config.recovery
+            },
+            failure_rate_threshold,
+            ..config
+        }
+    }
+
+    /// A circuit opened by one failure at the returned instant, recovering on
+    /// `trials` trials. Its cooldown ends 30s after that instant.
+    fn opened_circuit(trials: u32, failure_rate_threshold: f64) -> (Circuit, Instant) {
+        let config = with_trials(config(100, 1, 100), trials, failure_rate_threshold);
+        let mut c = Circuit::new(&config);
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        (c, opened)
+    }
+
+    /// Admit `count` trials at `now`, which must all find a slot.
+    fn admit_trials(c: &mut Circuit, now: Instant, count: u32) -> Vec<Ticket> {
+        (0..count)
+            .map(|_| match c.try_permit(now) {
+                Permit::Probe(ticket) => ticket,
+                _ => panic!("a slot is free"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn up_to_the_configured_trials_run_at_once() {
+        let (mut c, opened) = opened_circuit(3, 0.5);
+        let recovering = opened + Duration::from_secs(30);
+        admit_trials(&mut c, recovering, 3);
+
+        assert!(c.would_reject(recovering));
+        let Permit::Rejected { retry_after_secs } = c.try_permit(recovering) else {
+            panic!("every slot is taken");
+        };
+        assert_eq!(retry_after_secs, 1);
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+    }
+
+    #[test]
+    fn reopens_as_soon_as_failures_reach_the_threshold() {
+        let (mut c, opened) = opened_circuit(10, 0.5); // reopens after 5 failures
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 10);
+
+        for &trial in &trials[..4] {
+            c.record_failure(recovering, trial);
+        }
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        c.record_failure(recovering, trials[4]);
+        assert_eq!(
+            c.state(),
+            CircuitState::Open,
+            "five trials still outstanding"
+        );
+
+        // A late report from the abandoned evaluation changes nothing.
+        c.record_success(recovering, trials[5]);
+        assert_eq!(c.state(), CircuitState::Open);
+        let Permit::Rejected { retry_after_secs } = c.try_permit(recovering) else {
+            panic!("the cooldown restarted");
+        };
+        assert_eq!(retry_after_secs, 30);
+    }
+
+    #[test]
+    fn closes_as_soon_as_the_rest_cannot_reach_the_threshold() {
+        let (mut c, opened) = opened_circuit(10, 0.5); // closes after 6 successes
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 10);
+
+        for &trial in &trials[..4] {
+            c.record_failure(recovering, trial);
+        }
+        for &trial in &trials[4..9] {
+            c.record_success(recovering, trial);
+        }
+        assert_eq!(
+            c.state(),
+            CircuitState::HalfOpen,
+            "4 failures and 5 successes decide nothing"
+        );
+
+        c.record_success(recovering, trials[9]);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn a_late_trial_report_after_closing_is_not_a_closed_outcome() {
+        let (mut c, opened) = opened_circuit(3, 0.5); // closes after 2 successes
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 3);
+        c.record_success(recovering, trials[0]);
+        c.record_success(recovering, trials[1]);
+        assert_eq!(c.state(), CircuitState::Closed);
+
+        // With min_requests 1, a failure that counted in the window would trip the circuit.
+        c.record_failure(recovering, trials[2]);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn a_released_trial_frees_its_slot_without_counting() {
+        let (mut c, opened) = opened_circuit(2, 0.5); // one failure reopens
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 2);
+
+        c.release(trials[0]);
+        assert!(
+            !c.would_reject(recovering),
+            "the freed slot takes a request"
+        );
+        admit_trials(&mut c, recovering, 1);
+        assert!(matches!(c.try_permit(recovering), Permit::Rejected { .. }));
+
+        // A late report from the released trial is discarded.
+        c.record_failure(recovering, trials[0]);
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+    }
+
+    #[test]
+    fn a_trial_outstanding_for_open_duration_counts_as_a_failure() {
+        let (mut c, opened) = opened_circuit(3, 0.5); // two failures reopen
+        let first = opened + Duration::from_secs(30);
+        let later = first + Duration::from_secs(10);
+        let trials = admit_trials(&mut c, first, 2);
+        admit_trials(&mut c, later, 1);
+        c.record_failure(first, trials[0]);
+
+        let expired = first + Duration::from_secs(30);
+        assert!(
+            c.would_reject(expired),
+            "judged as if the expiry had counted"
+        );
+        assert_eq!(
+            c.state(),
+            CircuitState::HalfOpen,
+            "would_reject changes nothing"
+        );
+        assert!(matches!(c.reject(expired), Permit::Rejected { .. }));
+        assert_eq!(
+            c.state(),
+            CircuitState::Open,
+            "the expired trial is the second failure"
+        );
+    }
+
+    // ── Recovery threshold ───────────────────────────────────────────────────
+
+    fn with_recovery_threshold(
+        config: CircuitBreakerConfig,
+        threshold: f64,
+    ) -> CircuitBreakerConfig {
+        CircuitBreakerConfig {
+            recovery: RecoveryConfig {
+                failure_rate_threshold: Some(threshold),
+                ..config.recovery
+            },
+            ..config
+        }
+    }
+
+    /// Ten trials at a recovery threshold of 0.2 under a closed threshold of 0.5.
+    fn strict_recovery_config() -> CircuitBreakerConfig {
+        with_recovery_threshold(with_trials(config(100, 1, 100), 10, 0.5), 0.2)
+    }
+
+    #[test]
+    fn the_recovery_threshold_reopens_on_fewer_failures() {
+        let mut c = Circuit::new(&strict_recovery_config());
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 10);
+
+        c.record_failure(recovering, trials[0]);
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        c.record_failure(recovering, trials[1]);
+        assert_eq!(c.state(), CircuitState::Open, "2 of 10 reach 0.2");
+    }
+
+    #[test]
+    fn the_recovery_threshold_closes_on_nine_successes_of_ten() {
+        let mut c = Circuit::new(&strict_recovery_config());
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        let recovering = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, recovering, 10);
+
+        for &trial in &trials[..8] {
+            c.record_success(recovering, trial);
+        }
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        c.record_success(recovering, trials[8]);
+        assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    // ── Flapping ─────────────────────────────────────────────────────────────
+
+    /// A target that fails a fixed share of its calls at random. The draws come from a
+    /// seeded splitmix64, so every run sees the same sequence of outcomes.
+    struct FlakyTarget {
+        state: u64,
+        failure_rate: f64,
+    }
+
+    impl FlakyTarget {
+        fn new(failure_rate: f64) -> Self {
+            Self {
+                state: 0x5EED,
+                failure_rate,
+            }
+        }
+
+        fn fails(&mut self) -> bool {
+            self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let draw = (z >> 11) as f64 / (1u64 << 53) as f64;
+            draw < self.failure_rate
+        }
+    }
+
+    #[derive(Debug, Default)]
+    struct Cycles {
+        /// Times the circuit went half-open.
+        recoveries: u32,
+        /// Times a recovery closed the circuit.
+        closes: u32,
+        /// Times a closed circuit tripped again after a recovery closed it.
+        trips_after_close: u32,
+    }
+
+    /// Open a circuit, then send `calls` sequential calls to `target`, each reported before
+    /// the next is sent. The clock is the test's own: each call takes 10ms, and a rejected
+    /// call moves it on by the `Retry-After` the circuit gave.
+    fn run_against(config: &CircuitBreakerConfig, mut target: FlakyTarget, calls: u32) -> Cycles {
+        let mut c = Circuit::new(config);
+        let mut now = Instant::now();
+        for _ in 0..config.min_requests.get() {
+            c.record_failure_now(now);
+        }
+        assert_eq!(c.state(), CircuitState::Open);
+
+        let mut cycles = Cycles::default();
+        for _ in 0..calls {
+            now += Duration::from_millis(10);
+            let before = c.state();
+            let ticket = match c.try_permit(now) {
+                Permit::Allowed(ticket) | Permit::Probe(ticket) => ticket,
+                Permit::Rejected { retry_after_secs } => {
+                    now += Duration::from_secs(retry_after_secs);
+                    continue;
+                }
+            };
+            if before == CircuitState::Open {
+                cycles.recoveries += 1;
+            }
+
+            let before = c.state();
+            if target.fails() {
+                c.record_failure(now, ticket);
+            } else {
+                c.record_success(now, ticket);
+            }
+            match (before, c.state()) {
+                (CircuitState::HalfOpen, CircuitState::Closed) => cycles.closes += 1,
+                (CircuitState::Closed, CircuitState::Open) => cycles.trips_after_close += 1,
+                _ => {}
+            }
+        }
+        cycles
+    }
+
+    /// Trips at 50% over at least 10 outcomes and recovers on 10 trials. The consecutive rule
+    /// is set out of reach so the failure rate alone decides.
+    fn flapping_config() -> CircuitBreakerConfig {
+        with_trials(config(100, 10, 100), 10, 0.5)
+    }
+
+    #[test]
+    fn a_target_well_below_the_threshold_stays_closed_after_one_recovery() {
+        let cycles = run_against(&flapping_config(), FlakyTarget::new(0.1), 20_000);
+        assert_eq!(cycles.recoveries, 1, "{cycles:?}");
+        assert_eq!(cycles.closes, 1, "{cycles:?}");
+        assert_eq!(cycles.trips_after_close, 0, "{cycles:?}");
+    }
+
+    #[test]
+    fn a_target_near_the_threshold_flaps_when_recovery_uses_the_trip_threshold() {
+        // A 45% target closes about half its recoveries, and most closes trip again.
+        let cycles = run_against(&flapping_config(), FlakyTarget::new(0.45), 20_000);
+        assert!(cycles.recoveries >= 100, "{cycles:?}");
+        assert!(cycles.closes * 3 >= cycles.recoveries, "{cycles:?}");
+        assert!(cycles.trips_after_close * 2 >= cycles.closes, "{cycles:?}");
+    }
+
+    #[test]
+    fn a_lower_recovery_threshold_keeps_a_target_near_the_trip_threshold_open() {
+        // At 0.2 over ten trials, a 45% target closes about 2% of its recoveries.
+        let config = with_recovery_threshold(flapping_config(), 0.2);
+        let cycles = run_against(&config, FlakyTarget::new(0.45), 20_000);
+        assert!(cycles.recoveries >= 100, "{cycles:?}");
+        assert!(cycles.closes * 10 <= cycles.recoveries, "{cycles:?}");
+    }
+
+    #[test]
+    fn each_evaluation_starts_empty() {
+        let (mut c, opened) = opened_circuit(3, 0.5);
+        let first = opened + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, first, 2);
+        c.record_failure(first, trials[0]);
+        c.record_failure(first, trials[1]);
+        assert_eq!(c.state(), CircuitState::Open);
+
+        // The next evaluation has all three slots, and its first failure decides nothing.
+        let second = first + Duration::from_secs(30);
+        let trials = admit_trials(&mut c, second, 3);
+        c.record_failure(second, trials[0]);
+        assert_eq!(c.state(), CircuitState::HalfOpen);
     }
 
     // ── Retry-After hint ─────────────────────────────────────────────────────
