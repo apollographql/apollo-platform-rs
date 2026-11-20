@@ -11,7 +11,7 @@ just = "1.59.0"
 "cargo:mdbook" = "0.5.4"
 "cargo:mdbook-mermaid" = "0.17.1"
 "cargo:cargo-sweep" = "0.8.0"
-"cargo:cargo-machete" = "0.9.2"
+"cargo:cargo-machete" = "0.10.1"
 "npm:@mermaid-js/mermaid-cli" = { version = "12.0.0", trust_policy_excludes = ["chromium-bidi@157.0.8090-0"] }
 
 [env]
