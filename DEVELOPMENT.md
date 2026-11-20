@@ -131,9 +131,15 @@ impl Serializer for MySerializer {
 ```
 ```
 
-> **No markdown headings in the body.** The rollup wraps each changeset
-> under its own heading; any `#`/`##`/`###` you add will break changelog
-> extraction. Use `**bold**` for emphasis instead.
+> **No `#` to `####` headings in the body.** `CHANGELOG.md` uses those
+> levels for its releases, change types and entries; each changeset becomes
+> a `####` entry. A level 1 to 4 heading anywhere in the body, including
+> inside a list or a quote, and including underlined (`===`/`---`) headings,
+> breaks changelog extraction. Use `#####`, `######` or `**bold**` instead.
+>
+> **Close every code block, and leave out Mermaid diagrams.** The body is
+> copied into `CHANGELOG.md` as written, so an unclosed fence turns the rest
+> of the changelog into code. CI rejects both.
 
 #### Frontmatter fields
 
@@ -233,8 +239,9 @@ Anything that changes a crate's public API, runtime behaviour, MSRV, or
 feature flags **needs a changeset**, even if the change feels small. This
 includes a dependency update that consumers see: for example, moving a
 dependency whose types appear in the crate's public API to a new major
-version. CI skips the changeset check for PRs titled `chore(deps)` or
-`fix(deps)`, so add the changeset yourself when one is needed.
+version. CI skips the changeset check only for the dependency bot's PRs that
+change nothing but `Cargo.toml`, `Cargo.lock` or workflow files; when one of
+those needs a changeset, add it yourself.
 
 ## Pull Requests
 

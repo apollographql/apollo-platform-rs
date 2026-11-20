@@ -44,26 +44,26 @@ apollo-cache = { path = "../apollo-cache" }
 We require RC testing before final releases:
 
 ```
-release/crate@1.0.0      (main release branch)
-release/crate@1.0.0-rc   (RC for testing)
-release/crate@1.0.0-final (final with changelog)
+release/jolly-farmer     (main release branch)
+release/jolly-farmer-rc  (RC for testing)
+release/jolly-farmer-prep (prep, with the changelog)
 ```
 
 **Neither tool supports RC releases.** Both go directly from PR merge to final release. Our workflow allows:
 
 - Publishing RC tags for external testing
 - Iterating on fixes before final release
-- Curating changelogs on the final branch
+- Curating changelogs on the prep branch
 
 ### 3. Smart Changelog Merging
 
-When updating the final branch, we preserve manual edits to changelogs:
+When updating the prep branch, we preserve manual edits to changelogs:
 
 ```
 1. CI generates changelog from changesets
-2. Developer edits changelog on final branch
+2. Developer edits changelog on prep branch
 3. More commits pushed to release branch
-4. CI updates final branch, preserving edits
+4. CI updates prep branch, preserving edits
 ```
 
 Both alternatives regenerate changelogs from scratch, losing manual curation.
@@ -130,9 +130,9 @@ This prevents accidental breaking changes from slipping through without proper v
 **How it works:**
 1. Developers create changeset files
 2. `release start` creates release branch
-3. CI creates final branch with changelog rollup
+3. CI creates prep branch with changelog rollup
 4. Optional: `release rc` for testing
-5. Merge final PR, then `release finish`
+5. Merge prep PR, then `release ship`
 6. CI creates tags and GitHub releases
 
 **Strengths:**

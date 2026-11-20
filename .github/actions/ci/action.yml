@@ -31,6 +31,15 @@ runs:
       shell: bash
       run: just lint
 
+    - name: Install cargo-hack
+      if: runner.os == 'Linux'
+      uses: taiki-e/install-action@cargo-hack
+
+    - name: Lint each feature in isolation
+      if: runner.os == 'Linux'
+      shell: bash
+      run: just lint-features
+
     - name: Run tests
       shell: bash
       run: just test-all

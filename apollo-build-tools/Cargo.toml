@@ -18,6 +18,7 @@ cargo_metadata = "0.23"
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
 serde_yaml = { workspace = true }
 toml = "1"
 toml_edit = "0.25"
@@ -45,9 +46,6 @@ chrono = { version = "0.4", features = ["serde"] }
 colored = "3"
 cliclack = "0.5"
 
-# Interactive prompts (legacy, migrating to cliclack)
-dialoguer = { version = "0.12", default-features = false, features = ["fuzzy-select"] }
-
 # URL encoding for Slack messages
 urlencoding = "2.1"
 
@@ -55,4 +53,5 @@ urlencoding = "2.1"
 reqwest = { version = "0.13", features = ["blocking", "json"] }
 
 [dev-dependencies]
+indoc = { workspace = true }
 insta = "1.44"

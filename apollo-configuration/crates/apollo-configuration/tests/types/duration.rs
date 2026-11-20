@@ -62,7 +62,7 @@ struct SerializableDurationConfig {
 
 #[test]
 fn duration_serializes() {
-    let config: SerializableDurationConfig = serde_yaml::from_str("duration: 1h30m").unwrap();
-    let yaml = serde_yaml::to_string(&config).unwrap();
+    let config: SerializableDurationConfig = yaml_serde::from_str("duration: 1h30m").unwrap();
+    let yaml = yaml_serde::to_string(&config).unwrap();
     insta::assert_snapshot!(yaml, @"duration: 1h 30m");
 }

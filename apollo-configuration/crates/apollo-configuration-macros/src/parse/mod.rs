@@ -13,6 +13,29 @@ use crate::ir::FieldValidator;
 
 pub(crate) use enums::parse_variant;
 
+/// Check that generics on a configuration type are actually supported by the macro.
+pub(crate) fn check_generics(generics: &syn::Generics) -> syn::Result<()> {
+    for param in &generics.params {
+        match param {
+            syn::GenericParam::Const(_) => {}
+            syn::GenericParam::Type(_) => {
+                return Err(syn::Error::new_spanned(
+                    param,
+                    "`#[configuration]` does not support type parameters yet; only const parameters are supported",
+                ));
+            }
+            syn::GenericParam::Lifetime(_) => {
+                return Err(syn::Error::new_spanned(
+                    param,
+                    "`#[configuration]` does not support lifetime parameters yet; only const parameters are supported",
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// Attributes partitioned by their role in code generation.
 pub(crate) struct PartitionedAttrs {
     /// `#[config(...)]` attributes that configure the macro behavior.

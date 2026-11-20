@@ -25,7 +25,6 @@
 //! # }
 //! ```
 
-use opentelemetry::global;
 use opentelemetry_appender_log::OpenTelemetryLogBridge;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
@@ -37,6 +36,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
+use crate::exporters::instrumented::EXPORT_FAILURE_LOG_TARGET;
 use crate::{InitError, providers};
 use tokio::runtime::RuntimeFlavor;
 
@@ -542,15 +542,15 @@ impl TelemetryBuilder {
         {
             // Set global providers if requested and track ownership
             if self.set_global_tracer {
-                global::set_tracer_provider(tracer_provider.clone());
+                opentelemetry::global::set_tracer_provider(tracer_provider.clone());
             }
 
             if self.set_global_meter {
-                global::set_meter_provider(meter_provider.clone());
+                opentelemetry::global::set_meter_provider(meter_provider.clone());
             }
 
             if self.set_global_propagator {
-                global::set_text_map_propagator(
+                opentelemetry::global::set_text_map_propagator(
                     opentelemetry::propagation::TextMapCompositePropagator::from(
                         &self.config.propagator,
                     ),
@@ -586,6 +586,10 @@ fn setup_log_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitError
     // Filter out OTel internal logs to prevent infinite recursion
     builder.filter_module("opentelemetry", log::LevelFilter::Off);
     builder.filter_module("opentelemetry_sdk", log::LevelFilter::Off);
+    // Keep export-failure lines out of the pipeline they report on. Logged through the bridge from
+    // inside a `simple` exporter, a line reaches a `simple` log processor and panics in its nested
+    // `block_on`, and a failing pipeline can't reliably carry the report of its own failure.
+    builder.filter_module(EXPORT_FAILURE_LOG_TARGET, log::LevelFilter::Off);
     if let Ok(rust_log) = std::env::var("RUST_LOG") {
         builder.parse(&rust_log);
     }
@@ -612,7 +616,15 @@ fn setup_tracing_bridge(logger_provider: &SdkLoggerProvider) -> Result<(), InitE
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
         // Filter out OTel internal logs to prevent infinite recursion
         .add_directive("opentelemetry=off".parse().unwrap())
-        .add_directive("opentelemetry_sdk=off".parse().unwrap());
+        .add_directive("opentelemetry_sdk=off".parse().unwrap())
+        // Keep export-failure lines out of the pipeline they report on, for the same reasons as
+        // the log bridge: through the bridge a line logged inside a `simple` exporter panics in a
+        // `simple` log processor's nested `block_on`, and a failing pipeline can't reliably carry
+        // the report of its own failure. These lines are `log` records, so they reach this
+        // subscriber only when the application forwards `log` into `tracing`, for example through
+        // `tracing-subscriber`'s `tracing-log` feature, which makes `try_init` install `LogTracer`.
+        // This crate doesn't enable that feature, but applications can, so keep the directive.
+        .add_directive(format!("{EXPORT_FAILURE_LOG_TARGET}=off").parse().unwrap());
 
     tracing_subscriber::registry()
         .with(filter)
@@ -1029,14 +1041,14 @@ mod tests {
             .unwrap();
 
         // Verify the global tracer is working (can create a tracer and span)
-        let tracer = global::tracer("test");
+        let tracer = opentelemetry::global::tracer("test");
         let _span = tracer.start("test-span");
 
         // Drop the telemetry - this should shutdown the global provider
         drop(telemetry);
 
         // After shutdown, the global still references the provider but operations are noops
-        let tracer = global::tracer("test-after-shutdown");
+        let tracer = opentelemetry::global::tracer("test-after-shutdown");
         let _span = tracer.start("noop-span");
     }
 
@@ -1063,7 +1075,7 @@ mod tests {
             .unwrap();
 
         // Verify the global meter is working (can create a meter and instrument)
-        let meter = global::meter("test");
+        let meter = opentelemetry::global::meter("test");
         let counter = meter.u64_counter("test_counter").build();
         counter.add(1, &[]);
 
@@ -1071,7 +1083,7 @@ mod tests {
         drop(telemetry);
 
         // After shutdown, the global still references the provider but operations are noops
-        let meter = global::meter("test-after-shutdown");
+        let meter = opentelemetry::global::meter("test-after-shutdown");
         let counter = meter.u64_counter("noop_counter").build();
         counter.add(1, &[]);
     }

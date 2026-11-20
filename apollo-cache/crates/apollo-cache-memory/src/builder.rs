@@ -39,7 +39,7 @@ pub trait ServiceBuilderExt<L>: private::Sealed {
     /// use std::convert::Infallible;
     /// use tower::ServiceBuilder;
     ///
-    /// let config = InMemoryConfig::<1024> { limit: None };
+    /// let config = InMemoryConfig::<1024>::default();
     ///
     /// let _svc: InMemoryCacheService<_, u32, String> = ServiceBuilder::new()
     ///     .cache_in_memory("my_cache", config)

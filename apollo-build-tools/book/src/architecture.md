@@ -174,12 +174,12 @@ pub struct CrateRelease {
 
 Implements the CI-driven release branch workflow:
 
-- **`StartCmd`** - Creates release branch (CI creates final branch and PR)
+- **`StartCmd`** - Creates release branch (CI creates prep branch and PR)
 - **`RcCmd`** - Creates and tags RC releases
 - **`AbortCmd`** - Deletes all branches for an in-progress release
 - **`PlanCmd`** - Shows release plan without creating branches
-- **`UpdateCmd`** - Updates final branch from release branch (CI only)
-- **`PublishCmd`** - Tags and publishes releases (CI only)
+- **`ShipCmd`** - Triggers the ship workflow once the prep PR has merged
+- **`CiCommands`** - The `release ci` steps the workflows run, such as `PrepCmd` (updates the prep branch) and `MergeBackCmd` (opens the merge-back PR)
 
 ### Changelog (`changelog_rollup/`)
 
@@ -203,7 +203,7 @@ impl ChangelogRollup {
     /// Roll up entries into CHANGELOG.md
     pub fn rollup(&self, crate_path: &Path, version: &str, dry_run: bool, fs: &dyn FileOps) -> Result<String>;
 
-    /// Smart merge for final branch (preserves manual edits)
+    /// Smart merge for prep branch (preserves manual edits)
     pub fn smart_merge(&self, crate_path: &Path, version: &str, fs: &dyn FileOps) -> Result<()>;
 }
 ```
@@ -242,18 +242,21 @@ create_release_plan(workspace, primary_crate):
 
 ## Algorithm: Smart Changelog Merge
 
-Used when updating the final branch to preserve manual edits:
+Used when updating the prep branch to preserve manual edits:
 
 ```
 smart_merge(existing_changelog, new_entries, version):
-    1. Parse existing version section from CHANGELOG.md
-    2. Group existing entries by type (Breaking, Features, Fixes)
-    3. Collect new entries from changesets/ directory
-    4. For each new entry:
-       - If title not in existing section: add it
-       - If title exists: keep existing (preserve edits)
-    5. Rebuild section with entries sorted by type
-    6. Write updated CHANGELOG.md
+    1. Find the `## [version]` section and its `###` categories,
+       skipping headings inside code fences
+       - No section: fall back to a regular rollup
+    2. Collect new entries from changesets/ directory
+    3. Skip an entry whose exact text already starts a line in the section
+    4. For each change type, in section order:
+       - Category exists: insert the entries after its last line
+       - Category missing: insert a new category before the first known
+         category that sorts after it, else after the last known category,
+         else at the end of the section
+    5. Write CHANGELOG.md; every byte outside the insertions is unchanged
 ```
 
 ## External Dependencies
@@ -268,7 +271,7 @@ smart_merge(existing_changelog, new_entries, version):
 | `chrono` | Date formatting |
 | `colored` | Terminal output |
 | `miette` | Error handling |
-| `dialoguer` | Interactive prompts |
+| `cliclack` | Interactive prompts |
 
 ## Integration Points
 

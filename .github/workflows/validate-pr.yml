@@ -1,4 +1,4 @@
-name: CI
+name: PR checks
 
 on:
   pull_request:
@@ -19,8 +19,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Built from the PR so a PR that adds a config key validates with the loader
+      # that knows it. This job runs PR code with a read-only token and no
+      # secrets, like the test jobs in ci.yml.
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
+        with:
+          source: checkout
 
       - name: Validate PR (title, changesets)
         if: "!startsWith(github.base_ref, 'release/')"
@@ -28,8 +33,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Validate release PR (title, no unprocessed changesets)
+      - name: Validate release PR (title, no unprocessed changesets, changelogs)
         if: startsWith(github.base_ref, 'release/')
-        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets
+        run: apollo-build-tools check pr ${{ github.event.pull_request.number }} --title --no-unprocessed-changesets --changelogs
         env:
           GH_TOKEN: ${{ github.token }}

@@ -83,6 +83,13 @@ flowchart TD
 1. **Changeset exists** - If library crates are modified, a changeset file is required
 2. **Format is valid** - YAML frontmatter with `type` and `description` fields
 3. **Breaking flag matches** - If changeset has `!`, PR title must also have `!`
+4. **Body is safe to copy** - No `#` to `####` headings at any depth (`#####` and `######`
+   are allowed), no unclosed code blocks or Mermaid diagrams, and the body renders the same
+   once the rollup writes it into `CHANGELOG.md`. Errors name the
+   changeset and the line to fix; `just changeset-preview <crate>` shows the rendered entry.
+
+Release PRs run `--changelogs` instead, which applies the code block and Mermaid checks to
+the release's section of each `CHANGELOG.md` the PR changes.
 
 ### Required Format
 
@@ -106,6 +113,17 @@ If your PR doesn't require a changeset (e.g., CI fixes, internal refactoring), a
 ```
 
 When checked, changeset validation is skipped with a note explaining why.
+
+### Dependency Bot Updates
+
+PRs opened by the dependency bot skip changeset validation when every changed file is a `Cargo.toml`, `Cargo.lock` or `.github/workflows/` file and the title isn't marked breaking. Name the bot's GitHub login in `.build-tools/config.toml`:
+
+```toml
+[actors.dependency-bot]
+login = "svc-secops"
+```
+
+Use the login GitHub shows as the PR author, not the bot's display name. Any other author, a change to source files, or a `!` in the title needs a changeset as usual.
 
 ### When It Fails
 
@@ -175,7 +193,7 @@ Valid types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`
 
 ### Process
 
-1. **Find changed crates** from file paths
+1. **Choose the crates to check**: the title's scope when it names a crate. Otherwise every changed crate, and, when the scope isn't a crate (such as `deps`), every crate that inherits (`workspace = true`) a `[workspace.dependencies]` entry changed in the root `Cargo.toml`. A breaking title needs a changeset for each of those crates too.
 2. **Find baseline tag** for each crate
 3. **Run cargo-semver-checks** against baseline
 4. **Check PR title and changeset** for `!` marker if breaking
@@ -220,6 +238,10 @@ If no baseline tag exists:
 ```
 No previous release tag found for apollo-new-crate. Skipping semver check.
 ```
+
+### Merge-Back PRs
+
+A merge-back PR, titled `chore(reconcile): …`, skips this check, as well as the body and changeset checks. It carries the release's version bumps and changelogs back to the trunk; each change it releases was already checked on its own PR.
 
 ## Fixing Validation Failures
 

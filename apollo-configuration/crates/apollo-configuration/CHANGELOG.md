@@ -5,6 +5,134 @@ All notable changes to **apollo-configuration** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0]
+
+### 💥 Breaking Changes
+
+#### report all YAML syntax errors as `ConfigError::ParseError` ([#711](https://github.com/apollographql/apollo-platform-rs/pull/711)) by @SharkBaitDLS
+
+apollo-configuration now reads YAML with `yaml_serde`, rather than the unmaintained
+`serde_yaml`. This changes the error type exposed in `ConfigError::ParseError`.
+
+A configuration file that starts with a byte order mark and then a comment now loads. It used to
+fail with "mapping values are not allowed in this context".
+
+Most errors found while reading values now carry a copy of the document with secret values shown
+as `[REDACTED]`, so when the error has a known position, its miette report can show a snippet.
+Most YAML syntax errors, a mapping that repeats a key and a file with more than one document still
+carry no copy.
+
+`ConfigError::ParseError` now holds an `apollo_configuration::YamlReadError` instead of a
+`serde_yaml::Error`, and `ConfigError::ParseError2` is gone: it is merged into `ParseError`.
+
+**Migration:** code that formats errors with miette or `Display` needs no change. Code that
+matches on the variants changes as follows:
+
+```rust
+// Before
+match error {
+    ConfigError::ParseError { error } => report(error.to_string()),
+    ConfigError::ParseError2 { error } => report(error.to_string()),
+    _ => {}
+}
+
+// After
+match error {
+    ConfigError::ParseError(error) => report(error.to_string()),
+    _ => {}
+}
+```
+
+Code that read the position from `serde_yaml::Error::location` can use the diagnostic's label
+instead. The label is a byte offset into the diagnostic's source code: the copy of the document
+with secrets hidden for errors that carry one, the original document for errors without one.
+
+
+### 🐛 Bug Fixes
+
+#### keep secret values out of YAML read error messages ([#733](https://github.com/apollographql/apollo-platform-rs/pull/733)) by @SharkBaitDLS
+
+When `ConfigParser::parse_yaml` could not read a value, the error message could quote it. For
+example, `password: !!int hunter2` failed with `invalid value: string "hunter2", expected an
+integer`, even when `password` is a `Redacted<T>` field or marked `x-apollo-secret: true` in a
+supplied schema. The same happened with `!!bool`, `!!float` and `!!null` tags.
+
+When the value is secret, the message now gives only its position:
+`failed to read value at line 1 column 11 (message withheld: the value is secret)`. The
+attached snippet still shows the value as `[REDACTED]`. Errors at other values keep their
+message unchanged.
+
+A single value written where a list or map of secrets is expected is now treated as a secret
+too.
+
+**If your configuration has any secret field** (any `Redacted<T>`, or `x-apollo-secret: true` in
+a supplied schema), a document that repeats a key or holds more than one document no longer
+quotes keys or values in its read error.
+
+## [0.10.0]
+
+### ✨ Features
+
+#### support `f32` and `f64` fields in `#[configuration]` types ([#751](https://github.com/apollographql/apollo-platform-rs/pull/751)) by @BrynCooke
+
+`#[configuration]` structs and enums can now have `f32` and `f64` fields.
+
+
+
+## [0.9.1]
+
+### ✨ Features
+
+#### support const generic parameters on `#[configuration]` types ([#707](https://github.com/apollographql/apollo-platform-rs/pull/707)) by @goto-bus-stop
+
+The `#[configuration]` attribute now supports const generic parameters.
+
+Const generic parameters can be used in custom defaults and validation functions:
+
+```rust
+#[configuration]
+struct CacheConfig<const DEFAULT_LIMIT: u64> {
+    #[config(default = DEFAULT_LIMIT)]
+    limit: u64,
+}
+```
+
+Type parameters and lifetime parameters are not yet supported.
+
+
+
+## [0.9.0]
+
+### 💥 Breaking Changes
+
+#### reject custom schemas that use the same `#Name` id twice ([#569](https://github.com/apollographql/apollo-platform-rs/pull/569)) by @BrynCooke
+
+`ConfigParser::builder().build()` now returns an `invalid_schema` error when a custom schema
+written for an older JSON Schema draft (4, 6 or 7) gives two parts the same `"$id": "#Name"`
+(`"id": "#Name"` in draft 4). A reference to that name could pick either part, so a value marked
+secret could appear in an error message.
+
+**Migration:** rename one of the two ids and update the references to it.
+
+Error messages also stop hiding a value reached only through `$dynamicRef` or `$recursiveRef` in
+schema drafts where validation ignores those keywords.
+
+
+### 🐛 Bug Fixes
+
+#### refuse YAML with exponentially nested aliases within milliseconds ([#679](https://github.com/apollographql/apollo-platform-rs/pull/679)) by @SharkBaitDLS
+
+`ConfigParser::parse_yaml` used to spend time and memory that grew tenfold with each level of
+nesting before refusing a document whose aliases nest exponentially (a "billion laughs"
+document), so a few hundred bytes of YAML could take minutes and exhaust memory. Such documents
+are now refused within milliseconds with `repetition limit exceeded`, and the error gives the
+line and column of the alias that crosses the limit.
+
+Documents that loaded before still load: the limit is unchanged, and aliases may still expand to
+about 100 times the document's own size.
+
+
+
 ## [0.8.0]
 
 ### 💥 Breaking Changes

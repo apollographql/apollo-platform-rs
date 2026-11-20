@@ -1,7 +1,7 @@
 use crate::commits::BumpLevel;
 use crate::services::FileOps;
 use miette::{IntoDiagnostic, Result};
-use semver::{Prerelease, Version};
+use semver::Version;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -266,19 +266,6 @@ pub(crate) fn is_semver_compatible(current: &Version, new: &Version) -> bool {
     }
 }
 
-/// Generate a tag name for a crate version
-pub(crate) fn tag_name(crate_name: &str, version: &Version) -> String {
-    format!("{crate_name}@{version}")
-}
-
-/// Create an RC version from a base version
-/// e.g., 0.1.0 -> 0.1.0-rc.1
-pub(crate) fn make_rc_version(base: &Version, rc_number: u32) -> Version {
-    let mut rc = base.clone();
-    rc.pre = Prerelease::new(&format!("rc.{}", rc_number)).unwrap();
-    rc
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,22 +388,6 @@ something = "1.0"
         // Pre-1.0.0: breaking changes bump minor, not major
         let v = Version::new(0, 2, 1);
         assert_eq!(bump_version(&v, BumpLevel::Major), Version::new(0, 3, 0));
-    }
-
-    #[test]
-    fn test_tag_name() {
-        let v = Version::new(1, 2, 3);
-        assert_eq!(tag_name("apollo-cache", &v), "apollo-cache@1.2.3");
-    }
-
-    #[test]
-    fn test_make_rc_version() {
-        let v = Version::new(0, 1, 0);
-        let rc = make_rc_version(&v, 1);
-        assert_eq!(rc.to_string(), "0.1.0-rc.1");
-
-        let rc2 = make_rc_version(&v, 5);
-        assert_eq!(rc2.to_string(), "0.1.0-rc.5");
     }
 
     #[test]

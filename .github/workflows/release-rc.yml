@@ -1,14 +1,16 @@
 name: Release RC
-run-name: "RC for ${{ inputs.branch }}"
+run-name: "Release RC: release/${{ inputs.release }}"
 
 # Triggered by `release rc` to create an RC release
 # Flow: create RC branch → run CI → push tags → publish to registry
+# Every job after the first uses the commit create-rc-branch produced, so the
+# tagged and published commit is the one CI tested even if the branch moves.
 
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Release branch (e.g., release/apollo-errors@0.1.0)'
+      release:
+        description: 'Release slug (e.g. jolly-farmer for release/jolly-farmer)'
         required: true
         type: string
       dry_run:
@@ -16,6 +18,14 @@ on:
         required: false
         type: boolean
         default: false
+
+# One RC run per release at a time, so two runs can't rebuild the RC branch at once.
+concurrency:
+  group: release-rc-${{ inputs.release }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: release/${{ inputs.release }}
 
 jobs:
   create-rc-branch:
@@ -25,6 +35,7 @@ jobs:
       contents: write
     outputs:
       rc_branch: ${{ steps.rc.outputs.rc_branch }}
+      rc_sha: ${{ steps.rc.outputs.rc_sha }}
     steps:
       - name: Generate app token
         id: app_token
@@ -49,19 +60,21 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       - name: Checkout release branch
-        run: git checkout "${{ inputs.branch }}"
+        run: git checkout "$RELEASE_BRANCH"
 
       - name: Create RC branch
         id: rc
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
           if [ "${{ inputs.dry_run }}" == "true" ]; then
-            apollo-build-tools release rc-create --dry-run
+            apollo-build-tools release ci rc-build --dry-run
           else
-            apollo-build-tools release rc-create
+            apollo-build-tools release ci rc-build
           fi
 
   ci:
-    name: CI
+    name: Release CI (${{ matrix.os }})
     needs: create-rc-branch
     if: inputs.dry_run == false
     runs-on:
@@ -70,8 +83,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: rust-8c
-          - runner: macos-latest
+          - os: linux
+            runner: rust-8c
+          - os: macos
+            runner: macos-latest
     steps:
       - name: Generate app token
         id: app_token
@@ -80,11 +95,11 @@ jobs:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
-      - name: Checkout RC branch
+      - name: Checkout RC commit
         uses: actions/checkout@v7
         with:
           token: ${{ steps.app_token.outputs.token }}
-          ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
+          ref: ${{ needs.create-rc-branch.outputs.rc_sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -109,11 +124,11 @@ jobs:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
-      - name: Checkout RC branch
+      - name: Checkout RC commit
         uses: actions/checkout@v7
         with:
           token: ${{ steps.app_token.outputs.token }}
-          ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
+          ref: ${{ needs.create-rc-branch.outputs.rc_sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -126,7 +141,10 @@ jobs:
         uses: ./.github/actions/setup-build-tools
 
       - name: Create and push RC tags
-        run: apollo-build-tools release rc-tag "${{ needs.create-rc-branch.outputs.rc_branch }}"
+        env:
+          RC_BRANCH: ${{ needs.create-rc-branch.outputs.rc_branch }}
+          RC_SHA: ${{ needs.create-rc-branch.outputs.rc_sha }}
+        run: apollo-build-tools release ci rc-tag --commit "$RC_SHA" "$RC_BRANCH"
 
   cargo-publish:
     name: Publish RC to Registry
@@ -134,10 +152,10 @@ jobs:
     if: inputs.dry_run == false
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout RC branch
+      - name: Checkout RC commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-rc-branch.outputs.rc_branch }}
+          ref: ${{ needs.create-rc-branch.outputs.rc_sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -147,4 +165,5 @@ jobs:
       - name: Publish RC crates to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: apollo-build-tools release cargo-publish
+          RC_BRANCH: ${{ needs.create-rc-branch.outputs.rc_branch }}
+        run: apollo-build-tools release ci crates-publish "$RC_BRANCH"

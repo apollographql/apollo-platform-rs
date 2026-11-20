@@ -1,6 +1,7 @@
 mod changelog_rollup;
 mod cmd;
 mod commits;
+mod policy;
 mod release_plan;
 mod services;
 mod support;
@@ -15,6 +16,7 @@ use std::path::PathBuf;
 use crate::services::CiConfig;
 use crate::services::Context;
 use crate::services::PublishConfig;
+use crate::support::refusal::Refusal;
 
 /// Publishing strategy for crate dependencies
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
@@ -95,6 +97,10 @@ enum Commands {
     #[command(subcommand)]
     Info(cmd::info::InfoCommands),
 
+    /// Repository rules declared in .build-tools/config.toml
+    #[command(subcommand)]
+    Policy(cmd::policy::PolicyCommands),
+
     /// Publish external git dependencies to private registry
     PublishExternal(cmd::publish_external::PublishExternalCmd),
 
@@ -103,8 +109,15 @@ enum Commands {
     Release(cmd::release::ReleaseCommands),
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+/// Exits 0 on success, 1 on an error (including bad arguments) and 2 when a
+/// guard refuses. `policy check` also exits 2 on drift.
+fn main() {
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        // Printing help or the version isn't an error.
+        let code = if error.use_stderr() { 1 } else { 0 };
+        let _ = error.print();
+        std::process::exit(code)
+    });
 
     let workspace_root = cli
         .workspace
@@ -123,11 +136,16 @@ fn main() -> Result<()> {
 
     let ctx = Context::with_config(workspace_root, ci_config, publish_config, cli.github_repo);
 
-    match cli.command {
-        Commands::Changeset(cmd) => cmd.run(&ctx),
-        Commands::Check(cmd) => cmd.run(&ctx),
-        Commands::Info(cmd) => cmd.run(&ctx),
-        Commands::PublishExternal(cmd) => cmd.run(&ctx),
-        Commands::Release(cmd) => cmd.run(&ctx),
-    }
+    let outcome: Result<i32> = match cli.command {
+        Commands::Changeset(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Check(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Info(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Policy(cmd) => cmd.run(&ctx),
+        Commands::PublishExternal(cmd) => cmd.run(&ctx).map(|()| 0),
+        Commands::Release(cmd) => cmd.run(&ctx).map(|()| 0),
+    };
+    std::process::exit(outcome.unwrap_or_else(|error| {
+        eprintln!("Error: {error:?}");
+        Refusal::exit_code(&error)
+    }))
 }

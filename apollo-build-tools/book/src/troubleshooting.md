@@ -135,9 +135,9 @@ No releases needed.
 
 **Solutions:**
 
-1. **Check last tag:**
+1. **Check last tag** (release candidate tags such as `apollo-cache@0.2.0-rc.1` don't count as releases):
    ```bash
-   git tag -l "apollo-cache@*" --sort=-v:refname | head -1
+   git tag -l "apollo-cache@*" --sort=-v:refname | grep -v '@.*-' | head -1
    ```
 
 2. **Check commits since tag:**

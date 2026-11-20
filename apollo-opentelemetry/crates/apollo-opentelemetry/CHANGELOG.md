@@ -5,6 +5,30 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2]
+
+### 🐛 Bug Fixes
+
+#### set an error span status for results whose error type doesn't implement Display ([#720](https://github.com/apollographql/apollo-platform-rs/pull/720)) by @BrynCooke
+
+`#[traced]` functions and `span!` closures or async blocks that return a `Result` whose error
+type doesn't implement `Display` now set the span status to `Error` on `Err`, without a
+description. Previously such an `Err` left the span status unset, and a `#[traced]` function
+whose body only returned `Ok(..)` failed to compile.
+
+Errors that implement `Display` still use their message as the status description.
+
+#### build with no features or any single exporter feature ([#720](https://github.com/apollographql/apollo-platform-rs/pull/720)) by @BrynCooke
+
+The crate now builds with `default-features = false`, with no features or with any single
+exporter feature (`otlp`, `honeycomb`, `new-relic`, `grafana-cloud`, `datadog`,
+`datadog-otlp`). Previously the always-compiled console exporter needed an import that was only
+enabled by the exporter features.
+
+This affects consumers who select features explicitly; the default set enables enough to hide it.
+
+
+
 ## [0.12.0]
 
 ### 💥 Breaking Changes

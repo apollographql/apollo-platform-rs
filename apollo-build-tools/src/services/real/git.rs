@@ -240,12 +240,6 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
-    fn has_commit_matching(&self, pattern: &str) -> Result<bool> {
-        let output = self.run(&["log", "--grep", pattern, "--oneline", "-1"])?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        Ok(!stdout.trim().is_empty())
-    }
-
     fn status_porcelain(&self) -> Result<String> {
         let output = self.run(&["status", "--porcelain"])?;
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
@@ -308,6 +302,17 @@ impl GitOps for RealGitOps {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
+    fn head_sha(&self) -> Result<String> {
+        let output = self.run(&["rev-parse", "HEAD"])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to resolve HEAD: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
     fn branch_exists(&self, name: &str) -> Result<bool> {
         let output = self.run(&["branch", "--list", name])?;
         Ok(!output.stdout.is_empty())
@@ -316,6 +321,21 @@ impl GitOps for RealGitOps {
     fn remote_branch_exists(&self, name: &str) -> Result<bool> {
         let output = self.run(&["ls-remote", "--heads", "origin", name])?;
         Ok(!output.stdout.is_empty())
+    }
+
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>> {
+        // The full ref name, because ls-remote also matches `name` as a suffix of longer ones.
+        let output = self.run(&["ls-remote", "origin", &format!("refs/heads/{name}")])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read '{name}' on origin: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .next()
+            .map(String::from))
     }
 
     fn tag_exists(&self, tag: &str) -> Result<bool> {
@@ -329,6 +349,40 @@ impl GitOps for RealGitOps {
             .lines()
             .map(String::from)
             .collect())
+    }
+
+    fn show_file(&self, git_ref: &str, path: &str) -> Result<String> {
+        let output = self.run(&["show", &format!("{git_ref}:{path}")])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read {path} at {git_ref}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        let object = format!("{rev}:{path}");
+        if !self.run(&["cat-file", "-e", &object])?.status.success() {
+            let commit = format!("{rev}^{{commit}}");
+            if !self
+                .run(&["rev-parse", "--verify", "--quiet", &commit])?
+                .status
+                .success()
+            {
+                bail!("Unknown revision '{rev}'");
+            }
+            return Ok(None);
+        }
+        let output = self.run(&["show", &object])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to read '{object}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
     }
 
     fn config_get(&self, key: &str) -> Result<Option<String>> {
@@ -389,6 +443,56 @@ impl GitOps for RealGitOps {
             &["merge", "--no-ff", "-m", message, source],
             &format!("Failed to merge '{}'", source),
         )
+    }
+
+    fn equivalent_commits(&self, upstream: &str, head: &str) -> Result<Vec<String>> {
+        // `git cherry` marks commits whose patch upstream already has with `-`.
+        let output = self.run(&["cherry", upstream, head])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to compare '{head}' with '{upstream}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.strip_prefix("- "))
+            .map(String::from)
+            .collect())
+    }
+
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>> {
+        let mut args = vec!["rev-list", head, "--not"];
+        args.extend(excluded.iter().map(String::as_str));
+        let output = self.run(&args)?;
+        if !output.status.success() {
+            bail!(
+                "Failed to list the commits on '{head}': {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(String::from)
+            .collect())
+    }
+
+    fn merge_abort(&self) -> Result<()> {
+        self.run_check(&["merge", "--abort"], "Failed to abort merge")
+    }
+
+    fn conflicted_paths(&self) -> Result<Vec<String>> {
+        let output = self.run(&["diff", "--name-only", "--diff-filter=U"])?;
+        if !output.status.success() {
+            bail!(
+                "Failed to list conflicted paths: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(String::from)
+            .collect())
     }
 
     fn config_set(&self, key: &str, value: &str) -> Result<()> {
@@ -465,41 +569,6 @@ impl GitOps for RealGitOps {
             if !stderr.contains("remote ref does not exist") {
                 bail!("Failed to delete remote branch '{}': {}", name, stderr);
             }
-        }
-        Ok(())
-    }
-
-    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()> {
-        let output = Command::new("git")
-            .args(["worktree", "add", "--detach"])
-            .arg(path)
-            .arg(ref_name)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-        if !output.status.success() {
-            bail!(
-                "Failed to add worktree at '{}': {}",
-                path.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-        Ok(())
-    }
-
-    fn worktree_remove(&self, path: &Path) -> Result<()> {
-        let output = Command::new("git")
-            .args(["worktree", "remove", "--force"])
-            .arg(path)
-            .current_dir(&self.workspace_root)
-            .output()
-            .into_diagnostic()?;
-        if !output.status.success() {
-            bail!(
-                "Failed to remove worktree at '{}': {}",
-                path.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
         }
         Ok(())
     }

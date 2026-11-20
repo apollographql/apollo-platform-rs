@@ -1,10 +1,10 @@
 //! Extract a specific version's section from CHANGELOG.md
 
 use crate::services::Context;
-use crate::support::interactive;
+use crate::support::interactive::{self, Interactivity};
 use crate::workspace::Workspace;
 use clap::Args;
-use miette::{Result, bail};
+use miette::Result;
 
 #[derive(Args)]
 pub(crate) struct ChangelogCmd {
@@ -22,12 +22,11 @@ impl ChangelogCmd {
         let workspace_root = ctx.workspace_root();
         let crate_name = match &self.crate_name {
             Some(name) => name.clone(),
-            None => match interactive::select_crate(workspace_root, &*ctx.fs)? {
-                Some(name) => name,
-                None => {
-                    bail!("No crate specified. Usage: info changelog <CRATE> --version <VERSION>");
-                }
-            },
+            None => interactive::select_crate(
+                Interactivity::detect(ctx, false),
+                workspace_root,
+                &*ctx.fs,
+            )?,
         };
 
         // Get crate path
@@ -75,7 +74,13 @@ fn is_version_header(line: &str) -> bool {
 
 /// Extract the section for a specific version from changelog content
 pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<String> {
-    let lines: Vec<&str> = content.lines().collect();
+    find_version_section(content, version).map(|(_, section)| section)
+}
+
+/// The section for a specific version from changelog content, with the 1-based line of
+/// `content` it starts on
+pub(crate) fn find_version_section(content: &str, version: &str) -> Option<(usize, String)> {
+    let mut start_line = 0;
     let mut in_section = false;
     let mut section_lines = Vec::new();
 
@@ -87,7 +92,7 @@ pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<St
         format!("## [v{}]", version),
     ];
 
-    for line in lines {
+    for (index, line) in content.lines().enumerate() {
         if in_section {
             // Check if we hit the next version section (## [x.y.z] or ## x.y.z)
             // Don't stop at other ## headers like "## Migration"
@@ -100,6 +105,7 @@ pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<St
             for pattern in &version_patterns {
                 if line.starts_with(pattern) {
                     in_section = true;
+                    start_line = index + 1;
                     section_lines.push(line);
                     break;
                 }
@@ -116,7 +122,7 @@ pub(crate) fn extract_version_section(content: &str, version: &str) -> Option<St
         section_lines.pop();
     }
 
-    Some(section_lines.join("\n"))
+    Some((start_line, section_lines.join("\n")))
 }
 
 #[cfg(test)]

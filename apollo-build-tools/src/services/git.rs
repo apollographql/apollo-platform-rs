@@ -50,8 +50,15 @@ pub(crate) trait GitOps {
     /// Get diff for a specific path
     fn diff_path(&self, base_ref: &str, path: &Path) -> Result<String>;
 
-    /// Check if a commit with message matching the pattern exists
-    fn has_commit_matching(&self, pattern: &str) -> Result<bool>;
+    /// Read a file as it exists at `rev`, or `None` if `rev` has no such file
+    fn show_file_if_exists(&self, rev: &str, path: &str) -> Result<Option<String>>;
+
+    /// Commits on `head` but not `upstream` whose change `upstream` already contains,
+    /// compared by patch ID (the change itself, not the commit message)
+    fn equivalent_commits(&self, upstream: &str, head: &str) -> Result<Vec<String>>;
+
+    /// Commits reachable from `head` but from none of `excluded`, newest first
+    fn commits_not_in(&self, head: &str, excluded: &[String]) -> Result<Vec<String>>;
 
     /// Get porcelain status output
     fn status_porcelain(&self) -> Result<String>;
@@ -68,11 +75,17 @@ pub(crate) trait GitOps {
     /// Get current branch name
     fn current_branch(&self) -> Result<String>;
 
+    /// Get the full commit hash HEAD points at
+    fn head_sha(&self) -> Result<String>;
+
     /// Check if local branch exists
     fn branch_exists(&self, name: &str) -> Result<bool>;
 
     /// Check if remote branch exists
     fn remote_branch_exists(&self, name: &str) -> Result<bool>;
+
+    /// The commit branch `name` points at on origin, or `None` when origin has no such branch
+    fn remote_branch_head(&self, name: &str) -> Result<Option<String>>;
 
     /// Check if tag exists
     fn tag_exists(&self, tag: &str) -> Result<bool>;
@@ -80,12 +93,15 @@ pub(crate) trait GitOps {
     /// Get changed files between base ref and HEAD
     fn changed_files(&self, base_ref: &str) -> Result<Vec<String>>;
 
+    /// Read a file's content at a ref, with `path` relative to the repository root
+    fn show_file(&self, git_ref: &str, path: &str) -> Result<String>;
+
     /// Get git config value
     fn config_get(&self, key: &str) -> Result<Option<String>>;
 
     // Mutation operations (write)
 
-    /// Checkout existing branch
+    /// Checkout an existing branch or commit
     fn checkout(&self, branch: &str) -> Result<()>;
 
     /// Create and checkout new branch
@@ -109,6 +125,12 @@ pub(crate) trait GitOps {
     /// Merge branch into current (no-ff)
     fn merge(&self, source: &str, message: &str) -> Result<()>;
 
+    /// Abandon an in-progress merge, restoring the pre-merge state
+    fn merge_abort(&self) -> Result<()>;
+
+    /// Paths with unresolved merge conflicts; empty when no merge is in conflict
+    fn conflicted_paths(&self) -> Result<Vec<String>>;
+
     /// Set git config value
     fn config_set(&self, key: &str, value: &str) -> Result<()>;
 
@@ -131,10 +153,4 @@ pub(crate) trait GitOps {
 
     /// Delete remote branch
     fn delete_remote_branch(&self, name: &str, dry_run: bool) -> Result<()>;
-
-    /// Create a linked worktree at `path` checked out at `ref_name` (branch or tag)
-    fn worktree_add(&self, path: &Path, ref_name: &str) -> Result<()>;
-
-    /// Remove a linked worktree at `path`
-    fn worktree_remove(&self, path: &Path) -> Result<()>;
 }

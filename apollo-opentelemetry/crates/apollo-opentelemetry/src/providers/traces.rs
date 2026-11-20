@@ -16,13 +16,6 @@ use crate::config::traces::{
 };
 use crate::config::{OpenTelemetryConfig, SpanExporter, SpanProcessor};
 use crate::error::ExporterKind;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::exporters::instrumented::InstrumentedSpanExporter;
 use crate::processors::trace::RateLimitedSpanProcessor;
 
@@ -83,46 +76,91 @@ fn add_simple_span_processor(
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpHttp(config) => {
             let exporter = crate::exporters::otlp::build_otlp_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::OtlpHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "otlp")]
         SpanExporter::OtlpGrpc(config) => {
             let exporter = crate::exporters::otlp::build_otlp_grpc_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::OtlpGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombHttp(config) => {
             let exporter = crate::exporters::honeycomb::build_http_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::HoneycombHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         SpanExporter::HoneycombGrpc(config) => {
             let exporter = crate::exporters::honeycomb::build_grpc_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::HoneycombGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicHttp(config) => {
             let exporter = crate::exporters::new_relic::build_http_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::NewRelicHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         SpanExporter::NewRelicGrpc(config) => {
             let exporter = crate::exporters::new_relic::build_grpc_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::NewRelicGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "grafana-cloud")]
         SpanExporter::GrafanaCloud(config) => {
             let exporter = crate::exporters::grafana_cloud::build_http_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::GrafanaCloudHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpHttp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         SpanExporter::DatadogOtlpGrpc(config) => {
             let exporter = crate::exporters::datadog_otlp::build_grpc_span_exporter(config)?;
+            let exporter = InstrumentedSpanExporter::new(
+                exporter,
+                ExporterKind::DatadogGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog")]
@@ -137,6 +175,7 @@ fn add_simple_span_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::Console, None);
             Ok(builder.with_simple_exporter(exporter))
         }
     }
@@ -281,6 +320,7 @@ fn add_batch_span_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedSpanExporter::new(exporter, ExporterKind::Console, None);
             let batch_processor = BatchSpanProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();

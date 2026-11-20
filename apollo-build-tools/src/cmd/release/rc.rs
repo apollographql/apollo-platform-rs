@@ -5,10 +5,10 @@
 
 use crate::cmd::release::start::ReleaseBranchInfo;
 use crate::services::Context;
+use crate::support::interactive::{Interactivity, MissingAnswers};
 use clap::Args;
 use miette::{IntoDiagnostic, Result, bail};
 use std::collections::HashSet;
-use std::io::IsTerminal;
 
 /// Create an RC release for testing
 ///
@@ -18,7 +18,7 @@ use std::io::IsTerminal;
 /// 3. If CI passes, creates and pushes RC tags
 #[derive(Args)]
 pub(crate) struct RcCmd {
-    /// Release branch name (e.g., release/apollo-errors@0.2.0)
+    /// Release branch name (e.g. release/jolly-farmer)
     pub branch: Option<String>,
 
     /// Dry-run mode: show what would happen without triggering the workflow
@@ -28,7 +28,7 @@ pub(crate) struct RcCmd {
 
 impl RcCmd {
     pub(crate) fn run(&self, ctx: &Context) -> Result<()> {
-        if std::io::stdin().is_terminal() {
+        if Interactivity::detect(ctx, false).can_prompt() {
             self.run_interactive(ctx)
         } else {
             self.run_non_interactive(ctx)
@@ -36,7 +36,7 @@ impl RcCmd {
     }
 
     fn run_interactive(&self, ctx: &Context) -> Result<()> {
-        use cliclack::{intro, log, outro, outro_cancel, spinner};
+        use cliclack::{intro, log, outro, spinner};
 
         let branch = match &self.branch {
             Some(b) => b.clone(),
@@ -64,12 +64,10 @@ impl RcCmd {
 
         if !ctx.git.remote_branch_exists(&info.branch_name)? {
             sp.stop("Branch not found");
-            outro_cancel(format!(
+            bail!(
                 "Release branch '{}' does not exist. Run `release start` first.",
                 info.branch_name
-            ))
-            .into_diagnostic()?;
-            return Ok(());
+            );
         }
 
         sp.stop("Found branch");
@@ -83,7 +81,7 @@ impl RcCmd {
         let sp = spinner();
         sp.start("Triggering workflow...");
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
         sp.stop("Workflow triggered");
 
         let actions_url = ctx
@@ -108,11 +106,11 @@ impl RcCmd {
         Ok(())
     }
 
-    fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
+    pub(super) fn run_non_interactive(&self, ctx: &Context) -> Result<()> {
         let branch = self
             .branch
             .as_ref()
-            .ok_or_else(|| miette::miette!("Branch name required in non-interactive mode"))?;
+            .ok_or_else(|| MissingAnswers::required("<BRANCH>"))?;
 
         let info = ReleaseBranchInfo::from_any_branch(branch)
             .ok_or_else(|| miette::miette!("Invalid release branch name: {}", branch))?;
@@ -126,15 +124,15 @@ impl RcCmd {
             );
         }
 
-        println!("Triggering RC for: {}", info.branch_name);
+        eprintln!("Triggering RC for: {}", info.branch_name);
 
         if self.dry_run {
             return Ok(());
         }
 
         ctx.github
-            .workflow_run("release-rc.yml", &[("branch", &info.branch_name)])?;
-        println!("RC workflow triggered!");
+            .workflow_run("release-rc.yml", &[("release", info.slug())])?;
+        eprintln!("RC workflow triggered!");
 
         Ok(())
     }
@@ -153,7 +151,7 @@ impl RcCmd {
 
         let mut branches: HashSet<String> = HashSet::new();
         for branch in local_branches.into_iter().chain(remote_branches) {
-            if !branch.ends_with("-rc") && !branch.ends_with("-final") {
+            if !branch.ends_with("-rc") && !branch.ends_with("-prep") {
                 branches.insert(branch);
             }
         }

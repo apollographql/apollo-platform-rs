@@ -11,12 +11,14 @@
 
 use std::fmt::Debug;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use apollo_redaction::Redacted;
+use apollo_redaction::strategy::UrlHostRedactor;
 use opentelemetry::metrics::{Counter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
 use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::error::{OTelSdkError, OTelSdkResult};
 use opentelemetry_sdk::logs::{LogBatch, LogExporter};
 use opentelemetry_sdk::trace::{SpanData, SpanExporter};
 use url::Url;
@@ -151,9 +153,88 @@ pub struct InstrumentedSpanExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
+    failure_log: ExportFailureLog,
     // Track dropped spans for shutdown reporting
     total_exported: AtomicU64,
     total_failed: AtomicU64,
+}
+
+/// The `log` target of export-failure messages.
+///
+/// The log and tracing bridges filter this target out. Through a bridge, the message would be
+/// exported by the OpenTelemetry pipeline that may be the one failing, and logging it from inside a
+/// `simple` processor's export panics when the logger provider also has a `simple` processor.
+pub(crate) const EXPORT_FAILURE_LOG_TARGET: &str = "apollo_opentelemetry::export_failure";
+
+/// Logs when an exporter starts and stops failing.
+///
+/// A failed export is logged at WARN unless the previous export also failed, and a successful
+/// export at INFO only if the previous one failed, so an outage logs two lines however many spans
+/// or batches fail during it. The export metrics still count every failure.
+struct ExportFailureLog {
+    signal: &'static str,
+    kind: ExporterKind,
+    endpoint: Option<Url>,
+    failing: AtomicBool,
+}
+
+impl ExportFailureLog {
+    fn new(signal: &'static str, kind: ExporterKind, endpoint: Option<&Url>) -> Self {
+        Self {
+            signal,
+            kind,
+            endpoint: endpoint.cloned(),
+            failing: AtomicBool::new(false),
+        }
+    }
+
+    fn record(&self, result: &OTelSdkResult) {
+        let failed = result.is_err();
+        if self.failing.swap(failed, Ordering::Relaxed) == failed {
+            return;
+        }
+        match result {
+            Err(error) => log::warn!(
+                target: EXPORT_FAILURE_LOG_TARGET,
+                "{}",
+                export_failure_warning(self.signal, self.kind, self.endpoint.as_ref(), error)
+            ),
+            Ok(()) => log::info!(
+                target: EXPORT_FAILURE_LOG_TARGET,
+                "{} {} export recovered{}",
+                self.kind.as_str(),
+                self.signal,
+                endpoint_suffix(self.endpoint.as_ref())
+            ),
+        }
+    }
+}
+
+// Describes a failed export for an operator: which exporter, where it was pointed, and why it
+// failed. Metrics record that a failure happened; only the log carries the cause.
+fn export_failure_warning(
+    signal: &str,
+    kind: ExporterKind,
+    endpoint: Option<&Url>,
+    error: &OTelSdkError,
+) -> String {
+    format!(
+        "{} {signal} export failed{}: {error}; further failures are counted in \
+         otel.sdk.exporter.{signal}.exported until an export succeeds",
+        kind.as_str(),
+        endpoint_suffix(endpoint)
+    )
+}
+
+fn endpoint_suffix(endpoint: Option<&Url>) -> String {
+    endpoint
+        .map(|endpoint| {
+            format!(
+                " (endpoint {})",
+                Redacted::<_, UrlHostRedactor>::new(endpoint)
+            )
+        })
+        .unwrap_or_default()
 }
 
 impl<E: Debug> Debug for InstrumentedSpanExporter<E> {
@@ -182,6 +263,7 @@ impl<E> InstrumentedSpanExporter<E> {
                 instance_id,
             )),
             instance_id,
+            failure_log: ExportFailureLog::new("span", exporter, endpoint),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -209,6 +291,8 @@ impl<E: SpanExporter> SpanExporter for InstrumentedSpanExporter<E> {
         } else {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
         }
+
+        self.failure_log.record(&result);
 
         result
     }
@@ -238,6 +322,7 @@ pub struct InstrumentedLogExporter<E> {
     inner: E,
     metrics: Arc<ExporterMetrics>,
     instance_id: u64,
+    failure_log: ExportFailureLog,
     total_exported: AtomicU64,
     total_failed: AtomicU64,
 }
@@ -268,6 +353,7 @@ impl<E> InstrumentedLogExporter<E> {
                 instance_id,
             )),
             instance_id,
+            failure_log: ExportFailureLog::new("log", exporter, endpoint),
             total_exported: AtomicU64::new(0),
             total_failed: AtomicU64::new(0),
         }
@@ -296,6 +382,8 @@ impl<E: LogExporter> LogExporter for InstrumentedLogExporter<E> {
             self.total_failed.fetch_add(count, Ordering::Relaxed);
         }
 
+        self.failure_log.record(&result);
+
         result
     }
 
@@ -316,6 +404,48 @@ mod tests {
     use opentelemetry::InstrumentationScope;
 
     use super::*;
+
+    #[test]
+    fn export_failure_warning_names_the_endpoint_and_the_cause() {
+        let message = export_failure_warning(
+            "span",
+            ExporterKind::DatadogNative,
+            Some(&Url::parse("http://localhost:8126/").unwrap()),
+            &OTelSdkError::InternalFailure("connection refused".to_string()),
+        );
+        assert!(message.contains("datadog_native"), "{message}");
+        assert!(message.contains("(endpoint ****)"), "{message}");
+        assert!(message.contains("connection refused"), "{message}");
+
+        let credentialed =
+            Url::parse("https://user:s3cret@collector.example.com:4318/v1/traces?api-key=t0ken#f")
+                .unwrap();
+        let message = export_failure_warning(
+            "log",
+            ExporterKind::OtlpHttp,
+            Some(&credentialed),
+            &OTelSdkError::InternalFailure("forbidden".to_string()),
+        );
+        assert!(
+            message.contains("(endpoint ****/v1/traces?api-key=****#****)"),
+            "{message}"
+        );
+        assert!(!message.contains("collector.example.com"), "{message}");
+        assert!(!message.contains("s3cret"), "{message}");
+        assert!(!message.contains("t0ken"), "{message}");
+    }
+
+    #[test]
+    fn export_failure_warning_omits_a_missing_endpoint() {
+        let message = export_failure_warning(
+            "span",
+            ExporterKind::Console,
+            None,
+            &OTelSdkError::InternalFailure("broken pipe".to_string()),
+        );
+        assert!(message.contains("console"), "{message}");
+        assert!(message.contains("broken pipe"), "{message}");
+    }
 
     /// Mock span exporter for testing.
     #[derive(Debug, Default)]

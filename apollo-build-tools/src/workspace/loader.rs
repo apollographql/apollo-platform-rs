@@ -1,8 +1,10 @@
 //! Workspace loader - loads workspace state from disk
 
 use super::{Commit, CrateInfo, DependencyState, ExternalGitDep, Workspace};
+use crate::cmd::release::manifest::ReleaseManifest;
 use crate::commits::ConventionalCommit;
 use crate::services::{Context, FileOps, GitOps};
+use crate::support::release_settings::{ReleaseSettings, Tags};
 use cargo_metadata::{Dependency, Metadata, MetadataCommand};
 use miette::{IntoDiagnostic, Result};
 use semver::Version;
@@ -31,7 +33,6 @@ impl<'a> WorkspaceLoader<'a> {
             .exec()
             .into_diagnostic()?;
 
-        let repository = self.get_repository_url(&metadata)?;
         let workspace_members = self.get_workspace_members(&metadata);
         let publishable_members = self.get_publishable_members(&metadata);
 
@@ -100,36 +101,10 @@ impl<'a> WorkspaceLoader<'a> {
             });
         }
 
-        Ok(Workspace::from_crates(repository, crates))
-    }
-
-    /// Get the repository URL from workspace metadata
-    fn get_repository_url(&self, metadata: &Metadata) -> Result<String> {
-        // Try to get from workspace metadata first
-        if let Some(workspace_meta) = metadata.workspace_metadata.get("release")
-            && let Some(repo) = workspace_meta.get("repository")
-            && let Some(repo_str) = repo.as_str()
-        {
-            return Ok(repo_str.to_string());
-        }
-
-        // Fall back to reading from root Cargo.toml
-        let root_toml_path = self.workspace_root.join("Cargo.toml");
-        let content = self.fs.read(&root_toml_path)?;
-        let doc: toml::Value = toml::from_str(&content).into_diagnostic()?;
-
-        // Try workspace.metadata.release.repository
-        if let Some(workspace) = doc.get("workspace")
-            && let Some(meta) = workspace.get("metadata")
-            && let Some(release) = meta.get("release")
-            && let Some(repo) = release.get("repository")
-            && let Some(repo_str) = repo.as_str()
-        {
-            return Ok(repo_str.to_string());
-        }
-
-        // Default for this workspace
-        Ok("https://github.com/apollographql/apollo-platform-rs".to_string())
+        Ok(Workspace {
+            tags: ReleaseSettings::load(&self.workspace_root, self.fs)?.tags,
+            ..Workspace::from_crates(crates)
+        })
     }
 
     /// Get set of workspace member names
@@ -372,7 +347,10 @@ impl<'a> WorkspaceLoader<'a> {
         DependencyState::Unpinned
     }
 
-    /// Get commits for a crate since its last tag
+    /// Get commits for a crate since its last tag.
+    ///
+    /// Skips commits the last release picked onto its release branch: they
+    /// already shipped, even though the tag is not an ancestor of them.
     fn get_commits_for_crate(
         &self,
         git: &dyn GitOps,
@@ -383,11 +361,18 @@ impl<'a> WorkspaceLoader<'a> {
         use crate::commits::CommitParser;
 
         let base = last_tag.as_deref().unwrap_or("HEAD~100");
+        let picked = match last_tag {
+            Some(tag) => ReleaseManifest::picked_at(git, tag)?,
+            None => HashSet::new(),
+        };
         let commit_data = git.log_commits_with_files(base, 100)?;
         let parser = CommitParser::new();
 
         let mut commits = Vec::new();
         for (hash, message, files) in commit_data {
+            if picked.contains(&hash) {
+                continue;
+            }
             if let Ok(commit) = parser.parse_with_files(&hash, &message, files)
                 && commit.affects_crate(crate_name, crate_path)
             {
@@ -421,6 +406,22 @@ fn source_repr(dep: &Dependency) -> Option<&str> {
     dep.source.as_ref().map(|source| source.repr.as_str())
 }
 
+/// Whether `tag` marks a final release of `krate`.
+///
+/// A prerelease such as `crate@1.0.0-rc.1` is not a release, whatever its identifier: a
+/// crate's last release, and the version its dependents re-pin to, must skip it. Version
+/// sorting alone doesn't, because git ranks `crate@1.0.0-rc.1` above `crate@1.0.0`.
+fn is_final_release_tag(
+    tags: &Tags,
+    krate: &str,
+    tag: &str,
+    crates: impl IntoIterator<Item = impl AsRef<str>>,
+) -> bool {
+    tags.version(krate, tag, crates)
+        .and_then(|version| Version::parse(version).ok())
+        .is_some_and(|version| version.pre.is_empty())
+}
+
 /// Extension trait for loading workspace
 impl Workspace {
     /// Load workspace from the given root directory.
@@ -444,10 +445,8 @@ impl Workspace {
         let loader = WorkspaceLoader::new(ctx.workspace_root(), &*ctx.fs);
 
         let crate_metas = ctx.metadata.all_crates()?;
-        let repo_url = ctx
-            .metadata
-            .repository_url()?
-            .unwrap_or_else(|| "https://github.com/test/repo".to_string());
+        let tags = ReleaseSettings::load(ctx.workspace_root(), &*ctx.fs)?.tags;
+        let crate_names: Vec<String> = crate_metas.iter().map(|meta| meta.name.clone()).collect();
 
         let crates: Vec<CrateInfo> = crate_metas
             .into_iter()
@@ -465,12 +464,15 @@ impl Workspace {
                     })
                     .collect();
 
-                let pattern = format!("{}@*", meta.name);
                 let last_tag = ctx
                     .git
-                    .tags_sorted(&pattern)
+                    .tags_sorted(&tags.glob(&meta.name))
                     .ok()
-                    .and_then(|tags| tags.into_iter().next());
+                    .and_then(|found| {
+                        found
+                            .into_iter()
+                            .find(|tag| is_final_release_tag(&tags, &meta.name, tag, &crate_names))
+                    });
                 let crate_path_str = meta.path.to_str().map(|s| s.to_string());
                 let commits_since_tag = loader.get_commits_for_crate(
                     &*ctx.git,
@@ -495,19 +497,87 @@ impl Workspace {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        Ok(Workspace::from_crates(repo_url, crates))
+        Ok(Workspace {
+            tags,
+            ..Workspace::from_crates(crates)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::RealFileOps;
+    use crate::release_plan::create_release_plan;
+    use crate::services::fake::{
+        FakeCargoOps, FakeFileOps, FakeGitOps, FakeGithubOps, FakeMetadataOps, FakeSemverOps,
+    };
+    use crate::services::{CrateMeta, RealFileOps};
 
     /// Runs `cargo metadata` on `tests/fixtures/workspace`, which covers each dependency source
     fn load_fixture() -> Workspace {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace");
         Workspace::load(&root, &RealFileOps).expect("fixture workspace loads")
+    }
+
+    /// Loads a workspace where `app` has an unpinned path dependency on `core`, which has `core_tags`
+    fn load_with_core_tags(core_tags: &[&str]) -> Workspace {
+        let metadata = FakeMetadataOps::new()
+            .with_crate(CrateMeta::library("core", "core"))
+            .with_crate(CrateMeta::library("app", "app").with_dep("core"));
+        let git = FakeGitOps::new().with_tags(core_tags.iter().copied().chain(["app@0.1.0"]));
+        let ctx = Context::test_with_all_fakes(
+            git,
+            FakeCargoOps::new(),
+            FakeGithubOps::new(),
+            FakeFileOps::new(),
+            metadata,
+            FakeSemverOps::new(),
+        );
+        Workspace::load_from_metadata(&ctx).expect("workspace loads")
+    }
+
+    /// The `(dependency, version)` pins a release of `app` would apply
+    fn app_release_pins(workspace: &Workspace) -> Vec<(String, String)> {
+        create_release_plan(workspace, "app")
+            .expect("release plan")
+            .dependency_pins
+            .into_iter()
+            .map(|pin| (pin.dependency, pin.version.to_string()))
+            .collect()
+    }
+
+    fn last_tag<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a str> {
+        workspace.get_crate(name)?.last_tag.as_deref()
+    }
+
+    #[test]
+    fn test_rc_in_flight_is_not_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0-rc.2"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.1.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.1.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_final_after_rc_is_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0", "core@0.2.0-rc.1", "core@0.2.0"]);
+
+        assert_eq!(last_tag(&workspace, "core"), Some("core@0.2.0"));
+        assert_eq!(
+            app_release_pins(&workspace),
+            [("core".to_string(), "0.2.0".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_crate_with_only_rc_tags_has_no_last_release() {
+        let workspace = load_with_core_tags(&["core@0.1.0-rc.1"]);
+
+        assert_eq!(last_tag(&workspace, "core"), None);
+        assert!(app_release_pins(&workspace).is_empty());
     }
 
     fn pinned(tag: &str) -> DependencyState {
@@ -520,7 +590,6 @@ mod tests {
     fn test_load_fixture_crates() {
         let workspace = load_fixture();
 
-        assert_eq!(workspace.repository, "https://github.com/example/fixture");
         let mut names: Vec<_> = workspace.crates.keys().map(String::as_str).collect();
         names.sort_unstable();
         assert_eq!(

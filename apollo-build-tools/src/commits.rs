@@ -34,7 +34,7 @@ impl ConventionalCommit {
             return BumpLevel::None;
         }
 
-        // Reconciliation commits merge release changes back to main
+        // Merge-back commits bring release changes back to main
         if self.commit_type == "chore" && self.scope.as_deref() == Some("reconcile") {
             return BumpLevel::None;
         }
@@ -318,7 +318,7 @@ mod tests {
             .unwrap();
         assert_eq!(merge.bump_level(), BumpLevel::None);
 
-        // Reconciliation commits don't trigger bumps
+        // Merge-back commits don't trigger bumps
         let reconcile = parser
             .parse_with_files(
                 "c",

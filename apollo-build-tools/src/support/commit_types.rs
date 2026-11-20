@@ -41,6 +41,16 @@ pub(crate) enum ChangeType {
 }
 
 impl ChangeType {
+    /// Every change type, in changelog section order
+    pub(crate) const ALL: [ChangeType; 6] = [
+        ChangeType::Breaking,
+        ChangeType::Feature,
+        ChangeType::Fix,
+        ChangeType::Performance,
+        ChangeType::Documentation,
+        ChangeType::Other,
+    ];
+
     /// Convert from conventional commit type
     pub(crate) fn from_commit(commit_type: &str, breaking: bool) -> Self {
         if breaking {

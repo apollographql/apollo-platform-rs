@@ -5,6 +5,12 @@
     ':semanticCommits',
     ':preserveSemverRanges',
   ],
+  // Automerge through GitHub's auto-merge, so GitHub merges only once the
+  // trunk's required checks pass. Squash is the only merge method the trunk
+  // allows.
+  automergeType: 'pr',
+  automergeStrategy: 'squash',
+  platformAutomerge: true,
   packageRules: [
     // serde_yaml 0.9.34+ prints deprecation warnings. We use 0.9 in Cargo.toml
     // to allow downstream users flexibility, but pin the lockfile to 0.9.33.
@@ -42,6 +48,19 @@
       ],
       groupName: 'all non-major packages >= 1.0',
       groupSlug: 'all-non-major-gte-1.0',
+    },
+    // Group interdependent JSON schema related packages
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['jsonschema', 'referencing'],
+      groupName: 'jsonschema packages',
+      groupSlug: 'jsonschema',
+    },
+    {
+      matchManagers: ['cargo'],
+      matchPackageNames: ['saphyr', 'saphyr-parser'],
+      groupName: 'saphyr',
+      groupSlug: 'saphyr',
     },
     // Handle exact version pins (versions starting with =) in Cargo.toml files
     // separately. Put them in individual PRs and require dashboard approval

@@ -1394,3 +1394,194 @@ fn a_container_level_error_does_not_serialize_the_secrets_it_holds() {
          was:\n{report}"
     );
 }
+
+#[configuration]
+struct WithSecretCollections {
+    #[config(required)]
+    tokens: Vec<Redacted<String>>,
+    #[config(required)]
+    credentials: HashMap<String, Redacted<String>>,
+}
+
+#[test]
+fn a_scalar_where_a_collection_of_secrets_is_expected_does_not_leak() {
+    // The schema marks only the items as secret, but a scalar written in the collection's place
+    // is most likely the secret itself.
+    let parser = ConfigParser::<WithSecretCollections>::builder()
+        .build()
+        .unwrap();
+    for text in [
+        "tokens: !!int hunter2\ncredentials: {}\n",
+        "tokens: hunter2\ncredentials: {}\n",
+        "tokens: []\ncredentials: !!int hunter2\n",
+        "tokens: []\ncredentials: hunter2\n",
+    ] {
+        let err = parser
+            .parse_yaml(text)
+            .expect_err("a scalar is not a collection");
+        let report = print_miette(&err);
+        assert!(
+            !err.to_string().contains("hunter2") && !report.contains("hunter2"),
+            "{text:?}: the secret must not appear in the message or the snippet; report \
+             was:\n{report}"
+        );
+        assert!(
+            report.contains("[REDACTED]"),
+            "{text:?}: report was:\n{report}"
+        );
+    }
+}
+
+#[configuration]
+struct WithPublicList {
+    #[config(required)]
+    tags: Vec<String>,
+}
+
+#[test]
+fn a_scalar_where_a_public_list_is_expected_keeps_its_message() {
+    let err = ConfigParser::<WithPublicList>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml("tags: !!int not-a-number\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"tags: invalid value: string "not-a-number", expected an integer at line 1 column 7"#
+    );
+}
+
+#[configuration]
+#[serde(untagged)]
+enum OneOrMany {
+    #[config(default)]
+    One(String),
+    Many(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithOneOrMany {
+    #[config(required)]
+    v: OneOrMany,
+    #[config(required)]
+    outer: u32,
+}
+
+#[test]
+fn a_scalar_another_alternative_accepts_stays_visible() {
+    // `Many` holds secrets, but `One` accepts the scalar, so it is most likely a public `One`.
+    let parser = ConfigParser::<WithOneOrMany>::builder().build().unwrap();
+    let err = parser
+        .parse_yaml("v: public-visible\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(
+        report.contains("v: public-visible"),
+        "report was:\n{report}"
+    );
+
+    let err = parser
+        .parse_yaml("v: !!int public-visible\nouter: 1\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"v: invalid value: string "public-visible", expected an integer at line 1 column 4"#
+    );
+
+    // A list is still walked as `Many`, so its items stay hidden.
+    let err = parser
+        .parse_yaml("v: [hunter2]\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(!report.contains("hunter2"), "report was:\n{report}");
+}
+
+#[configuration]
+enum Mode {
+    #[config(default)]
+    Off,
+    All,
+}
+
+#[configuration]
+#[serde(untagged)]
+enum Tokens {
+    #[config(default)]
+    Mode(Mode),
+    List(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithTokens {
+    #[config(required)]
+    tokens: Tokens,
+    #[config(required)]
+    outer: u32,
+}
+
+#[configuration]
+#[serde(untagged)]
+enum Keys {
+    #[config(default)]
+    Enabled(bool),
+    List(Vec<Redacted<String>>),
+}
+
+#[configuration]
+struct WithKeys {
+    #[config(required)]
+    keys: Keys,
+    #[config(required)]
+    outer: u32,
+}
+
+#[test]
+fn a_scalar_no_alternative_accepts_is_walked_as_a_collection_of_secrets() {
+    // `Mode` accepts only its listed values and `Enabled` only a boolean, so `hunter2` is most
+    // likely a secret `List` item.
+    let tokens = ConfigParser::<WithTokens>::builder().build().unwrap();
+    let keys = ConfigParser::<WithKeys>::builder().build().unwrap();
+    let leaks: Vec<String> = [
+        "tokens: hunter2\nouter: !!int x\n",
+        "tokens: !!int hunter2\nouter: 1\n",
+        "tokens: hunter2\nouter: 1\n",
+        "keys: hunter2\nouter: !!int x\n",
+        "keys: !!int hunter2\nouter: 1\n",
+        "keys: hunter2\nouter: 1\n",
+    ]
+    .into_iter()
+    .filter_map(|text| {
+        let err = if text.starts_with("tokens") {
+            tokens.parse_yaml(text).map(drop)
+        } else {
+            keys.parse_yaml(text).map(drop)
+        }
+        .expect_err("no alternative accepts the value");
+        let report = print_miette(&err);
+        (err.to_string().contains("hunter2") || report.contains("hunter2"))
+            .then(|| format!("{text:?}: report was:\n{report}"))
+    })
+    .collect();
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
+
+    let err = keys
+        .parse_yaml("keys: false\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(report.contains("keys: false"), "report was:\n{report}");
+
+    let parser = tokens;
+    let err = parser
+        .parse_yaml("tokens: off\nouter: !!int x\n")
+        .expect_err("the tag does not match the value");
+    let report = print_miette(&err);
+    assert!(report.contains("tokens: off"), "report was:\n{report}");
+
+    let err = parser
+        .parse_yaml("tokens: !!int off\nouter: 1\n")
+        .expect_err("the tag does not match the value");
+    assert_eq!(
+        err.to_string(),
+        r#"tokens: invalid value: string "off", expected an integer at line 1 column 9"#
+    );
+}

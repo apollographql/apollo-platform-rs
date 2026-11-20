@@ -8,7 +8,7 @@ use clap::Args;
 use miette::{IntoDiagnostic, Result};
 use opentelemetry::trace::{SpanBuilder, SpanKind};
 use opentelemetry_sdk::Resource;
-use rmcp::model::{CallToolRequestParams, ClientInfo, Implementation, ProtocolVersion};
+use rmcp::model::{CallToolRequestParams, ClientConfig, Implementation, ProtocolVersion};
 use rmcp::service::ServiceExt;
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransport, StreamableHttpClientTransportConfig,
@@ -84,26 +84,25 @@ impl ClientArgs {
             StreamableHttpClientTransportConfig::with_uri(url.clone()),
         );
 
-        // Create client info - this implements ClientHandler
-        let client_info = ClientInfo::new(
+        let client_config = ClientConfig::new(
             Default::default(),
             Implementation::new("demo-client", env!("CARGO_PKG_VERSION")),
         )
         .with_protocol_version(ProtocolVersion::V_2024_11_05);
 
         // Connect to the server (initialization happens automatically)
-        let client = client_info
+        let client = client_config
             .serve(transport)
             .await
             .map_err(|e| miette::miette!("Failed to connect to server: {e}"))?;
 
         // Get server info from the peer
-        if let Some(server_info) = client.peer_info() {
-            log::info!(
-                "Connected to: {} v{}",
-                server_info.server_info.name,
-                server_info.server_info.version
-            );
+        if let Some(server) = client
+            .peer_info()
+            .as_ref()
+            .and_then(|info| info.server_info.as_ref())
+        {
+            log::info!("Connected to: {} v{}", server.name, server.version);
         } else {
             log::info!("Connected to server");
         }

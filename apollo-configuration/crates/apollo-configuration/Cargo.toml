@@ -3,7 +3,7 @@ name = "apollo-configuration"
 description = "A typed, friendly configuration system for Apollo products."
 categories = ["config"]
 keywords = ["apollo-platform", "config", "configuration", "yaml"]
-version = "0.8.0"
+version = "0.11.0"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = "MIT"
@@ -20,8 +20,8 @@ saphyr = { workspace = true }
 saphyr-parser = { workspace = true }
 schemars = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 shellexpand = { workspace = true }
+yaml_serde = { workspace = true }
 derive_more = { workspace = true, features = ["deref", "from", "from_str", "display"] }
 serde_path_to_error = { workspace = true }
 

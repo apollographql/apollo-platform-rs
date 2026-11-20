@@ -184,6 +184,9 @@
 //!
 //! Partial substitutions such as `count-${env.N}` stay strings.
 //!
+//! The declared type is found through references too: `$ref`, and `$dynamicRef` in draft
+//! 2020-12 or `$recursiveRef` in draft 2019-09 schemas.
+//!
 //! ```rust
 //! use apollo_configuration::configuration;
 //! use apollo_configuration::ConfigParser;
@@ -412,6 +415,7 @@ use miette::Diagnostic;
 use miette::SourceSpan;
 use saphyr::LoadableYamlNode as _;
 use saphyr::MarkedYamlOwned;
+use saphyr::YamlDataOwned;
 use schemars::JsonSchema;
 use schemars::SchemaGenerator;
 use serde::Deserialize;
@@ -497,7 +501,7 @@ fn empty_span() -> SourceSpan {
 }
 
 /// Returns `None` for NaN and infinities, which JSON cannot represent.
-fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number> {
+fn yaml_number_to_json(number: &yaml_serde::Number) -> Option<serde_json::Number> {
     if let Some(integer) = number.as_i64() {
         Some(integer.into())
     } else if let Some(integer) = number.as_u64() {
@@ -515,7 +519,7 @@ fn yaml_number_to_json(number: &serde_yaml::Number) -> Option<serde_json::Number
 fn yaml_to_json<'a, 'b>(
     location_data: &YamlLocationData,
     location: LazyLocation<'a, 'b>,
-    yaml: serde_yaml::Value,
+    yaml: yaml_serde::Value,
 ) -> Result<serde_json::Value, YamlToJsonError> {
     let source_code = location_data.source_code.clone();
     let make_span = || {
@@ -525,9 +529,9 @@ fn yaml_to_json<'a, 'b>(
     };
 
     Ok(match yaml {
-        serde_yaml::Value::Null => serde_json::Value::Null,
-        serde_yaml::Value::Bool(value) => serde_json::Value::Bool(value),
-        serde_yaml::Value::Number(value) => {
+        yaml_serde::Value::Null => serde_json::Value::Null,
+        yaml_serde::Value::Bool(value) => serde_json::Value::Bool(value),
+        yaml_serde::Value::Number(value) => {
             serde_json::Value::Number(yaml_number_to_json(&value).ok_or_else(|| {
                 YamlToJsonError::InvalidNumberError {
                     source_code: source_code.clone(),
@@ -535,9 +539,9 @@ fn yaml_to_json<'a, 'b>(
                 }
             })?)
         }
-        serde_yaml::Value::String(value) => serde_json::Value::String(value),
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
-        serde_yaml::Value::Mapping(value) => serde_json::Value::Object(
+        yaml_serde::Value::String(value) => serde_json::Value::String(value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_json(location_data, location, tagged.value)?,
+        yaml_serde::Value::Mapping(value) => serde_json::Value::Object(
             value
                 .into_iter()
                 .map(|(key, value)| {
@@ -554,7 +558,7 @@ fn yaml_to_json<'a, 'b>(
                 })
                 .collect::<Result<_, _>>()?,
         ),
-        serde_yaml::Value::Sequence(value) => serde_json::Value::Array(
+        yaml_serde::Value::Sequence(value) => serde_json::Value::Array(
             value
                 .into_iter()
                 .enumerate()
@@ -576,27 +580,43 @@ struct YamlLocationData {
     /// advances it once per `char`. Every offset this crate uses is a byte offset, so the two have
     /// to be reconciled somewhere. For an all-ASCII document the two are equal and this stays
     /// `None`, which is the common case and costs nothing.
+    ///
+    /// Entry `i` is the offset of the `i`th character `saphyr` read, so a leading byte order mark,
+    /// which it does not read, has no entry.
     char_offsets: Option<Vec<usize>>,
+    /// Whether every value in the text has a recorded position. `saphyr` keeps no document for a
+    /// mapping that repeats a key, and only the first of several documents is recorded.
+    complete: bool,
 }
 
 impl YamlLocationData {
     fn parse(text: &str) -> Result<Self, errors::ConfigError> {
-        let source_code: Arc<str> = Arc::from(text);
-        let (mut loaded, aliases) = yaml_aliases::load(&source_code)?;
-        let char_offsets = (!source_code.is_ascii()).then(|| {
-            source_code
-                .char_indices()
-                .map(|(offset, _)| offset)
-                .collect()
-        });
+        // `yaml_serde` skips a leading byte order mark, but `saphyr` would read it as part of the
+        // first key, which then matches no field and is never found to be secret.
+        let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let skipped_chars = usize::from(body.len() < text.len());
+        let mut location_data = Self {
+            source_code: Arc::from(text),
+            char_offsets: (!text.is_ascii()).then(|| {
+                text.char_indices()
+                    .skip(skipped_chars)
+                    .map(|(offset, _)| offset)
+                    .collect()
+            }),
+            ..Self::empty()
+        };
+        let (loaded, aliases) = yaml_aliases::load(body).map_err(|error| {
+            let offset = location_data.byte_offset(error.marker().index());
+            errors::YamlReadError::from_saphyr(error, offset)
+        })?;
 
-        match loaded.len() {
-            0 => Ok(Self::empty()),
-            _ => Ok(Self {
-                source_code,
-                marked_yaml: loaded.remove(0),
+        location_data.complete = loaded.len() == 1;
+        match loaded.into_iter().next() {
+            None => Ok(Self::empty()),
+            Some(marked_yaml) => Ok(Self {
+                marked_yaml,
                 aliases,
-                char_offsets,
+                ..location_data
             }),
         }
     }
@@ -607,7 +627,13 @@ impl YamlLocationData {
             marked_yaml: MarkedYamlOwned::from_bare_yaml(saphyr::Yaml::BadValue),
             aliases: Vec::new(),
             char_offsets: None,
+            complete: false,
         }
+    }
+
+    /// Whether the positions of every value in the text are known, so its secrets can be hidden.
+    fn has_positions(&self) -> bool {
+        self.complete
     }
 
     /// Convert one of `saphyr`'s character-counted markers to a byte offset into
@@ -664,6 +690,35 @@ impl YamlLocationData {
             }
         }
         None
+    }
+
+    /// The span of the first node, in document order, that starts at or after byte `offset`.
+    fn first_node_from(&self, offset: usize) -> Option<SourceSpan> {
+        fn find(
+            location_data: &YamlLocationData,
+            node: &MarkedYamlOwned,
+            offset: usize,
+        ) -> Option<SourceSpan> {
+            let span = location_data.to_miette_span(node.span);
+            if span.offset() >= offset {
+                return Some(span);
+            }
+            if span.offset() + span.len() < offset {
+                return None;
+            }
+            match &node.data {
+                YamlDataOwned::Mapping(mapping) => mapping
+                    .iter()
+                    .flat_map(|(key, value)| [key, value])
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Sequence(sequence) => sequence
+                    .iter()
+                    .find_map(|child| find(location_data, child, offset)),
+                YamlDataOwned::Tagged(_, child) => find(location_data, child, offset),
+                _ => None,
+            }
+        }
+        find(self, &self.marked_yaml, offset)
     }
 
     fn resolve_error_path(&self, path: &serde_path_to_error::Path) -> Option<miette::SourceSpan> {
@@ -867,7 +922,7 @@ mod tests {
 
     #[test]
     fn integers_above_i64_max_keep_their_precision() {
-        let number: serde_yaml::Number = serde_yaml::from_str("18446744073709551615").unwrap();
+        let number: yaml_serde::Number = yaml_serde::from_str("18446744073709551615").unwrap();
         assert_eq!(crate::yaml_number_to_json(&number), Some(u64::MAX.into()));
     }
 

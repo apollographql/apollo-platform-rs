@@ -11,13 +11,13 @@ The release process in this workspace uses:
 ```mermaid
 flowchart TB
     subgraph start [Start Release]
-        A[release start] --> B[CI creates final branch + PR]
+        A[release start] --> B[CI creates prep branch + PR]
     end
 
     subgraph iterate [Iterate Until Ready]
         C{Need fixes?}
         C -->|Yes| D[Cherry-pick to release branch]
-        D --> E[CI updates final branch]
+        D --> E[CI updates prep branch]
         E --> F{Test with RC?}
         F -->|Yes| G[release rc]
         G --> H[CI runs tests, then tags RC]
@@ -25,16 +25,16 @@ flowchart TB
         F -->|No| C
     end
 
-    subgraph finish [Finish Release]
+    subgraph ship [Ship Release]
         direction TB
-        I[Merge final PR]
-        I --> J[release finish]
+        I[Merge prep PR]
+        I --> J[release ship]
         J --> K[CI creates tags + GitHub releases]
-        K --> L[Merge reconciliation PR]
+        K --> L[Release app merges merge-back PR]
     end
 
     start --> iterate
-    C -->|No| finish
+    C -->|No| ship
 ```
 
 ## Step 1: Development
@@ -116,22 +116,22 @@ apollo-build-tools release start apollo-errors --version=0.2.0
 The tooling:
 - Calculates the next version based on conventional commits
 - Determines which other crates need to release (unpinned dependencies)
-- Creates and pushes `release/apollo-errors@0.2.0` (main release branch)
+- Creates and pushes `release/jolly-farmer` (main release branch)
 
 **CI then automatically:**
-- Creates `release/apollo-errors@0.2.0-final` (final branch with version bumps and changelog)
-- Opens a PR from the final branch to the release branch
+- Creates `release/jolly-farmer-prep` (prep branch with version bumps and changelog)
+- Opens a PR from the prep branch to the release branch
 
 ## Step 5: Cherry-Pick Fixes (If Needed)
 
-Before merging the final PR, you can add fixes to the release by cherry-picking commits to the release branch.
+Before merging the prep PR, you can add fixes to the release by cherry-picking commits to the release branch.
 
 ### Using Mergify (Recommended)
 
 Add a comment on the merged PR with the backport command:
 
 ```
-@mergifyio backport release/apollo-errors@0.2.0
+@mergifyio backport release/jolly-farmer
 ```
 
 Mergify will automatically create a backport PR targeting the release branch.
@@ -147,17 +147,17 @@ git commit -m "fix(errors-core): handle edge case"
 git push
 
 # Cherry-pick to the release branch
-git checkout release/apollo-errors@0.2.0
+git checkout release/jolly-farmer
 git cherry-pick <commit-hash>
 git push
 ```
 
-**CI automatically** updates the final branch and PR with your fix:
+**CI automatically** updates the prep branch and PR with your fix:
 - Version bumps are recalculated if needed
 - New changelog entries are added (smart-merged to preserve manual edits)
-- The final PR is updated and ready for further curation
+- The prep PR is updated and ready for further curation
 
-You can repeat this process as many times as needed before merging the final PR.
+You can repeat this process as many times as needed before merging the prep PR.
 
 ## Step 6: RC Testing (Optional)
 
@@ -193,7 +193,7 @@ If bugs are found during RC testing:
 ### Curate the Changelog (Optional)
 
 ```bash
-git checkout release/apollo-errors@0.2.0-final
+git checkout release/jolly-farmer-prep
 # Edit CHANGELOG.md
 git commit -m "docs: curate release notes"
 git push
@@ -203,27 +203,62 @@ Your edits are preserved through subsequent CI updates.
 
 ### Publish
 
-When ready, merge the final PR via the GitHub UI, then trigger the publish workflow:
+When ready, merge the prep PR via the GitHub UI, then trigger the ship workflow:
 
 ```bash
-apollo-build-tools release finish
+apollo-build-tools release ship
 ```
 
-Or manually via **Actions → Release Publish → Run workflow**.
+Or manually via **Actions → Release Ship → Run workflow**.
 
 The workflow:
 1. Creates final git tags (`apollo-errors@0.2.0`, etc.)
 2. Creates GitHub releases with curated changelogs
 
-## Step 8: Reconciliation
+## Step 8: Merge back
 
-The **Reconciliation PR** merges the release branch back into `main`:
+The **merge-back PR** merges the release branch back into `main`. It is opened from
+`reconcile/<name>`, which is the release branch with `main` merged in and the release's
+changesets removed, so a fix cherry-picked into the release doesn't leave its changeset on
+`main`.
 
-**Always review and merge the Reconciliation PR** to complete the release. This ensures:
-- Version bumps are on main
-- Curated changelog updates are on main
-- Re-pinned dependencies are on main
-- Any cherry-picked fixes are on main
+The release app squash-merges the merge-back PR once `main`'s required checks pass on the
+commit it pushed (`release-merge-back.yml`). This puts the version bumps, curated
+changelogs, re-pinned dependencies and cherry-picked fixes on main.
+
+If a required check fails or the PR conflicts with `main`, the PR stays open and the
+workflow run fails, naming the check or the conflict and what to do next. If anyone else
+pushes to `reconcile/<name>`, the PR needs normal review and a person's merge.
+
+The next release plan skips `main` commits the release cherry-picked, so a fix that already
+shipped doesn't trigger another release.
+
+Once the merge-back PR merges, `release-cleanup.yml` deletes the release's branches. If a
+branch holds commits no release tag covers, it's kept and the run fails, listing them; see
+[`release ci cleanup`](cli-reference.md#release-ci-cleanup-ci-only).
+
+### If the merge-back conflicts
+
+The merge-back PR is opened by the ship workflow's **Merge Back** job, after the GitHub
+releases are created. If `main` has changed the same lines as the release branch, merging it
+into the reconcile branch conflicts. The Merge Back job then fails, but the release itself is
+already published and the docs still publish. The job's error lists the conflicting files.
+Finish the merge-back from any checkout:
+
+```bash
+git fetch origin
+git switch -c reconcile/<name> origin/release/<name>
+git merge origin/main        # resolve the conflicts, then commit
+git push -u origin reconcile/<name>
+```
+
+Start from `origin/release/<name>`, not a local `release/<name>`: a local copy may predate the
+prep PR and miss its version bumps and changelogs.
+
+Then re-run the Merge Back job, or run `apollo-build-tools release ci merge-back release/<name>`.
+It picks up the pushed `reconcile/<name>`, removes the release's changesets and opens the PR.
+Because it holds commits the release app didn't push, the release app won't merge it: the PR
+needs normal review and merge.
 
 ## Release Plan Algorithm
 
@@ -353,5 +388,5 @@ If a release needs to be rolled back:
 2. **Curate changelogs early**: Start editing as soon as the release is prepared
 3. **Test RCs thoroughly**: That's what they're for
 4. **Review the plan**: Always preview before preparing a release
-5. **Merge Reconciliation PRs promptly**: Keep main up to date
+5. **Merge merge-back PRs promptly**: Keep main up to date
 6. **Communicate breaking changes**: Use clear commit messages and changelog entries

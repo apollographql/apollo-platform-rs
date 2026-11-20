@@ -13,13 +13,6 @@ use crate::config::{
     RateLimitedProcessorConfig,
 };
 use crate::error::ExporterKind;
-#[cfg(any(
-    feature = "otlp",
-    feature = "honeycomb",
-    feature = "new-relic",
-    feature = "grafana-cloud",
-    feature = "datadog-otlp"
-))]
 use crate::exporters::instrumented::InstrumentedLogExporter;
 use crate::processors::logs::RateLimitedLogProcessor;
 
@@ -59,46 +52,91 @@ fn add_simple_log_processor(
         #[cfg(feature = "otlp")]
         LogExporter::OtlpHttp(config) => {
             let exporter = crate::exporters::otlp::build_otlp_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "otlp")]
         LogExporter::OtlpGrpc(config) => {
             let exporter = crate::exporters::otlp::build_otlp_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::OtlpGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         LogExporter::HoneycombHttp(config) => {
             let exporter = crate::exporters::honeycomb::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::HoneycombHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "honeycomb")]
         LogExporter::HoneycombGrpc(config) => {
             let exporter = crate::exporters::honeycomb::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::HoneycombGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         LogExporter::NewRelicHttp(config) => {
             let exporter = crate::exporters::new_relic::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::NewRelicHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "new-relic")]
         LogExporter::NewRelicGrpc(config) => {
             let exporter = crate::exporters::new_relic::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::NewRelicGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "grafana-cloud")]
         LogExporter::GrafanaCloud(config) => {
             let exporter = crate::exporters::grafana_cloud::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::GrafanaCloudHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         LogExporter::DatadogOtlpHttp(config) => {
             let exporter = crate::exporters::datadog_otlp::build_http_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogHttp,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
         #[cfg(feature = "datadog-otlp")]
         LogExporter::DatadogOtlpGrpc(config) => {
             let exporter = crate::exporters::datadog_otlp::build_grpc_log_exporter(config)?;
+            let exporter = InstrumentedLogExporter::new(
+                exporter,
+                ExporterKind::DatadogGrpc,
+                Some(&config.endpoint),
+            );
             Ok(builder.with_simple_exporter(exporter))
         }
 
@@ -108,6 +146,7 @@ fn add_simple_log_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
             Ok(builder.with_simple_exporter(exporter))
         }
     }
@@ -247,6 +286,7 @@ fn add_batch_log_processor(
                 config.target.into(),
                 config.use_color(),
             );
+            let exporter = InstrumentedLogExporter::new(exporter, ExporterKind::Console, None);
             let batch_processor = BatchLogProcessor::builder(exporter)
                 .with_batch_config(batch_config)
                 .build();
@@ -693,5 +733,186 @@ mod tests {
         let builder = SdkLoggerProvider::builder();
         let result = build_logger_provider(&config, (&config.resource).into(), builder);
         assert!(result.is_ok());
+    }
+
+    /// Emits one log record through a logger provider built from `yaml`, whose single `simple`
+    /// processor sends to `${env.ENDPOINT}`, a local port nothing listens on. Then checks that the
+    /// failed export was counted under `component_type`, which shows the exporter was wrapped.
+    #[allow(dead_code)]
+    fn assert_simple_exporter_counts_failures(yaml: &str, component_type: &str) {
+        use std::collections::HashMap;
+
+        use apollo_configuration::expansion::MapVariables;
+        use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
+        use opentelemetry::logs::{LogRecord as _, Logger as _, LoggerProvider as _};
+
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let variables =
+            HashMap::from([("ENDPOINT".to_string(), format!("http://127.0.0.1:{port}"))]);
+        let config: OpenTelemetryConfig = ConfigParser::builder()
+            .add_variables(MapVariables(variables))
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
+            .unwrap();
+
+        let ctx = TelemetryContext::new();
+        let provider = build_logger_provider(
+            &config,
+            (&config.resource).into(),
+            SdkLoggerProvider::builder(),
+        )
+        .unwrap();
+        let logger = provider.logger("test");
+        let mut record = logger.create_log_record();
+        record.set_body("message".into());
+        logger.emit(record);
+
+        assert_metric!(
+            ctx,
+            "otel.sdk.exporter.log.exported",
+            "otel.component.type" = component_type,
+            "error.type" = "export_failed"
+        );
+    }
+
+    #[cfg(feature = "otlp")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn simple_otlp_grpc_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          otlp_grpc:
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "otlp_grpc_exporter",
+        );
+    }
+
+    #[cfg(feature = "honeycomb")]
+    #[test]
+    fn simple_honeycomb_http_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          honeycomb_http:
+                            api_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "honeycomb_http_exporter",
+        );
+    }
+
+    #[cfg(feature = "honeycomb")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn simple_honeycomb_grpc_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          honeycomb_grpc:
+                            api_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "honeycomb_grpc_exporter",
+        );
+    }
+
+    #[cfg(feature = "new-relic")]
+    #[test]
+    fn simple_new_relic_http_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          new_relic_http:
+                            license_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "new_relic_http_exporter",
+        );
+    }
+
+    #[cfg(feature = "new-relic")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn simple_new_relic_grpc_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          new_relic_grpc:
+                            license_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "new_relic_grpc_exporter",
+        );
+    }
+
+    #[cfg(feature = "grafana-cloud")]
+    #[test]
+    fn simple_grafana_cloud_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {r#"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          grafana_cloud:
+                            instance_id: "123456"
+                            api_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "#},
+            "grafana_cloud_http_exporter",
+        );
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[test]
+    fn simple_datadog_otlp_http_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          datadog_otlp_http:
+                            api_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "datadog_http_exporter",
+        );
+    }
+
+    #[cfg(feature = "datadog-otlp")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn simple_datadog_otlp_grpc_exporter_counts_failures() {
+        assert_simple_exporter_counts_failures(
+            indoc::indoc! {"
+                logger_provider:
+                  processors:
+                    - simple:
+                        exporter:
+                          datadog_otlp_grpc:
+                            api_key: test-key
+                            endpoint: ${env.ENDPOINT}
+            "},
+            "datadog_grpc_exporter",
+        );
     }
 }

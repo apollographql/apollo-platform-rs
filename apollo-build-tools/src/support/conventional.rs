@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn test_parse_merge_without_scope() {
         let cc = ConventionalCommit::parse(
-            "merge: release/apollo-errors@0.1.0-final into release/apollo-errors@0.1.0",
+            "merge: release/apollo-errors@0.1.0-prep into release/apollo-errors@0.1.0",
         )
         .unwrap();
         assert_eq!(cc.commit_type, "merge");

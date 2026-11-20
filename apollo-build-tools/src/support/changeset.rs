@@ -3,6 +3,7 @@
 //! This module provides type-safe parsing and validation of changeset files
 //! with YAML frontmatter using the markdown crate for proper markdown AST parsing.
 
+use crate::support::changelog_markdown;
 use markdown::{Constructs, ParseOptions, mdast::Node};
 use miette::{Result, bail};
 use serde::Deserialize;
@@ -36,15 +37,19 @@ pub(crate) struct Changeset {
     pub breaking: bool,
     /// The markdown body content after the frontmatter (may be empty)
     pub body: String,
+    /// The 1-based line of the file where the body starts
+    pub body_line: usize,
 }
 
 /// Result of validating a changeset file
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct ChangesetValidation {
     /// Whether this is a breaking change
     pub breaking: bool,
     /// Validation errors (if any)
     pub errors: Vec<String>,
+    /// The parsed changeset, when there are no errors
+    pub changeset: Option<Changeset>,
 }
 
 /// Parse options for markdown with frontmatter enabled
@@ -101,14 +106,14 @@ pub(crate) fn parse(content: &str) -> Result<Changeset> {
         bail!("Description cannot be empty");
     }
 
-    // Extract the body content (everything after frontmatter)
-    let body = extract_body_from_ast(&ast);
+    let (body_line, body) = extract_body(&ast, content);
 
     Ok(Changeset {
         frontmatter,
         base_type,
         breaking,
-        body,
+        body: body.to_string(),
+        body_line,
     })
 }
 
@@ -125,8 +130,8 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
         Err(e) => {
             errors.push(format!("Failed to parse markdown: {}", e));
             return ChangesetValidation {
-                breaking: false,
                 errors,
+                ..Default::default()
             };
         }
     };
@@ -137,8 +142,8 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
         None => {
             errors.push("Missing YAML frontmatter (file must start with `---`)".to_string());
             return ChangesetValidation {
-                breaking: false,
                 errors,
+                ..Default::default()
             };
         }
     };
@@ -159,8 +164,8 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
                 errors.push(format!("YAML parse error: {}", e));
             }
             return ChangesetValidation {
-                breaking: false,
                 errors,
+                ..Default::default()
             };
         }
     };
@@ -171,8 +176,8 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
         Err(e) => {
             errors.push(e.to_string());
             return ChangesetValidation {
-                breaking: false,
                 errors,
+                ..Default::default()
             };
         }
     };
@@ -191,16 +196,28 @@ pub(crate) fn validate(content: &str) -> ChangesetValidation {
         errors.push("Description cannot be empty".to_string());
     }
 
-    // Validate no headings in body (headings break changelog extraction)
-    if let Some(heading) = find_heading_in_ast(&ast) {
-        errors.push(format!(
-            "Changeset body must not contain markdown headings. Found: `{}`\n\
-             Headings in changesets break changelog extraction. Use **bold text** for emphasis instead.",
-            heading
-        ));
-    }
+    let (body_line, body) = extract_body(&ast, content);
+    let mut problems = changelog_markdown::check_headings(body);
+    problems.extend(changelog_markdown::check_code_blocks(body));
+    problems.sort_by_key(|problem| problem.line);
+    errors.extend(
+        problems
+            .into_iter()
+            .map(|problem| problem.offset_by(body_line - 1).to_string()),
+    );
 
-    ChangesetValidation { breaking, errors }
+    let changeset = errors.is_empty().then(|| Changeset {
+        frontmatter,
+        base_type,
+        breaking,
+        body: body.to_string(),
+        body_line,
+    });
+    ChangesetValidation {
+        breaking,
+        errors,
+        changeset,
+    }
 }
 
 /// Parse the type field to extract base type and breaking flag
@@ -222,25 +239,6 @@ fn parse_type(type_str: &str) -> Result<(String, bool)> {
     Ok((base_type, breaking))
 }
 
-/// Find any heading in the AST (headings can only exist in body, not frontmatter)
-fn find_heading_in_ast(ast: &Node) -> Option<String> {
-    if let Node::Root(root) = ast {
-        for child in &root.children {
-            if let Node::Heading(h) = child {
-                let text: String = h
-                    .children
-                    .iter()
-                    .filter_map(node_to_text)
-                    .collect::<Vec<_>>()
-                    .join("");
-                let prefix = "#".repeat(h.depth as usize);
-                return Some(format!("{} {}", prefix, text));
-            }
-        }
-    }
-    None
-}
-
 /// Extract YAML content from the AST
 fn extract_yaml_from_ast(ast: &Node) -> Option<String> {
     if let Node::Root(root) = ast {
@@ -253,129 +251,216 @@ fn extract_yaml_from_ast(ast: &Node) -> Option<String> {
     None
 }
 
-/// Extract body content from the AST (everything after frontmatter)
-fn extract_body_from_ast(ast: &Node) -> String {
-    let mut body_parts = Vec::new();
-
-    if let Node::Root(root) = ast {
-        let mut found_frontmatter = false;
-
-        for child in &root.children {
-            match child {
-                Node::Yaml(_) => {
-                    found_frontmatter = true;
-                }
-                _ if found_frontmatter => {
-                    // Convert node back to approximate markdown representation
-                    if let Some(text) = node_to_text(child) {
-                        body_parts.push(text);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    body_parts.join("\n\n").trim().to_string()
-}
-
-/// Convert an AST node back to approximate text representation
-fn node_to_text(node: &Node) -> Option<String> {
-    match node {
-        Node::Paragraph(p) => {
-            let text: String = p
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(text)
-        }
-        Node::Text(t) => Some(t.value.clone()),
-        Node::Strong(s) => {
-            let inner: String = s
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("**{}**", inner))
-        }
-        Node::Emphasis(e) => {
-            let inner: String = e
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("*{}*", inner))
-        }
-        Node::InlineCode(c) => Some(format!("`{}`", c.value)),
-        Node::Code(c) => {
-            let lang = c.lang.as_deref().unwrap_or("");
-            Some(format!("```{}\n{}\n```", lang, c.value))
-        }
-        Node::Link(l) => {
-            let text: String = l
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            Some(format!("[{}]({})", text, l.url))
-        }
-        Node::Heading(h) => {
-            let text: String = h
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("");
-            let prefix = "#".repeat(h.depth as usize);
-            Some(format!("{} {}", prefix, text))
-        }
-        Node::List(list) => {
-            let items: Vec<String> = list
-                .children
-                .iter()
-                .filter_map(|item| {
-                    if let Node::ListItem(li) = item {
-                        let text: String = li
-                            .children
-                            .iter()
-                            .filter_map(node_to_text)
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        Some(format!("- {}", text.trim()))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            Some(items.join("\n"))
-        }
-        Node::Blockquote(bq) => {
-            let text: String = bq
-                .children
-                .iter()
-                .filter_map(node_to_text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            Some(
-                text.lines()
-                    .map(|l| format!("> {}", l))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            )
-        }
-        Node::ThematicBreak(_) => Some("---".to_string()),
-        _ => None,
-    }
+/// The text after the frontmatter, exactly as written apart from surrounding whitespace,
+/// and the 1-based line of `content` where it starts
+///
+/// The body is copied rather than re-rendered from the AST so that any Markdown the
+/// author wrote, such as code blocks nested in list items, reaches the changelog intact.
+fn extract_body<'a>(ast: &Node, content: &'a str) -> (usize, &'a str) {
+    let Node::Root(root) = ast else {
+        return (1, "");
+    };
+    let Some(after_frontmatter) = root
+        .children
+        .iter()
+        .find(|child| matches!(child, Node::Yaml(_)))
+        .and_then(|frontmatter| frontmatter.position())
+        .map(|position| position.end.offset)
+    else {
+        return (1, "");
+    };
+    let rest = &content[after_frontmatter..];
+    let body_start = after_frontmatter + rest.len() - rest.trim_start().len();
+    let body_line = content[..body_start].matches('\n').count() + 1;
+    (body_line, rest.trim())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::{formatdoc, indoc};
+
+    /// A changeset with `body` after four lines of frontmatter and a blank line, so body
+    /// line N is file line N + 5
+    fn changeset_with_body(body: &str) -> String {
+        formatdoc! {"
+            ---
+            type: feat
+            description: add feature
+            ---
+
+            {body}"
+        }
+    }
+
+    /// The body that broke the changelog when list items were joined onto one line
+    const LIST_ITEM_WITH_CODE_BLOCKS: &str = indoc! {"
+        For application developers:
+        - `InMemoryConfig::limit` is no longer optional. Use `InMemoryConfig::default()`.
+
+          Before:
+
+          ```rust
+          let config = InMemoryConfig::<256> { limit: None };
+          ```
+
+          After:
+
+          ```rust
+          let config = InMemoryConfig::<256>::default();
+          ```
+
+        For end users:
+        - The `limit` option no longer accepts `null`.
+    "};
+
+    #[test]
+    fn test_validate_rejects_unclosed_code_fence() {
+        let content = changeset_with_body(indoc! {"
+            Use the new option:
+
+            ```rust
+            let x = 1;
+        "});
+
+        let result = validate(&content);
+
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+        assert!(
+            result.errors[0]
+                .starts_with("Line 8: the code block opened with `` ``` `` is never closed"),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn test_validate_accepts_code_block_in_list_item() {
+        let content = changeset_with_body(indoc! {"
+            - Configure the client:
+
+              ```yaml
+              retries: 3
+              ```
+        "});
+
+        let result = validate(&content);
+
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
+    }
+
+    #[test]
+    fn test_validate_accepts_list_item_with_before_and_after_code_blocks() {
+        let result = validate(&changeset_with_body(LIST_ITEM_WITH_CODE_BLOCKS));
+
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
+    }
+
+    #[test]
+    fn test_validate_rejects_heading_in_list_item() {
+        let content = changeset_with_body(indoc! {"
+            - To migrate:
+
+              ### Update the config
+        "});
+
+        let result = validate(&content);
+
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+        assert!(
+            result.errors[0].starts_with("Line 8: the heading `` ### Update the config ``"),
+            "{:?}",
+            result.errors
+        );
+        assert!(result.errors[0].contains("Use `#####` or **bold text** instead"));
+    }
+
+    #[test]
+    fn test_validate_rejects_heading_in_quote() {
+        let result = validate(&changeset_with_body("> ## Note\n>\n> Restart the service."));
+
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+        assert!(
+            result.errors[0].starts_with("Line 6: the heading `` ## Note ``"),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn test_validate_rejects_setext_heading() {
+        let result = validate(&changeset_with_body(
+            "Migration\n---------\n\nUpdate your code.",
+        ));
+
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+        assert!(
+            result.errors[0].starts_with("Line 6: the heading `` Migration ``"),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn test_validate_accepts_level_five_and_six_headings() {
+        let content = changeset_with_body(indoc! {"
+            ##### Before
+
+            ###### Details
+
+            - To migrate:
+
+              ##### After
+
+              ###### Details
+        "});
+
+        let result = validate(&content);
+
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
+        assert!(result.changeset.is_some());
+    }
+
+    #[test]
+    fn test_validate_rejects_mermaid_block() {
+        let content = changeset_with_body(indoc! {"
+            How requests flow:
+
+            ```mermaid
+            flowchart LR
+                Client --> Server
+            ```
+        "});
+
+        let result = validate(&content);
+
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+        assert!(
+            result.errors[0].starts_with("Line 8: remove this Mermaid diagram"),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn test_validate_accepts_tables_lists_and_links() {
+        let content = changeset_with_body(indoc! {"
+            | Option | Default |
+            |--------|---------|
+            | `retries` | 3 |
+
+            1. Update the dependency.
+            2. Replace the removed options:
+               - `retries` becomes `retry.attempts`
+               - `backoff` becomes `retry.backoff`
+
+            See the [migration guide](https://example.com/migrate) for details.
+        "});
+
+        let result = validate(&content);
+
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
+    }
 
     #[test]
     fn test_parse_valid_changeset() {
@@ -491,6 +576,66 @@ fn example() {}
     }
 
     #[test]
+    fn test_parse_body_keeps_code_blocks_nested_in_list_items() {
+        let body = r#"The `limit` configuration is no longer nullable.
+
+For application developers:
+- `InMemoryConfig::limit` is no longer optional. To use its default value, use `InMemoryConfig::default()`.
+  The default is taken from the `DEFAULT_LIMIT` type parameter.
+
+  Before:
+
+  ```rust
+  let config = InMemoryConfig::<256> { limit: None };
+  ```
+
+  After:
+
+  ```rust
+  let config = InMemoryConfig::<256>::default();
+  ```
+
+For end users:
+- The `limit` option in configuration no longer accepts `null`. To use the default value, omit the field entirely."#;
+        let content = format!(
+            r#"---
+type: feat!
+description: make limit non-optional
+---
+
+{body}
+"#
+        );
+
+        let result = parse(&content).unwrap();
+        assert_eq!(result.body, body);
+    }
+
+    #[test]
+    fn test_parse_body_keeps_ordered_and_nested_lists() {
+        let body = r#"To migrate:
+
+1. Update the dependency.
+2. Replace the removed options:
+   - `retries` becomes `retry.attempts`
+   - `backoff` becomes `retry.backoff`
+3. Restart the service."#;
+        let content = format!(
+            r#"---
+type: feat!
+description: rename retry options
+---
+
+{body}
+
+"#
+        );
+
+        let result = parse(&content).unwrap();
+        assert_eq!(result.body, body);
+    }
+
+    #[test]
     fn test_validate_valid_changeset() {
         let content = r#"---
 type: feat
@@ -539,13 +684,13 @@ Some description.
 If you rely on this, update your code.
 "#;
         let result = validate(content);
-        assert!(!result.errors.is_empty());
+        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
         assert!(
-            result.errors[0].contains("must not contain markdown headings"),
+            result.errors[0].starts_with("Line 8: the heading `` ## Migration ``"),
             "Expected heading error, got: {:?}",
             result.errors
         );
-        assert!(result.errors[0].contains("## Migration"));
+        assert!(result.changeset.is_none());
     }
 
     #[test]
