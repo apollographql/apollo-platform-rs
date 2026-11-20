@@ -84,15 +84,15 @@ pub(crate) enum AuthError {
 /// Validates a JWT token and extracts claims.
 #[traced("auth.validate_jwt")]
 pub(crate) fn validate_jwt(token: &str, secret: &str) -> Result<Claims, AuthError> {
-    let key = DecodingKey::from_secret(secret.as_bytes());
     // Tokens without `exp` are accepted; when present, it is still validated (the default).
     let validation = Validation {
         required_spec_claims: HashSet::new(),
         ..Validation::default()
     };
 
-    let token_data: TokenData<Claims> =
-        decode(token, &key, &validation).map_err(|e| match e.kind() {
+    let token_data: TokenData<Claims> = DecodingKey::from_secret(secret.as_bytes())
+        .and_then(|key| decode(token, &key, &validation))
+        .map_err(|e| match e.kind() {
             jsonwebtoken::errors::ErrorKind::ExpiredSignature => AuthError::ExpiredToken,
             _ => AuthError::InvalidToken {
                 reason: e.to_string(),
@@ -126,7 +126,7 @@ mod tests {
         encode(
             &Header::default(),
             claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
+            &EncodingKey::from_secret(secret.as_bytes()).unwrap(),
         )
         .unwrap()
     }
@@ -153,7 +153,7 @@ mod tests {
         let token = encode(
             &Header::default(),
             &serde_json::json!({ "sub": "user123" }),
-            &EncodingKey::from_secret(secret.as_bytes()),
+            &EncodingKey::from_secret(secret.as_bytes()).unwrap(),
         )
         .unwrap();
 
