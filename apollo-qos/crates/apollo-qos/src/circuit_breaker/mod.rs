@@ -8,6 +8,10 @@
 //! API. The layer is direction-agnostic and can wrap inbound server traffic too — see
 //! [`CircuitBreakerLayer`] for when that is worthwhile.
 //!
+//! An application that rebuilds its service stack at runtime, such as on a configuration
+//! reload, creates a [`CircuitBreaker`] once and builds its layers from it. The circuit then
+//! keeps its state across rebuilds.
+//!
 //! # Example
 //!
 //! ```rust
@@ -56,12 +60,14 @@ use apollo_configuration::types::Duration;
 mod classify;
 mod error;
 mod future;
+mod handle;
 mod layer;
 pub(crate) mod state;
 
 pub use classify::{ClassifyResponse, Outcome, classifiers};
 pub use error::CircuitOpen;
 pub use future::ResponseFuture;
+pub use handle::CircuitBreaker;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 
 /// Returns whether a [`tower::BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.

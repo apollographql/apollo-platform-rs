@@ -175,6 +175,14 @@ impl Circuit {
         self.state
     }
 
+    /// Take the circuit's instruments again from the global meter provider, keeping its state
+    /// and settings.
+    pub(crate) fn rebind_metrics(&mut self) {
+        // The new state tracker counts the current state before the old one is dropped, so
+        // under an unchanged provider the series never dips to 0.
+        self.instruments = Instruments::new(&self.name, self.state);
+    }
+
     /// The counter each request through this circuit is recorded in.
     pub(crate) fn requests_counter(&self) -> &CircuitBreakerCounter {
         &self.instruments.requests

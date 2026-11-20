@@ -11,7 +11,7 @@ use tower::{BoxError, Layer, Service};
 use super::error::CircuitOpen;
 use super::future::ResponseFuture;
 use super::state::{Circuit, Permit, lock};
-use super::{ClassifyResponse, STATE};
+use super::{CircuitBreaker, ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
@@ -110,9 +110,17 @@ impl<C> CircuitBreakerLayer<C> {
     ///
     /// All services built from this layer share the same circuit state. Every state reads `0`
     /// once every layer and service built from it has been dropped.
+    ///
+    /// The circuit lives only as long as this layer and the services built from it. To keep
+    /// it across rebuilds of the service stack, create a [`CircuitBreaker`] and build layers
+    /// from it instead.
     pub fn new(name: &str, config: super::CircuitBreakerConfig, classifier: C) -> Self {
+        CircuitBreaker::new(name, config).layer(classifier)
+    }
+
+    pub(super) fn from_circuit(circuit: Arc<Mutex<Circuit>>, classifier: C) -> Self {
         Self {
-            circuit: Arc::new(Mutex::new(Circuit::new(name, &config))),
+            circuit,
             classifier,
         }
     }
@@ -774,6 +782,71 @@ mod tests {
             .await
             .expect_err("the circuit tripped by the other service rejects this one too");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // ── Shared handle ─────────────────────────────────────────────────────────
+
+    fn handle(yaml: &str) -> CircuitBreaker {
+        CircuitBreaker::new("server", parse(yaml).expect("valid config"))
+    }
+
+    #[tokio::test]
+    async fn layers_built_from_one_handle_share_one_circuit() {
+        let circuit = handle("consecutive_failures: 1");
+
+        // The pipeline is rebuilt: the second layer replaces the first.
+        let (old_inner, mut old_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = circuit.layer(classifiers::errors_only()).layer(old_inner);
+        failing_call(&mut old, &mut old_handle).await;
+        drop(old);
+
+        let (new_inner, mut new_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = circuit.layer(classifiers::errors_only()).layer(new_inner);
+        short_circuited_call(&mut new, &mut new_handle)
+            .await
+            .expect_err("the circuit opened through the old layer");
+    }
+
+    #[tokio::test]
+    async fn rebind_metrics_reports_through_the_current_meter_provider() {
+        // The circuit opens while the first provider is installed. That provider is then
+        // replaced, as on a reload that changes the metrics exporter.
+        let first = TelemetryContext::new();
+        let circuit = handle("consecutive_failures: 1");
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = circuit.layer(classifiers::errors_only()).layer(inner);
+        failing_call(&mut svc, &mut mock).await;
+        drop(first);
+        let second = TelemetryContext::new();
+
+        circuit.rebind_metrics();
+        short_circuited_call(&mut svc, &mut mock)
+            .await
+            .expect_err("the circuit is still open");
+
+        assert_metric!(
+            second,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        for state in ["closed", "half_open"] {
+            assert_metric!(
+                second,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        assert_metric!(
+            second,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
     }
 
     // ── Observability ─────────────────────────────────────────────────────────
