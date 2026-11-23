@@ -46,7 +46,7 @@ fn create_jwt(claims: &[&str]) -> String {
     encode(
         &Header::default(),
         &test_claims,
-        &EncodingKey::from_secret(JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(JWT_SECRET.as_bytes()).unwrap(),
     )
     .unwrap()
 }
