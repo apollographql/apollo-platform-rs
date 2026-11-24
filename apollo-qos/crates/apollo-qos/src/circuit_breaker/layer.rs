@@ -102,25 +102,26 @@ impl<C> CircuitBreakerLayer<C> {
     /// `name` tags metrics and spans — use a name that identifies the downstream service
     /// being protected, such as `"products"`, `"reviews"` or `"upstream"`.
     ///
+    /// `circuit` is a [`CircuitBreakerConfig`](super::CircuitBreakerConfig), for a circuit that
+    /// lives only as long as this layer and the services built from it, or a
+    /// [`CircuitBreaker`] to keep the circuit across rebuilds of the service stack. All
+    /// services built from this layer share the circuit. Every state reads `0` once the
+    /// circuit and every layer and service built on it have been dropped.
+    ///
+    /// Building the layer takes the circuit's instruments again from the current global meter
+    /// provider and reports them under `name`, keeping the circuit's state. A circuit kept
+    /// across a reload therefore reports through the provider installed before the stack was
+    /// rebuilt. Layers sharing a circuit should use the same name: the circuit reports under
+    /// the name of the most recently built one.
+    ///
     /// `classifier` answers an [`Outcome`](super::Outcome) for each response from the inner
     /// service; a tower `Err` always counts as a failure. Pass
     /// [`classifiers::http_server_errors`](super::classifiers::http_server_errors) to trip on
     /// 5xx responses, [`classifiers::errors_only`](super::classifiers::errors_only) to trip
     /// only on errors, or any `Fn(&Response) -> Outcome`.
-    ///
-    /// All services built from this layer share the same circuit state. Every state reads `0`
-    /// once every layer and service built from it has been dropped.
-    ///
-    /// The circuit lives only as long as this layer and the services built from it. To keep
-    /// it across rebuilds of the service stack, create a [`CircuitBreaker`] and build layers
-    /// from it instead.
-    pub fn new(name: &str, config: super::CircuitBreakerConfig, classifier: C) -> Self {
-        CircuitBreaker::new(name, config).layer(classifier)
-    }
-
-    pub(super) fn from_circuit(circuit: Arc<Mutex<Circuit>>, classifier: C) -> Self {
+    pub fn new(name: &str, circuit: impl Into<CircuitBreaker>, classifier: C) -> Self {
         Self {
-            circuit,
+            circuit: circuit.into().bind(name),
             classifier,
         }
     }
@@ -786,41 +787,47 @@ mod tests {
 
     // ── Shared handle ─────────────────────────────────────────────────────────
 
-    fn handle(yaml: &str) -> CircuitBreaker {
-        CircuitBreaker::new("server", parse(yaml).expect("valid config"))
+    fn shared(yaml: &str) -> CircuitBreaker {
+        CircuitBreaker::new(parse(yaml).expect("valid config"))
+    }
+
+    fn layer_on(circuit: &CircuitBreaker) -> CircuitBreakerLayer<classifiers::ErrorsOnly> {
+        CircuitBreakerLayer::new("server", circuit.clone(), classifiers::errors_only())
     }
 
     #[tokio::test]
-    async fn layers_built_from_one_handle_share_one_circuit() {
-        let circuit = handle("consecutive_failures: 1");
+    async fn layers_built_on_one_circuit_share_it() {
+        let circuit = shared("consecutive_failures: 1");
 
         // The pipeline is rebuilt: the second layer replaces the first.
         let (old_inner, mut old_handle) = mock::pair::<Request<()>, Response<String>>();
-        let mut old = circuit.layer(classifiers::errors_only()).layer(old_inner);
+        let mut old = layer_on(&circuit).layer(old_inner);
         failing_call(&mut old, &mut old_handle).await;
         drop(old);
 
         let (new_inner, mut new_handle) = mock::pair::<Request<()>, Response<String>>();
-        let mut new = circuit.layer(classifiers::errors_only()).layer(new_inner);
+        let mut new = layer_on(&circuit).layer(new_inner);
         short_circuited_call(&mut new, &mut new_handle)
             .await
             .expect_err("the circuit opened through the old layer");
     }
 
     #[tokio::test]
-    async fn rebind_metrics_reports_through_the_current_meter_provider() {
+    async fn a_rebuilt_layer_reports_through_the_current_meter_provider() {
         // The circuit opens while the first provider is installed. That provider is then
-        // replaced, as on a reload that changes the metrics exporter.
+        // replaced, as on a reload that changes the metrics exporter, before the stack is
+        // rebuilt.
         let first = TelemetryContext::new();
-        let circuit = handle("consecutive_failures: 1");
-        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
-        let mut svc = circuit.layer(classifiers::errors_only()).layer(inner);
-        failing_call(&mut svc, &mut mock).await;
+        let circuit = shared("consecutive_failures: 1");
+        let (old_inner, mut old_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_mock).await;
         drop(first);
         let second = TelemetryContext::new();
 
-        circuit.rebind_metrics();
-        short_circuited_call(&mut svc, &mut mock)
+        let (new_inner, mut new_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = layer_on(&circuit).layer(new_inner);
+        short_circuited_call(&mut new, &mut new_mock)
             .await
             .expect_err("the circuit is still open");
 

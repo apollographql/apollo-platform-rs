@@ -9,8 +9,8 @@
 //! [`CircuitBreakerLayer`] for when that is worthwhile.
 //!
 //! An application that rebuilds its service stack at runtime, such as on a configuration
-//! reload, creates a [`CircuitBreaker`] once and builds its layers from it. The circuit then
-//! keeps its state across rebuilds.
+//! reload, creates a [`CircuitBreaker`] once and passes it to each layer it builds. The circuit
+//! then keeps its state across rebuilds.
 //!
 //! # Example
 //!

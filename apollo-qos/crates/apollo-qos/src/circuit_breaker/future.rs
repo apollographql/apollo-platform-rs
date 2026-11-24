@@ -140,7 +140,8 @@ mod tests {
     /// generation and the time it was admitted.
     fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Generation, Instant) {
         let config = parse("consecutive_failures: 1").expect("valid config");
-        let mut circuit = Circuit::new("test", &config);
+        let mut circuit = Circuit::new(&config);
+        circuit.bind("test");
         let opened = Instant::now();
         let Permit::Allowed(closed) = circuit.try_permit(opened) else {
             panic!("a new circuit is closed");

@@ -146,15 +146,15 @@ pub(crate) struct Circuit {
     failure_rate_threshold: f64,
     consecutive_failures_threshold: u32,
     open_duration: Duration,
-    // Telemetry, updated on every request and state transition.
-    name: Arc<str>,
-    instruments: Instruments,
+    // Telemetry, updated on every request and state transition. `None` until the first layer
+    // is built on the circuit, which names it; only services built from a layer drive it.
+    instruments: Option<Instruments>,
 }
 
+const UNBOUND: &str = "a layer binds the circuit before any request reaches it";
+
 impl Circuit {
-    pub(crate) fn new(name: &str, config: &CircuitBreakerConfig) -> Self {
-        let name: Arc<str> = Arc::from(name);
-        let instruments = Instruments::new(&name, CircuitState::Closed);
+    pub(crate) fn new(config: &CircuitBreakerConfig) -> Self {
         Self {
             state: CircuitState::Closed,
             window: SlidingWindow::new(config.window_size),
@@ -166,8 +166,7 @@ impl Circuit {
             failure_rate_threshold: config.failure_rate_threshold,
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
-            name,
-            instruments,
+            instruments: None,
         }
     }
 
@@ -175,17 +174,17 @@ impl Circuit {
         self.state
     }
 
-    /// Take the circuit's instruments again from the global meter provider, keeping its state
-    /// and settings.
-    pub(crate) fn rebind_metrics(&mut self) {
+    /// Report under `name`, through instruments taken from the current global meter provider,
+    /// keeping the circuit's state and settings.
+    pub(crate) fn bind(&mut self, name: &str) {
         // The new state tracker counts the current state before the old one is dropped, so
-        // under an unchanged provider the series never dips to 0.
-        self.instruments = Instruments::new(&self.name, self.state);
+        // under an unchanged provider and name the series never dips to 0.
+        self.instruments = Some(Instruments::new(Arc::from(name), self.state));
     }
 
     /// The counter each request through this circuit is recorded in.
     pub(crate) fn requests_counter(&self) -> &CircuitBreakerCounter {
-        &self.instruments.requests
+        &self.instruments.as_ref().expect(UNBOUND).requests
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].
@@ -393,20 +392,19 @@ impl Circuit {
         let from_str = from.as_str();
         let to_str = self.state.as_str();
 
-        self.instruments
-            .state_tracker
-            .set(KeyValue::new(STATE, to_str));
-        self.instruments.transitions.add(
+        let instruments = self.instruments.as_mut().expect(UNBOUND);
+        instruments.state_tracker.set(KeyValue::new(STATE, to_str));
+        instruments.transitions.add(
             1,
             &[
-                KeyValue::new(ATTR_NAME, self.name.clone()),
+                KeyValue::new(ATTR_NAME, instruments.name.clone()),
                 KeyValue::new(ATTR_TRANSITION_FROM, from_str),
                 KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
         );
         self.pending_state_change = Some(StateChange {
             attributes: vec![
-                KeyValue::new(ATTR_NAME, self.name.clone()),
+                KeyValue::new(ATTR_NAME, instruments.name.clone()),
                 KeyValue::new(ATTR_TRANSITION_FROM, from_str),
                 KeyValue::new(ATTR_TRANSITION_TO, to_str),
             ],
@@ -440,10 +438,9 @@ mod tests {
     }
 
     fn circuit(window_size: u32, min_requests: u32, consecutive_failures: u32) -> Circuit {
-        Circuit::new(
-            "test",
-            &config(window_size, min_requests, consecutive_failures),
-        )
+        let mut circuit = Circuit::new(&config(window_size, min_requests, consecutive_failures));
+        circuit.bind("test");
+        circuit
     }
 
     /// Record against the circuit's current epoch, as an in-flight request from that epoch

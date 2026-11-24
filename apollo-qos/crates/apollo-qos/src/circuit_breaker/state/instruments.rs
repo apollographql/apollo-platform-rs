@@ -15,6 +15,8 @@ const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
 
 /// The circuit's instruments, taken from the global meter provider.
 pub(super) struct Instruments {
+    /// The name every metric, span and transition event of the circuit carries.
+    pub(super) name: Arc<str>,
     /// Counts each request by how the circuit handled it.
     pub(super) requests: CircuitBreakerCounter,
     /// Holds the state the circuit is in at 1 and the other two at 0, and drops all three to 0
@@ -25,7 +27,7 @@ pub(super) struct Instruments {
 
 impl Instruments {
     /// Instruments for the circuit named `name`, reporting it in `state`.
-    pub(super) fn new(name: &Arc<str>, state: CircuitState) -> Self {
+    pub(super) fn new(name: Arc<str>, state: CircuitState) -> Self {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
         let transitions = meter
@@ -58,9 +60,10 @@ impl Instruments {
             KeyValue::new(STATE, state.as_str()),
         ]);
         Self {
-            requests: CircuitBreakerCounter::new(name),
+            requests: CircuitBreakerCounter::new(&name),
             state_tracker,
             transitions,
+            name,
         }
     }
 }
