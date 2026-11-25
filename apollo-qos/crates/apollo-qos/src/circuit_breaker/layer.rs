@@ -117,10 +117,10 @@ impl<C> CircuitBreakerLayer<C> {
     /// services built from this layer share the circuit.
     ///
     /// The layer takes its instruments from the global meter provider installed when it is
-    /// built, and reports under `name`, starting from the state the circuit is in. A circuit
-    /// kept across a reload therefore reports through the provider installed before the stack
-    /// was rebuilt. This layer's state series read `0` once it and every service built from it
-    /// have been dropped, even while the circuit lives on in a [`CircuitBreaker`].
+    /// built, and reports under `name`, starting from the state the circuit is in. After you
+    /// install a new provider, build the stack again so a kept circuit reports through it.
+    /// This layer's state series read `0` once it and every service built from it have been
+    /// dropped, even while the circuit lives on in a [`CircuitBreaker`].
     ///
     /// `classifier` answers an [`Outcome`](super::Outcome) for each response from the inner
     /// service; a tower `Err` always counts as a failure. Pass
