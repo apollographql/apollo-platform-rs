@@ -25,10 +25,9 @@ pub(super) struct Instruments {
     name: Arc<str>,
     /// Counts each request by how the circuit handled it.
     requests: CircuitBreakerCounter,
-    /// Holds the circuit's state at 1 and the other two at 0, as this layer last saw it: the
-    /// state when the layer was built, then each state a request through the layer moved the
-    /// circuit to. Drops all three to 0 once the layer and everything built from it are gone.
-    state_tracker: Mutex<TrackGuard<i64>>,
+    /// Holds the circuit's state at 1 and the other two at 0, as this layer last saw it.
+    /// Drops all three to 0 once the layer and everything built from it are gone.
+    state_tracker: Mutex<StateTracker>,
     transitions: Counter<u64>,
 }
 
@@ -69,7 +68,10 @@ impl Instruments {
         ]);
         Self {
             requests: CircuitBreakerCounter::new(&name),
-            state_tracker: Mutex::new(state_tracker),
+            state_tracker: Mutex::new(StateTracker {
+                guard: state_tracker,
+                shown: state,
+            }),
             transitions,
             name,
         }
@@ -88,10 +90,7 @@ impl Instruments {
     pub(super) fn record_transition(&self, transition: Transition) -> StateChange {
         let from = transition.from.as_str();
         let to = transition.to.as_str();
-        self.state_tracker
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set(KeyValue::new(STATE, to));
+        self.show_state(transition.to);
         let attributes = vec![
             KeyValue::new(ATTR_NAME, self.name.clone()),
             KeyValue::new(ATTR_TRANSITION_FROM, from),
@@ -100,6 +99,27 @@ impl Instruments {
         self.transitions.add(1, &attributes);
         StateChange { attributes }
     }
+
+    /// Show the circuit in `state`, without counting a transition.
+    ///
+    /// A request through another layer sharing the circuit may have moved it since this layer
+    /// last looked. Call it while holding the circuit lock `state` was read under.
+    pub(super) fn show_state(&self, state: CircuitState) {
+        let mut tracker = self
+            .state_tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if tracker.shown != state {
+            tracker.guard.set(KeyValue::new(STATE, state.as_str()));
+            tracker.shown = state;
+        }
+    }
+}
+
+/// The state series a layer holds at 1, and the state it stands for.
+struct StateTracker {
+    guard: TrackGuard<i64>,
+    shown: CircuitState,
 }
 
 /// A state change waiting to be recorded on the span covering the request that caused it.

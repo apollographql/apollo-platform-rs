@@ -75,9 +75,9 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// Each layer reports through its own instruments. When several live layers share one
 /// [`CircuitBreaker`], as while an old and a rebuilt service stack overlap, each reports the
 /// circuit in its state series, and a layer only sees the transitions its own requests cause.
-/// The state metric can therefore read above `1` while the stacks overlap. A rebuilt layer can
-/// also show a state the circuit has left, because a request through the old stack moved it,
-/// until one of its own requests moves the circuit again.
+/// The state metric can therefore read above `1` while the stacks overlap. A layer can also show
+/// a state the circuit has left, because a request through another layer moved it, until the
+/// next request through the layer, which brings its reading up to date.
 ///
 /// # Layer placement
 ///
@@ -222,7 +222,9 @@ where
             let state_change = circuit
                 .take_transition()
                 .map(|transition| self.instruments.record_transition(transition));
-            (permit, circuit.state().as_str(), state_change)
+            let state = circuit.state();
+            self.instruments.show_state(state);
+            (permit, state.as_str(), state_change)
         };
 
         let counter = self.instruments.requests();
@@ -897,6 +899,63 @@ mod tests {
                 "apollo.qos.circuit_breaker.state" = state
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_layer_catches_up_with_a_circuit_that_recovered_through_another_layer() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared(indoc! {"
+            consecutive_failures: 1
+            open_duration: 30s
+        "});
+        let (old_inner, mut old_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_mock).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        // The old stack's probe is in flight when the stack is rebuilt, so the new layer
+        // starts at half-open.
+        old.ready().await.expect("poll_ready ok");
+        let probe = old.call(Request::new(()));
+        let (_req, send_response) = old_mock.next_request().await.expect("probe dispatched");
+        let (new_inner, mut new_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = layer_on(&circuit).layer(new_inner);
+
+        // The probe closes the circuit through the old layer, which is then dropped.
+        send_response.send_response(ok_response());
+        probe.await.expect("the probe succeeds");
+        drop(old);
+
+        // A request through the new layer moves nothing, but brings its reading up to date.
+        call_with(&mut new, &mut new_mock, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.state" = "closed"
+        );
+        for state in ["half_open", "open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        // Catching up is not a transition: only the old layer's one was counted.
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.transition.from" = "half_open",
+            "apollo.qos.circuit_breaker.transition.to" = "closed"
+        );
     }
 
     #[tokio::test]
