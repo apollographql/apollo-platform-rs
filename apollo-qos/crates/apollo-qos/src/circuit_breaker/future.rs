@@ -6,7 +6,8 @@ use std::task::{Poll, ready};
 use tokio::time::Instant;
 use tower::BoxError;
 
-use super::state::{Circuit, Generation, StateChange, lock};
+use super::instruments::StateChange;
+use super::state::{Circuit, Generation, lock};
 use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {

@@ -4,14 +4,18 @@ use std::sync::Arc;
 
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
-use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
+use opentelemetry::trace::TraceContextExt as _;
+use opentelemetry::{Context, KeyValue};
 
 use super::state::CircuitState;
 use super::{ATTR_NAME, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
 const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
+pub(super) const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
+pub(super) const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
+const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
 
 /// The circuit's instruments, taken from the global meter provider.
 pub(super) struct Instruments {
@@ -65,5 +69,22 @@ impl Instruments {
             transitions,
             name,
         }
+    }
+}
+
+/// A state change waiting to be recorded on the span covering the request that caused it.
+///
+/// The circuit itself has no span to write to: a transition taken while admitting a request
+/// happens before that request's span exists, so the caller attaches the event once it does.
+pub(crate) struct StateChange {
+    pub(super) attributes: Vec<KeyValue>,
+}
+
+impl StateChange {
+    /// Add the change as an event on the currently active span.
+    pub(crate) fn record_on_current_span(self) {
+        Context::current()
+            .span()
+            .add_event(TRANSITION_EVENT, self.attributes);
     }
 }

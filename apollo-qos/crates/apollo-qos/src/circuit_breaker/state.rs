@@ -18,16 +18,11 @@ use std::time::Duration;
 use tokio::time::Instant;
 use window::SlidingWindow;
 
-use opentelemetry::trace::TraceContextExt as _;
-use opentelemetry::{Context, KeyValue};
+use opentelemetry::KeyValue;
 
-use super::instruments::Instruments;
+use super::instruments::{ATTR_TRANSITION_FROM, ATTR_TRANSITION_TO, Instruments, StateChange};
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
 use crate::metrics::CircuitBreakerCounter;
-
-const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
-const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
-const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
 
 /// Identifies the epoch a permit was issued in.
 ///
@@ -47,23 +42,6 @@ pub(crate) enum Permit {
         /// Ceiling of the remaining wait, in whole seconds.
         retry_after_secs: u64,
     },
-}
-
-/// A state change waiting to be recorded on the span covering the request that caused it.
-///
-/// The circuit itself has no span to write to: a transition taken while admitting a request
-/// happens before that request's span exists, so the caller attaches the event once it does.
-pub(crate) struct StateChange {
-    attributes: Vec<KeyValue>,
-}
-
-impl StateChange {
-    /// Add the change as an event on the currently active span.
-    pub(crate) fn record_on_current_span(self) {
-        Context::current()
-            .span()
-            .add_event(TRANSITION_EVENT, self.attributes);
-    }
 }
 
 /// Ceiling of `remaining` in whole seconds, never below one — a `Retry-After: 0` invites an
