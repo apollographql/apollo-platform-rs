@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::CircuitBreakerConfig;
-use super::state::{Circuit, lock};
+use super::state::Circuit;
 
 /// A circuit that any number of [`CircuitBreakerLayer`]s can share.
 ///
@@ -56,18 +56,16 @@ pub struct CircuitBreaker {
 impl CircuitBreaker {
     /// Create a closed circuit.
     ///
-    /// The circuit reports its metrics and spans once a layer is built on it, under that
-    /// layer's name.
+    /// The circuit reports nothing itself. Each layer built on it reports the circuit's
+    /// metrics and spans under that layer's name.
     pub fn new(config: CircuitBreakerConfig) -> Self {
         Self {
             circuit: Arc::new(Mutex::new(Circuit::new(&config))),
         }
     }
 
-    /// Report under `name` through the current global meter provider, and hand over the shared
-    /// circuit for a layer to drive.
-    pub(super) fn bind(self, name: &str) -> Arc<Mutex<Circuit>> {
-        lock(&self.circuit).bind(name);
+    /// The shared circuit, for a layer to drive.
+    pub(super) fn into_shared(self) -> Arc<Mutex<Circuit>> {
         self.circuit
     }
 }

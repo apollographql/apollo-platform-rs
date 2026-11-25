@@ -1,6 +1,6 @@
-//! Metric instruments a circuit reports through.
+//! Metric instruments a circuit-breaker layer reports through.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
@@ -8,30 +8,34 @@ use opentelemetry::metrics::Counter;
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
-use super::state::CircuitState;
+use super::state::{CircuitState, Transition};
 use super::{ATTR_NAME, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
 const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
-pub(super) const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
-pub(super) const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
+const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
+const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
 const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
 
-/// The circuit's instruments, taken from the global meter provider.
+/// One layer's instruments, taken from the global meter provider when the layer is built.
+///
+/// Every service and response future built from the layer shares them.
 pub(super) struct Instruments {
-    /// The name every metric, span and transition event of the circuit carries.
-    pub(super) name: Arc<str>,
+    /// The layer's name, carried by every metric, span and transition event it reports.
+    name: Arc<str>,
     /// Counts each request by how the circuit handled it.
-    pub(super) requests: CircuitBreakerCounter,
-    /// Holds the state the circuit is in at 1 and the other two at 0, and drops all three to 0
-    /// when the circuit is torn down.
-    pub(super) state_tracker: TrackGuard<i64>,
-    pub(super) transitions: Counter<u64>,
+    requests: CircuitBreakerCounter,
+    /// Holds the circuit's state at 1 and the other two at 0, as this layer last saw it: the
+    /// state when the layer was built, then each state a request through the layer moved the
+    /// circuit to. Drops all three to 0 once the layer and everything built from it are gone.
+    state_tracker: Mutex<TrackGuard<i64>>,
+    transitions: Counter<u64>,
 }
 
 impl Instruments {
-    /// Instruments for the circuit named `name`, reporting it in `state`.
-    pub(super) fn new(name: Arc<str>, state: CircuitState) -> Self {
+    /// Instruments reporting under `name`, starting with the circuit in `state`.
+    pub(super) fn new(name: &str, state: CircuitState) -> Self {
+        let name = Arc::<str>::from(name);
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
         let transitions = meter
@@ -65,19 +69,45 @@ impl Instruments {
         ]);
         Self {
             requests: CircuitBreakerCounter::new(&name),
-            state_tracker,
+            state_tracker: Mutex::new(state_tracker),
             transitions,
             name,
         }
+    }
+
+    /// The counter each request through the layer is recorded in.
+    pub(super) fn requests(&self) -> &CircuitBreakerCounter {
+        &self.requests
+    }
+
+    /// Record a transition that a request through this layer drove, and return the event for
+    /// that request's span.
+    ///
+    /// Call it while still holding the circuit lock the transition was taken under, so the
+    /// state tracker follows the circuit's transitions in the order they happened.
+    pub(super) fn record_transition(&self, transition: Transition) -> StateChange {
+        let from = transition.from.as_str();
+        let to = transition.to.as_str();
+        self.state_tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .set(KeyValue::new(STATE, to));
+        let attributes = vec![
+            KeyValue::new(ATTR_NAME, self.name.clone()),
+            KeyValue::new(ATTR_TRANSITION_FROM, from),
+            KeyValue::new(ATTR_TRANSITION_TO, to),
+        ];
+        self.transitions.add(1, &attributes);
+        StateChange { attributes }
     }
 }
 
 /// A state change waiting to be recorded on the span covering the request that caused it.
 ///
-/// The circuit itself has no span to write to: a transition taken while admitting a request
-/// happens before that request's span exists, so the caller attaches the event once it does.
+/// A transition taken while admitting a request happens before that request's span exists, so
+/// the caller attaches the event once it does.
 pub(crate) struct StateChange {
-    pub(super) attributes: Vec<KeyValue>,
+    attributes: Vec<KeyValue>,
 }
 
 impl StateChange {
