@@ -25,7 +25,12 @@ long as the layer, so existing code doesn't change.
 A circuit's settings are fixed when it is created. To change them, create a new
 `CircuitBreaker`, which starts closed.
 
-A circuit's metrics go to the meter provider that was installed when its latest layer was built.
-If you install a new provider, build the stack again afterwards so the circuit's metrics keep
-being exported. Give every layer that shares a circuit the same name: the circuit reports under
-the name of the most recently built one.
+Each layer reports the circuit's metrics under its own name, through the meter provider that was
+installed when the layer was built. If you install a new provider, build the stack again
+afterwards so the circuit's metrics keep being exported.
+
+While an old and a rebuilt stack both serve requests, `apollo.qos.circuit_breaker.state` counts
+the shared circuit once for each, so it can read above 1. Each layer shows only the state changes
+its own requests cause, so after a reload the rebuilt layer can show a state the circuit has
+left until one of its requests moves the circuit again. Once every layer built on a circuit is
+dropped, its state reads 0, even if you keep the `CircuitBreaker`.
