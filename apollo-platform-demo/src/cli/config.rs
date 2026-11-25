@@ -252,12 +252,9 @@ pub(crate) fn generate_jwt(secret: &str, subject: &str, claims: &[String]) -> Re
         claims: claims.to_vec(),
     };
 
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .map_err(|e| ClaudeConfigError::JwtEncodeFailed { source: e }.into())
+    EncodingKey::from_secret(secret.as_bytes())
+        .and_then(|key| encode(&Header::default(), &claims, &key))
+        .map_err(|e| ClaudeConfigError::JwtEncodeFailed { source: e }.into())
 }
 
 /// Builds the gateway URL from the configuration.
