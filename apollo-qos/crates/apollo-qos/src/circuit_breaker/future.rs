@@ -6,7 +6,8 @@ use std::task::{Poll, ready};
 use tokio::time::Instant;
 use tower::BoxError;
 
-use super::state::{Circuit, Generation, StateChange, lock};
+use super::instruments::{Instruments, StateChange};
+use super::state::{Circuit, Generation, lock};
 use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {
@@ -28,6 +29,7 @@ impl<C, F> ResponseFuture<C, F> {
     pub(super) fn recorded(
         fut: F,
         circuit: Arc<Mutex<Circuit>>,
+        instruments: Arc<Instruments>,
         classifier: C,
         generation: Generation,
         state_change: Option<StateChange>,
@@ -37,6 +39,7 @@ impl<C, F> ResponseFuture<C, F> {
             state_change,
             recorder: Some(OutcomeRecorder {
                 circuit,
+                instruments,
                 classifier,
                 generation,
                 completed: false,
@@ -78,6 +81,9 @@ where
 /// Reports one call's outcome to the circuit, exactly once.
 struct OutcomeRecorder<C> {
     circuit: Arc<Mutex<Circuit>>,
+    /// The instruments of the layer the request came through, which report any transition
+    /// its outcome causes.
+    instruments: Arc<Instruments>,
     classifier: C,
     /// Generation the permit was issued in. If the circuit has opened since this request started,
     /// and a half-open probe is also underway, then completion of _this_ request should not
@@ -107,7 +113,9 @@ impl<C> OutcomeRecorder<C> {
                 Outcome::Success => circuit.record_success(self.generation),
                 Outcome::Ignored => circuit.release_probe(self.generation),
             }
-            circuit.take_state_change()
+            circuit
+                .take_transition()
+                .map(|transition| self.instruments.record_transition(transition))
         };
         if let Some(state_change) = state_change {
             state_change.record_on_current_span();
@@ -140,7 +148,7 @@ mod tests {
     /// generation and the time it was admitted.
     fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Generation, Instant) {
         let config = parse("consecutive_failures: 1").expect("valid config");
-        let mut circuit = Circuit::new("test", &config);
+        let mut circuit = Circuit::new(&config);
         let opened = Instant::now();
         let Permit::Allowed(closed) = circuit.try_permit(opened) else {
             panic!("a new circuit is closed");
@@ -158,6 +166,7 @@ mod tests {
         let (circuit, probe, admitted) = half_open_with_probe();
         let mut recorder = OutcomeRecorder {
             circuit: Arc::clone(&circuit),
+            instruments: Arc::new(Instruments::new("test", CircuitState::HalfOpen)),
             classifier: |_: &()| Outcome::Ignored,
             generation: probe,
             completed: false,

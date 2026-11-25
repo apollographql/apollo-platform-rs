@@ -12,24 +12,12 @@
 
 mod window;
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::Instant;
 use window::SlidingWindow;
 
-use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
-use opentelemetry::metrics::Counter;
-use opentelemetry::trace::TraceContextExt as _;
-use opentelemetry::{Context, KeyValue};
-
-use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
-
-const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
-const ATTR_TRANSITION_FROM: &str = "apollo.qos.circuit_breaker.transition.from";
-const ATTR_TRANSITION_TO: &str = "apollo.qos.circuit_breaker.transition.to";
-const TRANSITION_EVENT: &str = "apollo.qos.circuit_breaker.transition";
+use super::CircuitBreakerConfig;
 
 /// Identifies the epoch a permit was issued in.
 ///
@@ -51,21 +39,14 @@ pub(crate) enum Permit {
     },
 }
 
-/// A state change waiting to be recorded on the span covering the request that caused it.
+/// A move from one state to another, waiting for the request that caused it to report it.
 ///
-/// The circuit itself has no span to write to: a transition taken while admitting a request
-/// happens before that request's span exists, so the caller attaches the event once it does.
-pub(crate) struct StateChange {
-    attributes: Vec<KeyValue>,
-}
-
-impl StateChange {
-    /// Add the change as an event on the currently active span.
-    pub(crate) fn record_on_current_span(self) {
-        Context::current()
-            .span()
-            .add_event(TRANSITION_EVENT, self.attributes);
-    }
+/// The circuit reports nothing itself. The layer the request came through records the
+/// transition in its own instruments and on the request's span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Transition {
+    pub(crate) from: CircuitState,
+    pub(crate) to: CircuitState,
 }
 
 /// Ceiling of `remaining` in whole seconds, never below one — a `Retry-After: 0` invites an
@@ -93,6 +74,12 @@ pub(crate) enum CircuitState {
 }
 
 impl CircuitState {
+    pub(crate) const ALL: [CircuitState; 3] = [
+        CircuitState::Closed,
+        CircuitState::Open,
+        CircuitState::HalfOpen,
+    ];
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             CircuitState::Closed => "closed",
@@ -134,66 +121,28 @@ pub(crate) struct Circuit {
     // outstanding probe was dispatched, or `None` once a dropped probe has released its
     // permit. Always `None` while Closed.
     state_since: Option<Instant>,
-    // Most recent transition, until the caller takes it for the request's span.
-    pending_state_change: Option<StateChange>,
+    // Most recent transition, until the caller takes it to report.
+    pending_transition: Option<Transition>,
     // Config (copied in at construction).
     min_requests: u32,
     failure_rate_threshold: f64,
     consecutive_failures_threshold: u32,
     open_duration: Duration,
-    // Telemetry, updated on every state transition.
-    name: Arc<str>,
-    // Holds the state the circuit is in at 1 and the other two at 0, and drops all three to 0
-    // when the circuit is torn down.
-    state_tracker: TrackGuard<i64>,
-    transition_counter: Counter<u64>,
 }
 
 impl Circuit {
-    pub(crate) fn new(name: &str, config: &CircuitBreakerConfig) -> Self {
-        let meter =
-            opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
-        let transition_counter = meter
-            .u64_counter(TRANSITIONS_COUNTER)
-            .with_description("Number of circuit breaker state transitions")
-            .with_unit("{transition}")
-            .build();
-        let name: Arc<str> = Arc::from(name);
-        let state_counter = meter
-            .i64_up_down_counter(STATE)
-            .with_description("Whether a circuit breaker is in the labelled state")
-            .with_unit("1")
-            .build();
-        // Report the states the circuit is not in as zero from the start, so a consumer summing
-        // by state sees all three from the first export rather than only once the circuit has
-        // been in them.
-        for state in [CircuitState::Open, CircuitState::HalfOpen] {
-            state_counter.add(
-                0,
-                &[
-                    KeyValue::new(ATTR_NAME, name.clone()),
-                    KeyValue::new(STATE, state.as_str()),
-                ],
-            );
-        }
-        let state_tracker = state_counter.track([
-            KeyValue::new(ATTR_NAME, name.clone()),
-            KeyValue::new(STATE, CircuitState::Closed.as_str()),
-        ]);
+    pub(crate) fn new(config: &CircuitBreakerConfig) -> Self {
         Self {
             state: CircuitState::Closed,
             window: SlidingWindow::new(config.window_size),
             consecutive_failures: 0,
             generation: Generation(0),
             state_since: None,
-            pending_state_change: None,
+            pending_transition: None,
             min_requests: config.min_requests.get(),
             failure_rate_threshold: config.failure_rate_threshold,
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
-            name,
-            state_tracker,
-            transition_counter,
         }
     }
 
@@ -353,13 +302,13 @@ impl Circuit {
         self.advance_generation();
     }
 
-    /// Take the transition recorded by the most recent call, for the caller to attach to the
-    /// span covering the request that caused it.
+    /// Take the transition made by the most recent call, for the caller to report as caused by
+    /// its request.
     ///
     /// Call this under the same lock acquisition as the call that may have transitioned, so a
     /// change cannot be attributed to a concurrent request.
-    pub(crate) fn take_state_change(&mut self) -> Option<StateChange> {
-        self.pending_state_change.take()
+    pub(crate) fn take_transition(&mut self) -> Option<Transition> {
+        self.pending_transition.take()
     }
 
     fn should_open(&self) -> bool {
@@ -402,25 +351,9 @@ impl Circuit {
 
     fn record_transition(&mut self, from: CircuitState) {
         self.advance_generation();
-
-        let from_str = from.as_str();
-        let to_str = self.state.as_str();
-
-        self.state_tracker.set(KeyValue::new(STATE, to_str));
-        self.transition_counter.add(
-            1,
-            &[
-                KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
-                KeyValue::new(ATTR_TRANSITION_TO, to_str),
-            ],
-        );
-        self.pending_state_change = Some(StateChange {
-            attributes: vec![
-                KeyValue::new(ATTR_NAME, self.name.clone()),
-                KeyValue::new(ATTR_TRANSITION_FROM, from_str),
-                KeyValue::new(ATTR_TRANSITION_TO, to_str),
-            ],
+        self.pending_transition = Some(Transition {
+            from,
+            to: self.state,
         });
     }
 }
@@ -451,10 +384,7 @@ mod tests {
     }
 
     fn circuit(window_size: u32, min_requests: u32, consecutive_failures: u32) -> Circuit {
-        Circuit::new(
-            "test",
-            &config(window_size, min_requests, consecutive_failures),
-        )
+        Circuit::new(&config(window_size, min_requests, consecutive_failures))
     }
 
     /// Record against the circuit's current epoch, as an in-flight request from that epoch
@@ -665,11 +595,18 @@ mod tests {
     fn dropped_probe_hands_the_probe_to_the_next_request() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
         let dropped = c.generation;
-        drop(c.take_state_change()); // the Open → HalfOpen transition
+        assert_eq!(
+            c.take_transition(),
+            Some(Transition {
+                from: CircuitState::Open,
+                to: CircuitState::HalfOpen,
+            }),
+            "admitting the probe moved the circuit to half-open"
+        );
 
         c.release_probe(dropped);
         assert_eq!(c.state(), CircuitState::HalfOpen, "no transition on a drop");
-        assert!(c.take_state_change().is_none(), "no transition on a drop");
+        assert!(c.take_transition().is_none(), "no transition on a drop");
         assert!(
             !c.would_reject(dispatched),
             "the next request needs inner readiness to probe"

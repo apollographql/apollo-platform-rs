@@ -8,12 +8,11 @@ use opentelemetry::KeyValue;
 use tokio::time::Instant;
 use tower::{BoxError, Layer, Service};
 
-use crate::metrics::CircuitBreakerCounter;
-
 use super::error::CircuitOpen;
 use super::future::ResponseFuture;
+use super::instruments::Instruments;
 use super::state::{Circuit, Permit, lock};
-use super::{ClassifyResponse, STATE};
+use super::{CircuitBreaker, ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
@@ -73,6 +72,13 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
 /// the other two, so it stays at `1` under `state=open` for as long as the circuit sheds load.
 ///
+/// Each layer reports through its own instruments. When several live layers share one
+/// [`CircuitBreaker`], as while an old and a rebuilt service stack overlap, each reports the
+/// circuit in its state series, and a layer only sees the transitions its own requests cause.
+/// The state metric can therefore read above `1` while the stacks overlap. A layer can also show
+/// a state the circuit has left, because a request through another layer moved it, until the
+/// next request through the layer, which brings its reading up to date.
+///
 /// # Layer placement
 ///
 /// In a [`ServiceBuilder`](tower::ServiceBuilder), layers listed first sit further out.
@@ -95,7 +101,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 #[derive(Clone)]
 pub struct CircuitBreakerLayer<C> {
     circuit: Arc<Mutex<Circuit>>,
-    counter: CircuitBreakerCounter,
+    instruments: Arc<Instruments>,
     classifier: C,
 }
 
@@ -105,18 +111,28 @@ impl<C> CircuitBreakerLayer<C> {
     /// `name` tags metrics and spans — use a name that identifies the downstream service
     /// being protected, such as `"products"`, `"reviews"` or `"upstream"`.
     ///
+    /// `circuit` is a [`CircuitBreakerConfig`](super::CircuitBreakerConfig), for a circuit that
+    /// lives only as long as this layer and the services built from it, or a
+    /// [`CircuitBreaker`] to keep the circuit across rebuilds of the service stack. All
+    /// services built from this layer share the circuit.
+    ///
+    /// The layer takes its instruments from the global meter provider installed when it is
+    /// built, and reports under `name`, starting from the state the circuit is in. After you
+    /// install a new provider, build the stack again so a kept circuit reports through it.
+    /// This layer's state series read `0` once it and every service built from it have been
+    /// dropped, even while the circuit lives on in a [`CircuitBreaker`].
+    ///
     /// `classifier` answers an [`Outcome`](super::Outcome) for each response from the inner
     /// service; a tower `Err` always counts as a failure. Pass
     /// [`classifiers::http_server_errors`](super::classifiers::http_server_errors) to trip on
     /// 5xx responses, [`classifiers::errors_only`](super::classifiers::errors_only) to trip
     /// only on errors, or any `Fn(&Response) -> Outcome`.
-    ///
-    /// All services built from this layer share the same circuit state. Every state reads `0`
-    /// once every layer and service built from it has been dropped.
-    pub fn new(name: &str, config: super::CircuitBreakerConfig, classifier: C) -> Self {
+    pub fn new(name: &str, circuit: impl Into<CircuitBreaker>, classifier: C) -> Self {
+        let circuit = circuit.into().into_shared();
+        let state = lock(&circuit).state();
         Self {
-            circuit: Arc::new(Mutex::new(Circuit::new(name, &config))),
-            counter: CircuitBreakerCounter::new(name),
+            circuit,
+            instruments: Arc::new(Instruments::new(name, state)),
             classifier,
         }
     }
@@ -129,7 +145,7 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
         CircuitBreakerService {
             inner,
             circuit: Arc::clone(&self.circuit),
-            counter: self.counter.clone(),
+            instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
             inner_ready: false,
         }
@@ -143,7 +159,7 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
 pub struct CircuitBreakerService<C, S> {
     inner: S,
     circuit: Arc<Mutex<Circuit>>,
-    counter: CircuitBreakerCounter,
+    instruments: Arc<Instruments>,
     classifier: C,
     /// Whether the last `poll_ready` obtained readiness from the inner service.
     inner_ready: bool,
@@ -154,7 +170,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
         Self {
             inner: self.inner.clone(),
             circuit: Arc::clone(&self.circuit),
-            counter: self.counter.clone(),
+            instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
             inner_ready: false,
         }
@@ -203,11 +219,16 @@ where
             } else {
                 circuit.reject(now)
             };
-            let state_str = circuit.state().as_str();
-            (permit, state_str, circuit.take_state_change())
+            let state_change = circuit
+                .take_transition()
+                .map(|transition| self.instruments.record_transition(transition));
+            let state = circuit.state();
+            self.instruments.show_state(state);
+            (permit, state.as_str(), state_change)
         };
 
-        self.counter.record(&permit);
+        let counter = self.instruments.requests();
+        counter.record(&permit);
 
         let response = match permit {
             Permit::Rejected { retry_after_secs } => {
@@ -218,13 +239,14 @@ where
             Permit::Allowed(generation) | Permit::Probe(generation) => ResponseFuture::recorded(
                 self.inner.call(req),
                 Arc::clone(&self.circuit),
+                Arc::clone(&self.instruments),
                 self.classifier.clone(),
                 generation,
                 state_change,
             ),
         };
 
-        self.counter.instrument(
+        counter.instrument(
             response,
             SPAN_NAME,
             std::iter::once(KeyValue::new(STATE, state_str)),
@@ -776,6 +798,190 @@ mod tests {
             .await
             .expect_err("the circuit tripped by the other service rejects this one too");
         assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // ── Shared handle ─────────────────────────────────────────────────────────
+
+    fn shared(yaml: &str) -> CircuitBreaker {
+        CircuitBreaker::new(parse(yaml).expect("valid config"))
+    }
+
+    fn layer_on(circuit: &CircuitBreaker) -> CircuitBreakerLayer<classifiers::ErrorsOnly> {
+        CircuitBreakerLayer::new("server", circuit.clone(), classifiers::errors_only())
+    }
+
+    #[tokio::test]
+    async fn layers_built_on_one_circuit_share_it() {
+        let circuit = shared("consecutive_failures: 1");
+
+        // The pipeline is rebuilt: the second layer replaces the first.
+        let (old_inner, mut old_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_handle).await;
+        drop(old);
+
+        let (new_inner, mut new_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = layer_on(&circuit).layer(new_inner);
+        short_circuited_call(&mut new, &mut new_handle)
+            .await
+            .expect_err("the circuit opened through the old layer");
+    }
+
+    #[tokio::test]
+    async fn a_rebuilt_layer_reports_through_the_current_meter_provider() {
+        // The circuit opens while the first provider is installed. That provider is then
+        // replaced, as on a reload that changes the metrics exporter, before the stack is
+        // rebuilt.
+        let first = TelemetryContext::new();
+        let circuit = shared("consecutive_failures: 1");
+        let (old_inner, mut old_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_mock).await;
+        drop(first);
+        let second = TelemetryContext::new();
+
+        let (new_inner, mut new_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = layer_on(&circuit).layer(new_inner);
+        short_circuited_call(&mut new, &mut new_mock)
+            .await
+            .expect_err("the circuit is still open");
+
+        assert_metric!(
+            second,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        for state in ["closed", "half_open"] {
+            assert_metric!(
+                second,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        assert_metric!(
+            second,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_layer_built_on_an_open_circuit_reports_it_open() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared("consecutive_failures: 1");
+        let (old_inner, mut old_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_mock).await;
+        drop(old);
+
+        // No request passes through the new layer: it starts from the circuit's state.
+        let _new = layer_on(&circuit);
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        for state in ["closed", "half_open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_layer_catches_up_with_a_circuit_that_recovered_through_another_layer() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared(indoc! {"
+            consecutive_failures: 1
+            open_duration: 30s
+        "});
+        let (old_inner, mut old_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut old = layer_on(&circuit).layer(old_inner);
+        failing_call(&mut old, &mut old_mock).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        // The old stack's probe is in flight when the stack is rebuilt, so the new layer
+        // starts at half-open.
+        old.ready().await.expect("poll_ready ok");
+        let probe = old.call(Request::new(()));
+        let (_req, send_response) = old_mock.next_request().await.expect("probe dispatched");
+        let (new_inner, mut new_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut new = layer_on(&circuit).layer(new_inner);
+
+        // The probe closes the circuit through the old layer, which is then dropped.
+        send_response.send_response(ok_response());
+        probe.await.expect("the probe succeeds");
+        drop(old);
+
+        // A request through the new layer moves nothing, but brings its reading up to date.
+        call_with(&mut new, &mut new_mock, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.state" = "closed"
+        );
+        for state in ["half_open", "open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        // Catching up is not a transition: only the old layer's one was counted.
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.transition.from" = "half_open",
+            "apollo.qos.circuit_breaker.transition.to" = "closed"
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_every_layer_zeroes_the_state_metric_of_a_kept_circuit() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared("consecutive_failures: 1");
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        failing_call(&mut svc, &mut mock).await;
+        drop(svc);
+
+        // The circuit is still held, and still open, but no layer reports it.
+        for state in ["closed", "half_open", "open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        short_circuited_call(&mut svc, &mut mock)
+            .await
+            .expect_err("the kept circuit is still open");
     }
 
     // ── Observability ─────────────────────────────────────────────────────────
