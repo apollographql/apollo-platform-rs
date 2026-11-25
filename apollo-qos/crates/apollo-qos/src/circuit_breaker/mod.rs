@@ -61,6 +61,7 @@ mod classify;
 mod error;
 mod future;
 mod handle;
+mod instruments;
 mod layer;
 pub(crate) mod state;
 

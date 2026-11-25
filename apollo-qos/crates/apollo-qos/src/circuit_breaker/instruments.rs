@@ -7,8 +7,8 @@ use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 
-use super::CircuitState;
-use crate::circuit_breaker::{ATTR_NAME, STATE};
+use super::state::CircuitState;
+use super::{ATTR_NAME, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
 const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";

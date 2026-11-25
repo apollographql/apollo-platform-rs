@@ -10,19 +10,18 @@
 //! The instant is a [`tokio::time::Instant`], so tests that drive the layer
 //! can move time with [`tokio::time::advance`].
 
-mod instruments;
 mod window;
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use instruments::Instruments;
 use tokio::time::Instant;
 use window::SlidingWindow;
 
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
+use super::instruments::Instruments;
 use super::{ATTR_NAME, CircuitBreakerConfig, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
@@ -92,7 +91,7 @@ pub(crate) enum CircuitState {
 }
 
 impl CircuitState {
-    const ALL: [CircuitState; 3] = [
+    pub(crate) const ALL: [CircuitState; 3] = [
         CircuitState::Closed,
         CircuitState::Open,
         CircuitState::HalfOpen,
