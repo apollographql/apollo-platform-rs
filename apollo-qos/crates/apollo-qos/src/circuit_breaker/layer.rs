@@ -234,14 +234,14 @@ where
             Permit::Rejected { retry_after_secs } => {
                 ResponseFuture::rejected(CircuitOpen::new(retry_after_secs).into(), state_change)
             }
-            // Both reach the inner service and have their outcome recorded; the counter
-            // still separates them, under status "accepted" and "probe".
-            Permit::Allowed(ticket) | Permit::Probe(ticket) => ResponseFuture::recorded(
+            // Closed requests and trials both reach the inner service and have their outcome
+            // recorded; the counter separates them by origin, under "accepted" and "probe".
+            Permit::Allowed(origin) => ResponseFuture::recorded(
                 self.inner.call(req),
                 Arc::clone(&self.circuit),
                 Arc::clone(&self.instruments),
                 self.classifier.clone(),
-                ticket,
+                origin,
                 state_change,
             ),
         };

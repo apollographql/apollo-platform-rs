@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use tower::BoxError;
 
 use super::instruments::{Instruments, StateChange};
-use super::state::{Circuit, Ticket, lock};
+use super::state::{Circuit, Origin, lock};
 use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {
@@ -31,7 +31,7 @@ impl<C, F> ResponseFuture<C, F> {
         circuit: Arc<Mutex<Circuit>>,
         instruments: Arc<Instruments>,
         classifier: C,
-        ticket: Ticket,
+        origin: Origin,
         state_change: Option<StateChange>,
     ) -> Self {
         Self {
@@ -41,7 +41,7 @@ impl<C, F> ResponseFuture<C, F> {
                 circuit,
                 instruments,
                 classifier,
-                ticket,
+                origin,
                 completed: false,
             }),
         }
@@ -85,9 +85,9 @@ struct OutcomeRecorder<C> {
     /// its outcome causes.
     instruments: Arc<Instruments>,
     classifier: C,
-    /// Ticket the permit was issued with. An outcome reported after the circuit has moved on
+    /// Where the request was admitted. An outcome reported after the circuit has moved on
     /// from that epoch or trial is discarded.
-    ticket: Ticket,
+    origin: Origin,
     completed: bool,
 }
 
@@ -108,9 +108,9 @@ impl<C> OutcomeRecorder<C> {
         let state_change = {
             let mut circuit = lock(&self.circuit);
             match outcome {
-                Outcome::Failure => circuit.record_failure(Instant::now(), self.ticket),
-                Outcome::Success => circuit.record_success(Instant::now(), self.ticket),
-                Outcome::Ignored => circuit.release(self.ticket),
+                Outcome::Failure => circuit.record_failure(Instant::now(), self.origin),
+                Outcome::Success => circuit.record_success(Instant::now(), self.origin),
+                Outcome::Ignored => circuit.release(self.origin),
             }
             circuit
                 .take_transition()
@@ -132,7 +132,7 @@ impl<C> Drop for OutcomeRecorder<C> {
         // and a timeout that should count belongs inside this layer, where it completes as
         // an error. The one effect is releasing a half-open trial this request was holding,
         // which moves the circuit to no other state.
-        lock(&self.circuit).release(self.ticket);
+        lock(&self.circuit).release(self.origin);
     }
 }
 
@@ -144,8 +144,8 @@ mod tests {
     use std::time::Duration;
 
     /// A circuit that opened on one failure and has just admitted a probe, with that probe's
-    /// ticket and the time it was admitted.
-    fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Ticket, Instant) {
+    /// origin and the time it was admitted.
+    fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Origin, Instant) {
         let config = parse("consecutive_failures: 1").expect("valid config");
         let mut circuit = Circuit::new(&config);
         let opened = Instant::now();
@@ -154,7 +154,7 @@ mod tests {
         };
         circuit.record_failure(opened, closed);
         let admitted = opened + *config.open_duration + Duration::from_secs(1);
-        let Permit::Probe(probe) = circuit.try_permit(admitted) else {
+        let Permit::Allowed(probe @ Origin::Trial(_)) = circuit.try_permit(admitted) else {
             panic!("the open duration has elapsed");
         };
         (Arc::new(Mutex::new(circuit)), probe, admitted)
@@ -167,7 +167,7 @@ mod tests {
             circuit: Arc::clone(&circuit),
             instruments: Arc::new(Instruments::new("test", CircuitState::HalfOpen)),
             classifier: |_: &()| Outcome::Ignored,
-            ticket: probe,
+            origin: probe,
             completed: false,
         };
         recorder
@@ -177,7 +177,7 @@ mod tests {
 
         let mut circuit = lock(&circuit);
         assert_eq!(circuit.state(), CircuitState::HalfOpen);
-        let Permit::Probe(next) = circuit.try_permit(admitted) else {
+        let Permit::Allowed(next @ Origin::Trial(_)) = circuit.try_permit(admitted) else {
             panic!("the ignored probe released its permit to the next request");
         };
 

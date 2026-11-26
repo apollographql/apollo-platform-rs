@@ -26,15 +26,12 @@ use super::CircuitBreakerConfig;
 /// Every state transition starts a new epoch, so an outcome reported against a stale
 /// generation belongs to a request the circuit has already moved on from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Generation(u64);
+pub(crate) struct Generation(u64);
 
-/// Issued with every admitted request, and handed back with its outcome so the circuit can
-/// tell whether that outcome still belongs to what it is doing now.
+/// Where a forwarded request was admitted. It is handed back with the request's outcome, so
+/// the circuit counts that outcome only while it still belongs to what the circuit is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Ticket(Admission);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Admission {
+pub(crate) enum Origin {
     /// Admitted while closed; counts only while the circuit is still in that epoch.
     Closed(Generation),
     /// Admitted as a half-open trial; counts only while that trial is outstanding.
@@ -43,10 +40,8 @@ enum Admission {
 
 /// Outcome of [`Circuit::try_permit`].
 pub(crate) enum Permit {
-    /// Request forwarded to the inner service; circuit is closed.
-    Allowed(Ticket),
-    /// Request forwarded as a half-open trial.
-    Probe(Ticket),
+    /// Request forwarded to the inner service, while closed or as a half-open trial.
+    Allowed(Origin),
     Rejected {
         /// Ceiling of the remaining wait, in whole seconds.
         retry_after_secs: u64,
@@ -237,7 +232,7 @@ impl Circuit {
     pub(crate) fn try_permit(&mut self, now: Instant) -> Permit {
         self.settle_half_open(now);
         match self.state {
-            CircuitState::Closed => Permit::Allowed(Ticket(Admission::Closed(self.generation))),
+            CircuitState::Closed => Permit::Allowed(Origin::Closed(self.generation)),
 
             CircuitState::Open => {
                 let opened_at = self.opened_at.expect("opened_at set when Open");
@@ -267,7 +262,7 @@ impl Circuit {
     }
 
     fn admit_trial(&mut self, now: Instant) -> Permit {
-        Permit::Probe(Ticket(Admission::Trial(self.evaluation.admit(now))))
+        Permit::Allowed(Origin::Trial(self.evaluation.admit(now)))
     }
 
     /// Count trials past their deadline as failures, then end the evaluation if it is
@@ -295,26 +290,24 @@ impl Circuit {
         }
     }
 
-    /// Record a successful call admitted with `ticket`.
+    /// Record a successful call admitted with `origin`.
     ///
     /// In HalfOpen it counts towards the evaluation, which it may decide.
-    pub(crate) fn record_success(&mut self, now: Instant, ticket: Ticket) {
-        self.record(now, ticket, false);
+    pub(crate) fn record_success(&mut self, now: Instant, origin: Origin) {
+        self.record(now, origin, false);
     }
 
-    /// Record a failed call admitted with `ticket`.
+    /// Record a failed call admitted with `origin`.
     ///
     /// In Closed: records the outcome and opens if either trip condition is met. In HalfOpen
     /// it counts towards the evaluation, which it may decide.
-    pub(crate) fn record_failure(&mut self, now: Instant, ticket: Ticket) {
-        self.record(now, ticket, true);
+    pub(crate) fn record_failure(&mut self, now: Instant, origin: Origin) {
+        self.record(now, origin, true);
     }
 
-    fn record(&mut self, now: Instant, ticket: Ticket, failed: bool) {
-        match (self.state, ticket.0) {
-            (CircuitState::Closed, Admission::Closed(generation))
-                if generation == self.generation =>
-            {
+    fn record(&mut self, now: Instant, origin: Origin, failed: bool) {
+        match (self.state, origin) {
+            (CircuitState::Closed, Origin::Closed(generation)) if generation == self.generation => {
                 self.window.record(now, failed);
                 self.forget_stale_failures(now);
                 if failed {
@@ -327,9 +320,7 @@ impl Circuit {
                     self.consecutive_failures = 0;
                 }
             }
-            (CircuitState::HalfOpen, Admission::Trial(id))
-                if self.evaluation.report(id, failed) =>
-            {
+            (CircuitState::HalfOpen, Origin::Trial(id)) if self.evaluation.report(id, failed) => {
                 self.apply_verdict(now);
             }
             // From an epoch or evaluation the circuit has moved on from.
@@ -343,8 +334,8 @@ impl Circuit {
     /// Neither says anything about the dependency. The Closed state therefore ignores it
     /// entirely, and in HalfOpen the trial frees its slot for the next request, with no
     /// transition and no effect on the other trials. Nothing the call reports later counts.
-    pub(crate) fn release(&mut self, ticket: Ticket) {
-        if let (CircuitState::HalfOpen, Admission::Trial(id)) = (self.state, ticket.0) {
+    pub(crate) fn release(&mut self, origin: Origin) {
+        if let (CircuitState::HalfOpen, Origin::Trial(id)) = (self.state, origin) {
             self.evaluation.release(id);
         }
     }
@@ -462,23 +453,23 @@ mod tests {
     }
 
     /// Record against the circuit's current epoch, or its newest trial, as the request
-    /// admitted most recently would. Tests that care about staleness pass a ticket explicitly.
+    /// admitted most recently would. Tests that care about staleness pass an origin explicitly.
     impl Circuit {
-        /// The ticket of the request admitted most recently: the newest outstanding trial
+        /// The origin of the request admitted most recently: the newest outstanding trial
         /// while half-open, otherwise a closed-circuit request from the current epoch.
-        fn ticket(&self) -> Ticket {
+        fn origin(&self) -> Origin {
             match self.evaluation.newest() {
-                Some(id) if self.state == CircuitState::HalfOpen => Ticket(Admission::Trial(id)),
-                _ => Ticket(Admission::Closed(self.generation)),
+                Some(id) if self.state == CircuitState::HalfOpen => Origin::Trial(id),
+                _ => Origin::Closed(self.generation),
             }
         }
 
         fn record_success_now(&mut self) {
-            self.record_success(Instant::now(), self.ticket());
+            self.record_success(Instant::now(), self.origin());
         }
 
         fn record_failure_now(&mut self, now: Instant) {
-            self.record_failure(now, self.ticket());
+            self.record_failure(now, self.origin());
         }
     }
 
@@ -551,7 +542,7 @@ mod tests {
 
         assert!(matches!(
             c.try_permit(t + Duration::from_secs(31)),
-            Permit::Probe(_)
+            Permit::Allowed(Origin::Trial(_))
         ));
         assert_eq!(c.state(), CircuitState::HalfOpen);
     }
@@ -563,7 +554,10 @@ mod tests {
         c.record_failure_now(t);
 
         let t_after = t + Duration::from_secs(31);
-        assert!(matches!(c.try_permit(t_after), Permit::Probe(_)));
+        assert!(matches!(
+            c.try_permit(t_after),
+            Permit::Allowed(Origin::Trial(_))
+        ));
         assert!(matches!(c.try_permit(t_after), Permit::Rejected { .. }));
     }
 
@@ -615,7 +609,7 @@ mod tests {
         // Probe allowed once the new open_duration elapses
         assert!(matches!(
             c.try_permit(t1 + Duration::from_secs(31)),
-            Permit::Probe(_)
+            Permit::Allowed(Origin::Trial(_))
         ));
     }
 
@@ -629,7 +623,10 @@ mod tests {
         c.record_failure_now(t0); // → Open at t0
 
         let dispatched = t0 + Duration::from_secs(31);
-        assert!(matches!(c.try_permit(dispatched), Permit::Probe(_)));
+        assert!(matches!(
+            c.try_permit(dispatched),
+            Permit::Allowed(Origin::Trial(_))
+        ));
         (c, dispatched)
     }
 
@@ -651,7 +648,7 @@ mod tests {
         // A fresh probe follows open_duration after the expiry.
         assert!(matches!(
             c.try_permit(expired + Duration::from_secs(31)),
-            Permit::Probe(_)
+            Permit::Allowed(Origin::Trial(_))
         ));
     }
 
@@ -677,7 +674,7 @@ mod tests {
     #[test]
     fn dropped_probe_hands_the_probe_to_the_next_request() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        let dropped = c.ticket();
+        let dropped = c.origin();
         assert_eq!(
             c.take_transition(),
             Some(Transition {
@@ -696,7 +693,7 @@ mod tests {
         );
 
         // With no time advanced, the next request takes the probe over under a new epoch.
-        let Permit::Probe(next) = c.try_permit(dispatched) else {
+        let Permit::Allowed(next @ Origin::Trial(_)) = c.try_permit(dispatched) else {
             panic!("the released permit goes to the next request");
         };
         assert_ne!(next, dropped, "the dropped call's epoch is spent");
@@ -709,9 +706,9 @@ mod tests {
     #[test]
     fn dropped_probe_reporting_late_does_not_decide_the_next_trial() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        let dropped = c.ticket();
+        let dropped = c.origin();
         c.release(dropped);
-        let Permit::Probe(next) = c.try_permit(dispatched) else {
+        let Permit::Allowed(next @ Origin::Trial(_)) = c.try_permit(dispatched) else {
             panic!("the released permit goes to the next request");
         };
 
@@ -733,10 +730,13 @@ mod tests {
     #[test]
     fn replacement_probe_has_its_own_deadline() {
         let (mut c, dispatched) = circuit_with_stranded_probe();
-        c.release(c.ticket());
+        c.release(c.origin());
 
         let replaced = dispatched + Duration::from_secs(20);
-        assert!(matches!(c.try_permit(replaced), Permit::Probe(_)));
+        assert!(matches!(
+            c.try_permit(replaced),
+            Permit::Allowed(Origin::Trial(_))
+        ));
 
         // The first probe's deadline has passed, but the replacement's has not.
         let first_deadline = dispatched + Duration::from_secs(30);
@@ -756,10 +756,10 @@ mod tests {
     fn dropping_a_closed_request_does_not_record_a_failure() {
         let mut c = consecutive_circuit(); // threshold=3
         let t = Instant::now();
-        let Permit::Allowed(ticket) = c.try_permit(t) else {
+        let Permit::Allowed(origin) = c.try_permit(t) else {
             panic!("a closed circuit admits");
         };
-        c.release(ticket);
+        c.release(origin);
         c.record_failure_now(t);
         c.record_failure_now(t);
         assert_eq!(c.state(), CircuitState::Closed);
@@ -800,7 +800,7 @@ mod tests {
         let t = Instant::now();
 
         // A request admitted while closed, before anything trips.
-        let stale = c.ticket();
+        let stale = c.origin();
         c.record_failure_now(t); // → Open
         assert_eq!(c.state(), CircuitState::Open);
 
@@ -817,7 +817,7 @@ mod tests {
         let mut c = circuit(100, 1, 100);
         let t = Instant::now();
 
-        let stale = c.ticket();
+        let stale = c.origin();
         c.record_failure_now(t); // → Open
 
         let t1 = t + Duration::from_secs(31);
@@ -831,7 +831,7 @@ mod tests {
         );
 
         // The probe itself still decides the outcome.
-        let probe = c.ticket();
+        let probe = c.origin();
         c.record_success(t1, probe);
         assert_eq!(c.state(), CircuitState::Closed);
     }
@@ -919,10 +919,10 @@ mod tests {
     }
 
     /// Admit `count` trials at `now`, which must all find a slot.
-    fn admit_trials(c: &mut Circuit, now: Instant, count: u32) -> Vec<Ticket> {
+    fn admit_trials(c: &mut Circuit, now: Instant, count: u32) -> Vec<Origin> {
         (0..count)
             .map(|_| match c.try_permit(now) {
-                Permit::Probe(ticket) => ticket,
+                Permit::Allowed(origin @ Origin::Trial(_)) => origin,
                 _ => panic!("a slot is free"),
             })
             .collect()
@@ -1153,8 +1153,8 @@ mod tests {
         for _ in 0..calls {
             now += Duration::from_millis(10);
             let before = c.state();
-            let ticket = match c.try_permit(now) {
-                Permit::Allowed(ticket) | Permit::Probe(ticket) => ticket,
+            let origin = match c.try_permit(now) {
+                Permit::Allowed(origin) => origin,
                 Permit::Rejected { retry_after_secs } => {
                     now += Duration::from_secs(retry_after_secs);
                     continue;
@@ -1166,9 +1166,9 @@ mod tests {
 
             let before = c.state();
             if target.fails() {
-                c.record_failure(now, ticket);
+                c.record_failure(now, origin);
             } else {
-                c.record_success(now, ticket);
+                c.record_success(now, origin);
             }
             match (before, c.state()) {
                 (CircuitState::HalfOpen, CircuitState::Closed) => cycles.closes += 1,
@@ -1241,11 +1241,11 @@ mod tests {
 
     /// Record a closed-circuit outcome at `now`.
     fn record_at(c: &mut Circuit, now: Instant, failed: bool) {
-        let ticket = c.ticket();
+        let origin = c.origin();
         if failed {
-            c.record_failure(now, ticket);
+            c.record_failure(now, origin);
         } else {
-            c.record_success(now, ticket);
+            c.record_success(now, origin);
         }
     }
 
@@ -1389,8 +1389,8 @@ mod tests {
                         let now = Instant::now();
                         let mut locked = c.lock().expect("circuit not poisoned");
                         match locked.try_permit(now) {
-                            Permit::Allowed(ticket) | Permit::Probe(ticket) => {
-                                locked.record_failure(now, ticket);
+                            Permit::Allowed(origin) => {
+                                locked.record_failure(now, origin);
                             }
                             Permit::Rejected { .. } => {
                                 rejections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

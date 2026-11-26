@@ -11,7 +11,7 @@ use tokio::time::Instant;
 /// Ids increase for the life of the circuit, so a trial from an earlier evaluation never
 /// matches one outstanding now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct TrialId(u64);
+pub(crate) struct TrialId(u64);
 
 /// How a half-open evaluation ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
