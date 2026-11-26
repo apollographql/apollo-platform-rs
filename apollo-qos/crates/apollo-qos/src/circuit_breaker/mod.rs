@@ -144,10 +144,9 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// min_requests: 10
 /// open_duration: 30s
 /// consecutive_failures: 5
-/// max_sample_age: 10m
 /// recovery:
-///   trials: 1
-///   failure_rate_threshold: 0.5
+///   trials: 10
+///   failure_rate_threshold: 0.2
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_settings)]
