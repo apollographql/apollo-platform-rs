@@ -1,5 +1,6 @@
 //! Fixed-capacity sliding window of recent call outcomes.
 
+use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -14,12 +15,10 @@ use tokio::time::Instant;
 /// With a maximum age, every [`record`](Self::record) first drops the outcomes at least that
 /// old, so the window also forgets a quiet dependency's past.
 pub(super) struct SlidingWindow {
-    /// `true` marks a failure. Allocated once; never resized.
-    outcomes: Box<[bool]>,
-    /// Index the next outcome is written to, and — once full — of the oldest outcome.
-    head: usize,
-    /// Outcomes recorded so far, saturating at capacity.
-    len: u32,
+    /// `true` marks a failure, oldest first. Allocated once at `capacity` and never grows past
+    /// it, because a full window drops its oldest outcome before taking a new one.
+    outcomes: VecDeque<bool>,
+    capacity: usize,
     /// Failures among the recorded outcomes.
     failures: u32,
     /// When each outcome was recorded; present only while outcomes have a maximum age.
@@ -29,9 +28,9 @@ pub(super) struct SlidingWindow {
 /// The maximum age, and the time each outcome in the window was recorded.
 struct Ages {
     max_age: Duration,
-    /// Milliseconds after `base`, parallel to `outcomes`: 4 bytes a slot rather than the 16 an
-    /// `Instant` takes. Non-decreasing from the oldest outcome to the newest.
-    recorded: Box<[u32]>,
+    /// Milliseconds after `base`, one per entry in `outcomes` and in the same order: 4 bytes a
+    /// slot rather than the 16 an `Instant` takes. Non-decreasing from the oldest to the newest.
+    recorded: VecDeque<u32>,
     /// Set whenever the window holds outcomes; reset when an outcome finds it empty.
     base: Option<Instant>,
 }
@@ -42,13 +41,12 @@ const REBASE_AFTER_MILLIS: u64 = u32::MAX as u64 / 2;
 
 impl SlidingWindow {
     pub(super) fn new(capacity: NonZeroU32, max_age: Option<Duration>) -> Self {
-        let outcomes = vec![false; capacity.get() as usize].into_boxed_slice();
+        let capacity = capacity.get() as usize;
         Self {
-            ages: max_age.map(|max_age| Ages::new(max_age, outcomes.len())),
-            outcomes,
-            head: 0,
-            len: 0,
+            outcomes: VecDeque::with_capacity(capacity),
+            capacity,
             failures: 0,
+            ages: max_age.map(|max_age| Ages::new(max_age, capacity)),
         }
     }
 
@@ -61,55 +59,49 @@ impl SlidingWindow {
     pub(super) fn record(&mut self, now: Instant, failure: bool) {
         let recorded_at = self.drop_stale(now);
 
-        if self.len == self.capacity() {
-            if self.outcomes[self.head] {
+        if self.outcomes.len() == self.capacity {
+            if self.outcomes.pop_front() == Some(true) {
                 self.failures -= 1;
             }
-        } else {
-            self.len += 1;
+            if let Some(ages) = &mut self.ages {
+                ages.recorded.pop_front();
+            }
         }
 
-        self.outcomes[self.head] = failure;
+        self.outcomes.push_back(failure);
         if failure {
             self.failures += 1;
         }
         if let (Some(ages), Some(recorded_at)) = (&mut self.ages, recorded_at) {
-            ages.recorded[self.head] = recorded_at;
+            ages.recorded.push_back(recorded_at);
         }
-        self.head = (self.head + 1) % self.outcomes.len();
     }
 
     /// Drop the outcomes at least the maximum age old at `now`, and return the stamp an
     /// outcome recorded at `now` takes. `None` without a maximum age.
     fn drop_stale(&mut self, now: Instant) -> Option<u32> {
         let ages = self.ages.as_mut()?;
-        let base = match ages.base {
-            Some(base) if self.len > 0 => base,
-            _ => {
-                ages.base = Some(now);
-                return Some(0);
-            }
+        let (Some(base), Some(&newest)) = (ages.base, ages.recorded.back()) else {
+            ages.base = Some(now);
+            return Some(0);
         };
 
-        let capacity = self.outcomes.len();
         let now_millis = millis_between(base, now);
         // Rounded up: truncating a sub-millisecond limit to 0 would make every earlier
         // outcome stale.
         let max_age_millis = ages.max_age.as_nanos().div_ceil(1_000_000) as u64;
-        let newest = ages.recorded[(self.head + capacity - 1) % capacity];
-        while self.len > 0 {
-            let oldest = (self.head + capacity - self.len as usize) % capacity;
-            if now_millis.saturating_sub(u64::from(ages.recorded[oldest])) < max_age_millis {
+        while let Some(&oldest) = ages.recorded.front() {
+            if now_millis.saturating_sub(u64::from(oldest)) < max_age_millis {
                 // Stamps never decrease, so every newer outcome is younger still.
                 break;
             }
-            if self.outcomes[oldest] {
+            ages.recorded.pop_front();
+            if self.outcomes.pop_front() == Some(true) {
                 self.failures -= 1;
             }
-            self.len -= 1;
         }
 
-        if self.len == 0 {
+        if ages.recorded.is_empty() {
             ages.base = Some(now);
             return Some(0);
         }
@@ -131,26 +123,24 @@ impl SlidingWindow {
 
     /// Discard every recorded outcome.
     pub(super) fn clear(&mut self) {
-        self.head = 0;
-        self.len = 0;
+        self.outcomes.clear();
         self.failures = 0;
+        if let Some(ages) = &mut self.ages {
+            ages.recorded.clear();
+        }
     }
 
     pub(super) fn len(&self) -> u32 {
-        self.len
+        // Never more than the capacity, which came from a `NonZeroU32`.
+        self.outcomes.len() as u32
     }
 
     /// Fraction of recorded outcomes that were failures, or `0.0` when empty.
     pub(super) fn failure_rate(&self) -> f64 {
-        if self.len == 0 {
+        if self.outcomes.is_empty() {
             return 0.0;
         }
-        f64::from(self.failures) / f64::from(self.len)
-    }
-
-    fn capacity(&self) -> u32 {
-        // The slice was built from a `NonZeroU32`, so its length always fits.
-        self.outcomes.len() as u32
+        f64::from(self.failures) / f64::from(self.len())
     }
 }
 
@@ -158,7 +148,7 @@ impl Ages {
     fn new(max_age: Duration, capacity: usize) -> Self {
         Self {
             max_age,
-            recorded: vec![0; capacity].into_boxed_slice(),
+            recorded: VecDeque::with_capacity(capacity),
             base: None,
         }
     }
