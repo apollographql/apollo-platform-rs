@@ -24,5 +24,5 @@ With `max_sample_age` set:
   failures in the morning and one in the afternoon don't.
 - Requests let through to test recovery are not affected.
 
-`max_sample_age` accepts durations above `0` and up to `24h`. Leaving it out keeps today's
+`max_sample_age` accepts durations from `1ms` up to `24h`. Leaving it out keeps today's
 behaviour. Setting it uses about 4 MB more memory at the largest `window_size`.

@@ -204,7 +204,7 @@ pub struct CircuitBreakerConfig {
     /// Outcomes at least this old stop counting, so a dependency called rarely is not judged on
     /// failures from hours ago. `min_requests` counts only recent outcomes, and the
     /// `consecutive_failures` count starts again once its most recent failure is this old.
-    /// Trial requests during recovery are not affected. Must be greater than zero and at most
+    /// Trial requests during recovery are not affected. Must be at least `1ms` and at most
     /// `24h`. When absent, an outcome counts until `window_size` newer ones replace it.
     #[config(validate = validate_max_sample_age)]
     pub max_sample_age: Option<Duration>,
@@ -295,15 +295,20 @@ fn validate_recovery_failure_rate_threshold(value: &Option<f64>, mut errors: Err
     }
 }
 
+/// Shortest `max_sample_age` accepted. The window measures ages in whole milliseconds, so a
+/// shorter limit would mean one thing to the window and another to the consecutive-failure
+/// count, which compares exact durations.
+const MIN_SAMPLE_AGE: std::time::Duration = std::time::Duration::from_millis(1);
+
 /// Longest `max_sample_age` accepted. The window stamps each outcome in 32-bit
 /// milliseconds, which this bound keeps in range.
 const MAX_SAMPLE_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 fn validate_max_sample_age(value: &Option<Duration>, mut errors: ErrorCollector) {
     if let Some(age) = value
-        && (age.is_zero() || **age > MAX_SAMPLE_AGE)
+        && !(MIN_SAMPLE_AGE..=MAX_SAMPLE_AGE).contains(&**age)
     {
-        errors.report_simple("max_sample_age must be greater than zero and at most 24h");
+        errors.report_simple("max_sample_age must be at least 1ms and at most 24h");
     }
 }
 
@@ -546,8 +551,18 @@ mod tests {
     }
 
     #[test]
+    fn max_sample_age_of_a_millisecond_is_accepted() {
+        let config = parse("max_sample_age: 1ms").expect("1ms is valid");
+        assert_eq!(
+            config.max_sample_age.map(|age| *age),
+            Some(super::MIN_SAMPLE_AGE)
+        );
+    }
+
+    #[test]
     fn max_sample_age_outside_its_range_is_rejected() {
         parse("max_sample_age: 0s").expect_err("0s should be rejected");
+        parse("max_sample_age: 500us").expect_err("less than 1ms should be rejected");
         parse("max_sample_age: 25h").expect_err("more than 24h should be rejected");
     }
 
