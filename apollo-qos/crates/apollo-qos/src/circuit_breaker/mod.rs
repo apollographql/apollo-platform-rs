@@ -201,13 +201,11 @@ pub struct CircuitBreakerConfig {
 
     /// How old an outcome may be and still count towards opening the circuit.
     ///
-    /// Each time the circuit records an outcome, it first drops the outcomes at least this old
-    /// from the window, so a dependency called rarely is not judged on failures from hours
-    /// ago. `min_requests` counts only the outcomes left, and the `consecutive_failures` count
-    /// starts again once its most recent failure is this old. Trial requests during recovery
-    /// are not aged. Must be greater than zero and at most `24h`; ages are measured in whole
-    /// milliseconds, so a value below `1ms` acts as `1ms`. When absent, outcomes leave the
-    /// window only as newer ones push them out.
+    /// Outcomes at least this old stop counting, so a dependency called rarely is not judged on
+    /// failures from hours ago. `min_requests` counts only recent outcomes, and the
+    /// `consecutive_failures` count starts again once its most recent failure is this old.
+    /// Trial requests during recovery are not affected. Must be greater than zero and at most
+    /// `24h`. When absent, an outcome counts until `window_size` newer ones replace it.
     #[config(validate = validate_max_sample_age)]
     pub max_sample_age: Option<Duration>,
 }
