@@ -26,9 +26,11 @@ recovery:
   failure_rate_threshold: 0.2   # 2 failed trials reopen it; 9 successful ones close it
 ```
 
-A request that arrives while every trial is in flight is rejected with `Retry-After: 1`. A trial
-still in flight `open_duration` after it was sent counts as a failure. A trial the caller drops,
-or whose response the classifier ignores, frees its place for another request without counting.
+Each trial takes a slot and keeps it after it reports, so one recovery admits at most
+`recovery.trials` requests. A request that arrives while every trial slot is in use is rejected
+with `Retry-After: 1`. A trial still in flight `open_duration` after it was sent counts as a
+failure. A trial the caller drops, or whose response the classifier ignores, frees its slot for
+another request without counting.
 
 `recovery.trials` defaults to `1` and accepts values up to `1000000`. With the default, a single
 request decides recovery, as before, and `recovery.failure_rate_threshold` has no effect.

@@ -230,10 +230,11 @@ pub struct RecoveryConfig {
     /// The trials may run at once. The circuit reopens as soon as enough of them fail to
     /// reach the threshold, and closes as soon as enough succeed that the rest no longer
     /// can: with 10 trials at a threshold of `0.5`, five failures reopen it and six successes
-    /// close it. A request that arrives while every trial is taken is rejected. A trial
-    /// dropped before it reports, or whose response the classifier ignores, frees its slot
-    /// for another request. Must be ≥ 1 and at most `1000000`. Defaults to `1`, which judges
-    /// recovery on a single request.
+    /// close it. Each trial takes a slot and keeps it after it reports, so one recovery admits
+    /// at most this many requests. A request that arrives while every trial slot is in use is
+    /// rejected. A trial dropped before it reports, or whose response the classifier ignores,
+    /// frees its slot for another request. Must be ≥ 1 and at most `1000000`. Defaults to `1`,
+    /// which judges recovery on a single request.
     #[config(default = NonZeroU32::new(1).unwrap(), validate = validate_trials)]
     pub trials: NonZeroU32,
 

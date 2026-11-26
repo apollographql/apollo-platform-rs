@@ -30,7 +30,7 @@ impl CircuitOpen {
 
     /// How long until the circuit next admits a request as a trial of recovery.
     ///
-    /// One second while every trial is outstanding, since a trial can report at any moment.
+    /// One second while every trial slot is in use, since a trial can report at any moment.
     ///
     /// Rounded to whole seconds, because that is the resolution of the `Retry-After` header this
     /// error carries.
