@@ -126,12 +126,9 @@ pub(crate) struct Circuit {
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
     // recovered circuit is judged on fresh traffic only. Also holds `max_sample_age`.
     window: SlidingWindow,
-    // Consecutive-failure fast path; reset on any success, and once its latest failure is
-    // `max_sample_age` old.
+    // Consecutive-failure fast path; reset on any success, and restarted by a failure that
+    // finds no earlier one left in the window, because `max_sample_age` dropped it.
     consecutive_failures: u32,
-    // When the latest closed-circuit failure was recorded, to restart `consecutive_failures`
-    // once that failure is `max_sample_age` old.
-    last_failure_at: Option<Instant>,
     // Bumped on every transition, so outcomes from a superseded epoch can be discarded.
     generation: Generation,
     // When the circuit opened, while it is Open; `None` otherwise.
@@ -154,7 +151,6 @@ impl Circuit {
             state: CircuitState::Closed,
             window: SlidingWindow::new(config.window_size, max_sample_age(config)),
             consecutive_failures: 0,
-            last_failure_at: None,
             generation: Generation(0),
             opened_at: None,
             evaluation: Evaluation::default(),
@@ -308,11 +304,17 @@ impl Circuit {
     fn record(&mut self, now: Instant, origin: Origin, failed: bool) {
         match (self.state, origin) {
             (CircuitState::Closed, Origin::Closed(generation)) if generation == self.generation => {
-                self.window.record(now, failed);
-                self.forget_stale_failures(now);
+                let held_failure = self.window.record(now, failed);
                 if failed {
-                    self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-                    self.last_failure_at = Some(now);
+                    // A run's previous failure stays in the window until it is
+                    // `max_sample_age` old: a success restarts the run before the window can
+                    // fill past it. So a failure that finds none left starts a new run, aged
+                    // by the window's own measure.
+                    self.consecutive_failures = if held_failure {
+                        self.consecutive_failures.saturating_add(1)
+                    } else {
+                        1
+                    };
                     if self.should_open() {
                         self.enter_open(now);
                     }
@@ -347,19 +349,6 @@ impl Circuit {
     /// change cannot be attributed to a concurrent request.
     pub(crate) fn take_transition(&mut self) -> Option<Transition> {
         self.pending_transition.take()
-    }
-
-    /// Restart the consecutive-failure count once its latest failure is `max_sample_age` old.
-    ///
-    /// Keyed on the latest failure rather than the first, so a slow, steady run of failures
-    /// still trips the circuit.
-    fn forget_stale_failures(&mut self, now: Instant) {
-        if let (Some(max_age), Some(last_failure_at)) =
-            (self.window.max_age(), self.last_failure_at)
-            && now.saturating_duration_since(last_failure_at) >= max_age
-        {
-            self.consecutive_failures = 0;
-        }
     }
 
     fn should_open(&self) -> bool {
@@ -1327,6 +1316,25 @@ mod tests {
         record_at(&mut c, t0, true);
         record_at(&mut c, t0 + MINUTE, true);
         assert_eq!(c.state(), CircuitState::Closed);
+    }
+
+    #[test]
+    fn the_consecutive_count_ages_out_with_the_window() {
+        // 1500us rounds up to 2ms in the window; the count must follow the same limit.
+        let age = Duration::from_micros(1500);
+        let t0 = Instant::now();
+
+        let mut c = Circuit::new(&with_max_sample_age(config(1000, 1000, 2), age));
+        record_at(&mut c, t0, true);
+        record_at(&mut c, t0 + Duration::from_micros(1600), true);
+        assert_eq!(c.window.len(), 2, "the window keeps the first failure");
+        assert_eq!(c.state(), CircuitState::Open, "so it is still in the run");
+
+        let mut c = Circuit::new(&with_max_sample_age(config(1000, 1000, 2), age));
+        record_at(&mut c, t0, true);
+        record_at(&mut c, t0 + Duration::from_millis(2), true);
+        assert_eq!(c.window.len(), 1, "the window drops the first failure");
+        assert_eq!(c.state(), CircuitState::Closed, "so the run restarts");
     }
 
     #[test]

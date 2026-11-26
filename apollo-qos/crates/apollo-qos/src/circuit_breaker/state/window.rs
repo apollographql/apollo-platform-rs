@@ -50,14 +50,14 @@ impl SlidingWindow {
         }
     }
 
-    pub(super) fn max_age(&self) -> Option<Duration> {
-        self.ages.as_ref().map(|ages| ages.max_age)
-    }
-
     /// Record one outcome at `now`, first dropping every outcome at least the maximum age old,
     /// then evicting the oldest if the window is still full.
-    pub(super) fn record(&mut self, now: Instant, failure: bool) {
+    ///
+    /// Returns whether a failure was left in the window once the stale outcomes were dropped,
+    /// before this outcome took its place.
+    pub(super) fn record(&mut self, now: Instant, failure: bool) -> bool {
         let recorded_at = self.drop_stale(now);
+        let held_failure = self.failures > 0;
 
         if self.outcomes.len() == self.capacity {
             if self.outcomes.pop_front() == Some(true) {
@@ -75,6 +75,7 @@ impl SlidingWindow {
         if let (Some(ages), Some(recorded_at)) = (&mut self.ages, recorded_at) {
             ages.recorded.push_back(recorded_at);
         }
+        held_failure
     }
 
     /// Drop the outcomes at least the maximum age old at `now`, and return the stamp an
@@ -87,8 +88,8 @@ impl SlidingWindow {
         };
 
         let now_millis = millis_between(base, now);
-        // Rounded up: truncating a sub-millisecond limit to 0 would make every earlier
-        // outcome stale.
+        // Ages are whole milliseconds, so a limit between two rounds up: `1500us` keeps an
+        // outcome for 2ms.
         let max_age_millis = ages.max_age.as_nanos().div_ceil(1_000_000) as u64;
         while let Some(&oldest) = ages.recorded.front() {
             if now_millis.saturating_sub(u64::from(oldest)) < max_age_millis {
@@ -237,7 +238,6 @@ mod tests {
     fn keeps_no_times_without_a_maximum_age() {
         let w = window(4);
         assert!(w.ages.is_none());
-        assert_eq!(w.max_age(), None);
     }
 
     #[test]
@@ -255,12 +255,29 @@ mod tests {
     }
 
     #[test]
-    fn rounds_a_sub_millisecond_maximum_age_up_to_a_millisecond() {
-        let mut w = aged_window(10, Duration::from_micros(500));
+    fn rounds_a_maximum_age_up_to_whole_milliseconds() {
+        let mut w = aged_window(10, Duration::from_micros(1500));
         let t0 = Instant::now();
         w.record(t0, true);
-        w.record(t0 + Duration::from_micros(100), false);
-        assert_eq!(w.len(), 2);
+        assert!(
+            w.record(t0 + Duration::from_micros(1600), false),
+            "1.6ms old is within 2ms, so the failure is still held"
+        );
+        assert!(
+            !w.record(t0 + Duration::from_millis(2), false),
+            "2ms old is stale, so no failure is held"
+        );
+        assert_eq!(w.len(), 2, "only the two successes are left");
+    }
+
+    #[test]
+    fn reports_a_held_failure_before_a_full_window_evicts_it() {
+        let mut w = window(1);
+        assert!(!w.record(Instant::now(), true), "the window was empty");
+        assert!(
+            w.record(Instant::now(), true),
+            "the first failure was held until now"
+        );
     }
 
     #[test]

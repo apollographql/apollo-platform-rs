@@ -292,9 +292,8 @@ fn validate_recovery_failure_rate_threshold(value: &Option<f64>, mut errors: Err
     }
 }
 
-/// Shortest `max_sample_age` accepted. The window measures ages in whole milliseconds, so a
-/// shorter limit would mean one thing to the window and another to the consecutive-failure
-/// count, which compares exact durations.
+/// Shortest `max_sample_age` accepted. Outcome ages are measured in whole milliseconds, so a
+/// shorter limit could not be told apart from 1ms.
 const MIN_SAMPLE_AGE: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// Longest `max_sample_age` accepted. The window stamps each outcome in 32-bit
