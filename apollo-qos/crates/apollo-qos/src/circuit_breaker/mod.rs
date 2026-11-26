@@ -251,20 +251,17 @@ pub struct RecoveryConfig {
     pub failure_rate_threshold: Option<f64>,
 }
 
-/// Largest window the failure rate may be measured over.
-///
-/// The circuit holds one slot per request in the window for the lifetime of the process, so an
-/// unbounded value turns a typo into a multi-gigabyte allocation at startup. A window this long
-/// already spans a minute and a half of traffic at 10k requests per second — far past the point
-/// where the rate still describes how the downstream is behaving now.
-pub const MAX_WINDOW_SIZE: u32 = 1_000_000;
+// Largest window the failure rate may be measured over. The circuit holds one slot per request
+// in the window for the lifetime of the process, so an unbounded value turns a typo into a
+// multi-gigabyte allocation at startup. A window this long already spans a minute and a half of
+// traffic at 10k requests per second, far past the point where the rate still describes how the
+// downstream is behaving now.
+const MAX_WINDOW_SIZE: u32 = 1_000_000;
 
-/// Largest number of trial requests a recovering circuit may admit.
-///
-/// The circuit holds one entry per outstanding trial, so the bound turns a typo into a
-/// rejected configuration rather than unbounded memory while the circuit recovers. It
-/// matches [`MAX_WINDOW_SIZE`].
-pub const MAX_RECOVERY_TRIALS: u32 = 1_000_000;
+// Largest number of trial requests a recovering circuit may admit. The circuit holds one entry
+// per outstanding trial, so the bound turns a typo into a rejected configuration rather than
+// unbounded memory while the circuit recovers. It matches MAX_WINDOW_SIZE.
+const MAX_RECOVERY_TRIALS: u32 = 1_000_000;
 
 fn validate_trials(value: &NonZeroU32, mut errors: ErrorCollector) {
     if value.get() > MAX_RECOVERY_TRIALS {
