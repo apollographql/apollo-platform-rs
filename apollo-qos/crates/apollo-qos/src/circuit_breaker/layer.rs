@@ -138,9 +138,18 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
-            inner_ready: false,
+            readiness: Readiness::Unchecked,
         }
     }
+}
+
+/// What the last `poll_ready` established for the next `call`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Readiness {
+    /// The inner service was not readied, so `call` must not reach it.
+    Unchecked,
+    /// The inner service is ready for one call.
+    Ready,
 }
 
 /// Service that rejects requests while the circuit is open, built by [`CircuitBreakerLayer`].
@@ -152,8 +161,7 @@ pub struct CircuitBreakerService<C, S> {
     circuit: Arc<Mutex<Circuit>>,
     instruments: Arc<Instruments>,
     classifier: C,
-    /// Whether the last `poll_ready` obtained readiness from the inner service.
-    inner_ready: bool,
+    readiness: Readiness,
 }
 
 impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
@@ -163,7 +171,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
-            inner_ready: false,
+            readiness: Readiness::Unchecked,
         }
     }
 }
@@ -184,17 +192,17 @@ where
         // issue a permit in poll_ready and expect one paired call(), and a request the
         // circuit rejects never reaches them.
         //
-        // The circuit may recover between here and `call`, so `call` rejects whenever this
-        // flag is unset rather than dispatching to an inner service that never became
+        // The circuit may recover between here and `call`, so `call` rejects unless the
+        // inner service is ready rather than dispatching to an inner service that never became
         // ready — the pairing the Tower contract requires, and which services like
         // ConcurrencyLimit panic on when it is broken.
         if lock(&self.circuit).would_reject(Instant::now()) {
-            self.inner_ready = false;
+            self.readiness = Readiness::Unchecked;
             return Poll::Ready(Ok(()));
         }
-        self.inner_ready = match self.inner.poll_ready(cx) {
+        self.readiness = match self.inner.poll_ready(cx) {
             Poll::Pending => return Poll::Pending,
-            Poll::Ready(Ok(())) => true,
+            Poll::Ready(Ok(())) => Readiness::Ready,
             Poll::Ready(Err(err)) => return Poll::Ready(Err(err.into())),
         };
         Poll::Ready(Ok(()))
@@ -202,10 +210,10 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let now = Instant::now();
-        let inner_ready = std::mem::replace(&mut self.inner_ready, false);
+        let readiness = std::mem::replace(&mut self.readiness, Readiness::Unchecked);
         let (permit, state_str, state_change) = {
             let mut circuit = lock(&self.circuit);
-            let permit = if inner_ready {
+            let permit = if readiness == Readiness::Ready {
                 circuit.try_permit(now)
             } else {
                 circuit.reject(now)
