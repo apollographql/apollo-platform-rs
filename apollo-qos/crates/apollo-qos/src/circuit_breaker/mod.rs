@@ -50,6 +50,50 @@
 //!     .layer(TimeoutLayer::new(Duration::from_secs(5)))
 //!     .service(http_client);
 //! ```
+//!
+//! # When the circuit opens
+//!
+//! A closed circuit forwards every request and records whether it failed. It opens when
+//! either check trips:
+//!
+//! - **Failure rate:** the share of failures among the last `window_size` outcomes reaches
+//!   `failure_rate_threshold`. The rate is checked only once the window holds at least
+//!   `min_requests` outcomes.
+//! - **Consecutive failures:** `consecutive_failures` requests fail in a row.
+//!
+//! With `max_sample_age` set, outcomes at least that old stop counting, so a dependency called
+//! a few times an hour is not judged on failures from long ago. Both checks see only recent
+//! outcomes: `min_requests` counts recent ones, and the run of consecutive failures starts
+//! again once its latest failure is that old.
+//!
+//! # How the circuit recovers
+//!
+//! An open circuit rejects every request with [`CircuitOpen`]. Once `open_duration` has
+//! passed, it lets up to `recovery.trials` trial requests through, which may run at once, and
+//! judges them against `recovery.failure_rate_threshold`, or `failure_rate_threshold` when
+//! that is not set.
+//!
+//! The circuit decides as soon as the trials so far settle the result:
+//!
+//! - It reopens, and waits `open_duration` again, once enough trials have failed to reach the
+//!   threshold.
+//! - It closes once enough have succeeded that the rest can no longer reach it.
+//!
+//! | `recovery.trials` | Threshold | Reopens after | Closes after |
+//! |---|---|---|---|
+//! | 1 (default) | any | 1 failure | 1 success |
+//! | 10 | `0.5` | 5 failures | 6 successes |
+//! | 10 | `0.2` | 2 failures | 9 successes |
+//!
+//! Each trial takes a slot and keeps it after it reports, so one recovery admits at most
+//! `recovery.trials` requests. While every slot is in use, other requests are rejected with
+//! `Retry-After: 1`. A trial the caller drops, or whose response the classifier answers
+//! [`Outcome::Ignored`], frees its slot for the next request. A trial still running
+//! `open_duration` after it was sent counts as a failure.
+//!
+//! Set `recovery.failure_rate_threshold` lower than `failure_rate_threshold` to ask more of a
+//! recovering dependency than of a healthy one. It may not be higher: the circuit would then
+//! close at failure rates that trip it again. `max_sample_age` does not apply to trials.
 
 use std::num::NonZeroU32;
 
@@ -135,7 +179,8 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// Controls when the circuit trips open, how long it stays open, and how many consecutive
 /// failures trigger an immediate trip regardless of the overall failure rate.
 ///
-/// All fields have sensible defaults, so an empty config is valid.
+/// All fields have sensible defaults, so an empty config is valid. The `circuit_breaker`
+/// module docs explain when the circuit opens and how it recovers.
 ///
 /// # Example
 /// ```yaml
@@ -174,12 +219,10 @@ pub struct CircuitBreakerConfig {
     #[config(default = NonZeroU32::new(10).unwrap())]
     pub min_requests: NonZeroU32,
 
-    /// How long the circuit stays open before admitting trial requests to test recovery (see
-    /// `recovery.trials`).
+    /// How long the circuit stays open before it admits trial requests to test recovery.
     ///
-    /// Also bounds each trial: one still in flight this long after it was sent counts as a
-    /// failure. A trial dropped before it reports frees its slot for the next request
-    /// instead. Must be greater than zero. Defaults to `30s`.
+    /// A trial still running this long after it was sent counts as a failure. Must be greater
+    /// than zero. Defaults to `30s`.
     #[config(
         default = Duration::from(std::time::Duration::from_secs(30)),
         validate = validate_open_duration
@@ -200,11 +243,9 @@ pub struct CircuitBreakerConfig {
 
     /// How old an outcome may be and still count towards opening the circuit.
     ///
-    /// Outcomes at least this old stop counting, so a dependency called rarely is not judged on
-    /// failures from hours ago. `min_requests` counts only recent outcomes, and the
-    /// `consecutive_failures` count starts again once its most recent failure is this old.
-    /// Trial requests during recovery are not affected. Must be at least `1ms` and at most
-    /// `24h`. When absent, an outcome counts until `window_size` newer ones replace it.
+    /// Outcomes at least this old stop counting towards the failure rate, `min_requests` and
+    /// `consecutive_failures`. Must be at least `1ms` and at most `24h`. When absent, an
+    /// outcome counts until `window_size` newer ones replace it.
     #[config(validate = validate_max_sample_age)]
     pub max_sample_age: Option<Duration>,
 }
@@ -222,30 +263,20 @@ pub struct CircuitBreakerConfig {
 #[non_exhaustive]
 #[configuration]
 pub struct RecoveryConfig {
-    /// How many trial requests a recovering circuit admits after `open_duration`, judged
-    /// against `recovery.failure_rate_threshold`, or the circuit's `failure_rate_threshold`
-    /// when that is absent.
+    /// How many trial requests a recovering circuit admits after `open_duration`.
     ///
-    /// The trials may run at once. The circuit reopens as soon as enough of them fail to
-    /// reach the threshold, and closes as soon as enough succeed that the rest no longer
-    /// can: with 10 trials at a threshold of `0.5`, five failures reopen it and six successes
-    /// close it. Each trial takes a slot and keeps it after it reports, so one recovery admits
-    /// at most this many requests. A request that arrives while every trial slot is in use is
-    /// rejected. A trial dropped before it reports, or whose response the classifier ignores,
-    /// frees its slot for another request. Must be ≥ 1 and at most `1000000`. Defaults to `1`,
-    /// which judges recovery on a single request.
+    /// The trials may run at once; other requests are rejected while every trial slot is in
+    /// use. Must be ≥ 1 and at most `1000000`. Defaults to `1`, which judges recovery on a
+    /// single request.
     #[config(default = NonZeroU32::new(1).unwrap(), validate = validate_trials)]
     pub trials: NonZeroU32,
 
     /// Fraction of trial requests that must fail for a recovering circuit to reopen.
     ///
-    /// Set it below the circuit's `failure_rate_threshold` to ask more of a recovering
-    /// dependency than of a healthy one: with `trials: 10` and `0.2`, two failed trials reopen
-    /// the circuit and nine successful ones close it. With a single trial it has no effect,
-    /// because that trial decides alone. Must be greater than 0.0 and at most the circuit's
-    /// `failure_rate_threshold`: a higher value would let the circuit close at failure rates
-    /// that trip it again, so it would keep opening and closing. When absent, recovery uses the
-    /// circuit's `failure_rate_threshold`.
+    /// With `trials: 10` and `0.2`, two failed trials reopen the circuit and nine successful
+    /// ones close it. Has no effect with a single trial. Must be greater than 0.0 and at most
+    /// the circuit's `failure_rate_threshold`. When absent, recovery uses the circuit's
+    /// `failure_rate_threshold`.
     #[config(validate = validate_recovery_failure_rate_threshold)]
     pub failure_rate_threshold: Option<f64>,
 }

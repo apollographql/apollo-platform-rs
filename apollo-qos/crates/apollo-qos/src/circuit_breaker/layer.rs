@@ -18,16 +18,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
 /// Layer that applies circuit breaking to a service.
 ///
-/// Opens the circuit when either:
-/// - The failure rate over the last `window_size` requests reaches `failure_rate_threshold`,
-///   once at least `min_requests` have been seen; or
-/// - `consecutive_failures` consecutive failures occur without an intervening success.
-///
-/// The consecutive-failures path catches hard failures immediately, before a full rate window
-/// fills. Both paths honour `open_duration`: once open, the circuit stays open for that
-/// duration, then admits up to `recovery.trials` trials, judged against
-/// `recovery.failure_rate_threshold`, or `failure_rate_threshold` when that is absent.
-/// Enough successes close the circuit; enough failures reopen it and restart the timer.
+/// The [module docs](super#when-the-circuit-opens) explain when the circuit opens and how it
+/// recovers.
 ///
 /// # Classification
 ///
@@ -39,9 +31,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// # Cancellation
 ///
 /// Dropping a request before the inner service responds records no outcome: a client
-/// disconnect says nothing about the dependency. Dropping a half-open trial frees its slot:
-/// the circuit stays half-open and the next request takes the slot, with no further wait. A
-/// trial still in flight `open_duration` after it was sent counts as a failure instead.
+/// disconnect says nothing about the dependency. A dropped recovery trial frees its slot for
+/// the next request, with no further wait.
 ///
 /// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
 /// error, and an error is a failure. A timeout outside this layer drops the request instead.
