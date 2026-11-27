@@ -18,15 +18,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
 /// Layer that applies circuit breaking to a service.
 ///
-/// Opens the circuit when either:
-/// - The failure rate over the last `window_size` requests reaches `failure_rate_threshold`,
-///   once at least `min_requests` have been seen; or
-/// - `consecutive_failures` consecutive failures occur without an intervening success.
-///
-/// The consecutive-failures path catches hard failures immediately, before a full rate window
-/// fills. Both paths honour `open_duration`: once open, the circuit stays open for that
-/// duration, then allows a single probe. A successful probe closes the circuit; a failed probe
-/// resets the timer and keeps it open.
+/// The [module docs](super#when-the-circuit-opens) explain when the circuit opens and how it
+/// recovers.
 ///
 /// # Classification
 ///
@@ -38,10 +31,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// # Cancellation
 ///
 /// Dropping a request before the inner service responds records no outcome: a client
-/// disconnect says nothing about the dependency. Dropping a half-open probe releases its
-/// permit: the circuit stays half-open and the next request becomes the probe, with no further
-/// wait. A probe still in flight `open_duration` after dispatch counts as failed instead, and
-/// reopens the circuit.
+/// disconnect says nothing about the dependency. A dropped recovery trial frees its slot for
+/// the next request, with no further wait.
 ///
 /// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
 /// error, and an error is a failure. A timeout outside this layer drops the request instead.
@@ -234,14 +225,14 @@ where
             Permit::Rejected { retry_after_secs } => {
                 ResponseFuture::rejected(CircuitOpen::new(retry_after_secs).into(), state_change)
             }
-            // Both reach the inner service and have their outcome recorded; the counter
-            // still separates them, under status "accepted" and "probe".
-            Permit::Allowed(generation) | Permit::Probe(generation) => ResponseFuture::recorded(
+            // Closed requests and trials both reach the inner service and have their outcome
+            // recorded; the counter separates them by origin, under "accepted" and "probe".
+            Permit::Allowed(origin) => ResponseFuture::recorded(
                 self.inner.call(req),
                 Arc::clone(&self.circuit),
                 Arc::clone(&self.instruments),
                 self.classifier.clone(),
-                generation,
+                origin,
                 state_change,
             ),
         };
@@ -1320,6 +1311,81 @@ mod tests {
             "apollo.qos.circuit_breaker",
             "apollo.qos.circuit_breaker.state" = "half_open"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recovery_is_judged_on_several_concurrent_trials() {
+        let ctx = TelemetryContext::new();
+        // Three trials at 0.5: two failures reopen the circuit, two successes close it.
+        let (mut svc, mut handle) = make_service(
+            indoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+                recovery:
+                  trials: 3
+            "},
+            classifiers::errors_only(),
+        );
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        let mut trials = Vec::new();
+        for _ in 0..3 {
+            svc.ready().await.expect("poll_ready ok");
+            let call = svc.call(Request::new(()));
+            let (_req, send_response) = handle
+                .next_request()
+                .await
+                .expect("every trial reaches the inner service");
+            trials.push((call, send_response));
+        }
+        let rejected = short_circuited_call(&mut svc, &mut handle)
+            .await
+            .expect_err("every trial slot is taken");
+        let rejected = rejected
+            .downcast_ref::<CircuitOpen>()
+            .expect("a circuit rejection");
+        assert_eq!(rejected.retry_after(), Duration::from_secs(1));
+
+        let (third, _third_response) = trials.pop().expect("three trials");
+        for (call, send_response) in trials {
+            send_response.send_response(ok_response());
+            call.await.expect("the trial succeeds");
+        }
+        drop(third);
+
+        // Two successes closed the circuit without waiting for the third trial.
+        call_with(&mut svc, &mut handle, Ok(ok_response()))
+            .await
+            .expect("a closed circuit forwards the request");
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 3,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+        for (from, to) in [
+            ("closed", "open"),
+            ("open", "half_open"),
+            ("half_open", "closed"),
+        ] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.transitions",
+                value: 1,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.transition.from" = from,
+                "apollo.qos.circuit_breaker.transition.to" = to
+            );
+        }
     }
 
     // ── Cancellation ──────────────────────────────────────────────────────────

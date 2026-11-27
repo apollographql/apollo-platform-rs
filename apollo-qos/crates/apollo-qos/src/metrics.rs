@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::body_read_timeout::TimeoutKind;
 use crate::circuit_breaker::ATTR_NAME as CIRCUIT_BREAKER_NAME_ATTR;
-use crate::circuit_breaker::state::Permit;
+use crate::circuit_breaker::state::{Origin, Permit};
 
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
@@ -168,9 +168,9 @@ impl CircuitBreakerCounter {
     /// Increments the counter, recording how the circuit handled the request.
     pub(crate) fn record(&self, permit: &Permit) {
         let status = match permit {
-            Permit::Allowed(_) => STATUS_ACCEPTED,
+            Permit::Allowed(Origin::Closed(_)) => STATUS_ACCEPTED,
+            Permit::Allowed(Origin::Trial(_)) => STATUS_PROBE,
             Permit::Rejected { .. } => STATUS_REJECTED,
-            Permit::Probe(_) => STATUS_PROBE,
         };
         self.counter.add(
             1,
