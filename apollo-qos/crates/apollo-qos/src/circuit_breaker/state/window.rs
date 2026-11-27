@@ -18,6 +18,8 @@ pub(super) struct SlidingWindow {
     /// `true` marks a failure, oldest first. Allocated once at `capacity` and never grows past
     /// it, because a full window drops its oldest outcome before taking a new one.
     outcomes: VecDeque<bool>,
+    /// The configured `window_size`. Kept apart from `outcomes.capacity()`, which
+    /// `VecDeque::with_capacity` promises only as a lower bound.
     capacity: usize,
     /// Failures among the recorded outcomes.
     failures: u32,
