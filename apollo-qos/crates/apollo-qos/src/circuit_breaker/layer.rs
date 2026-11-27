@@ -8,10 +8,10 @@ use opentelemetry::KeyValue;
 use tokio::time::Instant;
 use tower::{BoxError, Layer, Service};
 
-use super::error::CircuitOpen;
+use super::error::{CircuitOpen, CircuitThrottled};
 use super::future::ResponseFuture;
 use super::instruments::Instruments;
-use super::state::{Circuit, Permit, lock};
+use super::state::{Circuit, Permit, Spend, lock};
 use super::{CircuitBreaker, ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
@@ -19,7 +19,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// Layer that applies circuit breaking to a service.
 ///
 /// The [module docs](super#when-the-circuit-opens) explain when the circuit opens and how it
-/// recovers.
+/// recovers, including the ramp.
 ///
 /// # Classification
 ///
@@ -33,6 +33,9 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// Dropping a request before the inner service responds records no outcome: a client
 /// disconnect says nothing about the dependency. A dropped recovery trial frees its slot for
 /// the next request, with no further wait.
+///
+/// A service that is readied and then dropped without `call` hands back its ramp decision, so
+/// the ramp's share counts only requests that reach `call`.
 ///
 /// A timeout has to sit inside this layer to count. [`TimeoutLayer`] then completes with an
 /// error, and an error is a failure. A timeout outside this layer drops the request instead.
@@ -55,7 +58,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// | Name | Type | Unit | Labels |
 /// |---|---|---|---|
-/// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`) |
+/// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`, `throttled`) |
 /// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `state` |
 /// | `apollo.qos.circuit_breaker.transitions` | counter | `{transition}` | `name`, `transition.from`, `transition.to` |
 ///
@@ -139,6 +142,7 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
             readiness: Readiness::Unchecked,
+            ramp_spend: None,
         }
     }
 }
@@ -148,8 +152,12 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
 enum Readiness {
     /// The inner service was not readied, so `call` must not reach it.
     Unchecked,
+    /// The ramp admitted the request, and the inner service has not yet become ready.
+    Admitted,
     /// The inner service is ready for one call.
     Ready,
+    /// The ramp turned the request away, so the inner service was not readied.
+    Throttled,
 }
 
 /// Service that rejects requests while the circuit is open, built by [`CircuitBreakerLayer`].
@@ -162,6 +170,25 @@ pub struct CircuitBreakerService<C, S> {
     instruments: Arc<Instruments>,
     classifier: C,
     readiness: Readiness,
+    // The ramp decision behind `readiness`, held until `call` counts it. A service dropped
+    // without `call`, such as one readied for a fetch that request deduplication then joined
+    // to another, hands it back, so the ramp's share counts calls rather than readied services.
+    ramp_spend: Option<Spend>,
+}
+
+impl<C, S> Drop for CircuitBreakerService<C, S> {
+    fn drop(&mut self) {
+        if self.ramp_spend.is_some() {
+            refund_ramp(&mut self.ramp_spend, &mut lock(&self.circuit));
+        }
+    }
+}
+
+/// Hand back a ramp decision that will not reach `call`, if there is one.
+fn refund_ramp(spend: &mut Option<Spend>, circuit: &mut Circuit) {
+    if let Some(spend) = spend.take() {
+        circuit.refund_ramp(spend);
+    }
 }
 
 impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
@@ -172,6 +199,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
             readiness: Readiness::Unchecked,
+            ramp_spend: None,
         }
     }
 }
@@ -196,16 +224,43 @@ where
         // inner service is ready rather than dispatching to an inner service that never became
         // ready — the pairing the Tower contract requires, and which services like
         // ConcurrencyLimit panic on when it is broken.
-        if lock(&self.circuit).would_reject(Instant::now()) {
-            self.readiness = Readiness::Unchecked;
-            return Poll::Ready(Ok(()));
+        {
+            let now = Instant::now();
+            let mut circuit = lock(&self.circuit);
+            if circuit.would_reject(now) {
+                // The request will be rejected, so an earlier ramp decision does not count.
+                refund_ramp(&mut self.ramp_spend, &mut circuit);
+                self.readiness = Readiness::Unchecked;
+                return Poll::Ready(Ok(()));
+            }
+            // An admission holds until `call`, so polling again for the same request does not
+            // spend more of the ramp's share or throttle an inner service already readied. A
+            // throttled request asks again, in place of its earlier answer.
+            if !matches!(self.readiness, Readiness::Admitted | Readiness::Ready) {
+                refund_ramp(&mut self.ramp_spend, &mut circuit);
+                let (admitted, spend) = circuit.ramp_admits(now);
+                self.ramp_spend = spend;
+                if !admitted {
+                    self.readiness = Readiness::Throttled;
+                    return Poll::Ready(Ok(()));
+                }
+            }
         }
-        self.readiness = match self.inner.poll_ready(cx) {
-            Poll::Pending => return Poll::Pending,
-            Poll::Ready(Ok(())) => Readiness::Ready,
-            Poll::Ready(Err(err)) => return Poll::Ready(Err(err.into())),
-        };
-        Poll::Ready(Ok(()))
+        self.readiness = Readiness::Admitted;
+        match self.inner.poll_ready(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(())) => {
+                self.readiness = Readiness::Ready;
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Err(err)) => {
+                if self.ramp_spend.is_some() {
+                    refund_ramp(&mut self.ramp_spend, &mut lock(&self.circuit));
+                }
+                self.readiness = Readiness::Unchecked;
+                Poll::Ready(Err(err.into()))
+            }
+        }
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
@@ -213,14 +268,32 @@ where
         let readiness = std::mem::replace(&mut self.readiness, Readiness::Unchecked);
         let (permit, state_str, state_change) = {
             let mut circuit = lock(&self.circuit);
-            let permit = if readiness == Readiness::Ready {
-                circuit.try_permit(now)
-            } else {
-                circuit.reject(now)
+            let permit = match readiness {
+                Readiness::Ready => {
+                    // An admission from before the current ramp started, such as one readied
+                    // before the circuit last opened, asks that ramp again.
+                    let (admitted, spend) = circuit.readmit(self.ramp_spend.take(), now);
+                    self.ramp_spend = spend;
+                    if admitted {
+                        circuit.try_permit(now)
+                    } else {
+                        circuit.throttle(now)
+                    }
+                }
+                // The inner service was never readied, so this request cannot be sent even if
+                // the ramp has ended since.
+                Readiness::Throttled => circuit.throttle(now),
+                Readiness::Unchecked | Readiness::Admitted => circuit.reject(now),
             };
             let state_change = circuit
                 .take_transition()
                 .map(|transition| self.instruments.record_transition(transition));
+            // A request turned away here, as when the last trial slot filled after readiness,
+            // spends none of the ramp's share; any other request reached `call`, so it counts.
+            if matches!(permit, Permit::Rejected { .. }) {
+                refund_ramp(&mut self.ramp_spend, &mut circuit);
+            }
+            self.ramp_spend = None;
             let state = circuit.state();
             self.instruments.show_state(state);
             (permit, state.as_str(), state_change)
@@ -232,6 +305,9 @@ where
         let response = match permit {
             Permit::Rejected { retry_after_secs } => {
                 ResponseFuture::rejected(CircuitOpen::new(retry_after_secs).into(), state_change)
+            }
+            Permit::Throttled => {
+                ResponseFuture::rejected(CircuitThrottled::new().into(), state_change)
             }
             // Closed requests and trials both reach the inner service and have their outcome
             // recorded; the counter separates them by origin, under "accepted" and "probe".
@@ -256,10 +332,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::circuit_breaker::is_circuit_open;
     use crate::circuit_breaker::parse_config as parse;
+    use crate::circuit_breaker::{CircuitBreakerConfig, is_circuit_open};
     use crate::circuit_breaker::{Outcome, classifiers};
     use crate::error::QosError;
+    use apollo_configuration::expansion::MapVariables;
     use apollo_errors::HeapErrorExt as _;
     use apollo_errors::tower_http::ErrorLayer;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
@@ -1394,6 +1471,402 @@ mod tests {
                 "apollo.qos.circuit_breaker.transition.to" = to
             );
         }
+    }
+
+    // ── Ramp ──────────────────────────────────────────────────────────────────
+
+    /// Opens on one failure and recovers on `${env.TRIALS}` trials, ramping at
+    /// `${env.FIRST_STEP}` for a minute.
+    const RAMP: &str = indoc! {"
+        open_duration: 30s
+        consecutive_failures: 1
+        recovery:
+          trials: ${env.TRIALS}
+          ramp:
+            steps:
+              - ${env.FIRST_STEP}
+              - 1.0
+            step_duration: 60s
+    "};
+
+    /// A circuit breaker built from [`RAMP`] over a mock inner service.
+    fn ramp_service(
+        trials: &str,
+        first_step: &str,
+    ) -> (
+        CircuitBreakerService<classifiers::ErrorsOnly, MockInner>,
+        MockHandle,
+    ) {
+        let variables = [("TRIALS", trials), ("FIRST_STEP", first_step)]
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        let config = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
+            .add_variables(MapVariables(variables))
+            .build()
+            .expect("valid schema")
+            .parse_yaml(RAMP)
+            .expect("valid config");
+        let (inner, handle) = mock::pair();
+        (
+            CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(inner),
+            handle,
+        )
+    }
+
+    /// Trip the circuit and wait out its cooldown, so the next request readied starts the ramp.
+    async fn trip_and_cool_down<S>(svc: &mut S, handle: &mut MockHandle)
+    where
+        S: Service<Request<()>, Response = Response<String>, Error = BoxError>,
+    {
+        failing_call(svc, handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+    }
+
+    /// Trip the circuit, wait out the cooldown and send the trial that starts the ramp.
+    async fn start_ramp<S>(svc: &mut S, handle: &mut MockHandle)
+    where
+        S: Service<Request<()>, Response = Response<String>, Error = BoxError>,
+    {
+        trip_and_cool_down(svc, handle).await;
+        call_with(svc, handle, Ok(ok_response()))
+            .await
+            .expect("the request that starts the ramp is admitted");
+    }
+
+    /// Poll `svc` once, without waiting.
+    fn poll_ready_now<S: Service<Request<()>>>(svc: &mut S) -> Poll<Result<(), S::Error>> {
+        svc.poll_ready(&mut Context::from_waker(Waker::noop()))
+    }
+
+    /// Poll `svc` once and assert it is ready at once.
+    fn assert_ready_now<S: Service<Request<()>>>(svc: &mut S) {
+        assert!(matches!(poll_ready_now(svc), Poll::Ready(Ok(()))));
+    }
+
+    /// Assert `err` is the ramp turning a request away, not an open circuit.
+    fn assert_throttled(err: &BoxError) {
+        assert!(
+            !is_circuit_open(&**err),
+            "a throttled request is not an open circuit"
+        );
+        let throttled = err
+            .downcast_ref::<CircuitThrottled>()
+            .expect("a ramp rejection");
+        assert_eq!(throttled.retry_after(), Duration::from_secs(1));
+    }
+
+    /// Await a call already made: answer it with success if it reached the inner service, or
+    /// assert the ramp turned it away. Returns whether it was sent.
+    async fn sent_or_throttled<F>(call: F, handle: &mut MockHandle) -> bool
+    where
+        F: Future<Output = Result<Response<String>, BoxError>>,
+    {
+        // A throttled call never reaches the inner service, so bound the wait.
+        match tokio::time::timeout(Duration::from_millis(1), handle.next_request()).await {
+            Ok(Some((_req, send_response))) => {
+                send_response.send_response(ok_response());
+                call.await.expect("the admitted call succeeds");
+                true
+            }
+            _ => {
+                assert_throttled(&call.await.expect_err("the ramp throttles the call"));
+                false
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_ramp_throttles_without_readying_the_inner_service() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        start_ramp(&mut svc, &mut handle).await;
+
+        // The inner service now parks any caller that polls it, so being ready shows the
+        // circuit turned the request away without asking it.
+        handle.allow(0);
+        for _ in 0..3 {
+            assert_ready_now(&mut svc);
+            let err = svc
+                .call(Request::new(()))
+                .await
+                .expect_err("the ramp turns the request away");
+            assert_eq!(err.http_status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_throttled(&err);
+        }
+
+        handle.allow(1);
+        call_with(&mut svc, &mut handle, Ok(ok_response()))
+            .await
+            .expect("every fourth request is admitted");
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 3,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "throttled"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_throttled_after_the_circuit_closes_is_not_an_open_circuit() {
+        let (mut svc, mut handle) = ramp_service("1", "0.25");
+        // One trial: the request that starts the ramp closes the circuit.
+        start_ramp(&mut svc, &mut handle).await;
+
+        handle.allow(1);
+        svc.ready().await.expect("poll_ready ok");
+        assert!(!sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn polling_again_before_call_spends_no_more_of_the_ramp() {
+        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        start_ramp(&mut svc, &mut handle).await;
+        handle.allow(0);
+        for _ in 0..3 {
+            assert_ready_now(&mut svc);
+            assert!(!sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+        }
+
+        // The ramp admits the fourth request, which then waits on the inner service.
+        for _ in 0..3 {
+            assert!(poll_ready_now(&mut svc).is_pending());
+        }
+        // Once the inner service is ready, polling again neither spends a share nor sheds the
+        // request.
+        handle.allow(1);
+        for _ in 0..3 {
+            assert_ready_now(&mut svc);
+        }
+        assert!(sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+
+        // Had each repeated poll spent a share, the next request would be admitted too.
+        assert_ready_now(&mut svc);
+        assert!(!sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+    }
+
+    /// Send 4 pairs of requests through a ramp at 50%, the way request deduplication does:
+    /// both services of a pair are readied, then one is called and the other dropped. Returns
+    /// how many calls reached the inner service.
+    async fn calls_admitted_for_joined_pairs(follower_polled_first: bool) -> usize {
+        let (mut svc, mut handle) = ramp_service("10", "0.5");
+        start_ramp(&mut svc, &mut handle).await;
+        handle.allow(100);
+
+        let mut admitted = 0;
+        for _ in 0..4 {
+            let mut leader = svc.clone();
+            let mut follower = svc.clone();
+            let (first, second) = if follower_polled_first {
+                (&mut follower, &mut leader)
+            } else {
+                (&mut leader, &mut follower)
+            };
+            assert_ready_now(first);
+            assert_ready_now(second);
+
+            let call = leader.call(Request::new(()));
+            drop(follower);
+            if sent_or_throttled(call, &mut handle).await {
+                admitted += 1;
+            }
+        }
+        admitted
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_ramp_counts_calls_not_services_dropped_after_polling() {
+        assert_eq!(calls_admitted_for_joined_pairs(false).await, 2);
+        assert_eq!(calls_admitted_for_joined_pairs(true).await, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_rejected_for_want_of_a_trial_slot_spends_none_of_the_ramp() {
+        // At 75%, runs go shed, admit, admit, admit.
+        let (mut svc, mut handle) = ramp_service("2", "0.75");
+        handle.allow(100);
+        trip_and_cool_down(&mut svc, &mut handle).await;
+
+        // The request that enters half-open takes the first trial slot and stays in flight.
+        let mut first = svc.clone();
+        assert_ready_now(&mut first);
+        let first_call = first.call(Request::new(()));
+        let (_req, first_response) = handle.next_request().await.expect("first trial sent");
+
+        assert_ready_now(&mut svc);
+        assert_throttled(
+            &svc.call(Request::new(()))
+                .await
+                .expect_err("the ramp sheds the first of its run"),
+        );
+
+        // Both are admitted by the ramp while one trial slot is free; the second to call
+        // finds it taken.
+        let mut second = svc.clone();
+        let mut third = svc.clone();
+        assert_ready_now(&mut second);
+        assert_ready_now(&mut third);
+        let second_call = second.call(Request::new(()));
+        let (_req, second_response) = handle.next_request().await.expect("second trial sent");
+        let err = third
+            .call(Request::new(()))
+            .await
+            .expect_err("every trial slot is taken");
+        assert!(is_circuit_open(&*err));
+
+        first_response.send_response(ok_response());
+        second_response.send_response(ok_response());
+        first_call.await.expect("first trial succeeds");
+        second_call.await.expect("second trial succeeds");
+
+        // The circuit has closed and the ramp carries on. Had the rejected request spent its
+        // admission, only one more request would pass before the next shed.
+        for _ in 0..2 {
+            assert_ready_now(&mut svc);
+            assert!(sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_throttled_before_the_circuit_reopens_is_rejected() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = ramp_service("2", "0.25");
+        handle.allow(100);
+        trip_and_cool_down(&mut svc, &mut handle).await;
+
+        // The request that enters half-open is the first trial, and stays in flight.
+        let mut trial = svc.clone();
+        assert_ready_now(&mut trial);
+        let trial_call = trial.call(Request::new(()));
+        let (_req, trial_response) = handle.next_request().await.expect("trial sent");
+
+        // The ramp sheds the next request at readiness, while a trial slot is still free.
+        let mut throttled = svc.clone();
+        assert_ready_now(&mut throttled);
+
+        // The trial fails and the circuit reopens before the shed request is called.
+        trial_response.send_error(QosError::RateLimitKeyMissing);
+        trial_call.await.expect_err("the trial fails");
+
+        let err = throttled
+            .call(Request::new(()))
+            .await
+            .expect_err("the open circuit turns the request away");
+        let rejected = err
+            .downcast_ref::<CircuitOpen>()
+            .expect("an open-circuit rejection");
+        assert_eq!(rejected.retry_after(), Duration::from_secs(30));
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn requests_readied_as_the_cooldown_ends_pass_only_at_the_ramps_share() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        handle.allow(100);
+        trip_and_cool_down(&mut svc, &mut handle).await;
+
+        // All eight are polled before the first is sent, while the circuit is still open. With
+        // the inner service not ready, only the ramp's admissions wait on it.
+        handle.allow(0);
+        let mut services: Vec<_> = (0..8).map(|_| svc.clone()).collect();
+        let waiting: Vec<bool> = services
+            .iter_mut()
+            .map(|service| poll_ready_now(service).is_pending())
+            .collect();
+        assert_eq!(
+            waiting,
+            [true, false, false, false, true, false, false, false]
+        );
+        handle.allow(100);
+        for service in &mut services {
+            assert_ready_now(service);
+        }
+        let mut sent = 0;
+        for mut service in services {
+            if sent_or_throttled(service.call(Request::new(())), &mut handle).await {
+                sent += 1;
+            }
+        }
+
+        assert_eq!(sent, 2, "only the ramp's quarter become trials");
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 6,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "throttled"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shed_request_called_before_the_first_admitted_one_is_throttled() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        handle.allow(100);
+        trip_and_cool_down(&mut svc, &mut handle).await;
+
+        // The first request starts the ramp and is admitted; the second is shed. Both are
+        // readied while the circuit is still open.
+        let mut admitted = svc.clone();
+        assert_ready_now(&mut admitted);
+        let mut shed = svc.clone();
+        assert_ready_now(&mut shed);
+
+        // The shed request is called first, so the circuit has not yet gone half-open.
+        assert!(!sent_or_throttled(shed.call(Request::new(())), &mut handle).await);
+        assert!(sent_or_throttled(admitted.call(Request::new(())), &mut handle).await);
+
+        // The shed request kept its share, so the run goes on: the next two are shed, then one
+        // passes. Kept alive, because dropping a readied service hands its decision back.
+        handle.allow(0);
+        let mut next: Vec<_> = (0..4).map(|_| svc.clone()).collect();
+        let waiting: Vec<bool> = next
+            .iter_mut()
+            .map(|service| poll_ready_now(service).is_pending())
+            .collect();
+        assert_eq!(waiting, [false, false, true, false]);
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.status" = "throttled"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_readied_before_the_circuit_opened_asks_the_ramp_again() {
+        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        handle.allow(100);
+        let mut early = svc.clone();
+        assert_ready_now(&mut early);
+
+        start_ramp(&mut svc, &mut handle).await;
+
+        // Its inner service was readied, so it would be sent at once if the ramp admitted it.
+        assert!(!sent_or_throttled(early.call(Request::new(())), &mut handle).await);
     }
 
     // ── Cancellation ──────────────────────────────────────────────────────────

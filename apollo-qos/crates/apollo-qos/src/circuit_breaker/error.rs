@@ -1,4 +1,4 @@
-//! The error an open circuit raises.
+//! The errors a circuit raises when it turns a request away.
 
 use std::time::Duration;
 
@@ -34,6 +34,33 @@ impl CircuitOpen {
     ///
     /// Rounded to whole seconds, because that is the resolution of the `Retry-After` header this
     /// error carries.
+    pub fn retry_after(&self) -> Duration {
+        Duration::from_secs(self.retry_after)
+    }
+}
+
+/// Error raised when a recovering circuit's ramp turns a request away: only a share of requests
+/// is admitted, and this one was not in it. The inner service was not called.
+///
+/// The ramp carries on after the circuit closes, so this error does not mean the circuit is
+/// open. Use [`is_circuit_throttled`](crate::circuit_breaker::is_circuit_throttled) to identify
+/// if a [`tower::BoxError`] contains it.
+#[derive(Debug, Error, miette::Diagnostic)]
+#[error("Service unavailable")]
+#[diagnostic(code(qos::circuit_throttled))]
+#[http_status(503)]
+pub struct CircuitThrottled {
+    #[http_header("Retry-After")]
+    retry_after: u64,
+}
+
+impl CircuitThrottled {
+    pub(crate) fn new() -> Self {
+        Self { retry_after: 1 }
+    }
+
+    /// How long the caller should wait before retrying: always one second, since the next
+    /// request may be admitted.
     pub fn retry_after(&self) -> Duration {
         Duration::from_secs(self.retry_after)
     }

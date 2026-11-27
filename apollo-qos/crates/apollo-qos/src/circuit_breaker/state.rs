@@ -11,11 +11,14 @@
 //! can move time with [`tokio::time::advance`].
 
 mod evaluation;
+mod ramp;
 mod window;
 
 use std::time::Duration;
 
 use evaluation::{Evaluation, TrialId, TrialRule, Verdict};
+pub(crate) use ramp::Spend;
+use ramp::{Decision, Ramp, RampId, Schedule};
 use tokio::time::Instant;
 use window::SlidingWindow;
 
@@ -46,6 +49,8 @@ pub(crate) enum Permit {
         /// Ceiling of the remaining wait, in whole seconds.
         retry_after_secs: u64,
     },
+    /// Request turned away by the ramp; the next one may be admitted at any moment.
+    Throttled,
 }
 
 /// A move from one state to another, waiting for the request that caused it to report it.
@@ -121,6 +126,11 @@ impl CircuitState {
 /// stranding the circuit in HalfOpen. A trial dropped before it reports, or answered
 /// `Ignored`, says nothing about the dependency, so it frees its slot for the next request
 /// instead.
+///
+/// With a `ramp`, the first request after the cooldown starts admitting only a growing share of
+/// requests, checked by [`ramp_admits`](Circuit::ramp_admits), so trials come only from that
+/// share. The ramp outlives the evaluation into Closed, ends at its last step, and is discarded
+/// when the circuit opens.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -135,6 +145,13 @@ pub(crate) struct Circuit {
     opened_at: Option<Instant>,
     // Trials of the half-open evaluation; empty outside HalfOpen.
     evaluation: Evaluation,
+    // The ramp in progress, from the first request after the cooldown until its last step or
+    // the next trip.
+    ramp: Option<Ramp>,
+    // Whether the first request after the cooldown is still to start a ramp; set on opening.
+    ramp_due: bool,
+    // Numbers each ramp this circuit starts, so a refund from an earlier ramp is ignored.
+    ramps_started: u64,
     // Most recent transition, until the caller takes it to report.
     pending_transition: Option<Transition>,
     // Config (copied in at construction).
@@ -143,6 +160,7 @@ pub(crate) struct Circuit {
     consecutive_failures_threshold: u32,
     open_duration: Duration,
     trial_rule: TrialRule,
+    ramp_schedule: Option<Schedule>,
 }
 
 impl Circuit {
@@ -160,6 +178,10 @@ impl Circuit {
             consecutive_failures_threshold: config.consecutive_failures.get(),
             open_duration: *config.open_duration,
             trial_rule: trial_rule(config),
+            ramp: None,
+            ramp_due: false,
+            ramps_started: 0,
+            ramp_schedule: ramp_schedule(config),
         }
     }
 
@@ -219,6 +241,71 @@ impl Circuit {
         }
     }
 
+    /// Whether the ramp admits a request at `now`, and what deciding spent; always admits,
+    /// spending nothing, without a ramp in progress.
+    ///
+    /// The first request after the cooldown starts the ramp, and is admitted.
+    ///
+    /// Spends the ramp's share, so ask once per request, and only for one
+    /// [`would_reject`](Circuit::would_reject) has let through. A request it turns away must be
+    /// answered with [`throttle`](Circuit::throttle). A request that will not reach `call`
+    /// hands its spend back with [`refund_ramp`](Circuit::refund_ramp). Never transitions.
+    pub(crate) fn ramp_admits(&mut self, now: Instant) -> (bool, Option<Spend>) {
+        self.start_due_ramp(now);
+        let (Some(ramp), Some(schedule)) = (&mut self.ramp, &self.ramp_schedule) else {
+            return (true, None);
+        };
+        match ramp.decide(now, schedule) {
+            (Decision::Admit, spend) => (true, Some(spend)),
+            (Decision::Shed, spend) => (false, Some(spend)),
+            (Decision::Finished, _) => {
+                self.ramp = None;
+                (true, None)
+            }
+        }
+    }
+
+    /// Whether an admission that spent `spend` still holds at `now`, and what it spends now.
+    ///
+    /// An admission made by the ramp in progress holds. One made before that ramp started, by an
+    /// earlier ramp or with none, asks it again, as [`ramp_admits`](Circuit::ramp_admits)
+    /// would, so a request readied before a trip does not pass the next ramp uncounted.
+    pub(crate) fn readmit(&mut self, spend: Option<Spend>, now: Instant) -> (bool, Option<Spend>) {
+        self.start_due_ramp(now);
+        match (&self.ramp, spend) {
+            (Some(ramp), Some(spend)) if ramp.made(spend) => (true, Some(spend)),
+            (Some(_), _) => self.ramp_admits(now),
+            (None, _) => (true, None),
+        }
+    }
+
+    /// Take back a ramp decision whose request never reached `call`, so the ramp counts only
+    /// the requests that did.
+    ///
+    /// Does nothing once that ramp has ended or been replaced by a later one.
+    pub(crate) fn refund_ramp(&mut self, spend: Spend) {
+        if let Some(ramp) = &mut self.ramp {
+            ramp.refund(spend);
+        }
+    }
+
+    /// Turn away a request the ramp did not admit.
+    ///
+    /// Settles a half-open evaluation as [`reject`](Circuit::reject) does. A circuit that has
+    /// reopened since the ramp's decision, and is still cooling down, rejects the request
+    /// instead, with the cooldown left.
+    ///
+    /// Throttles even if the ramp has ended since it turned the request away.
+    pub(crate) fn throttle(&mut self, now: Instant) -> Permit {
+        self.settle_half_open(now);
+        // The ramp starts while the circuit is still open, so only a running cooldown means the
+        // circuit reopened after the ramp's decision.
+        if self.cooling_down(now) {
+            return self.reject(now);
+        }
+        Permit::Throttled
+    }
+
     /// Attempt to acquire a permit for one request.
     ///
     /// When the circuit is Open and `open_duration` has elapsed, transitions to HalfOpen and
@@ -255,6 +342,29 @@ impl Circuit {
                 retry_after_secs: 1,
             },
         }
+    }
+
+    /// Whether the circuit is open and its cooldown has not yet passed at `now`.
+    fn cooling_down(&self, now: Instant) -> bool {
+        self.state == CircuitState::Open
+            && self
+                .opened_at
+                .is_some_and(|opened_at| now.duration_since(opened_at) < self.open_duration)
+    }
+
+    /// Start the ramp, if the circuit has opened since the last one started and its cooldown has
+    /// passed.
+    fn start_due_ramp(&mut self, now: Instant) {
+        if !self.ramp_due || self.cooling_down(now) {
+            return;
+        }
+        self.ramp_due = false;
+        self.ramps_started += 1;
+        let id = RampId(self.ramps_started);
+        self.ramp = self
+            .ramp_schedule
+            .as_ref()
+            .and_then(|schedule| Ramp::start(id, now, schedule));
     }
 
     fn admit_trial(&mut self, now: Instant) -> Permit {
@@ -364,6 +474,8 @@ impl Circuit {
         self.state = CircuitState::Open;
         self.opened_at = Some(now);
         self.evaluation.restart();
+        self.ramp = None;
+        self.ramp_due = true;
         self.record_transition(from);
     }
 
@@ -397,6 +509,10 @@ impl Circuit {
 
 fn max_sample_age(config: &CircuitBreakerConfig) -> Option<Duration> {
     config.max_sample_age.map(|age| *age)
+}
+
+fn ramp_schedule(config: &CircuitBreakerConfig) -> Option<Schedule> {
+    config.recovery.ramp.as_ref().map(Schedule::new)
 }
 
 fn trial_rule(config: &CircuitBreakerConfig) -> TrialRule {
@@ -1148,6 +1264,7 @@ mod tests {
                     now += Duration::from_secs(retry_after_secs);
                     continue;
                 }
+                Permit::Throttled => unreachable!("try_permit never throttles"),
             };
             if before == CircuitState::Open {
                 cycles.recoveries += 1;
@@ -1351,6 +1468,233 @@ mod tests {
         assert_eq!(c.state(), CircuitState::Open, "both failed trials count");
     }
 
+    // ── Ramp ─────────────────────────────────────────────────────────────────
+
+    fn with_ramp(
+        config: CircuitBreakerConfig,
+        steps: &[f64],
+        step_duration: Duration,
+    ) -> CircuitBreakerConfig {
+        let mut recovery = config.recovery.clone();
+        recovery.ramp = Some(crate::circuit_breaker::RampConfig {
+            steps: steps.to_vec(),
+            step_duration: step_duration.into(),
+        });
+        CircuitBreakerConfig { recovery, ..config }
+    }
+
+    /// One failure opens it, and it recovers on 10 trials with a ramp of 25% for 10 s, then
+    /// 100%. Returns the circuit and the instant its cooldown ends.
+    fn ramping_circuit() -> (Circuit, Instant) {
+        let config = with_ramp(
+            with_trials(config(100, 1, 1), 10, 0.5),
+            &[0.25, 1.0],
+            Duration::from_secs(10),
+        );
+        let mut c = Circuit::new(&config);
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        (c, opened + Duration::from_secs(30))
+    }
+
+    /// Ask the ramp about `count` requests at `now`, returning how many it admitted.
+    fn ramp_admitted(c: &mut Circuit, now: Instant, count: usize) -> usize {
+        (0..count).filter(|_| c.ramp_admits(now).0).count()
+    }
+
+    /// Send the first request after the cooldown as the layer does: it starts the ramp, which
+    /// admits it, then enters half-open as the first trial.
+    fn recover(c: &mut Circuit, now: Instant) -> Origin {
+        assert!(
+            c.ramp_admits(now).0,
+            "the request that starts the ramp is admitted"
+        );
+        match c.try_permit(now) {
+            Permit::Allowed(origin @ Origin::Trial(_)) => origin,
+            _ => panic!("the first trial is admitted"),
+        }
+    }
+
+    /// Recover and close the circuit on six successful trials, with the ramp at 25%.
+    fn ramping_after_close() -> (Circuit, Instant) {
+        let (mut c, recovering) = ramping_circuit();
+        let first = recover(&mut c, recovering);
+        for trial in std::iter::once(first).chain(admit_trials(&mut c, recovering, 5)) {
+            c.record_success(recovering, trial);
+        }
+        assert_eq!(c.state(), CircuitState::Closed);
+        (c, recovering)
+    }
+
+    #[test]
+    fn the_first_request_after_the_cooldown_starts_the_ramp_while_the_circuit_is_open() {
+        let (mut c, recovering) = ramping_circuit();
+        let cooling_down = recovering - Duration::from_secs(1);
+        assert_eq!(c.readmit(None, cooling_down), (true, None));
+        assert!(c.ramp.is_none(), "no ramp starts during the cooldown");
+
+        // Requests readied before any is sent: only the ramp's share passes, starting with the
+        // first, and the circuit stays open until one is sent.
+        let admitted: Vec<bool> = (0..8).map(|_| c.ramp_admits(recovering).0).collect();
+        assert_eq!(
+            admitted,
+            [true, false, false, false, true, false, false, false]
+        );
+        assert_eq!(c.state(), CircuitState::Open);
+
+        assert!(matches!(
+            c.try_permit(recovering),
+            Permit::Allowed(Origin::Trial(_))
+        ));
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        assert!(
+            c.ramp_admits(recovering).0,
+            "entering half-open keeps the ramp and its count"
+        );
+    }
+
+    #[test]
+    fn a_throttled_request_takes_no_trial_slot() {
+        let (mut c, recovering) = ramping_circuit();
+        recover(&mut c, recovering);
+        assert!(!c.ramp_admits(recovering).0);
+
+        assert!(matches!(c.throttle(recovering), Permit::Throttled));
+        assert_eq!(c.state(), CircuitState::HalfOpen);
+        admit_trials(&mut c, recovering, 9);
+    }
+
+    #[test]
+    fn the_ramp_continues_after_close_and_ends_at_its_last_step() {
+        let (mut c, recovering) = ramping_after_close();
+
+        assert_eq!(ramp_admitted(&mut c, recovering, 100), 25);
+        let last_step = recovering + Duration::from_secs(10);
+        assert_eq!(ramp_admitted(&mut c, last_step, 100), 100);
+        assert!(c.ramp.is_none(), "the last step ends the ramp");
+    }
+
+    #[test]
+    fn the_ramp_carries_on_after_a_recovery_judged_on_its_own_threshold() {
+        let config = with_ramp(
+            strict_recovery_config(),
+            &[0.25, 1.0],
+            Duration::from_secs(10),
+        );
+        let mut c = Circuit::new(&config);
+        let opened = Instant::now();
+        c.record_failure_now(opened);
+        let recovering = opened + Duration::from_secs(30);
+        let mut trials = vec![recover(&mut c, recovering)];
+        trials.extend(admit_trials(&mut c, recovering, 9));
+
+        c.record_failure(recovering, trials[0]);
+        for &trial in &trials[1..9] {
+            c.record_success(recovering, trial);
+        }
+        assert_eq!(
+            c.state(),
+            CircuitState::HalfOpen,
+            "at 0.5 these trials would already have closed it; at 0.2 the last one decides"
+        );
+        c.record_success(recovering, trials[9]);
+        assert_eq!(c.state(), CircuitState::Closed);
+
+        assert_eq!(ramp_admitted(&mut c, recovering, 100), 25);
+    }
+
+    #[test]
+    fn a_trip_discards_the_ramp_and_the_next_recovery_starts_it_again() {
+        let (mut c, recovering) = ramping_after_close();
+        let tripped = recovering + Duration::from_secs(5);
+        c.record_failure_now(tripped);
+        assert_eq!(c.state(), CircuitState::Open);
+        assert!(c.ramp.is_none());
+
+        // Past the first ramp's last step, the new one is back at 25%.
+        let recovering_again = tripped + Duration::from_secs(30);
+        recover(&mut c, recovering_again);
+        assert_eq!(ramp_admitted(&mut c, recovering_again, 100), 25);
+    }
+
+    #[test]
+    fn refunded_decisions_leave_the_ramp_as_though_never_asked() {
+        let (mut c, recovering) = ramping_circuit();
+        recover(&mut c, recovering);
+
+        // Each counted request is followed by one asked about and then refunded, whether the
+        // ramp shed it or admitted it.
+        let mut counted = Vec::new();
+        for _ in 0..8 {
+            counted.push(c.ramp_admits(recovering).0);
+            let (_, spend) = c.ramp_admits(recovering);
+            c.refund_ramp(spend.expect("a ramp in progress spends"));
+        }
+        assert_eq!(
+            counted,
+            [false, false, false, true, false, false, false, true]
+        );
+    }
+
+    /// From a closed circuit ramping at 25%, the last of four decisions: an admission.
+    fn an_admission(c: &mut Circuit, now: Instant) -> Option<Spend> {
+        let (admitted, spend) = (0..4)
+            .map(|_| c.ramp_admits(now))
+            .last()
+            .expect("four decisions");
+        assert!(admitted, "the fourth of a run is admitted");
+        spend
+    }
+
+    #[test]
+    fn a_refund_from_an_earlier_ramp_is_ignored() {
+        let (mut c, recovering) = ramping_after_close();
+        let admitted = an_admission(&mut c, recovering);
+
+        // Trip and recover: the old admission handed back must give the new ramp no credit.
+        let tripped = recovering + Duration::from_secs(5);
+        c.record_failure_now(tripped);
+        let recovering_again = tripped + Duration::from_secs(30);
+        recover(&mut c, recovering_again);
+        c.refund_ramp(admitted.expect("a ramp in progress spends"));
+
+        let decisions: Vec<bool> = (0..4).map(|_| c.ramp_admits(recovering_again).0).collect();
+        assert_eq!(decisions, [false, false, false, true]);
+    }
+
+    #[test]
+    fn an_admission_by_the_ramp_in_progress_holds() {
+        let (mut c, recovering) = ramping_after_close();
+        let admitted = an_admission(&mut c, recovering);
+
+        assert_eq!(c.readmit(admitted, recovering), (true, admitted));
+        assert!(
+            !c.ramp_admits(recovering).0,
+            "holding it spent nothing, so the next request starts a new run"
+        );
+    }
+
+    #[test]
+    fn an_admission_made_before_the_ramp_started_asks_it_again() {
+        // Readied while the circuit was closed with no ramp: once the cooldown ends, each asks
+        // the ramp, and the first starts it.
+        let (mut c, recovering) = ramping_circuit();
+        let readmitted: Vec<bool> = (0..5).map(|_| c.readmit(None, recovering).0).collect();
+        assert_eq!(readmitted, [true, false, false, false, true]);
+
+        // Admitted by a ramp the circuit has since discarded.
+        let (mut c, recovering) = ramping_after_close();
+        let admitted = an_admission(&mut c, recovering);
+        let tripped = recovering + Duration::from_secs(5);
+        c.record_failure_now(tripped);
+        let recovering_again = tripped + Duration::from_secs(30);
+        recover(&mut c, recovering_again);
+        assert!(
+            !c.readmit(admitted, recovering_again).0,
+            "the new ramp sheds it as the second of its run"
+        );
+    }
+
     // ── Retry-After hint ─────────────────────────────────────────────────────
 
     #[test]
@@ -1403,6 +1747,7 @@ mod tests {
                             Permit::Rejected { .. } => {
                                 rejections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             }
+                            Permit::Throttled => unreachable!("try_permit never throttles"),
                         }
                     }
                 })
