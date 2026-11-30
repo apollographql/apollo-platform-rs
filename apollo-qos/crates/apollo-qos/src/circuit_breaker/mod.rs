@@ -157,14 +157,13 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 /// # });
 /// ```
 pub fn is_circuit_open(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut error = Some(error);
-    while let Some(current) = error {
-        if current.is::<CircuitOpen>() {
-            return true;
-        }
-        error = current.source();
-    }
-    false
+    chain_contains::<CircuitOpen>(error)
+}
+
+fn chain_contains<E: std::error::Error + 'static>(
+    error: &(dyn std::error::Error + 'static),
+) -> bool {
+    std::iter::successors(Some(error), |current| current.source()).any(|current| current.is::<E>())
 }
 
 /// Attribute naming the circuit, carried by every signal it emits.
