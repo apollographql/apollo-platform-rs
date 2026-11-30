@@ -1671,6 +1671,47 @@ mod tests {
         assert_eq!(calls_admitted_for_joined_pairs(true).await, 2);
     }
 
+    /// A ramp at 25% whose next request is admitted, over an inner service that parks every
+    /// caller, so an admitted request waits on it and a throttled one is ready at once.
+    async fn ramp_admitting_the_next_request() -> (
+        CircuitBreakerService<classifiers::ErrorsOnly, MockInner>,
+        MockHandle,
+    ) {
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
+        start_ramp(&mut svc, &mut handle).await;
+        handle.allow(0);
+        for _ in 0..3 {
+            assert_ready_now(&mut svc);
+            assert!(!sent_or_throttled(svc.call(Request::new(())), &mut handle).await);
+        }
+        (svc, handle)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_service_dropped_while_the_inner_service_is_pending_hands_its_admission_back() {
+        let (svc, _handle) = ramp_admitting_the_next_request().await;
+        let mut admitted = svc.clone();
+        assert!(poll_ready_now(&mut admitted).is_pending());
+        drop(admitted);
+
+        // Had the dropped service kept the admission, this request would be throttled.
+        let mut next = svc.clone();
+        assert!(poll_ready_now(&mut next).is_pending());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_inner_readiness_check_hands_the_admission_back() {
+        let (svc, mut handle) = ramp_admitting_the_next_request().await;
+        let mut admitted = svc.clone();
+        assert!(poll_ready_now(&mut admitted).is_pending());
+        handle.send_error(QosError::RateLimitKeyMissing);
+        assert!(matches!(poll_ready_now(&mut admitted), Poll::Ready(Err(_))));
+
+        // Had the failed request kept the admission, this one would be throttled.
+        let mut next = svc.clone();
+        assert!(poll_ready_now(&mut next).is_pending());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_request_rejected_for_want_of_a_trial_slot_spends_none_of_the_ramp() {
         // At 75%, runs go shed, admit, admit, admit.
