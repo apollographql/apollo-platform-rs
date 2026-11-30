@@ -332,16 +332,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::circuit_breaker::is_circuit_open;
     use crate::circuit_breaker::parse_config as parse;
-    use crate::circuit_breaker::{CircuitBreakerConfig, is_circuit_open};
     use crate::circuit_breaker::{Outcome, classifiers};
     use crate::error::QosError;
-    use apollo_configuration::expansion::MapVariables;
     use apollo_errors::HeapErrorExt as _;
     use apollo_errors::tower_http::ErrorLayer;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
     use http::{Request, Response, StatusCode, header};
-    use indoc::indoc;
+    use indoc::{formatdoc, indoc};
     use std::task::{Context, Waker};
     use std::time::Duration;
     use tower::{ServiceBuilder, ServiceExt as _};
@@ -1475,42 +1474,26 @@ mod tests {
 
     // ── Ramp ──────────────────────────────────────────────────────────────────
 
-    /// Opens on one failure and recovers on `${env.TRIALS}` trials, ramping at
-    /// `${env.FIRST_STEP}` for a minute.
-    const RAMP: &str = indoc! {"
-        open_duration: 30s
-        consecutive_failures: 1
-        recovery:
-          trials: ${env.TRIALS}
-          ramp:
-            steps:
-              - ${env.FIRST_STEP}
-              - 1.0
-            step_duration: 60s
-    "};
-
-    /// A circuit breaker built from [`RAMP`] over a mock inner service.
+    /// A circuit breaker over a mock inner service that opens on one failure and recovers on
+    /// `trials` trials, ramping at `first_step` for a minute.
     fn ramp_service(
-        trials: &str,
-        first_step: &str,
+        trials: u32,
+        first_step: f64,
     ) -> (
         CircuitBreakerService<classifiers::ErrorsOnly, MockInner>,
         MockHandle,
     ) {
-        let variables = [("TRIALS", trials), ("FIRST_STEP", first_step)]
-            .into_iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect();
-        let config = apollo_configuration::ConfigParser::<CircuitBreakerConfig>::builder()
-            .add_variables(MapVariables(variables))
-            .build()
-            .expect("valid schema")
-            .parse_yaml(RAMP)
-            .expect("valid config");
-        let (inner, handle) = mock::pair();
-        (
-            CircuitBreakerLayer::new("server", config, classifiers::errors_only()).layer(inner),
-            handle,
+        make_service(
+            &formatdoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+                recovery:
+                  trials: {trials}
+                  ramp:
+                    steps: [{first_step}, 1.0]
+                    step_duration: 60s
+            "},
+            classifiers::errors_only(),
         )
     }
 
@@ -1579,7 +1562,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_ramp_throttles_without_readying_the_inner_service() {
         let ctx = TelemetryContext::new();
-        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
         start_ramp(&mut svc, &mut handle).await;
 
         // The inner service now parks any caller that polls it, so being ready shows the
@@ -1617,7 +1600,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_request_throttled_after_the_circuit_closes_is_not_an_open_circuit() {
-        let (mut svc, mut handle) = ramp_service("1", "0.25");
+        let (mut svc, mut handle) = ramp_service(1, 0.25);
         // One trial: the request that starts the ramp closes the circuit.
         start_ramp(&mut svc, &mut handle).await;
 
@@ -1628,7 +1611,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn polling_again_before_call_spends_no_more_of_the_ramp() {
-        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
         start_ramp(&mut svc, &mut handle).await;
         handle.allow(0);
         for _ in 0..3 {
@@ -1657,7 +1640,7 @@ mod tests {
     /// both services of a pair are readied, then one is called and the other dropped. Returns
     /// how many calls reached the inner service.
     async fn calls_admitted_for_joined_pairs(follower_polled_first: bool) -> usize {
-        let (mut svc, mut handle) = ramp_service("10", "0.5");
+        let (mut svc, mut handle) = ramp_service(10, 0.5);
         start_ramp(&mut svc, &mut handle).await;
         handle.allow(100);
 
@@ -1691,7 +1674,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_request_rejected_for_want_of_a_trial_slot_spends_none_of_the_ramp() {
         // At 75%, runs go shed, admit, admit, admit.
-        let (mut svc, mut handle) = ramp_service("2", "0.75");
+        let (mut svc, mut handle) = ramp_service(2, 0.75);
         handle.allow(100);
         trip_and_cool_down(&mut svc, &mut handle).await;
 
@@ -1738,7 +1721,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_request_throttled_before_the_circuit_reopens_is_rejected() {
         let ctx = TelemetryContext::new();
-        let (mut svc, mut handle) = ramp_service("2", "0.25");
+        let (mut svc, mut handle) = ramp_service(2, 0.25);
         handle.allow(100);
         trip_and_cool_down(&mut svc, &mut handle).await;
 
@@ -1776,7 +1759,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn requests_readied_as_the_cooldown_ends_pass_only_at_the_ramps_share() {
         let ctx = TelemetryContext::new();
-        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
         handle.allow(100);
         trip_and_cool_down(&mut svc, &mut handle).await;
 
@@ -1823,7 +1806,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_shed_request_called_before_the_first_admitted_one_is_throttled() {
         let ctx = TelemetryContext::new();
-        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
         handle.allow(100);
         trip_and_cool_down(&mut svc, &mut handle).await;
 
@@ -1858,7 +1841,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_request_readied_before_the_circuit_opened_asks_the_ramp_again() {
-        let (mut svc, mut handle) = ramp_service("10", "0.25");
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
         handle.allow(100);
         let mut early = svc.clone();
         assert_ready_now(&mut early);
