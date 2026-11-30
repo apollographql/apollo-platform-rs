@@ -108,9 +108,9 @@
 //! circuit discards it, and the next recovery starts again at the first step. The share is
 //! exact, with no randomness: at `0.05`, one request in every 20 is admitted.
 //!
-//! A request counts towards the share once it is made, whether the ramp admits it or turns it
-//! away. A request abandoned before it is made, or rejected because every trial is in flight,
-//! does not count.
+//! A request counts towards the share once the service is called, whether the ramp admits it or
+//! turns it away. A service that is readied and dropped without being called, or a request
+//! rejected because every trial slot is in use, does not count.
 
 use std::num::NonZeroU32;
 
@@ -315,7 +315,8 @@ pub struct RecoveryConfig {
 
 /// A schedule for letting traffic back in after the circuit's cooldown.
 ///
-/// The `circuit_breaker` module docs explain how the ramp works.
+/// The "Ramping traffic back up" section of the `circuit_breaker` module docs explains how the
+/// ramp works.
 ///
 /// # Example
 /// ```yaml
