@@ -328,9 +328,13 @@ impl RedisClient {
     /// ```
     ///
     /// # Errors
-    /// This can return errors when the configuration is invalid. If the configuration is parsed
-    /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
-    /// fail if the configuration was created programmatically.
+    /// Returns [`redis::ErrorKind::InvalidClientConfig`] when the configuration fails
+    /// validation, for example a zero timeout or `pool.min_idle` above `pool.max_size`.
+    /// [`redis::RedisError::detail`] names each failed check.
+    ///
+    /// A configuration parsed through apollo-configuration has already passed these checks.
+    /// A cluster configuration can still fail here with the same error kind. Examples are an
+    /// empty `urls` list and nodes that use different passwords.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
         let config = apollo_configuration::validate(config).map_err(|errors| {
             let detail = errors
