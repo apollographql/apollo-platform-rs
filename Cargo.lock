@@ -626,6 +626,7 @@ dependencies = [
  "bb8",
  "indoc",
  "insta",
+ "miette",
  "opentelemetry",
  "opentelemetry-semantic-conventions",
  "redis",

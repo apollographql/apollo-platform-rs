@@ -94,6 +94,7 @@ mod connection;
 mod metrics;
 mod pool;
 
+use miette::Diagnostic as _;
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
 
@@ -331,6 +332,20 @@ impl RedisClient {
     /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
     /// fail if the configuration was created programmatically.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
+        let config = apollo_configuration::validate(config).map_err(|errors| {
+            let detail = errors
+                .related()
+                .into_iter()
+                .flatten()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            redis::RedisError::from((
+                redis::ErrorKind::InvalidClientConfig,
+                "invalid Redis client configuration",
+                detail,
+            ))
+        })?;
         let pool_name = config.default_pool_name();
         let (client, base_config) = match config {
             config::RedisConfig::Single(single) => {
@@ -417,7 +432,153 @@ impl RedisClient {
 mod tests {
     use super::*;
     use apollo_configuration::ConfigParser;
+    use apollo_configuration::types::Url;
+    use apollo_redaction::Redacted;
+    use config::BaseRedisConfig;
+    use config::ClusterConnectionConfig;
+    use config::ClusterRedisConfig;
+    use config::SingleRedisConfig;
     use indoc::indoc;
+
+    #[test]
+    fn rejects_invalid_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        let address = "127.0.0.1:6379";
+        let url: Redacted<Url> =
+            format!("redis://bounds-user:bounds-password@{address}").parse()?;
+        let topologies = |url: &Redacted<Url>, base: &BaseRedisConfig| {
+            [
+                RedisConfig::Single(SingleRedisConfig {
+                    url: url.clone(),
+                    base: base.clone(),
+                }),
+                RedisConfig::Cluster(ClusterRedisConfig {
+                    cluster: ClusterConnectionConfig {
+                        urls: vec![url.clone()],
+                        ..Default::default()
+                    },
+                    base: base.clone(),
+                }),
+            ]
+        };
+        // Checks what every rejection has in common, then returns the error's detail.
+        let rejection = |config: RedisConfig| -> Result<String, Box<dyn std::error::Error>> {
+            let error = RedisClient::new(config)
+                .err()
+                .ok_or("invalid configuration was accepted")?;
+            assert_eq!(error.kind(), redis::ErrorKind::InvalidClientConfig);
+            let message = error.to_string();
+            assert!(message.starts_with("invalid Redis client configuration"));
+            let detail = error.detail().ok_or("the error names no failed check")?;
+            for text in [message.as_str(), detail] {
+                assert!(!text.contains("bounds-user"));
+                assert!(!text.contains("bounds-password"));
+            }
+            Ok(detail.to_owned())
+        };
+
+        let zero = std::time::Duration::ZERO;
+        let oversized_pool = PoolConfig {
+            min_idle: Some(11),
+            ..Default::default()
+        };
+        for (base, mut expected) in [
+            (
+                BaseRedisConfig {
+                    connection_timeout: zero.into(),
+                    ..Default::default()
+                },
+                vec!["connection_timeout must be greater than zero"],
+            ),
+            (
+                BaseRedisConfig {
+                    response_timeout: zero.into(),
+                    ..Default::default()
+                },
+                vec!["response_timeout must be greater than zero"],
+            ),
+            (
+                BaseRedisConfig {
+                    pool: oversized_pool.clone(),
+                    ..Default::default()
+                },
+                vec!["min_idle must be less than or equal to max_size"],
+            ),
+            (
+                BaseRedisConfig {
+                    connection_timeout: zero.into(),
+                    response_timeout: zero.into(),
+                    pool: oversized_pool,
+                },
+                vec![
+                    "connection_timeout must be greater than zero",
+                    "response_timeout must be greater than zero",
+                    "min_idle must be less than or equal to max_size",
+                ],
+            ),
+        ] {
+            expected.sort_unstable();
+            for config in topologies(&url, &base) {
+                let detail = rejection(config)?;
+                let mut messages: Vec<_> = detail.split("; ").collect();
+                messages.sort_unstable();
+                assert_eq!(messages, expected);
+            }
+        }
+        // redis-rs words these reasons. Each invalid URL carries the credentials.
+        for (invalid_url, reason) in [
+            (
+                format!("http://bounds-user:bounds-password@{address}"),
+                "URL provided is not a redis URL",
+            ),
+            (
+                format!("redis://bounds-user:bounds-password@{address}/?protocol=resp9"),
+                "Invalid protocol version",
+            ),
+            (
+                format!("redis://bounds-user:bounds-password%FF@{address}"),
+                "Password is not valid UTF-8 string",
+            ),
+        ] {
+            for config in topologies(&invalid_url.parse()?, &BaseRedisConfig::default()) {
+                let detail = rejection(config)?;
+                assert!(detail.contains(reason), "{detail}");
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn valid_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        let parser = ConfigParser::<RedisConfig>::builder().build()?;
+        for yaml in [
+            indoc! {"{}"},
+            indoc! {"cluster: { urls: [redis://localhost:6379] }"},
+            indoc! {"
+                pool: { max_size: 1, min_idle: 1 }
+                connection_timeout: 1ns
+                response_timeout: 1ns
+            "},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: 1 }
+                connection_timeout: 1ns
+                response_timeout: 1ns
+            "},
+            indoc! {"pool: { max_size: 1, min_idle: 0 }"},
+            indoc! {"pool: { max_size: 1, min_idle: null }"},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: 0 }
+            "},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: null }
+            "},
+        ] {
+            RedisClient::new(parser.parse_yaml(yaml)?)?;
+        }
+        Ok(())
+    }
 
     struct NoopConnection;
     /// A noop connection manager that immediately returns a mock connection object.
