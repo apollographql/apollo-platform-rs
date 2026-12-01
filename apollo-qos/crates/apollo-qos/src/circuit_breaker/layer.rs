@@ -171,8 +171,7 @@ pub struct CircuitBreakerService<C, S> {
     classifier: C,
     readiness: Readiness,
     // The ramp decision behind `readiness`, held until `call` counts it. A service dropped
-    // without `call`, such as one readied for a fetch that request deduplication then joined
-    // to another, hands it back, so the ramp's share counts calls rather than readied services.
+    // without `call` hands it back, so the ramp's share counts calls, not readied services.
     ramp_spend: Option<Spend>,
 }
 
@@ -1517,12 +1516,10 @@ mod tests {
             .expect("the request that starts the ramp is admitted");
     }
 
-    /// Poll `svc` once, without waiting.
     fn poll_ready_now<S: Service<Request<()>>>(svc: &mut S) -> Poll<Result<(), S::Error>> {
         svc.poll_ready(&mut Context::from_waker(Waker::noop()))
     }
 
-    /// Poll `svc` once and assert it is ready at once.
     fn assert_ready_now<S: Service<Request<()>>>(svc: &mut S) {
         assert!(matches!(poll_ready_now(svc), Poll::Ready(Ok(()))));
     }

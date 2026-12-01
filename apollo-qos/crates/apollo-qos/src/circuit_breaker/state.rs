@@ -344,7 +344,6 @@ impl Circuit {
         }
     }
 
-    /// Whether the circuit is open and its cooldown has not yet passed at `now`.
     fn cooling_down(&self, now: Instant) -> bool {
         self.state == CircuitState::Open
             && self
@@ -1497,7 +1496,6 @@ mod tests {
         (c, opened + Duration::from_secs(30))
     }
 
-    /// Ask the ramp about `count` requests at `now`, returning how many it admitted.
     fn ramp_admitted(c: &mut Circuit, now: Instant, count: usize) -> usize {
         (0..count).filter(|_| c.ramp_admits(now).0).count()
     }

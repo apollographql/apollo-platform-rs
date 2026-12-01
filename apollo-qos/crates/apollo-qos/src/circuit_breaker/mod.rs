@@ -690,7 +690,6 @@ mod tests {
         assert_eq!(*ramp.step_duration, Duration::from_secs(30));
     }
 
-    /// Parse `yaml` and return the report of why it was rejected.
     fn rejection(yaml: &str) -> String {
         let err = parse(yaml).expect_err("the config should be rejected");
         format!("{:?}", apollo_errors::miette::Report::new(err))

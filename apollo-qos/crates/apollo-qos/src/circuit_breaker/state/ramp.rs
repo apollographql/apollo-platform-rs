@@ -98,7 +98,6 @@ impl Ramp {
         })
     }
 
-    /// Whether this ramp made the decision that spent `spend`.
     pub(super) fn made(&self, spend: Spend) -> bool {
         spend.ramp == self.id
     }
@@ -148,7 +147,6 @@ mod tests {
         Duration::from_secs(secs)
     }
 
-    /// Decide `requests` requests at `at`, returning how many were admitted.
     fn admitted(ramp: &mut Ramp, at: Instant, schedule: &Schedule, requests: usize) -> usize {
         (0..requests)
             .filter(|_| ramp.decide(at, schedule).0 == Decision::Admit)
