@@ -406,3 +406,23 @@ fn enum_struct_variant_with_flattened_field() {
 
     insta::assert_snapshot!(pretty_print(output));
 }
+
+#[test]
+fn untagged_enum() {
+    let output = derive_configuration_enum(
+        Default::default(),
+        syn::parse_quote! {
+            #[serde(untagged)]
+            enum Source {
+                Inline(InlineConfig),
+                Pair(usize, InlineConfig),
+                Remote {
+                    url: String,
+                },
+            }
+        },
+    )
+    .unwrap();
+
+    insta::assert_snapshot!(pretty_print(output));
+}

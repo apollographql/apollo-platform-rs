@@ -136,6 +136,10 @@ pub(crate) fn field_errors(
     }
 }
 
+pub(crate) fn is_untagged(attrs: &[Attribute]) -> bool {
+    serde_metas(attrs).any(|meta| meta.path().is_ident("untagged"))
+}
+
 pub(crate) fn variant_key(
     attrs: &[Attribute],
     ident: &syn::Ident,
