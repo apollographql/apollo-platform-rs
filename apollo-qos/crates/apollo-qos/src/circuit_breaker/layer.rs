@@ -1901,6 +1901,32 @@ mod tests {
         assert!(!sent_or_throttled(early.call(Request::new(())), &mut handle).await);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn polling_a_throttled_request_again_spends_no_more_of_the_ramp() {
+        let (mut svc, mut handle) = ramp_service(10, 0.25);
+        start_ramp(&mut svc, &mut handle).await;
+        handle.allow(0);
+
+        // Four asks at 25% would admit one. The request stays throttled, so the inner service,
+        // which parks any caller, is never polled.
+        for _ in 0..4 {
+            assert_ready_now(&mut svc);
+        }
+        svc.call(Request::new(()))
+            .await
+            .expect_err("the first request of the run is throttled");
+
+        // The run of four carries on from that one request.
+        for _ in 0..2 {
+            assert_ready_now(&mut svc);
+            svc.call(Request::new(())).await.expect_err("throttled");
+        }
+        handle.allow(1);
+        call_with(&mut svc, &mut handle, Ok(ok_response()))
+            .await
+            .expect("the fourth request is admitted");
+    }
+
     // ── Cancellation ──────────────────────────────────────────────────────────
 
     #[tokio::test(start_paused = true)]
