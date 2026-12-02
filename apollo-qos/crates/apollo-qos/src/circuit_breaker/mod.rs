@@ -213,13 +213,6 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// All fields have sensible defaults, so an empty config is valid. The `circuit_breaker`
 /// module docs explain when the circuit opens and how it recovers.
 ///
-/// Two configs are equal when every setting is the same as written: an optional setting left
-/// out is not equal to one set to the value it would fall back to. A caller that keeps a
-/// [`CircuitBreaker`] across reloads can compare the old and new configs to decide whether to
-/// build a new one. `mode` is compared too; to keep a circuit across a mode change, set the old
-/// config's `mode` to the new one, compare, and call [`CircuitBreaker::set_mode`] when only the
-/// mode differs.
-///
 /// # Example
 /// ```yaml
 /// failure_rate_threshold: 0.5
@@ -293,7 +286,10 @@ pub struct CircuitBreakerConfig {
     pub max_sample_age: Option<Duration>,
 
     /// Whether the circuit turns requests away, or only reports which ones it would have.
-    /// Defaults to `enforce`.
+    ///
+    /// `enforce` turns requests away while the circuit is open or its ramp holds traffic back;
+    /// `measure` forwards them and only counts the ones it would have turned away. Defaults to
+    /// `enforce`.
     pub mode: Mode,
 }
 
@@ -351,7 +347,8 @@ pub enum Mode {
     Enforce,
 
     /// Forward every request. Requests an enforcing circuit would have rejected are still
-    /// counted as `rejected`, and those its ramp would have held back as `throttled`.
+    /// counted on `apollo.qos.circuit_breaker.requests` with status `rejected`, and those its
+    /// ramp would have held back with status `throttled`.
     ///
     /// The circuit still opens, recovers and ramps at the moments an enforcing circuit would,
     /// because it judges the dependency only on the requests an enforcing circuit would have

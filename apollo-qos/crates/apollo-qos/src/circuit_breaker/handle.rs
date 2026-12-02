@@ -92,6 +92,13 @@ impl CircuitBreaker {
     /// transition is counted.
     ///
     /// To change any other setting, build a new handle: its circuit starts closed.
+    ///
+    /// To tell whether a reload changed a circuit's settings, compare the old and new
+    /// [`CircuitBreakerConfig`]. Two configs are equal when every setting is the same as
+    /// written: `recovery.failure_rate_threshold` left out is not equal to the same value
+    /// written out, even though it falls back to the circuit's `failure_rate_threshold`. `mode`
+    /// is compared too; to keep a circuit across a mode change, set the old config's `mode` to
+    /// the new one, compare, and call `set_mode` when only the mode differs.
     pub fn set_mode(&self, mode: Mode) {
         lock(&self.circuit).set_mode(mode);
     }
