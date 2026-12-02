@@ -22,7 +22,7 @@ use ramp::{Decision, Ramp, RampId, Schedule};
 use tokio::time::Instant;
 use window::SlidingWindow;
 
-use super::CircuitBreakerConfig;
+use super::{CircuitBreakerConfig, Mode};
 
 /// Identifies the epoch a closed-circuit permit was issued in.
 ///
@@ -51,6 +51,32 @@ pub(crate) enum Permit {
     },
     /// Request turned away by the ramp; the next one may be admitted at any moment.
     Throttled,
+    /// Request a measuring circuit forwards in place of a rejection, without recording its
+    /// outcome. Counted as `rejected`.
+    WouldReject,
+    /// Request a measuring circuit forwards in place of a throttle, without recording its
+    /// outcome. Counted as `throttled`.
+    WouldThrottle,
+}
+
+impl Permit {
+    /// This permit, or what a request running in `mode` gets instead when its inner service
+    /// is ready: measuring turns a rejection or a throttle into a forward that records nothing,
+    /// as the refusal would have recorded nothing.
+    ///
+    /// Also returns the mode the request runs in: always `Enforce` when its inner service was
+    /// never readied, since such a request cannot be forwarded.
+    pub(crate) fn apply_mode(self, mode: Mode, inner_ready: bool) -> (Self, Mode) {
+        if !inner_ready || mode != Mode::Measure {
+            return (self, Mode::Enforce);
+        }
+        let permit = match self {
+            Permit::Rejected { .. } => Permit::WouldReject,
+            Permit::Throttled => Permit::WouldThrottle,
+            admitted => admitted,
+        };
+        (permit, Mode::Measure)
+    }
 }
 
 /// A move from one state to another, waiting for the request that caused it to report it.
@@ -79,11 +105,17 @@ pub(crate) fn lock(circuit: &std::sync::Mutex<Circuit>) -> std::sync::MutexGuard
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Observable state of the circuit.
+/// The state of a circuit, as [`CircuitBreaker::state`](super::CircuitBreaker::state) and the
+/// `apollo.qos.circuit_breaker.state` metric report it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CircuitState {
+#[non_exhaustive]
+pub enum CircuitState {
+    /// Requests reach the dependency, and their outcomes count towards opening the circuit.
     Closed,
+    /// The circuit turns requests away until `open_duration` has passed; a measuring circuit
+    /// forwards them.
     Open,
+    /// The circuit admits trial requests to test whether the dependency has recovered.
     HalfOpen,
 }
 
@@ -94,7 +126,9 @@ impl CircuitState {
         CircuitState::HalfOpen,
     ];
 
-    pub(crate) fn as_str(self) -> &'static str {
+    /// The state's value on the `apollo.qos.circuit_breaker.state` attribute: `"closed"`,
+    /// `"open"` or `"half_open"`.
+    pub fn as_str(&self) -> &'static str {
         match self {
             CircuitState::Closed => "closed",
             CircuitState::Open => "open",
@@ -131,6 +165,10 @@ impl CircuitState {
 /// requests, checked by [`ramp_admits`](Circuit::ramp_admits), so trials come only from that
 /// share. The ramp outlives the evaluation into Closed, ends at its last step, and is discarded
 /// when the circuit opens.
+///
+/// A measuring circuit decides exactly as an enforcing one; only
+/// [`Permit::apply_mode`] differs, turning a refusal into a forward that records
+/// nothing.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -161,6 +199,7 @@ pub(crate) struct Circuit {
     open_duration: Duration,
     trial_rule: TrialRule,
     ramp_schedule: Option<Schedule>,
+    mode: Mode,
 }
 
 impl Circuit {
@@ -182,11 +221,28 @@ impl Circuit {
             ramp_due: false,
             ramps_started: 0,
             ramp_schedule: ramp_schedule(config),
+            mode: config.mode,
         }
     }
 
     pub(crate) fn state(&self) -> CircuitState {
         self.state
+    }
+
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Change the mode. The state, the window, outstanding trials and a ramp in progress are
+    /// kept. Each layer's state reading follows at its next request.
+    pub(crate) fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+    }
+
+    /// Whether the circuit forwards the requests it would reject or throttle, so every request's
+    /// inner service must be readied.
+    pub(crate) fn measures(&self) -> bool {
+        self.mode == Mode::Measure
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].
@@ -549,6 +605,7 @@ mod tests {
             consecutive_failures: nz(consecutive_failures),
             recovery: RecoveryConfig::default(),
             max_sample_age: None,
+            mode: Mode::Enforce,
         }
     }
 
@@ -1264,6 +1321,9 @@ mod tests {
                     continue;
                 }
                 Permit::Throttled => unreachable!("try_permit never throttles"),
+                Permit::WouldReject | Permit::WouldThrottle => {
+                    unreachable!("try_permit never applies a mode")
+                }
             };
             if before == CircuitState::Open {
                 cycles.recoveries += 1;
@@ -1745,7 +1805,9 @@ mod tests {
                             Permit::Rejected { .. } => {
                                 rejections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             }
-                            Permit::Throttled => unreachable!("try_permit never throttles"),
+                            Permit::Throttled | Permit::WouldReject | Permit::WouldThrottle => {
+                                unreachable!("try_permit only admits or rejects")
+                            }
                         }
                     }
                 })

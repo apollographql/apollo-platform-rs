@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::CircuitBreakerConfig;
-use super::state::Circuit;
+use super::state::{Circuit, lock};
+use super::{CircuitBreakerConfig, CircuitState, Mode};
 
 /// A circuit that any number of [`CircuitBreakerLayer`]s can share.
 ///
@@ -13,7 +13,8 @@ use super::state::Circuit;
 ///
 /// An application that rebuilds its stack on a configuration reload keeps the circuit, and so
 /// keeps an open circuit open rather than sending full load back to a failing dependency. A
-/// circuit's settings are fixed when it is created: to change them, create a new circuit.
+/// circuit's settings are fixed when it is created, except its mode, which
+/// [`set_mode`](Self::set_mode) changes: to change any other setting, create a new circuit.
 ///
 /// # Example
 ///
@@ -67,6 +68,39 @@ impl CircuitBreaker {
     /// The shared circuit, for a layer to drive.
     pub(super) fn into_shared(self) -> Arc<Mutex<Circuit>> {
         self.circuit
+    }
+
+    /// The circuit's current state, the one its `apollo.qos.circuit_breaker.state` metric
+    /// reports.
+    ///
+    /// A measuring circuit reports its real state too: it opens and recovers as an enforcing
+    /// one would, though it forwards every request. An open circuit reads
+    /// [`CircuitState::Open`] until the first request after `open_duration` moves it to
+    /// [`CircuitState::HalfOpen`].
+    pub fn state(&self) -> CircuitState {
+        lock(&self.circuit).state()
+    }
+
+    /// Change the circuit's mode, keeping everything else about it.
+    ///
+    /// The circuit's state, window, outstanding trials and any ramp in progress are kept, and
+    /// the new mode applies from the next request. Switching an open circuit to
+    /// [`Mode::Enforce`] rejects requests for the rest of its cooldown, and switching it to
+    /// [`Mode::Measure`] forwards them. Every layer and service built from this handle follows.
+    /// The state metric moves with the mode, at each layer's next request: its series under the
+    /// old `mode` drop to `0`, and those under the new one report the current state. No
+    /// transition is counted.
+    ///
+    /// To change any other setting, build a new handle: its circuit starts closed.
+    ///
+    /// To tell whether a reload changed a circuit's settings, compare the old and new
+    /// [`CircuitBreakerConfig`]. Two configs are equal when every setting is the same as
+    /// written: `recovery.failure_rate_threshold` left out is not equal to the same value
+    /// written out, even though it falls back to the circuit's `failure_rate_threshold`. `mode`
+    /// is compared too; to keep a circuit across a mode change, set the old config's `mode` to
+    /// the new one, compare, and call `set_mode` when only the mode differs.
+    pub fn set_mode(&self, mode: Mode) {
+        lock(&self.circuit).set_mode(mode);
     }
 }
 

@@ -118,6 +118,7 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 
+mod call_mode;
 mod classify;
 mod error;
 mod future;
@@ -126,11 +127,13 @@ mod instruments;
 mod layer;
 pub(crate) mod state;
 
+pub use call_mode::{ChooseCallMode, CircuitMode};
 pub use classify::{ClassifyResponse, Outcome, classifiers};
 pub use error::{CircuitOpen, CircuitThrottled};
 pub use future::ResponseFuture;
 pub use handle::CircuitBreaker;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
+pub use state::CircuitState;
 
 /// Returns whether a [`tower::BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
 ///
@@ -194,6 +197,10 @@ fn chain_contains<E: std::error::Error + 'static>(
 /// Attribute naming the circuit, carried by every signal it emits.
 pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
 
+/// `enforce` or `measure`: the circuit's mode on the state and transitions metrics, and the mode
+/// the request ran in on the requests counter and the span.
+pub(crate) const ATTR_MODE: &str = "apollo.qos.circuit_breaker.mode";
+
 /// Circuit state: the name of the state metric, and of the state attribute carried by that
 /// metric and by the request span.
 pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
@@ -219,9 +226,11 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 ///   ramp:
 ///     steps: [0.05, 0.15, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0]
 ///     step_duration: 30s
+/// mode: enforce
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_settings)]
+#[derive(PartialEq)]
 pub struct CircuitBreakerConfig {
     /// Fraction of requests that must fail before the circuit opens.
     ///
@@ -275,6 +284,13 @@ pub struct CircuitBreakerConfig {
     /// outcome counts until `window_size` newer ones replace it.
     #[config(validate = validate_max_sample_age)]
     pub max_sample_age: Option<Duration>,
+
+    /// Whether the circuit turns requests away, or only reports which ones it would have.
+    ///
+    /// `enforce` turns requests away while the circuit is open, while every recovery trial is in
+    /// use, or while its ramp holds traffic back; `measure` forwards them and only counts the ones
+    /// it would have turned away. Defaults to `enforce`.
+    pub mode: Mode,
 }
 
 /// How an open circuit lets traffic back.
@@ -289,6 +305,7 @@ pub struct CircuitBreakerConfig {
 /// ```
 #[non_exhaustive]
 #[configuration]
+#[derive(PartialEq)]
 pub struct RecoveryConfig {
     /// How many trial requests a recovering circuit admits after `open_duration`.
     ///
@@ -313,6 +330,41 @@ pub struct RecoveryConfig {
     pub ramp: Option<RampConfig>,
 }
 
+/// Whether a circuit acts on its decisions or only reports them.
+///
+/// # Example
+/// ```yaml
+/// # Try out the thresholds against live traffic before the circuit sheds any of it.
+/// mode: measure
+/// ```
+#[non_exhaustive]
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Turn requests away while the circuit is open, while every recovery trial is in use, or
+    /// while its ramp holds traffic back. This is the default.
+    #[config(default)]
+    Enforce,
+
+    /// Forward every request. Requests an enforcing circuit would have rejected are still
+    /// counted on `apollo.qos.circuit_breaker.requests` with status `rejected`, and those its
+    /// ramp would have held back with status `throttled`.
+    ///
+    /// The circuit still opens, recovers and ramps at the moments an enforcing circuit would,
+    /// because it judges the dependency only on the requests an enforcing circuit would have
+    /// let through: the outcome of a request forwarded in its place is not recorded.
+    Measure,
+}
+
+impl Mode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Mode::Enforce => "enforce",
+            Mode::Measure => "measure",
+        }
+    }
+}
+
 /// A schedule for letting traffic back in after the circuit's cooldown.
 ///
 /// The "Ramping traffic back up" section of the `circuit_breaker` module docs explains how the
@@ -326,6 +378,7 @@ pub struct RecoveryConfig {
 /// ```
 #[non_exhaustive]
 #[configuration]
+#[derive(PartialEq)]
 pub struct RampConfig {
     /// Share of requests admitted at each step, in order.
     ///
@@ -482,6 +535,7 @@ mod tests {
         assert_eq!(*config.open_duration, Duration::from_secs(30));
         assert_eq!(config.consecutive_failures.get(), 5);
         assert_eq!(config.recovery.trials.get(), 1);
+        assert_eq!(config.mode, super::Mode::Enforce);
     }
 
     #[test]
@@ -494,6 +548,7 @@ mod tests {
             consecutive_failures: 3
             recovery:
               trials: 10
+            mode: measure
         "})
         .expect("valid config should parse");
         assert_eq!(config.failure_rate_threshold, 0.8);
@@ -502,6 +557,48 @@ mod tests {
         assert_eq!(*config.open_duration, Duration::from_secs(60));
         assert_eq!(config.consecutive_failures.get(), 3);
         assert_eq!(config.recovery.trials.get(), 10);
+        assert_eq!(config.mode, super::Mode::Measure);
+    }
+
+    #[test]
+    fn configs_compare_equal_only_when_written_the_same() {
+        let ramp = indoc! {"
+            recovery:
+              ramp:
+                steps: [0.5, 1.0]
+                step_duration: 30s
+        "};
+        assert_eq!(parse("{}").unwrap(), parse("{}").unwrap());
+        assert_eq!(parse(ramp).unwrap(), parse(ramp).unwrap());
+
+        let different = [
+            "recovery:\n  trials: 2",
+            "recovery:\n  ramp:\n    steps: [0.5, 1.0]\n    step_duration: 1m",
+            "max_sample_age: 10m",
+            "mode: measure",
+        ];
+        for yaml in different {
+            assert_ne!(parse(yaml).unwrap(), parse("{}").unwrap(), "{yaml}");
+        }
+        assert_ne!(
+            parse(different[1]).unwrap(),
+            parse(ramp).unwrap(),
+            "a different step_duration"
+        );
+    }
+
+    #[test]
+    fn an_omitted_setting_differs_from_its_fallback_set_explicitly() {
+        // Recovery falls back to the circuit's failure_rate_threshold, 0.5 by default.
+        let omitted = parse("{}").unwrap();
+        let explicit = parse("recovery:\n  failure_rate_threshold: 0.5").unwrap();
+        assert_ne!(omitted, explicit);
+        assert_ne!(omitted.recovery, explicit.recovery);
+    }
+
+    #[test]
+    fn an_unknown_mode_is_rejected() {
+        parse("mode: observe").expect_err("only enforce and measure are modes");
     }
 
     #[test]
