@@ -31,9 +31,7 @@ where
 /// The default for a [`CircuitBreakerLayer`](super::CircuitBreakerLayer) built without
 /// [`with_call_mode`](super::CircuitBreakerLayer::with_call_mode).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CircuitMode {
-    _private: (),
-}
+pub struct CircuitMode;
 
 impl<Req> ChooseCallMode<Req> for CircuitMode {
     fn call_mode(&self, _request: &Req) -> Option<Mode> {

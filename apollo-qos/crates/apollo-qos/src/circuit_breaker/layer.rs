@@ -146,7 +146,7 @@ impl<C> CircuitBreakerLayer<C> {
             circuit,
             instruments: Arc::new(Instruments::new(name, state, mode)),
             classifier,
-            call_mode: CircuitMode::default(),
+            call_mode: CircuitMode,
             readies_every_request: false,
         }
     }
