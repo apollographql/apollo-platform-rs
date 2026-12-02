@@ -76,6 +76,9 @@ impl CircuitBreaker {
     /// the new mode applies from the next request. Switching an open circuit to
     /// [`Mode::Enforce`] rejects requests for the rest of its cooldown, and switching it to
     /// [`Mode::Measure`] forwards them. Every layer and service built from this handle follows.
+    /// The state metric moves with the mode, at each layer's next request: its series under the
+    /// old `mode` drop to `0`, and those under the new one report the current state. No
+    /// transition is counted.
     ///
     /// To change any other setting, build a new handle: its circuit starts closed.
     pub fn set_mode(&self, mode: Mode) {

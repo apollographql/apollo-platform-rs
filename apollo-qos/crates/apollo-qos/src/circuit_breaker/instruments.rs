@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{TrackGuard, UpDownCounterExt as _};
-use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::{Counter, UpDownCounter};
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
 use super::state::{CircuitState, Transition};
-use super::{ATTR_NAME, Mode, STATE};
+use super::{ATTR_MODE, ATTR_NAME, Mode, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
 const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
@@ -25,8 +25,11 @@ pub(super) struct Instruments {
     name: Arc<str>,
     /// Counts each request by how the circuit handled it.
     requests: CircuitBreakerCounter,
-    /// Holds the circuit's state at 1 and the other two at 0, as this layer last saw it.
-    /// Drops all three to 0 once the layer and everything built from it are gone.
+    /// The state metric, kept so the tracker can start new series whenever the state or mode it
+    /// shows changes.
+    state_counter: UpDownCounter<i64>,
+    /// Holds the circuit's state at 1 and the other two at 0, under the mode, as this layer last
+    /// saw it. Drops all three to 0 once the layer and everything built from it are gone.
     state_tracker: Mutex<StateTracker>,
     transitions: Counter<u64>,
 }
@@ -47,34 +50,43 @@ impl Instruments {
             .with_description("Whether a circuit breaker is in the labelled state")
             .with_unit("1")
             .build();
-        // Report the states the circuit is not in as zero from the start, so a consumer summing
-        // by state sees all three from the first export rather than only once the circuit has
-        // been in them.
-        for other in CircuitState::ALL
-            .into_iter()
-            .filter(|other| *other != state)
-        {
-            state_counter.add(
-                0,
-                &[
-                    KeyValue::new(ATTR_NAME, name.clone()),
-                    KeyValue::new(STATE, other.as_str()),
-                ],
-            );
-        }
-        let state_tracker = state_counter.track([
-            KeyValue::new(ATTR_NAME, name.clone()),
-            KeyValue::new(STATE, state.as_str()),
-        ]);
+        let guard = Self::track_state(&state_counter, &name, state, mode);
         Self {
             requests: CircuitBreakerCounter::new(&name),
+            state_counter,
             state_tracker: Mutex::new(StateTracker {
-                guard: state_tracker,
+                guard,
                 shown: (state, mode),
             }),
             transitions,
             name,
         }
+    }
+
+    /// Hold `state` at 1 under `mode`, and the circuit's other states at 0 under it.
+    ///
+    /// The zeros mean a consumer summing by state sees all three from the first export rather
+    /// than only once the circuit has been in them.
+    fn track_state(
+        counter: &UpDownCounter<i64>,
+        name: &Arc<str>,
+        state: CircuitState,
+        mode: Mode,
+    ) -> TrackGuard<i64> {
+        let series = |state: CircuitState| {
+            [
+                KeyValue::new(ATTR_NAME, name.clone()),
+                KeyValue::new(ATTR_MODE, mode.as_str()),
+                KeyValue::new(STATE, state.as_str()),
+            ]
+        };
+        for other in CircuitState::ALL
+            .into_iter()
+            .filter(|other| *other != state)
+        {
+            counter.add(0, &series(other));
+        }
+        counter.track(series(state))
     }
 
     /// The counter each request through the layer is recorded in.
@@ -96,7 +108,9 @@ impl Instruments {
             KeyValue::new(ATTR_TRANSITION_FROM, from),
             KeyValue::new(ATTR_TRANSITION_TO, to),
         ];
-        self.transitions.add(1, &attributes);
+        let mut counted = attributes.clone();
+        counted.insert(1, KeyValue::new(ATTR_MODE, mode.as_str()));
+        self.transitions.add(1, &counted);
         StateChange { attributes }
     }
 
@@ -111,7 +125,9 @@ impl Instruments {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if tracker.shown != (state, mode) {
-            tracker.guard.set(KeyValue::new(STATE, state.as_str()));
+            // The new series count before the old ones drop, so the state never reads 0 in
+            // between; the old mode's series stay exported at 0.
+            tracker.guard = Self::track_state(&self.state_counter, &self.name, state, mode);
             tracker.shown = (state, mode);
         }
     }

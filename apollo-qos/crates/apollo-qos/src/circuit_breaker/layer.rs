@@ -53,7 +53,7 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// | Name | Attributes | Events |
 /// |---|---|---|
-/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.transition` |
+/// | `apollo.qos.circuit_breaker` | `apollo.qos.circuit_breaker.name`, `apollo.qos.circuit_breaker.mode` (`enforce` or `measure`), `apollo.qos.circuit_breaker.state` (one of `closed`, `open`, `half_open`) | `apollo.qos.circuit_breaker.transition` |
 ///
 /// The `transition` event fires on the span of the request that moved the circuit, carrying
 /// `apollo.qos.circuit_breaker.transition.from` and `apollo.qos.circuit_breaker.transition.to`.
@@ -62,13 +62,16 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// | Name | Type | Unit | Labels |
 /// |---|---|---|---|
-/// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `status` (one of `accepted`, `rejected`, `probe`, `throttled`) |
-/// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `state` |
-/// | `apollo.qos.circuit_breaker.transitions` | counter | `{transition}` | `name`, `transition.from`, `transition.to` |
+/// | `apollo.qos.circuit_breaker.requests` | counter | `{request}` | `name`, `mode`, `status` (one of `accepted`, `rejected`, `probe`, `throttled`) |
+/// | `apollo.qos.circuit_breaker.state` | up-down counter | `1` | `name`, `mode`, `state` |
+/// | `apollo.qos.circuit_breaker.transitions` | counter | `{transition}` | `name`, `mode`, `transition.from`, `transition.to` |
 ///
 /// Labels are suffixes of `apollo.qos.circuit_breaker.`, matching the span attributes.
 /// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
 /// the other two, so it stays at `1` under `state=open` for as long as the circuit sheds load.
+/// Every signal carries the circuit's `mode`. Under `mode=measure`, `rejected` and `throttled`
+/// count requests that were forwarded, so an alert on requests turned away, or on `state=open`,
+/// filters on `mode=enforce`.
 ///
 /// Each layer reports through its own instruments. When several live layers share one
 /// [`CircuitBreaker`], as while an old and a rebuilt service stack overlap, each reports the
@@ -285,7 +288,7 @@ where
     fn call(&mut self, req: Req) -> Self::Future {
         let now = Instant::now();
         let readiness = std::mem::take(&mut self.readiness);
-        let (permit, state_str, state_change) = {
+        let (permit, state_str, state_change, mode) = {
             let mut circuit = lock(&self.circuit);
             let permit = match readiness.answer {
                 Answer::Admitted if readiness.inner_ready => {
@@ -316,14 +319,14 @@ where
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
             }
             self.ramp_spend = None;
-            let permit = circuit.apply_mode(permit, readiness.inner_ready);
+            let (permit, request_mode) = circuit.apply_mode(permit, readiness.inner_ready);
             let state = circuit.state();
-            self.instruments.show_state(state, circuit.mode());
-            (permit, state.as_str(), state_change)
+            self.instruments.show_state(state, mode);
+            (permit, state.as_str(), state_change, request_mode)
         };
 
         let counter = self.instruments.requests();
-        counter.record(&permit);
+        counter.record(&permit, mode);
 
         let response = match permit {
             Permit::Rejected { retry_after_secs } => {
@@ -350,6 +353,7 @@ where
         counter.instrument(
             response,
             SPAN_NAME,
+            mode,
             std::iter::once(KeyValue::new(STATE, state_str)),
         )
     }
@@ -1103,6 +1107,7 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
         "#);
@@ -1114,6 +1119,7 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: accepted
                 value: 1
@@ -1126,14 +1132,17 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: closed
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: half_open
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: open
                 value: 0
@@ -1170,12 +1179,14 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
@@ -1188,6 +1199,7 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: open
         "#);
@@ -1199,10 +1211,12 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: accepted
                 value: 2
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: rejected
                 value: 1
@@ -1215,14 +1229,17 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: closed
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: half_open
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: open
                 value: 1
@@ -1235,6 +1252,7 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: closed
                   apollo.qos.circuit_breaker.transition.to: open
@@ -1273,12 +1291,14 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
         - name: apollo.qos.circuit_breaker
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: closed
           events:
@@ -1291,6 +1311,7 @@ mod tests {
           span_kind: Internal
           is_sampled: true
           attributes:
+            apollo.qos.circuit_breaker.mode: enforce
             apollo.qos.circuit_breaker.name: server
             apollo.qos.circuit_breaker.state: open
         "#);
@@ -1302,10 +1323,12 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: accepted
                 value: 2
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: rejected
                 value: 1
@@ -1318,14 +1341,17 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: closed
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: half_open
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: open
                 value: 1
@@ -1338,6 +1364,7 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: closed
                   apollo.qos.circuit_breaker.transition.to: open
@@ -2079,6 +2106,7 @@ mod tests {
             "apollo.qos.circuit_breaker.requests",
             value: 1,
             "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.mode" = "measure",
             "apollo.qos.circuit_breaker.status" = "rejected"
         );
         assert_metric!(
@@ -2086,6 +2114,7 @@ mod tests {
             "apollo.qos.circuit_breaker.requests",
             value: 1,
             "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.mode" = "measure",
             "apollo.qos.circuit_breaker.status" = "throttled"
         );
         // The failure that opened the circuit, then the two the ramp admitted.
@@ -2094,6 +2123,7 @@ mod tests {
             "apollo.qos.circuit_breaker.requests",
             value: 3,
             "apollo.qos.circuit_breaker.name" = "server",
+            "apollo.qos.circuit_breaker.mode" = "measure",
             "apollo.qos.circuit_breaker.status" = "accepted"
         );
     }
@@ -2174,6 +2204,206 @@ mod tests {
             value: 2,
             "apollo.qos.circuit_breaker.name" = "server",
             "apollo.qos.circuit_breaker.status" = "accepted"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_measuring_circuit_reports_its_mode() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_service(MEASURE, classifiers::errors_only());
+        failing_call(&mut svc, &mut handle).await;
+        call_with(&mut svc, &mut handle, Ok(ok_response()))
+            .await
+            .expect("the request is forwarded");
+
+        assert_span!(
+            ctx,
+            "apollo.qos.circuit_breaker",
+            "apollo.qos.circuit_breaker.mode" = "measure",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "measure",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "measure",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "measure",
+            "apollo.qos.circuit_breaker.transition.from" = "closed",
+            "apollo.qos.circuit_breaker.transition.to" = "open"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_mode_tells_a_forwarded_request_from_a_rejected_one() {
+        let ctx = TelemetryContext::new();
+        let (mut enforcing, mut enforcing_inner) = make_service(
+            "open_duration: 30s\nconsecutive_failures: 1",
+            classifiers::errors_only(),
+        );
+        failing_call(&mut enforcing, &mut enforcing_inner).await;
+        short_circuited_call(&mut enforcing, &mut enforcing_inner)
+            .await
+            .expect_err("the enforcing circuit rejects");
+
+        let (mut measuring, mut measuring_inner) =
+            make_service(MEASURE, classifiers::errors_only());
+        failing_call(&mut measuring, &mut measuring_inner).await;
+        call_with(&mut measuring, &mut measuring_inner, Ok(ok_response()))
+            .await
+            .expect("the measuring circuit forwards");
+
+        for mode in ["enforce", "measure"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.requests",
+                value: 1,
+                "apollo.qos.circuit_breaker.name" = "server",
+                "apollo.qos.circuit_breaker.mode" = mode,
+                "apollo.qos.circuit_breaker.status" = "rejected"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mode_change_moves_the_state_series() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared(MEASURE);
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        failing_call(&mut svc, &mut mock).await;
+
+        // `set_mode` has no request, so the series move at the layer's next one.
+        circuit.set_mode(Mode::Enforce);
+        short_circuited_call(&mut svc, &mut mock)
+            .await
+            .expect_err("the circuit is open, and now enforces");
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        for state in ["closed", "half_open", "open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.mode" = "measure",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+        for state in ["closed", "half_open"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.mode" = "enforce",
+                "apollo.qos.circuit_breaker.state" = state
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_rejection_readied_before_a_switch_to_measure_reports_enforce() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared(indoc! {"
+            open_duration: 30s
+            consecutive_failures: 1
+        "});
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        failing_call(&mut svc, &mut mock).await;
+
+        // Readiness turns the request away without readying the inner service, so it cannot
+        // be forwarded once the circuit measures.
+        assert_ready_now(&mut svc);
+        circuit.set_mode(Mode::Measure);
+        let err = svc
+            .call(Request::new(()))
+            .await
+            .expect_err("the request was already turned away");
+        assert!(is_circuit_open(&*err));
+        assert!(mock.poll_request().is_pending());
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+        assert_span!(
+            ctx,
+            "apollo.qos.circuit_breaker",
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_layer_follows_a_mode_change_at_its_next_request() {
+        let ctx = TelemetryContext::new();
+        let circuit = shared(indoc! {"
+            open_duration: 30s
+            consecutive_failures: 1
+        "});
+        let (first_inner, mut first_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut first =
+            CircuitBreakerLayer::new("first", circuit.clone(), classifiers::errors_only())
+                .layer(first_inner);
+        let (second_inner, mut second_mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut second =
+            CircuitBreakerLayer::new("second", circuit.clone(), classifiers::errors_only())
+                .layer(second_inner);
+        call_with(&mut first, &mut first_mock, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+
+        circuit.set_mode(Mode::Measure);
+        call_with(&mut first, &mut first_mock, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+        call_with(&mut second, &mut second_mock, Ok(ok_response()))
+            .await
+            .expect("the circuit is closed");
+
+        for name in ["first", "second"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 1,
+                "apollo.qos.circuit_breaker.name" = name,
+                "apollo.qos.circuit_breaker.mode" = "measure",
+                "apollo.qos.circuit_breaker.state" = "closed"
+            );
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.state",
+                value: 0,
+                "apollo.qos.circuit_breaker.name" = name,
+                "apollo.qos.circuit_breaker.mode" = "enforce",
+                "apollo.qos.circuit_breaker.state" = "closed"
+            );
+        }
+        // Following the mode is not a transition.
+        assert!(
+            !format!("{:?}", ctx.metrics()).contains("apollo.qos.circuit_breaker.transitions"),
+            "no transition was counted"
         );
     }
 
@@ -2345,10 +2575,12 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: accepted
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: probe
                 value: 1
@@ -2361,14 +2593,17 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: closed
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: half_open
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: open
                 value: 0
@@ -2381,11 +2616,13 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: closed
                   apollo.qos.circuit_breaker.transition.to: open
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: open
                   apollo.qos.circuit_breaker.transition.to: half_open
@@ -2580,10 +2817,12 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: accepted
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.status: probe
                 value: 1
@@ -2596,14 +2835,17 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: closed
                 value: 0
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: half_open
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.state: open
                 value: 0
@@ -2616,11 +2858,13 @@ mod tests {
             type: Sum
             data_points:
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: closed
                   apollo.qos.circuit_breaker.transition.to: open
                 value: 1
               - attributes:
+                  apollo.qos.circuit_breaker.mode: enforce
                   apollo.qos.circuit_breaker.name: server
                   apollo.qos.circuit_breaker.transition.from: open
                   apollo.qos.circuit_breaker.transition.to: half_open

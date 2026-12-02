@@ -234,11 +234,17 @@ impl Circuit {
     ///
     /// The circuit has already moved as an enforcing one would, so measuring changes only what
     /// happens to the request.
-    pub(crate) fn apply_mode(&self, permit: Permit, inner_ready: bool) -> Permit {
-        if inner_ready && self.measures() {
-            permit.measured()
+    ///
+    /// Also returns the mode the request runs in. A request whose inner service was never
+    /// readied is enforced whatever the circuit's mode, as when the circuit switched to measure
+    /// after readiness turned the request away.
+    pub(crate) fn apply_mode(&self, permit: Permit, inner_ready: bool) -> (Permit, Mode) {
+        if !inner_ready {
+            (permit, Mode::Enforce)
+        } else if self.measures() {
+            (permit.measured(), Mode::Measure)
         } else {
-            permit
+            (permit, Mode::Enforce)
         }
     }
 

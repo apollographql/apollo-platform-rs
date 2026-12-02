@@ -194,6 +194,9 @@ fn chain_contains<E: std::error::Error + 'static>(
 /// Attribute naming the circuit, carried by every signal it emits.
 pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
 
+/// Whether the circuit enforces or measures, carried by every metric and by the request span.
+pub(crate) const ATTR_MODE: &str = "apollo.qos.circuit_breaker.mode";
+
 /// Circuit state: the name of the state metric, and of the state attribute carried by that
 /// metric and by the request span.
 pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
@@ -341,6 +344,15 @@ pub enum Mode {
     /// because it judges the dependency only on the requests an enforcing circuit would have
     /// let through: the outcome of a request forwarded in its place is not recorded.
     Measure,
+}
+
+impl Mode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Mode::Enforce => "enforce",
+            Mode::Measure => "measure",
+        }
+    }
 }
 
 /// A schedule for letting traffic back in after the circuit's cooldown.
