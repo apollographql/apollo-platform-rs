@@ -287,9 +287,9 @@ pub struct CircuitBreakerConfig {
 
     /// Whether the circuit turns requests away, or only reports which ones it would have.
     ///
-    /// `enforce` turns requests away while the circuit is open or its ramp holds traffic back;
-    /// `measure` forwards them and only counts the ones it would have turned away. Defaults to
-    /// `enforce`.
+    /// `enforce` turns requests away while the circuit is open, while every recovery trial is in
+    /// use, or while its ramp holds traffic back; `measure` forwards them and only counts the ones
+    /// it would have turned away. Defaults to `enforce`.
     pub mode: Mode,
 }
 
@@ -341,8 +341,8 @@ pub struct RecoveryConfig {
 #[configuration]
 #[derive(Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Reject requests while the circuit is open, and turn away the requests a ramp holds
-    /// back. This is the default.
+    /// Turn requests away while the circuit is open, while every recovery trial is in use, or
+    /// while its ramp holds traffic back. This is the default.
     #[config(default)]
     Enforce,
 

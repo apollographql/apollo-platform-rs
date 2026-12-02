@@ -23,19 +23,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 ///
 /// With `mode: measure` the circuit opens, recovers and ramps just the same, but forwards the
 /// requests it would have turned away instead. Their outcomes do not count towards opening or
-/// closing the circuit.
-///
-/// # Mode per call
-///
-/// [`with_call_mode`](Self::with_call_mode) lets each call choose its own mode from its
-/// request, for example to measure the calls a caller has marked while the circuit enforces
-/// the rest. The circuit opens, recovers and ramps at the same moments whichever calls
-/// measure.
-///
-/// The request is known only at `call`, after readiness has been decided, so a layer with a
-/// per-call mode readies the inner service for every request, as a measuring circuit does.
-/// An enforced call through it waits for the inner service to be ready before it is refused.
-/// A layer without one keeps prompt rejection.
+/// closing the circuit. [`with_call_mode`](Self::with_call_mode) lets each call choose its own
+/// mode from its request.
 ///
 /// # Classification
 ///
@@ -172,7 +161,8 @@ impl<C, M> CircuitBreakerLayer<C, M> {
     /// not recorded. A call that enforces is refused there. The chooser runs once per call.
     ///
     /// Services built from the returned layer ready the inner service for every request, as
-    /// a measuring circuit does, so that any call can be forwarded.
+    /// a measuring circuit does, so that any call can be forwarded. An enforced call therefore
+    /// waits for the inner service to be ready before it is refused.
     ///
     /// # Example
     ///
@@ -238,10 +228,11 @@ enum Answer {
     Throttled,
 }
 
-/// Service that rejects requests while the circuit is open, built by [`CircuitBreakerLayer`].
+/// Service that applies a circuit breaker to each request, built by [`CircuitBreakerLayer`].
 ///
-/// Rejections surface as an error carrying `503 Service Unavailable`; every other request is
-/// passed to the inner service and its outcome recorded against the circuit.
+/// In enforce mode a refused request fails with `503 Service Unavailable`. In measure mode it is
+/// forwarded, and its outcome is not recorded. Every request the circuit admits is passed to the
+/// inner service, and its outcome is recorded against the circuit.
 pub struct CircuitBreakerService<C, S, M = CircuitMode> {
     inner: S,
     circuit: Arc<Mutex<Circuit>>,

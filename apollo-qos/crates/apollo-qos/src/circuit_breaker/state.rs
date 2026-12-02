@@ -112,7 +112,8 @@ pub(crate) fn lock(circuit: &std::sync::Mutex<Circuit>) -> std::sync::MutexGuard
 pub enum CircuitState {
     /// Requests reach the dependency, and their outcomes count towards opening the circuit.
     Closed,
-    /// The circuit rejects requests until `open_duration` has passed.
+    /// The circuit turns requests away until `open_duration` has passed; a measuring circuit
+    /// forwards them.
     Open,
     /// The circuit admits trial requests to test whether the dependency has recovered.
     HalfOpen,
