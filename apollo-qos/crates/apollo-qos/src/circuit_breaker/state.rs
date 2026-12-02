@@ -60,14 +60,22 @@ pub(crate) enum Permit {
 }
 
 impl Permit {
-    /// The permit a measuring circuit issues instead: a rejection or a throttle becomes a
-    /// forward that records nothing, as the refusal would have recorded nothing.
-    fn measured(self) -> Self {
-        match self {
+    /// This permit, or what a request running in `mode` gets instead when its inner service
+    /// is ready: measuring turns a rejection or a throttle into a forward that records nothing,
+    /// as the refusal would have recorded nothing.
+    ///
+    /// Also returns the mode the request runs in: always `Enforce` when its inner service was
+    /// never readied, since such a request cannot be forwarded.
+    pub(crate) fn apply_mode(self, mode: Mode, inner_ready: bool) -> (Self, Mode) {
+        if !inner_ready || mode != Mode::Measure {
+            return (self, Mode::Enforce);
+        }
+        let permit = match self {
             Permit::Rejected { .. } => Permit::WouldReject,
             Permit::Throttled => Permit::WouldThrottle,
             admitted => admitted,
-        }
+        };
+        (permit, Mode::Measure)
     }
 }
 
@@ -151,7 +159,7 @@ impl CircuitState {
 /// when the circuit opens.
 ///
 /// A measuring circuit decides exactly as an enforcing one; only
-/// [`apply_mode`](Circuit::apply_mode) differs, turning a refusal into a forward that records
+/// [`Permit::apply_mode`] differs, turning a refusal into a forward that records
 /// nothing.
 pub(crate) struct Circuit {
     state: CircuitState,
@@ -227,25 +235,6 @@ impl Circuit {
     /// inner service must be readied.
     pub(crate) fn measures(&self) -> bool {
         self.mode == Mode::Measure
-    }
-
-    /// `permit`, or what a measuring circuit issues instead for a request whose inner service
-    /// is ready: a forward in place of a rejection or a throttle.
-    ///
-    /// The circuit has already moved as an enforcing one would, so measuring changes only what
-    /// happens to the request.
-    ///
-    /// Also returns the mode the request runs in. A request whose inner service was never
-    /// readied is enforced whatever the circuit's mode, as when the circuit switched to measure
-    /// after readiness turned the request away.
-    pub(crate) fn apply_mode(&self, permit: Permit, inner_ready: bool) -> (Permit, Mode) {
-        if !inner_ready {
-            (permit, Mode::Enforce)
-        } else if self.measures() {
-            (permit.measured(), Mode::Measure)
-        } else {
-            (permit, Mode::Enforce)
-        }
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].

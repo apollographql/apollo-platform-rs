@@ -319,7 +319,7 @@ where
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
             }
             self.ramp_spend = None;
-            let (permit, request_mode) = circuit.apply_mode(permit, readiness.inner_ready);
+            let (permit, request_mode) = permit.apply_mode(mode, readiness.inner_ready);
             let state = circuit.state();
             self.instruments.show_state(state, mode);
             (permit, state.as_str(), state_change, request_mode)
