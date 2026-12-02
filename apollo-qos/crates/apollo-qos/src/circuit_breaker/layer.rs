@@ -141,22 +141,27 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
-            readiness: Readiness::Unchecked,
+            readiness: Readiness::default(),
             ramp_spend: None,
         }
     }
 }
 
 /// What the last `poll_ready` established for the next `call`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Readiness {
-    /// The inner service was not readied, so `call` must not reach it.
-    Unchecked,
-    /// The ramp admitted the request, and the inner service has not yet become ready.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Readiness {
+    answer: Answer,
+    /// The inner service is ready for one call; `call` must not reach it otherwise.
+    inner_ready: bool,
+}
+
+/// What the circuit answered for the next `call`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Answer {
+    /// The circuit would reject the request, or has not been asked yet.
+    #[default]
+    Rejected,
     Admitted,
-    /// The inner service is ready for one call.
-    Ready,
-    /// The ramp turned the request away, so the inner service was not readied.
     Throttled,
 }
 
@@ -197,7 +202,7 @@ impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
-            readiness: Readiness::Unchecked,
+            readiness: Readiness::default(),
             ramp_spend: None,
         }
     }
@@ -229,34 +234,40 @@ where
             if circuit.would_reject(now) {
                 // The request will be rejected, so an earlier ramp decision does not count.
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
-                self.readiness = Readiness::Unchecked;
+                self.readiness = Readiness::default();
                 return Poll::Ready(Ok(()));
             }
             // An admission holds until `call`, so polling again for the same request does not
             // spend more of the ramp's share or throttle an inner service already readied. A
             // throttled request asks again, in place of its earlier answer.
-            if !matches!(self.readiness, Readiness::Admitted | Readiness::Ready) {
+            if self.readiness.answer != Answer::Admitted {
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
                 let (admitted, spend) = circuit.ramp_admits(now);
                 self.ramp_spend = spend;
                 if !admitted {
-                    self.readiness = Readiness::Throttled;
+                    self.readiness = Readiness {
+                        answer: Answer::Throttled,
+                        inner_ready: false,
+                    };
                     return Poll::Ready(Ok(()));
                 }
             }
         }
-        self.readiness = Readiness::Admitted;
+        self.readiness = Readiness {
+            answer: Answer::Admitted,
+            inner_ready: false,
+        };
         match self.inner.poll_ready(cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(())) => {
-                self.readiness = Readiness::Ready;
+                self.readiness.inner_ready = true;
                 Poll::Ready(Ok(()))
             }
             Poll::Ready(Err(err)) => {
                 if self.ramp_spend.is_some() {
                     refund_ramp(&mut self.ramp_spend, &mut lock(&self.circuit));
                 }
-                self.readiness = Readiness::Unchecked;
+                self.readiness = Readiness::default();
                 Poll::Ready(Err(err.into()))
             }
         }
@@ -264,11 +275,11 @@ where
 
     fn call(&mut self, req: Req) -> Self::Future {
         let now = Instant::now();
-        let readiness = std::mem::replace(&mut self.readiness, Readiness::Unchecked);
+        let readiness = std::mem::take(&mut self.readiness);
         let (permit, state_str, state_change) = {
             let mut circuit = lock(&self.circuit);
-            let permit = match readiness {
-                Readiness::Ready => {
+            let permit = match readiness.answer {
+                Answer::Admitted if readiness.inner_ready => {
                     // An admission from before the current ramp started, such as one readied
                     // before the circuit last opened, asks that ramp again.
                     let (admitted, spend) = circuit.readmit(self.ramp_spend.take(), now);
@@ -281,8 +292,8 @@ where
                 }
                 // The inner service was never readied, so this request cannot be sent even if
                 // the ramp has ended since.
-                Readiness::Throttled => circuit.throttle(now),
-                Readiness::Unchecked | Readiness::Admitted => circuit.reject(now),
+                Answer::Throttled => circuit.throttle(now),
+                Answer::Rejected | Answer::Admitted => circuit.reject(now),
             };
             let state_change = circuit
                 .take_transition()
