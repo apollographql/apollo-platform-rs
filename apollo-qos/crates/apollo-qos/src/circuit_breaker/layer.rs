@@ -430,11 +430,12 @@ mod tests {
     use super::*;
     use crate::circuit_breaker::is_circuit_open;
     use crate::circuit_breaker::parse_config as parse;
-    use crate::circuit_breaker::{Mode, Outcome, classifiers};
+    use crate::circuit_breaker::{CircuitState, Mode, Outcome, classifiers};
     use crate::error::QosError;
     use apollo_errors::HeapErrorExt as _;
     use apollo_errors::tower_http::ErrorLayer;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_span};
+    use futures::FutureExt as _;
     use http::{Request, Response, StatusCode, header};
     use indoc::{formatdoc, indoc};
     use std::task::{Context, Waker};
@@ -2565,6 +2566,116 @@ mod tests {
         call_with(&mut svc, &mut mock, Ok(ok_response()))
             .await
             .expect("the trial closed the circuit");
+    }
+
+    // ── Measure mode against enforce mode ─────────────────────────────────────
+
+    fn differential_yaml(mode: &str) -> String {
+        formatdoc! {"
+            window_size: 20
+            min_requests: 10
+            failure_rate_threshold: 0.5
+            consecutive_failures: 3
+            open_duration: 5s
+            mode: {mode}
+            recovery:
+              trials: 2
+              ramp:
+                steps: [0.25, 0.5, 1.0]
+                step_duration: 5s
+        "}
+    }
+
+    /// Whether each request fails, drawn from a seed so both modes see the same sequence.
+    struct Outcomes(u64);
+
+    impl Outcomes {
+        fn next_fails(&mut self) -> bool {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (self.0 >> 33) % 10 < 4
+        }
+    }
+
+    fn answer_if_sent(handle: &mut MockHandle, fails: bool) {
+        // A request that is sent reaches the mock during `call`. Waiting for one that is not
+        // would move the paused clock in enforce mode only.
+        if let Some(Some((_req, send_response))) = handle.next_request().now_or_never() {
+            if fails {
+                send_response.send_error(QosError::RateLimitKeyMissing);
+            } else {
+                send_response.send_response(ok_response());
+            }
+        }
+    }
+
+    async fn states_one_at_a_time(mode: &str, seed: u64) -> Vec<CircuitState> {
+        let circuit = shared(&differential_yaml(mode));
+        let (inner, mut handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        let mut outcomes = Outcomes(seed);
+        let mut states = Vec::new();
+        for _ in 0..600 {
+            svc.ready().await.expect("poll_ready ok");
+            let call = svc.call(Request::new(()));
+            answer_if_sent(&mut handle, outcomes.next_fails());
+            let _ = call.await;
+            states.push(circuit.state());
+            tokio::time::advance(Duration::from_millis(1700)).await;
+        }
+        states
+    }
+
+    /// Two requests at a time, both called before either is answered.
+    async fn states_in_pairs(mode: &str, seed: u64) -> Vec<CircuitState> {
+        let circuit = shared(&differential_yaml(mode));
+        let layer = layer_on(&circuit);
+        let (first_inner, mut first_handle) = mock::pair::<Request<()>, Response<String>>();
+        let (second_inner, mut second_handle) = mock::pair::<Request<()>, Response<String>>();
+        let mut first = layer.layer(first_inner);
+        let mut second = layer.layer(second_inner);
+        let mut outcomes = Outcomes(seed);
+        let mut states = Vec::new();
+        for _ in 0..300 {
+            first.ready().await.expect("poll_ready ok");
+            second.ready().await.expect("poll_ready ok");
+            let first_call = first.call(Request::new(()));
+            let second_call = second.call(Request::new(()));
+            answer_if_sent(&mut first_handle, outcomes.next_fails());
+            answer_if_sent(&mut second_handle, outcomes.next_fails());
+            let _ = first_call.await;
+            states.push(circuit.state());
+            let _ = second_call.await;
+            states.push(circuit.state());
+            tokio::time::advance(Duration::from_millis(1700)).await;
+        }
+        states
+    }
+
+    fn state_changes(states: &[CircuitState]) -> usize {
+        states.windows(2).filter(|pair| pair[0] != pair[1]).count()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn measuring_and_enforcing_circuits_go_through_the_same_states() {
+        for seed in 0..20 {
+            let enforcing = states_one_at_a_time("enforce", seed).await;
+            let measuring = states_one_at_a_time("measure", seed).await;
+            assert_eq!(measuring, enforcing, "seed {seed}");
+            assert!(state_changes(&enforcing) >= 10, "seed {seed} barely moves");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn measuring_and_enforcing_circuits_go_through_the_same_states_in_pairs() {
+        for seed in 0..20 {
+            let enforcing = states_in_pairs("enforce", seed).await;
+            let measuring = states_in_pairs("measure", seed).await;
+            assert_eq!(measuring, enforcing, "seed {seed}");
+            assert!(state_changes(&enforcing) >= 10, "seed {seed} barely moves");
+        }
     }
 
     // ── Mode per call ─────────────────────────────────────────────────────────
