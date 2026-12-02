@@ -23,16 +23,6 @@ the new mode applies from the next request: switching an open circuit to `enforc
 for the rest of its cooldown. Any other setting change needs a new `CircuitBreaker`, whose circuit
 starts closed.
 
-To tell whether a reload changed a circuit's settings, compare the old and new
-`CircuitBreakerConfig`: it, `RecoveryConfig` and `RampConfig` now implement `PartialEq`. A setting
-left out is not equal to the same setting written with the value it falls back to. `mode` is
-compared too: if you switch modes with `set_mode`, set the old config's `mode` to the new one
-before comparing.
-
-`CircuitBreaker::state` returns the circuit's current state as a `CircuitState`, and
-`CircuitState::as_str` gives the value the state metric reports (`closed`, `open` or `half_open`),
-for example to log the state of a circuit you replace.
-
 An application can also measure single requests through an enforcing circuit, for example the
 requests a caller has marked, without changing the circuit's configuration. A layer built with
 `CircuitBreakerLayer::with_call_mode` asks for each request's mode. A request that measures is
