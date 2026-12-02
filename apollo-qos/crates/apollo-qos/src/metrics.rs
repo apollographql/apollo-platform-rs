@@ -142,10 +142,11 @@ where
 
 /// Counter that records how a circuit breaker handled each request.
 ///
-/// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit
-/// issued and the circuit's mode. The counter emits `apollo.qos.circuit_breaker.requests` with the circuit's name
-/// and mode, and a status of `"accepted"`, `"rejected"`, `"probe"` or `"throttled"`. A request a
-/// measuring circuit forwards counts as the refusal it stands in for, under mode `"measure"`.
+/// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit issued and
+/// the mode the request ran in. The counter emits `apollo.qos.circuit_breaker.requests` with the
+/// circuit's name, that mode and a status of `"accepted"`, `"rejected"`, `"probe"` or
+/// `"throttled"`. A forwarded request counts as the refusal it stands in for, under mode
+/// `"measure"`.
 #[derive(Clone, Debug)]
 pub(crate) struct CircuitBreakerCounter {
     counter: Counter<u64>,
@@ -187,7 +188,7 @@ impl CircuitBreakerCounter {
     }
 
     /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
-    /// tagged with the circuit's name and mode, plus any caller-supplied attributes.
+    /// tagged with the circuit's name and the request's mode, plus any caller-supplied attributes.
     pub(crate) fn instrument<F, I>(
         &self,
         response: F,

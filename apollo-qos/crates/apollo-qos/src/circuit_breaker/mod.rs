@@ -118,6 +118,7 @@ use apollo_configuration::ErrorCollector;
 use apollo_configuration::configuration;
 use apollo_configuration::types::Duration;
 
+mod call_mode;
 mod classify;
 mod error;
 mod future;
@@ -126,6 +127,7 @@ mod instruments;
 mod layer;
 pub(crate) mod state;
 
+pub use call_mode::{ChooseCallMode, CircuitMode};
 pub use classify::{ClassifyResponse, Outcome, classifiers};
 pub use error::{CircuitOpen, CircuitThrottled};
 pub use future::ResponseFuture;
@@ -194,7 +196,8 @@ fn chain_contains<E: std::error::Error + 'static>(
 /// Attribute naming the circuit, carried by every signal it emits.
 pub(crate) const ATTR_NAME: &str = "apollo.qos.circuit_breaker.name";
 
-/// Whether the circuit enforces or measures, carried by every metric and by the request span.
+/// `enforce` or `measure`: the circuit's mode on the state and transitions metrics, and the mode
+/// the request ran in on the requests counter and the span.
 pub(crate) const ATTR_MODE: &str = "apollo.qos.circuit_breaker.mode";
 
 /// Circuit state: the name of the state metric, and of the state attribute carried by that

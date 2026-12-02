@@ -12,7 +12,7 @@ use super::error::{CircuitOpen, CircuitThrottled};
 use super::future::ResponseFuture;
 use super::instruments::Instruments;
 use super::state::{Circuit, Permit, Spend, lock};
-use super::{CircuitBreaker, ClassifyResponse, STATE};
+use super::{ChooseCallMode, CircuitBreaker, CircuitMode, ClassifyResponse, STATE};
 
 const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 
@@ -24,6 +24,18 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// With `mode: measure` the circuit opens, recovers and ramps just the same, but forwards the
 /// requests it would have turned away instead. Their outcomes do not count towards opening or
 /// closing the circuit.
+///
+/// # Mode per call
+///
+/// [`with_call_mode`](Self::with_call_mode) lets each call choose its own mode from its
+/// request, for example to measure the calls a caller has marked while the circuit enforces
+/// the rest. The circuit opens, recovers and ramps at the same moments whichever calls
+/// measure.
+///
+/// The request is known only at `call`, after readiness has been decided, so a layer with a
+/// per-call mode readies the inner service for every request, as a measuring circuit does.
+/// An enforced call through it waits for the inner service to be ready before it is refused.
+/// A layer without one keeps prompt rejection.
 ///
 /// # Classification
 ///
@@ -49,6 +61,10 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// Every request opens one span and increments one counter. Filter by the constructor `name`
 /// to attribute trace and metric data to a specific circuit.
 ///
+/// The span and the requests counter carry the mode the request ran in, which is the
+/// circuit's `mode` unless the layer chose another for that call. The state and transitions
+/// metrics carry the circuit's `mode`.
+///
 /// ## Span
 ///
 /// | Name | Attributes | Events |
@@ -69,9 +85,8 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// Labels are suffixes of `apollo.qos.circuit_breaker.`, matching the span attributes.
 /// `apollo.qos.circuit_breaker.state` reports `1` for the state the circuit is in and `0` for
 /// the other two, so it stays at `1` under `state=open` for as long as the circuit sheds load.
-/// Every signal carries the circuit's `mode`. Under `mode=measure`, `rejected` and `throttled`
-/// count requests that were forwarded, so an alert on requests turned away, or on `state=open`,
-/// filters on `mode=enforce`.
+/// Under `mode=measure`, `rejected` and `throttled` count requests that were forwarded, so an
+/// alert on requests turned away, or on `state=open`, filters on `mode=enforce`.
 ///
 /// Each layer reports through its own instruments. When several live layers share one
 /// [`CircuitBreaker`], as while an old and a rebuilt service stack overlap, each reports the
@@ -100,10 +115,14 @@ const SPAN_NAME: &str = "apollo.qos.circuit_breaker";
 /// [`Outcome::Ignored`]: super::Outcome::Ignored
 /// [`TimeoutLayer`]: crate::timeout::TimeoutLayer
 #[derive(Clone)]
-pub struct CircuitBreakerLayer<C> {
+pub struct CircuitBreakerLayer<C, M = CircuitMode> {
     circuit: Arc<Mutex<Circuit>>,
     instruments: Arc<Instruments>,
     classifier: C,
+    call_mode: M,
+    // Set by `with_call_mode`: any call may be forwarded, so every request readies the inner
+    // service.
+    readies_every_request: bool,
 }
 
 impl<C> CircuitBreakerLayer<C> {
@@ -138,12 +157,54 @@ impl<C> CircuitBreakerLayer<C> {
             circuit,
             instruments: Arc::new(Instruments::new(name, state, mode)),
             classifier,
+            call_mode: CircuitMode::default(),
+            readies_every_request: false,
         }
     }
 }
 
-impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
-    type Service = CircuitBreakerService<C, S>;
+impl<C, M> CircuitBreakerLayer<C, M> {
+    /// Let each call choose whether the circuit enforces or only measures it.
+    ///
+    /// `chooser` sees each request and returns its [`Mode`](super::Mode), or `None` to follow
+    /// the circuit's configured `mode`; any `Fn(&Request) -> Option<Mode>` works. A call that
+    /// measures is forwarded where the circuit would reject or throttle it, and its outcome is
+    /// not recorded. A call that enforces is refused there. The chooser runs once per call.
+    ///
+    /// Services built from the returned layer ready the inner service for every request, as
+    /// a measuring circuit does, so that any call can be forwarded.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use apollo_qos::circuit_breaker::{
+    ///     CircuitBreaker, CircuitBreakerConfig, CircuitBreakerLayer, Mode, classifiers,
+    /// };
+    /// use http::Request;
+    ///
+    /// /// Marks a request whose call the circuit should measure rather than enforce.
+    /// #[derive(Clone)]
+    /// struct MeasureOnly;
+    ///
+    /// let circuit = CircuitBreaker::new(CircuitBreakerConfig::default());
+    /// let layer = CircuitBreakerLayer::new("products", circuit, classifiers::http_server_errors())
+    ///     .with_call_mode(|request: &Request<()>| {
+    ///         request.extensions().get::<MeasureOnly>().map(|_| Mode::Measure)
+    ///     });
+    /// ```
+    pub fn with_call_mode<M2>(self, chooser: M2) -> CircuitBreakerLayer<C, M2> {
+        CircuitBreakerLayer {
+            circuit: self.circuit,
+            instruments: self.instruments,
+            classifier: self.classifier,
+            call_mode: chooser,
+            readies_every_request: true,
+        }
+    }
+}
+
+impl<C: Clone, M: Clone, S> Layer<S> for CircuitBreakerLayer<C, M> {
+    type Service = CircuitBreakerService<C, S, M>;
 
     fn layer(&self, inner: S) -> Self::Service {
         CircuitBreakerService {
@@ -151,6 +212,8 @@ impl<C: Clone, S> Layer<S> for CircuitBreakerLayer<C> {
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
+            call_mode: self.call_mode.clone(),
+            readies_every_request: self.readies_every_request,
             readiness: Readiness::default(),
             ramp_spend: None,
         }
@@ -179,18 +242,20 @@ enum Answer {
 ///
 /// Rejections surface as an error carrying `503 Service Unavailable`; every other request is
 /// passed to the inner service and its outcome recorded against the circuit.
-pub struct CircuitBreakerService<C, S> {
+pub struct CircuitBreakerService<C, S, M = CircuitMode> {
     inner: S,
     circuit: Arc<Mutex<Circuit>>,
     instruments: Arc<Instruments>,
     classifier: C,
+    call_mode: M,
+    readies_every_request: bool,
     readiness: Readiness,
     // The ramp decision behind `readiness`, held until `call` counts it. A service dropped
     // without `call` hands it back, so the ramp's share counts calls, not readied services.
     ramp_spend: Option<Spend>,
 }
 
-impl<C, S> Drop for CircuitBreakerService<C, S> {
+impl<C, S, M> Drop for CircuitBreakerService<C, S, M> {
     fn drop(&mut self) {
         if self.ramp_spend.is_some() {
             refund_ramp(&mut self.ramp_spend, &mut lock(&self.circuit));
@@ -205,22 +270,25 @@ fn refund_ramp(spend: &mut Option<Spend>, circuit: &mut Circuit) {
     }
 }
 
-impl<C: Clone, S: Clone> Clone for CircuitBreakerService<C, S> {
+impl<C: Clone, S: Clone, M: Clone> Clone for CircuitBreakerService<C, S, M> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
             circuit: Arc::clone(&self.circuit),
             instruments: Arc::clone(&self.instruments),
             classifier: self.classifier.clone(),
+            call_mode: self.call_mode.clone(),
+            readies_every_request: self.readies_every_request,
             readiness: Readiness::default(),
             ramp_spend: None,
         }
     }
 }
 
-impl<C, S, Req> Service<Req> for CircuitBreakerService<C, S>
+impl<C, S, M, Req> Service<Req> for CircuitBreakerService<C, S, M>
 where
     C: ClassifyResponse<S::Response> + Clone,
+    M: ChooseCallMode<Req>,
     S: Service<Req>,
     S::Error: Into<BoxError>,
 {
@@ -239,15 +307,17 @@ where
         // ready — the pairing the Tower contract requires, and which services like
         // ConcurrencyLimit panic on when it is broken.
         //
-        // A measuring circuit forwards every request, so it always readies the inner service.
+        // A measuring circuit, or a layer whose calls choose their mode, may forward any
+        // request, so it always readies the inner service.
         {
             let now = Instant::now();
             let mut circuit = lock(&self.circuit);
+            let readies_every_request = self.readies_every_request || circuit.measures();
             if circuit.would_reject(now) {
                 // The request will be rejected, so an earlier ramp decision does not count.
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
                 self.readiness = Readiness::default();
-                if !circuit.measures() {
+                if !readies_every_request {
                     return Poll::Ready(Ok(()));
                 }
             } else if self.readiness.answer != Answer::Admitted {
@@ -262,7 +332,7 @@ where
                 } else {
                     Answer::Throttled
                 };
-                if !admitted && !circuit.measures() {
+                if !admitted && !readies_every_request {
                     self.readiness.inner_ready = false;
                     return Poll::Ready(Ok(()));
                 }
@@ -286,6 +356,8 @@ where
     }
 
     fn call(&mut self, req: Req) -> Self::Future {
+        // The chooser is caller code, so run it before taking the circuit's lock.
+        let chosen_mode = self.call_mode.call_mode(&req);
         let now = Instant::now();
         let readiness = std::mem::take(&mut self.readiness);
         let (permit, state_str, state_change, mode) = {
@@ -307,10 +379,12 @@ where
                 Answer::Throttled => circuit.throttle(now),
                 Answer::Rejected | Answer::Admitted => circuit.reject(now),
             };
-            let mode = circuit.mode();
+            // The state and transitions metrics follow the circuit's mode; the request's own
+            // mode, which a call may choose, is only for the counter, the span and the permit.
+            let circuit_mode = circuit.mode();
             let state_change = circuit
                 .take_transition()
-                .map(|transition| self.instruments.record_transition(transition, mode));
+                .map(|transition| self.instruments.record_transition(transition, circuit_mode));
             // A request the circuit turns away here, as when the last trial slot filled after
             // readiness, spends none of the ramp's share, whatever the mode; any other request
             // reached `call`, so it counts. The mode is applied after, so a measuring circuit
@@ -319,10 +393,11 @@ where
                 refund_ramp(&mut self.ramp_spend, &mut circuit);
             }
             self.ramp_spend = None;
-            let (permit, request_mode) = permit.apply_mode(mode, readiness.inner_ready);
+            let (permit, mode) =
+                permit.apply_mode(chosen_mode.unwrap_or(circuit_mode), readiness.inner_ready);
             let state = circuit.state();
-            self.instruments.show_state(state, mode);
-            (permit, state.as_str(), state_change, request_mode)
+            self.instruments.show_state(state, circuit_mode);
+            (permit, state.as_str(), state_change, mode)
         };
 
         let counter = self.instruments.requests();
@@ -362,10 +437,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::circuit_breaker::Mode;
     use crate::circuit_breaker::is_circuit_open;
     use crate::circuit_breaker::parse_config as parse;
-    use crate::circuit_breaker::{Outcome, classifiers};
+    use crate::circuit_breaker::{Mode, Outcome, classifiers};
     use crate::error::QosError;
     use apollo_errors::HeapErrorExt as _;
     use apollo_errors::tower_http::ErrorLayer;
@@ -2453,6 +2527,246 @@ mod tests {
         call_with(&mut svc, &mut mock, Ok(ok_response()))
             .await
             .expect("the trial closed the circuit");
+    }
+
+    // ── Mode per call ─────────────────────────────────────────────────────────
+
+    /// Reads a call's mode from its request: tests put the mode in the request's extensions.
+    fn mode_from_request(request: &Request<()>) -> Option<Mode> {
+        request.extensions().get::<Mode>().copied()
+    }
+
+    type ChoosingService =
+        CircuitBreakerService<classifiers::ErrorsOnly, MockInner, fn(&Request<()>) -> Option<Mode>>;
+
+    /// Like [`make_service`], with each call's mode read from its request.
+    fn make_choosing_service(yaml: &str) -> (ChoosingService, MockHandle) {
+        let config = parse(yaml).expect("valid config");
+        let (inner, handle) = mock::pair();
+        let layer = CircuitBreakerLayer::new("server", config, classifiers::errors_only())
+            .with_call_mode(mode_from_request as fn(&Request<()>) -> Option<Mode>);
+        (layer.layer(inner), handle)
+    }
+
+    /// Sends one request in `mode` (`None` for the circuit's), and answers it with `outcome`
+    /// if it reaches the inner service.
+    async fn send_in(
+        svc: &mut ChoosingService,
+        handle: &mut MockHandle,
+        mode: Option<Mode>,
+        outcome: Result<Response<String>, QosError>,
+    ) -> Result<Response<String>, BoxError> {
+        svc.ready().await.expect("poll_ready ok");
+        let mut request = Request::new(());
+        if let Some(mode) = mode {
+            request.extensions_mut().insert(mode);
+        }
+        let call = svc.call(request);
+        if let Poll::Ready(Some((_req, send_response))) = handle.poll_request() {
+            match outcome {
+                Ok(response) => send_response.send_response(response),
+                Err(err) => send_response.send_error(err),
+            }
+        }
+        call.await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_measures_is_forwarded_through_an_open_circuit() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_choosing_service("consecutive_failures: 1");
+        failing_call(&mut svc, &mut handle).await;
+
+        // The circuit is open and enforcing, yet the layer readies the inner service, which
+        // now parks any caller, because any call may choose to measure.
+        handle.allow(0);
+        assert!(poll_ready_now(&mut svc).is_pending());
+        handle.allow(2);
+
+        let res = send_in(
+            &mut svc,
+            &mut handle,
+            Some(Mode::Measure),
+            Ok(ok_response()),
+        )
+        .await
+        .expect("the call that measures is forwarded");
+        assert_eq!(res.status(), StatusCode::OK);
+        let err = send_in(&mut svc, &mut handle, None, Ok(ok_response()))
+            .await
+            .expect_err("a call in the circuit's mode is rejected");
+        assert!(is_circuit_open(&*err));
+
+        for mode in ["enforce", "measure"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.requests",
+                value: 1,
+                "apollo.qos.circuit_breaker.mode" = mode,
+                "apollo.qos.circuit_breaker.status" = "rejected"
+            );
+            assert_span!(
+                ctx,
+                "apollo.qos.circuit_breaker",
+                "apollo.qos.circuit_breaker.mode" = mode,
+                "apollo.qos.circuit_breaker.state" = "open"
+            );
+        }
+        // The circuit's own signals keep its configured mode.
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.state",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.state" = "open"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.transition.to" = "open"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_enforces_is_rejected_by_a_measuring_circuit() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_choosing_service(MEASURE);
+        failing_call(&mut svc, &mut handle).await;
+
+        let err = send_in(
+            &mut svc,
+            &mut handle,
+            Some(Mode::Enforce),
+            Ok(ok_response()),
+        )
+        .await
+        .expect_err("the call that enforces is rejected");
+        assert!(is_circuit_open(&*err));
+        send_in(&mut svc, &mut handle, None, Ok(ok_response()))
+            .await
+            .expect("a call in the circuit's mode is forwarded");
+
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.status" = "rejected"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn calls_that_measure_take_trial_slots_as_any_call_does() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) =
+            make_choosing_service("open_duration: 30s\nconsecutive_failures: 1");
+        failing_call(&mut svc, &mut handle).await;
+        tokio::time::advance(Duration::from_secs(31)).await;
+
+        // A call that measures takes the only trial slot, and its outcome is recorded.
+        svc.ready().await.expect("poll_ready ok");
+        let mut request = Request::new(());
+        request.extensions_mut().insert(Mode::Measure);
+        let trial = svc.call(request);
+        let (_req, send_trial) = handle
+            .next_request()
+            .await
+            .expect("the trial reaches the inner service");
+
+        // The next call that measures finds no free slot: it is forwarded without one, and
+        // its failure, which as a trial would reopen the circuit, is not recorded. A call in
+        // the circuit's mode is rejected and takes no slot either.
+        let err = send_in(
+            &mut svc,
+            &mut handle,
+            Some(Mode::Measure),
+            Err(QosError::RateLimitKeyMissing),
+        )
+        .await
+        .expect_err("the inner service fails");
+        assert!(!is_circuit_open(&*err), "the error is the inner service's");
+        let err = send_in(&mut svc, &mut handle, None, Ok(ok_response()))
+            .await
+            .expect_err("no trial slot is free");
+        assert!(is_circuit_open(&*err));
+
+        send_trial.send_response(ok_response());
+        trial.await.expect("the trial succeeds");
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 1,
+            "apollo.qos.circuit_breaker.mode" = "measure",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.transitions",
+            value: 1,
+            "apollo.qos.circuit_breaker.transition.from" = "half_open",
+            "apollo.qos.circuit_breaker.transition.to" = "closed"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_ramp_spends_the_same_share_whichever_calls_measure() {
+        let ctx = TelemetryContext::new();
+        let (mut svc, mut handle) = make_choosing_service(&ramp_yaml(10, 0.25, "enforce"));
+        start_ramp(&mut svc, &mut handle).await;
+
+        // At 25%, every fourth call passes, as when every call enforces. Calls the ramp would
+        // shed are forwarded when they measure and refused when they enforce.
+        let modes = [Some(Mode::Measure), None, Some(Mode::Measure), None, None];
+        let mut passed = Vec::new();
+        for mode in modes {
+            let result = send_in(&mut svc, &mut handle, mode, Ok(ok_response())).await;
+            passed.push(result.is_ok());
+        }
+        assert_eq!(passed, [true, false, true, true, false]);
+
+        for mode in ["enforce", "measure"] {
+            assert_metric!(
+                ctx,
+                "apollo.qos.circuit_breaker.requests",
+                value: 2,
+                "apollo.qos.circuit_breaker.mode" = mode,
+                "apollo.qos.circuit_breaker.status" = "throttled"
+            );
+        }
+        // The call that starts the ramp, and the fourth, are trials: the circuit is still
+        // judging its recovery.
+        assert_metric!(
+            ctx,
+            "apollo.qos.circuit_breaker.requests",
+            value: 2,
+            "apollo.qos.circuit_breaker.mode" = "enforce",
+            "apollo.qos.circuit_breaker.status" = "probe"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_readied_call_dropped_before_it_is_made_hands_back_its_share() {
+        let (mut svc, mut handle) = make_choosing_service(&ramp_yaml(10, 0.25, "enforce"));
+        start_ramp(&mut svc, &mut handle).await;
+
+        // The ramp decides at readiness, before any call's mode is known, so each of these
+        // holds a decision while it waits on the inner service. Dropping it hands that back.
+        handle.allow(0);
+        for _ in 0..3 {
+            let mut dropped = svc.clone();
+            assert!(poll_ready_now(&mut dropped).is_pending());
+        }
+        handle.allow(100);
+
+        // The run of four starts again: three throttled calls, then an admitted one.
+        let mut passed = Vec::new();
+        for _ in 0..4 {
+            let result = send_in(&mut svc, &mut handle, None, Ok(ok_response())).await;
+            passed.push(result.is_ok());
+        }
+        assert_eq!(passed, [false, false, false, true]);
     }
 
     // ── Cancellation ──────────────────────────────────────────────────────────
