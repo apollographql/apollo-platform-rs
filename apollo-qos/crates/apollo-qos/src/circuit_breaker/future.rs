@@ -47,6 +47,15 @@ impl<C, F> ResponseFuture<C, F> {
         }
     }
 
+    /// Complete the inner future without recording how it turns out.
+    pub(super) fn forwarded(fut: F, state_change: Option<StateChange>) -> Self {
+        Self {
+            inner: crate::response::ResponseFuture::inner(fut),
+            state_change,
+            recorder: None,
+        }
+    }
+
     /// Fail immediately without touching the inner service or the circuit.
     pub(super) fn rejected(error: BoxError, state_change: Option<StateChange>) -> Self {
         Self {
@@ -112,9 +121,10 @@ impl<C> OutcomeRecorder<C> {
                 Outcome::Success => circuit.record_success(Instant::now(), self.origin),
                 Outcome::Ignored => circuit.release(self.origin),
             }
+            let mode = circuit.mode();
             circuit
                 .take_transition()
-                .map(|transition| self.instruments.record_transition(transition))
+                .map(|transition| self.instruments.record_transition(transition, mode))
         };
         if let Some(state_change) = state_change {
             state_change.record_on_current_span();
@@ -165,7 +175,11 @@ mod tests {
         let (circuit, probe, admitted) = half_open_with_probe();
         let mut recorder = OutcomeRecorder {
             circuit: Arc::clone(&circuit),
-            instruments: Arc::new(Instruments::new("test", CircuitState::HalfOpen)),
+            instruments: Arc::new(Instruments::new(
+                "test",
+                CircuitState::HalfOpen,
+                crate::circuit_breaker::Mode::Enforce,
+            )),
             classifier: |_: &()| Outcome::Ignored,
             origin: probe,
             completed: false,

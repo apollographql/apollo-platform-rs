@@ -9,7 +9,7 @@ use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{Context, KeyValue};
 
 use super::state::{CircuitState, Transition};
-use super::{ATTR_NAME, STATE};
+use super::{ATTR_NAME, Mode, STATE};
 use crate::metrics::CircuitBreakerCounter;
 
 const TRANSITIONS_COUNTER: &str = "apollo.qos.circuit_breaker.transitions";
@@ -33,7 +33,7 @@ pub(super) struct Instruments {
 
 impl Instruments {
     /// Instruments reporting under `name`, starting with the circuit in `state`.
-    pub(super) fn new(name: &str, state: CircuitState) -> Self {
+    pub(super) fn new(name: &str, state: CircuitState, mode: Mode) -> Self {
         let name = Arc::<str>::from(name);
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
@@ -70,7 +70,7 @@ impl Instruments {
             requests: CircuitBreakerCounter::new(&name),
             state_tracker: Mutex::new(StateTracker {
                 guard: state_tracker,
-                shown: state,
+                shown: (state, mode),
             }),
             transitions,
             name,
@@ -87,10 +87,10 @@ impl Instruments {
     ///
     /// Call it while still holding the circuit lock the transition was taken under, so the
     /// state tracker follows the circuit's transitions in the order they happened.
-    pub(super) fn record_transition(&self, transition: Transition) -> StateChange {
+    pub(super) fn record_transition(&self, transition: Transition, mode: Mode) -> StateChange {
         let from = transition.from.as_str();
         let to = transition.to.as_str();
-        self.show_state(transition.to);
+        self.show_state(transition.to, mode);
         let attributes = vec![
             KeyValue::new(ATTR_NAME, self.name.clone()),
             KeyValue::new(ATTR_TRANSITION_FROM, from),
@@ -100,26 +100,27 @@ impl Instruments {
         StateChange { attributes }
     }
 
-    /// Show the circuit in `state`, without counting a transition.
+    /// Show the circuit in `state` and `mode`, without counting a transition.
     ///
-    /// A request through another layer sharing the circuit may have moved it since this layer
-    /// last looked. Call it while holding the circuit lock `state` was read under.
-    pub(super) fn show_state(&self, state: CircuitState) {
+    /// A request through another layer sharing the circuit may have moved it, or changed its
+    /// mode, since this layer last looked: `set_mode` has no request, so it cannot update any
+    /// layer's instruments. Call it while holding the circuit lock both were read under.
+    pub(super) fn show_state(&self, state: CircuitState, mode: Mode) {
         let mut tracker = self
             .state_tracker
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if tracker.shown != state {
+        if tracker.shown != (state, mode) {
             tracker.guard.set(KeyValue::new(STATE, state.as_str()));
-            tracker.shown = state;
+            tracker.shown = (state, mode);
         }
     }
 }
 
-/// The state series a layer holds at 1, and the state it stands for.
+/// The state series a layer holds at 1, and the state and mode it stands for.
 struct StateTracker {
     guard: TrackGuard<i64>,
-    shown: CircuitState,
+    shown: (CircuitState, Mode),
 }
 
 /// A state change waiting to be recorded on the span covering the request that caused it.

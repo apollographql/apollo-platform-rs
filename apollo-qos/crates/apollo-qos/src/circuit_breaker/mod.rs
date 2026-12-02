@@ -219,6 +219,7 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 ///   ramp:
 ///     steps: [0.05, 0.15, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0]
 ///     step_duration: 30s
+/// mode: enforce
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_settings)]
@@ -275,6 +276,10 @@ pub struct CircuitBreakerConfig {
     /// outcome counts until `window_size` newer ones replace it.
     #[config(validate = validate_max_sample_age)]
     pub max_sample_age: Option<Duration>,
+
+    /// Whether the circuit turns requests away, or only reports which ones it would have.
+    /// Defaults to `enforce`.
+    pub mode: Mode,
 }
 
 /// How an open circuit lets traffic back.
@@ -311,6 +316,31 @@ pub struct RecoveryConfig {
     ///
     /// Absent by default: a circuit that recovers then admits every request.
     pub ramp: Option<RampConfig>,
+}
+
+/// Whether a circuit acts on its decisions or only reports them.
+///
+/// # Example
+/// ```yaml
+/// # Try out the thresholds against live traffic before the circuit sheds any of it.
+/// mode: measure
+/// ```
+#[non_exhaustive]
+#[configuration]
+#[derive(Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Reject requests while the circuit is open, and turn away the requests a ramp holds
+    /// back. This is the default.
+    #[config(default)]
+    Enforce,
+
+    /// Forward every request. Requests an enforcing circuit would have rejected are still
+    /// counted as `rejected`, and those its ramp would have held back as `throttled`.
+    ///
+    /// The circuit still opens, recovers and ramps at the moments an enforcing circuit would,
+    /// because it judges the dependency only on the requests an enforcing circuit would have
+    /// let through: the outcome of a request forwarded in its place is not recorded.
+    Measure,
 }
 
 /// A schedule for letting traffic back in after the circuit's cooldown.
@@ -482,6 +512,7 @@ mod tests {
         assert_eq!(*config.open_duration, Duration::from_secs(30));
         assert_eq!(config.consecutive_failures.get(), 5);
         assert_eq!(config.recovery.trials.get(), 1);
+        assert_eq!(config.mode, super::Mode::Enforce);
     }
 
     #[test]
@@ -494,6 +525,7 @@ mod tests {
             consecutive_failures: 3
             recovery:
               trials: 10
+            mode: measure
         "})
         .expect("valid config should parse");
         assert_eq!(config.failure_rate_threshold, 0.8);
@@ -502,6 +534,12 @@ mod tests {
         assert_eq!(*config.open_duration, Duration::from_secs(60));
         assert_eq!(config.consecutive_failures.get(), 3);
         assert_eq!(config.recovery.trials.get(), 10);
+        assert_eq!(config.mode, super::Mode::Measure);
+    }
+
+    #[test]
+    fn an_unknown_mode_is_rejected() {
+        parse("mode: observe").expect_err("only enforce and measure are modes");
     }
 
     #[test]

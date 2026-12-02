@@ -22,7 +22,7 @@ use ramp::{Decision, Ramp, RampId, Schedule};
 use tokio::time::Instant;
 use window::SlidingWindow;
 
-use super::CircuitBreakerConfig;
+use super::{CircuitBreakerConfig, Mode};
 
 /// Identifies the epoch a closed-circuit permit was issued in.
 ///
@@ -51,6 +51,24 @@ pub(crate) enum Permit {
     },
     /// Request turned away by the ramp; the next one may be admitted at any moment.
     Throttled,
+    /// Request a measuring circuit forwards in place of a rejection, without recording its
+    /// outcome. Counted as `rejected`.
+    WouldReject,
+    /// Request a measuring circuit forwards in place of a throttle, without recording its
+    /// outcome. Counted as `throttled`.
+    WouldThrottle,
+}
+
+impl Permit {
+    /// The permit a measuring circuit issues instead: a rejection or a throttle becomes a
+    /// forward that records nothing, as the refusal would have recorded nothing.
+    fn measured(self) -> Self {
+        match self {
+            Permit::Rejected { .. } => Permit::WouldReject,
+            Permit::Throttled => Permit::WouldThrottle,
+            admitted => admitted,
+        }
+    }
 }
 
 /// A move from one state to another, waiting for the request that caused it to report it.
@@ -131,6 +149,10 @@ impl CircuitState {
 /// requests, checked by [`ramp_admits`](Circuit::ramp_admits), so trials come only from that
 /// share. The ramp outlives the evaluation into Closed, ends at its last step, and is discarded
 /// when the circuit opens.
+///
+/// A measuring circuit decides exactly as an enforcing one; only
+/// [`apply_mode`](Circuit::apply_mode) differs, turning a refusal into a forward that records
+/// nothing.
 pub(crate) struct Circuit {
     state: CircuitState,
     // Most recent outcomes; cleared whenever the circuit re-enters HalfOpen or Closed, so a
@@ -161,6 +183,7 @@ pub(crate) struct Circuit {
     open_duration: Duration,
     trial_rule: TrialRule,
     ramp_schedule: Option<Schedule>,
+    mode: Mode,
 }
 
 impl Circuit {
@@ -182,11 +205,41 @@ impl Circuit {
             ramp_due: false,
             ramps_started: 0,
             ramp_schedule: ramp_schedule(config),
+            mode: config.mode,
         }
     }
 
     pub(crate) fn state(&self) -> CircuitState {
         self.state
+    }
+
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Change the mode. The state, the window, outstanding trials and a ramp in progress are
+    /// kept. Each layer's state reading follows at its next request.
+    pub(crate) fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+    }
+
+    /// Whether the circuit forwards the requests it would reject or throttle, so every request's
+    /// inner service must be readied.
+    pub(crate) fn measures(&self) -> bool {
+        self.mode == Mode::Measure
+    }
+
+    /// `permit`, or what a measuring circuit issues instead for a request whose inner service
+    /// is ready: a forward in place of a rejection or a throttle.
+    ///
+    /// The circuit has already moved as an enforcing one would, so measuring changes only what
+    /// happens to the request.
+    pub(crate) fn apply_mode(&self, permit: Permit, inner_ready: bool) -> Permit {
+        if inner_ready && self.measures() {
+            permit.measured()
+        } else {
+            permit
+        }
     }
 
     /// Returns `true` when the next [`try_permit`] call would produce [`Permit::Rejected`].
@@ -549,6 +602,7 @@ mod tests {
             consecutive_failures: nz(consecutive_failures),
             recovery: RecoveryConfig::default(),
             max_sample_age: None,
+            mode: Mode::Enforce,
         }
     }
 
@@ -1264,6 +1318,9 @@ mod tests {
                     continue;
                 }
                 Permit::Throttled => unreachable!("try_permit never throttles"),
+                Permit::WouldReject | Permit::WouldThrottle => {
+                    unreachable!("try_permit never applies a mode")
+                }
             };
             if before == CircuitState::Open {
                 cycles.recoveries += 1;
@@ -1745,7 +1802,9 @@ mod tests {
                             Permit::Rejected { .. } => {
                                 rejections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             }
-                            Permit::Throttled => unreachable!("try_permit never throttles"),
+                            Permit::Throttled | Permit::WouldReject | Permit::WouldThrottle => {
+                                unreachable!("try_permit only admits or rejects")
+                            }
                         }
                     }
                 })

@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::CircuitBreakerConfig;
-use super::state::Circuit;
+use super::state::{Circuit, lock};
+use super::{CircuitBreakerConfig, Mode};
 
 /// A circuit that any number of [`CircuitBreakerLayer`]s can share.
 ///
@@ -13,7 +13,8 @@ use super::state::Circuit;
 ///
 /// An application that rebuilds its stack on a configuration reload keeps the circuit, and so
 /// keeps an open circuit open rather than sending full load back to a failing dependency. A
-/// circuit's settings are fixed when it is created: to change them, create a new circuit.
+/// circuit's settings are fixed when it is created, except its mode, which
+/// [`set_mode`](Self::set_mode) changes: to change any other setting, create a new circuit.
 ///
 /// # Example
 ///
@@ -67,6 +68,18 @@ impl CircuitBreaker {
     /// The shared circuit, for a layer to drive.
     pub(super) fn into_shared(self) -> Arc<Mutex<Circuit>> {
         self.circuit
+    }
+
+    /// Change the circuit's mode, keeping everything else about it.
+    ///
+    /// The circuit's state, window, outstanding trials and any ramp in progress are kept, and
+    /// the new mode applies from the next request. Switching an open circuit to
+    /// [`Mode::Enforce`] rejects requests for the rest of its cooldown, and switching it to
+    /// [`Mode::Measure`] forwards them. Every layer and service built from this handle follows.
+    ///
+    /// To change any other setting, build a new handle: its circuit starts closed.
+    pub fn set_mode(&self, mode: Mode) {
+        lock(&self.circuit).set_mode(mode);
     }
 }
 

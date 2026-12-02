@@ -143,7 +143,8 @@ where
 ///
 /// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit
 /// issued. The counter emits `apollo.qos.circuit_breaker.requests` with the circuit's name
-/// and a status of `"accepted"`, `"rejected"`, `"probe"` or `"throttled"`.
+/// and a status of `"accepted"`, `"rejected"`, `"probe"` or `"throttled"`. A request a measuring
+/// circuit forwards counts as the refusal it stands in for.
 #[derive(Clone, Debug)]
 pub(crate) struct CircuitBreakerCounter {
     counter: Counter<u64>,
@@ -171,8 +172,8 @@ impl CircuitBreakerCounter {
         let status = match permit {
             Permit::Allowed(Origin::Closed(_)) => STATUS_ACCEPTED,
             Permit::Allowed(Origin::Trial(_)) => STATUS_PROBE,
-            Permit::Rejected { .. } => STATUS_REJECTED,
-            Permit::Throttled => STATUS_THROTTLED,
+            Permit::Rejected { .. } | Permit::WouldReject => STATUS_REJECTED,
+            Permit::Throttled | Permit::WouldThrottle => STATUS_THROTTLED,
         };
         self.counter.add(
             1,
