@@ -14,6 +14,7 @@ use crate::circuit_breaker::state::{Origin, Permit};
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
 const STATUS_PROBE: &str = "probe";
+const STATUS_THROTTLED: &str = "throttled";
 
 const CIRCUIT_BREAKER_STATUS_ATTR: &str = "apollo.qos.circuit_breaker.status";
 
@@ -142,7 +143,7 @@ where
 ///
 /// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit
 /// issued. The counter emits `apollo.qos.circuit_breaker.requests` with the circuit's name
-/// and a status of `"accepted"`, `"rejected"`, or `"probe"`.
+/// and a status of `"accepted"`, `"rejected"`, `"probe"` or `"throttled"`.
 #[derive(Clone, Debug)]
 pub(crate) struct CircuitBreakerCounter {
     counter: Counter<u64>,
@@ -171,6 +172,7 @@ impl CircuitBreakerCounter {
             Permit::Allowed(Origin::Closed(_)) => STATUS_ACCEPTED,
             Permit::Allowed(Origin::Trial(_)) => STATUS_PROBE,
             Permit::Rejected { .. } => STATUS_REJECTED,
+            Permit::Throttled => STATUS_THROTTLED,
         };
         self.counter.add(
             1,

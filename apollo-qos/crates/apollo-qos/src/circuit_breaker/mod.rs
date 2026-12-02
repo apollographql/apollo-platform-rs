@@ -94,6 +94,23 @@
 //! Set `recovery.failure_rate_threshold` lower than `failure_rate_threshold` to ask more of a
 //! recovering dependency than of a healthy one. It may not be higher: the circuit would then
 //! close at failure rates that trip it again. `max_sample_age` does not apply to trials.
+//!
+//! # Ramping traffic back up
+//!
+//! A recovered dependency may not cope with all of its traffic at once. With `recovery.ramp`,
+//! the circuit admits a growing share of requests instead: from the first request after
+//! `open_duration`, the current step's share passes, and the rest are turned away with
+//! [`CircuitThrottled`], a `503 Service Unavailable` with `Retry-After: 1`.
+//! `apollo.qos.circuit_breaker.requests` counts them with status `throttled`. Trials come only
+//! from the admitted share.
+//!
+//! The ramp carries on after the circuit closes and ends at the last step. Reopening the
+//! circuit discards it, and the next recovery starts again at the first step. The share is
+//! exact, with no randomness: at `0.05`, one request in every 20 is admitted.
+//!
+//! A request counts towards the share once the service is called, whether the ramp admits it or
+//! turns it away. A service that is readied and dropped without being called, or a request
+//! rejected because every trial slot is in use, does not count.
 
 use std::num::NonZeroU32;
 
@@ -110,7 +127,7 @@ mod layer;
 pub(crate) mod state;
 
 pub use classify::{ClassifyResponse, Outcome, classifiers};
-pub use error::CircuitOpen;
+pub use error::{CircuitOpen, CircuitThrottled};
 pub use future::ResponseFuture;
 pub use handle::CircuitBreaker;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
@@ -118,6 +135,8 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 /// Returns whether a [`tower::BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
 ///
 /// This handles both a plain [`CircuitOpen`] error and any error that wraps a [`CircuitOpen`] error.
+/// A request a ramp turns away carries [`CircuitThrottled`] instead, for which this returns
+/// `false`; use [`is_circuit_throttled`] to find it.
 ///
 /// # Example
 /// ```rust
@@ -157,14 +176,19 @@ pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
 /// # });
 /// ```
 pub fn is_circuit_open(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut error = Some(error);
-    while let Some(current) = error {
-        if current.is::<CircuitOpen>() {
-            return true;
-        }
-        error = current.source();
-    }
-    false
+    chain_contains::<CircuitOpen>(error)
+}
+
+/// Returns whether a [`tower::BoxError`] contains a [`CircuitThrottled`] rejection anywhere in
+/// its source chain.
+pub fn is_circuit_throttled(error: &(dyn std::error::Error + 'static)) -> bool {
+    chain_contains::<CircuitThrottled>(error)
+}
+
+fn chain_contains<E: std::error::Error + 'static>(
+    error: &(dyn std::error::Error + 'static),
+) -> bool {
+    std::iter::successors(Some(error), |current| current.source()).any(|current| current.is::<E>())
 }
 
 /// Attribute naming the circuit, carried by every signal it emits.
@@ -192,6 +216,9 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// recovery:
 ///   trials: 10
 ///   failure_rate_threshold: 0.2
+///   ramp:
+///     steps: [0.05, 0.15, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0]
+///     step_duration: 30s
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_settings)]
@@ -279,6 +306,37 @@ pub struct RecoveryConfig {
     /// `failure_rate_threshold`.
     #[config(validate = validate_recovery_failure_rate_threshold)]
     pub failure_rate_threshold: Option<f64>,
+
+    /// Let traffic back in gradually once `open_duration` has passed, rather than all at once.
+    ///
+    /// Absent by default: a circuit that recovers then admits every request.
+    pub ramp: Option<RampConfig>,
+}
+
+/// A schedule for letting traffic back in after the circuit's cooldown.
+///
+/// The "Ramping traffic back up" section of the `circuit_breaker` module docs explains how the
+/// ramp works.
+///
+/// # Example
+/// ```yaml
+/// # 5% for 30 s, then 15%, and so on: every request is admitted after 7 × 30 s = 210 s.
+/// steps: [0.05, 0.15, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0]
+/// step_duration: 30s
+/// ```
+#[non_exhaustive]
+#[configuration]
+pub struct RampConfig {
+    /// Share of requests admitted at each step, in order.
+    ///
+    /// Each is greater than `0.0` and at most `1.0`, each is greater than the one before, and
+    /// the last is `1.0`, at which the ramp ends.
+    #[config(required, validate = validate_ramp_steps)]
+    pub steps: Vec<f64>,
+
+    /// How long each step lasts. Must be greater than zero.
+    #[config(required, validate = validate_step_duration)]
+    pub step_duration: Duration,
 }
 
 // Largest window the failure rate may be measured over. The circuit holds one slot per request
@@ -364,6 +422,26 @@ fn validate_recovery_threshold(config: &CircuitBreakerConfig, mut errors: ErrorC
                  that trip it again",
                 config.failure_rate_threshold
             ));
+    }
+}
+
+fn validate_ramp_steps(steps: &[f64], mut errors: ErrorCollector) {
+    // Written so a NaN step is out of range too.
+    if steps
+        .iter()
+        .any(|&step| step == 0.0 || !(0.0..=1.0).contains(&step))
+    {
+        errors.report_simple("each step must be greater than 0.0 and at most 1.0");
+    } else if steps.windows(2).any(|pair| pair[0] >= pair[1]) {
+        errors.report_simple("each step must be greater than the one before");
+    } else if steps.last() != Some(&1.0) {
+        errors.report_simple("the last step must be 1.0, which admits every request");
+    }
+}
+
+fn validate_step_duration(duration: &Duration, mut errors: ErrorCollector) {
+    if duration.is_zero() {
+        errors.report_simple("step_duration must be greater than zero");
     }
 }
 
@@ -591,6 +669,88 @@ mod tests {
         parse("max_sample_age: 0s").expect_err("0s should be rejected");
         parse("max_sample_age: 500us").expect_err("less than 1ms should be rejected");
         parse("max_sample_age: 25h").expect_err("more than 24h should be rejected");
+    }
+
+    #[test]
+    fn ramp_is_absent_by_default() {
+        assert!(parse("{}").expect("valid").recovery.ramp.is_none());
+    }
+
+    #[test]
+    fn valid_ramp_parses() {
+        let config = parse(indoc! {"
+            recovery:
+              ramp:
+                steps: [0.05, 0.5, 1.0]
+                step_duration: 30s
+        "})
+        .expect("valid ramp should parse");
+        let ramp = config.recovery.ramp.expect("ramp is set");
+        assert_eq!(ramp.steps, [0.05, 0.5, 1.0]);
+        assert_eq!(*ramp.step_duration, Duration::from_secs(30));
+    }
+
+    fn rejection(yaml: &str) -> String {
+        let err = parse(yaml).expect_err("the config should be rejected");
+        format!("{:?}", apollo_errors::miette::Report::new(err))
+    }
+
+    #[test]
+    fn ramp_steps_out_of_range_are_rejected() {
+        for yaml in [
+            "recovery: { ramp: { steps: [0.0, 1.0], step_duration: 1s } }",
+            "recovery: { ramp: { steps: [0.5, 1.5], step_duration: 1s } }",
+            "recovery: { ramp: { steps: [-0.1, 1.0], step_duration: 1s } }",
+        ] {
+            let report = rejection(yaml);
+            assert!(
+                report.contains("greater than 0.0 and at most 1.0"),
+                "{yaml}: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn ramp_steps_that_do_not_increase_are_rejected() {
+        for yaml in [
+            "recovery: { ramp: { steps: [0.5, 0.25, 1.0], step_duration: 1s } }",
+            "recovery: { ramp: { steps: [0.5, 0.5, 1.0], step_duration: 1s } }",
+        ] {
+            let report = rejection(yaml);
+            assert!(
+                report.contains("greater than the one before"),
+                "{yaml}: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn ramp_steps_that_do_not_end_at_one_are_rejected() {
+        for yaml in [
+            "recovery: { ramp: { steps: [0.5, 0.9], step_duration: 1s } }",
+            "recovery: { ramp: { steps: [], step_duration: 1s } }",
+        ] {
+            let report = rejection(yaml);
+            assert!(
+                report.contains("the last step must be 1.0"),
+                "{yaml}: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn ramp_step_duration_of_zero_is_rejected() {
+        let report = rejection("recovery: { ramp: { steps: [1.0], step_duration: 0s } }");
+        assert!(
+            report.contains("step_duration must be greater than zero"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn ramp_without_its_settings_is_rejected() {
+        parse("recovery: { ramp: { steps: [1.0] } }").expect_err("step_duration is required");
+        parse("recovery: { ramp: { step_duration: 1s } }").expect_err("steps are required");
     }
 
     #[test]
