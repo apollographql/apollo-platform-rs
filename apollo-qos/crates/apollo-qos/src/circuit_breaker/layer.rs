@@ -1007,6 +1007,53 @@ mod tests {
             .expect_err("the circuit opened through the old layer");
     }
 
+    /// Takes a circuit through closed, open, half-open and closed again, checking the handle
+    /// reports each state.
+    async fn state_follows_the_circuit(mode: &str) {
+        use crate::circuit_breaker::CircuitState;
+
+        let circuit = CircuitBreaker::new(
+            parse(&formatdoc! {"
+                open_duration: 30s
+                consecutive_failures: 1
+                mode: {mode}
+            "})
+            .expect("valid config"),
+        );
+        let (inner, mut mock) = mock::pair::<Request<()>, Response<String>>();
+        let mut svc = layer_on(&circuit).layer(inner);
+        assert_eq!(circuit.state(), CircuitState::Closed);
+
+        failing_call(&mut svc, &mut mock).await;
+        assert_eq!(circuit.state(), CircuitState::Open);
+
+        tokio::time::advance(Duration::from_secs(31)).await;
+        assert_eq!(
+            circuit.state(),
+            CircuitState::Open,
+            "no request has arrived since the cooldown"
+        );
+
+        svc.ready().await.expect("poll_ready ok");
+        let trial = svc.call(Request::new(()));
+        let (_req, send_trial) = mock.next_request().await.expect("the trial is sent");
+        assert_eq!(circuit.state(), CircuitState::HalfOpen);
+
+        send_trial.send_response(ok_response());
+        trial.await.expect("the trial succeeds");
+        assert_eq!(circuit.state(), CircuitState::Closed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_handle_reports_an_enforcing_circuits_state() {
+        state_follows_the_circuit("enforce").await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_handle_reports_a_measuring_circuits_real_state() {
+        state_follows_the_circuit("measure").await;
+    }
+
     #[tokio::test]
     async fn a_rebuilt_layer_reports_through_the_current_meter_provider() {
         // The circuit opens while the first provider is installed. That provider is then

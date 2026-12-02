@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::state::{Circuit, lock};
-use super::{CircuitBreakerConfig, Mode};
+use super::{CircuitBreakerConfig, CircuitState, Mode};
 
 /// A circuit that any number of [`CircuitBreakerLayer`]s can share.
 ///
@@ -68,6 +68,17 @@ impl CircuitBreaker {
     /// The shared circuit, for a layer to drive.
     pub(super) fn into_shared(self) -> Arc<Mutex<Circuit>> {
         self.circuit
+    }
+
+    /// The circuit's current state, the one its `apollo.qos.circuit_breaker.state` metric
+    /// reports.
+    ///
+    /// A measuring circuit reports its real state too: it opens and recovers as an enforcing
+    /// one would, though it forwards every request. An open circuit reads
+    /// [`CircuitState::Open`] until the first request after `open_duration` moves it to
+    /// [`CircuitState::HalfOpen`].
+    pub fn state(&self) -> CircuitState {
+        lock(&self.circuit).state()
     }
 
     /// Change the circuit's mode, keeping everything else about it.

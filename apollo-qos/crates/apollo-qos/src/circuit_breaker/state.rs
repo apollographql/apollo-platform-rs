@@ -105,11 +105,16 @@ pub(crate) fn lock(circuit: &std::sync::Mutex<Circuit>) -> std::sync::MutexGuard
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Observable state of the circuit.
+/// The state of a circuit, as [`CircuitBreaker::state`](super::CircuitBreaker::state) and the
+/// `apollo.qos.circuit_breaker.state` metric report it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CircuitState {
+#[non_exhaustive]
+pub enum CircuitState {
+    /// Requests reach the dependency, and their outcomes count towards opening the circuit.
     Closed,
+    /// The circuit rejects requests until `open_duration` has passed.
     Open,
+    /// The circuit admits trial requests to test whether the dependency has recovered.
     HalfOpen,
 }
 
@@ -120,7 +125,9 @@ impl CircuitState {
         CircuitState::HalfOpen,
     ];
 
-    pub(crate) fn as_str(self) -> &'static str {
+    /// The state's value on the `apollo.qos.circuit_breaker.state` attribute: `"closed"`,
+    /// `"open"` or `"half_open"`.
+    pub fn as_str(&self) -> &'static str {
         match self {
             CircuitState::Closed => "closed",
             CircuitState::Open => "open",

@@ -133,6 +133,7 @@ pub use error::{CircuitOpen, CircuitThrottled};
 pub use future::ResponseFuture;
 pub use handle::CircuitBreaker;
 pub use layer::{CircuitBreakerLayer, CircuitBreakerService};
+pub use state::CircuitState;
 
 /// Returns whether a [`tower::BoxError`] contains a [`CircuitOpen`] rejection anywhere in its source chain.
 ///
@@ -212,6 +213,13 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// All fields have sensible defaults, so an empty config is valid. The `circuit_breaker`
 /// module docs explain when the circuit opens and how it recovers.
 ///
+/// Two configs are equal when every setting is the same as written: an optional setting left
+/// out is not equal to one set to the value it would fall back to. A caller that keeps a
+/// [`CircuitBreaker`] across reloads can compare the old and new configs to decide whether to
+/// build a new one. `mode` is compared too; to keep a circuit across a mode change, set the old
+/// config's `mode` to the new one, compare, and call [`CircuitBreaker::set_mode`] when only the
+/// mode differs.
+///
 /// # Example
 /// ```yaml
 /// failure_rate_threshold: 0.5
@@ -229,6 +237,7 @@ pub(crate) const STATE: &str = "apollo.qos.circuit_breaker.state";
 /// ```
 #[non_exhaustive]
 #[configuration(validate = validate_settings)]
+#[derive(PartialEq)]
 pub struct CircuitBreakerConfig {
     /// Fraction of requests that must fail before the circuit opens.
     ///
@@ -300,6 +309,7 @@ pub struct CircuitBreakerConfig {
 /// ```
 #[non_exhaustive]
 #[configuration]
+#[derive(PartialEq)]
 pub struct RecoveryConfig {
     /// How many trial requests a recovering circuit admits after `open_duration`.
     ///
@@ -371,6 +381,7 @@ impl Mode {
 /// ```
 #[non_exhaustive]
 #[configuration]
+#[derive(PartialEq)]
 pub struct RampConfig {
     /// Share of requests admitted at each step, in order.
     ///
@@ -550,6 +561,42 @@ mod tests {
         assert_eq!(config.consecutive_failures.get(), 3);
         assert_eq!(config.recovery.trials.get(), 10);
         assert_eq!(config.mode, super::Mode::Measure);
+    }
+
+    #[test]
+    fn configs_compare_equal_only_when_written_the_same() {
+        let ramp = indoc! {"
+            recovery:
+              ramp:
+                steps: [0.5, 1.0]
+                step_duration: 30s
+        "};
+        assert_eq!(parse("{}").unwrap(), parse("{}").unwrap());
+        assert_eq!(parse(ramp).unwrap(), parse(ramp).unwrap());
+
+        let different = [
+            "recovery:\n  trials: 2",
+            "recovery:\n  ramp:\n    steps: [0.5, 1.0]\n    step_duration: 1m",
+            "max_sample_age: 10m",
+            "mode: measure",
+        ];
+        for yaml in different {
+            assert_ne!(parse(yaml).unwrap(), parse("{}").unwrap(), "{yaml}");
+        }
+        assert_ne!(
+            parse(different[1]).unwrap(),
+            parse(ramp).unwrap(),
+            "a different step_duration"
+        );
+    }
+
+    #[test]
+    fn an_omitted_setting_differs_from_its_fallback_set_explicitly() {
+        // Recovery falls back to the circuit's failure_rate_threshold, 0.5 by default.
+        let omitted = parse("{}").unwrap();
+        let explicit = parse("recovery:\n  failure_rate_threshold: 0.5").unwrap();
+        assert_ne!(omitted, explicit);
+        assert_ne!(omitted.recovery, explicit.recovery);
     }
 
     #[test]
