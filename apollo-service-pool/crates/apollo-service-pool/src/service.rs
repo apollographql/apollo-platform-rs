@@ -73,7 +73,7 @@ impl<S: Clone> Pool<S> {
                 let _timer = self.instruments.time_create();
                 Counted {
                     service: lock(&self.prototype).clone(),
-                    count: self.instruments.track_copy(),
+                    count: self.instruments.track_instance(),
                 }
             }
         };

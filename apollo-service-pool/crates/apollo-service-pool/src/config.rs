@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 
 use apollo_configuration::configuration;
 
-const IDLE_COPIES_PER_CPU: usize = 8;
+const IDLE_INSTANCES_PER_CPU: usize = 8;
 
 /// Settings for a pool of reusable instances of a service.
 #[non_exhaustive]
@@ -19,7 +19,7 @@ pub struct ServicePoolConfig {
 
 pub(crate) fn default_max_idle() -> usize {
     let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    cpus * IDLE_COPIES_PER_CPU
+    cpus * IDLE_INSTANCES_PER_CPU
 }
 
 #[cfg(test)]

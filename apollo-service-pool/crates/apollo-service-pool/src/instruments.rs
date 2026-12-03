@@ -30,7 +30,7 @@ pub(crate) enum DropReason {
 
 /// One pool's instruments, with its attribute sets built once rather than on every recording.
 pub(crate) struct Instruments {
-    copy_count: UpDownCounter<i64>,
+    instance_count: UpDownCounter<i64>,
     acquire_duration: Histogram<f64>,
     dropped: Counter<u64>,
     idle_state: KeyValue,
@@ -47,7 +47,7 @@ impl Instruments {
     pub(crate) fn new(name: &'static str) -> Self {
         let meter =
             opentelemetry::global::meter_with_scope(default_instrumentation_scope!().clone());
-        let copy_count = meter
+        let instance_count = meter
             .i64_up_down_counter(INSTANCE_COUNT)
             .with_description(
                 "Number of instances of the pooled service, idle in the pool or held by a \
@@ -76,8 +76,8 @@ impl Instruments {
         let in_use_attributes = with_name(ATTR_STATE, "in_use");
         // Report both states from the start, so a pool that has never lent an instance shows zero
         // rather than no series at all.
-        copy_count.add(0, &with_name(ATTR_STATE, "idle"));
-        copy_count.add(0, &in_use_attributes);
+        instance_count.add(0, &with_name(ATTR_STATE, "idle"));
+        instance_count.add(0, &in_use_attributes);
         Self {
             idle_state: KeyValue::new(ATTR_STATE, "idle"),
             in_use_state: KeyValue::new(ATTR_STATE, "in_use"),
@@ -87,15 +87,15 @@ impl Instruments {
             full: with_name(ATTR_DROP_REASON, "full"),
             abandoned: with_name(ATTR_DROP_REASON, "abandoned"),
             failed: with_name(ATTR_DROP_REASON, "failed"),
-            copy_count,
+            instance_count,
             acquire_duration,
             dropped,
         }
     }
 
     /// Counts a new instance as in use until the guard is dropped.
-    pub(crate) fn track_copy(&self) -> TrackGuard<i64> {
-        self.copy_count.track(self.in_use_attributes.clone())
+    pub(crate) fn track_instance(&self) -> TrackGuard<i64> {
+        self.instance_count.track(self.in_use_attributes.clone())
     }
 
     pub(crate) fn set_idle(&self, copy: &mut TrackGuard<i64>) {
