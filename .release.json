@@ -48,6 +48,15 @@
       "version": "0.2.3"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/exporter-failure-logging.md",
+    "apollo-qos/crates/apollo-qos/changesets/circuit-breaker-comparable-config.md",
+    "apollo-qos/crates/apollo-qos/changesets/circuit-breaker-measure-mode.md",
+    "apollo-qos/crates/apollo-qos/changesets/circuit-breaker-ramp.md",
+    "apollo-qos/crates/apollo-qos/changesets/half-open-requests.md",
+    "apollo-qos/crates/apollo-qos/changesets/max-sample-age.md",
+    "apollo-qos/crates/apollo-qos/changesets/private-window-size-limit.md",
+    "apollo-qos/crates/apollo-qos/changesets/shareable-circuit-breaker.md"
+  ],
   "picks": []
 }
