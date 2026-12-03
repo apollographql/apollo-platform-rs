@@ -21,9 +21,8 @@ use crate::instruments::Instruments;
 /// an idle instance, or clones a new one when none is idle, and polls it; the following
 /// [`call`](Service::call) sends the request to that instance and returns it to the pool.
 ///
-/// Dropping a handle after `poll_ready` and before `call` discards its instance, so any capacity
-/// the instance reserved while becoming ready is released rather than kept by an idle instance.
-/// An instance whose `poll_ready` fails is discarded too.
+/// Dropping a handle between `poll_ready` and `call` discards its instance, releasing any capacity
+/// it reserved while becoming ready. An instance whose `poll_ready` fails is discarded too.
 ///
 /// # Panics
 ///

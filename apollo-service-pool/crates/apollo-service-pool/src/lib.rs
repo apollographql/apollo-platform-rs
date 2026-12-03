@@ -1,11 +1,12 @@
-//! Tower layer that lends each request an idle instance of a cloneable service.
+//! Tower layer that makes a cloneable service `Sync` without a worker task.
 //!
-//! Many tower layers clone the service beneath them on every call. When that service is a deep
-//! stack, each call copies the whole stack. [`PooledLayer`] puts a cheap handle in front of the
-//! stack instead: instances are kept for reuse, and a new one is only cloned when every kept
-//! instance is busy. Readiness still comes from the service beneath, and requests run
-//! concurrently, unlike with a `tower::buffer::Buffer`, which sends every request through one
-//! worker task.
+//! A service that must be `Sync` is often wrapped in a `tower::buffer::Buffer`, which sends every
+//! request through one worker task. [`PooledLayer`] instead lends each request an idle instance of
+//! the service, cloning a new one only when all are busy. Its handle is `Sync` whenever the service
+//! is `Send`, requests run concurrently, and readiness comes from the service beneath.
+//!
+//! Cloning the handle never clones the service, so layers above it that clone per call no longer
+//! copy a whole stack each time.
 //!
 //! ```
 //! use apollo_service_pool::PooledLayer;
@@ -33,25 +34,24 @@
 //!
 //! # Shared state
 //!
-//! Every instance in the pool is a separate clone of the service beneath it, so only pool a
-//! service whose cross-request state is shared between its clones.
+//! Each instance is a separate clone, so only pool a service whose clones share their
+//! cross-request state.
 //!
-//! - **Safe to pool:** services that keep limits and decisions in state their clones share, such
-//!   as apollo-qos's `ConcurrencyLimitLayer`, `RateLimitLayer` and `CircuitBreakerLayer`, tower's
-//!   `ConcurrencyLimit`, whose clones draw from one semaphore, and services with no
-//!   cross-request state.
-//! - **Unsafe to pool:** services whose clone starts with fresh limit state, such as a rate
-//!   limiter that keeps its counter in a plain field rather than behind an `Arc`. Beneath the
-//!   pool, such a limiter of 100 requests per second allows 100 per second for each instance.
+//! - **Safe:** apollo-qos's `ConcurrencyLimitLayer`, `RateLimitLayer` and `CircuitBreakerLayer`;
+//!   tower's `ConcurrencyLimit`, whose clones share one semaphore; and stateless services.
+//! - **Unsafe:** services whose clone starts with fresh limit state, most often a rate limiter
+//!   that keeps its counter in a plain field rather than behind an `Arc`. Each instance enforces
+//!   its own limit. Under light load the pool holds one or two instances and the limit looks
+//!   right; at 10 instances, a limit of 100 requests per second allows 1,000.
 //!
-//! The pool cannot tell the two apart, so place per-instance limits above it. Tower's `RateLimit`
-//! isn't `Clone`, so it cannot be placed beneath the pool at all.
+//! The pool cannot tell these apart, so place per-instance limits above it. Tower's `RateLimit`
+//! isn't `Clone`, so it cannot go beneath the pool at all.
 //!
 //! # Observability
 //!
-//! Every metric carries `apollo.service_pool.name`, the name given to [`PooledLayer::new`].
-//! Metrics go to the meter provider installed when the layer wraps a service, so install the
-//! provider before building the stack, and build the stack again after replacing it.
+//! Every metric carries `apollo.service_pool.name`, the name passed to [`PooledLayer::new`].
+//! Metrics go to the meter provider installed when the layer wraps a service: install it before
+//! building the stack, and rebuild the stack after replacing it.
 //!
 //! | Name | Instrument | Unit | Attributes |
 //! |---|---|---|---|
@@ -59,18 +59,24 @@
 //! | `apollo.service_pool.acquire.duration` | histogram | `s` | `apollo.service_pool.acquire.phase`: `create` or `ready` |
 //! | `apollo.service_pool.instance.dropped` | counter | `{instance}` | `apollo.service_pool.instance.drop_reason`: `full`, `abandoned` or `failed` |
 //!
-//! - `instance.count` counts the instances that exist: idle in the pool, or lent to a request
-//!   that has not yet been sent. With a per-instance limit beneath the pool, it shows how many
-//!   times that limit has been multiplied.
-//! - `acquire.duration` with `phase=create` times each new instance made because none was idle;
-//!   its count over the count of `phase=ready` is the share of requests that missed the pool.
-//!   When many requests miss while instances are also dropped as `full`, `max_idle` is too low
-//!   for the load. `phase=ready` times every request's wait from getting its instance until the
-//!   instance becomes ready, or until the wait ends because the request was dropped or readiness
-//!   failed; when it rises, the service beneath is holding requests back, not the pool.
-//! - `instance.dropped` counts instances discarded rather than returned: `full` when the pool
-//!   already held `max_idle` idle instances, `abandoned` when a request was dropped between
-//!   `poll_ready` and `call`, and `failed` when the instance's `poll_ready` returned an error.
+//! - `instance.count`: instances that exist, `idle` in the pool or `in_use` by a request not yet
+//!   sent.
+//! - `acquire.duration`: `create` times making a new instance when none was idle; `ready` times
+//!   each request's wait for its instance to become ready, including waits ended by a dropped
+//!   request or failed readiness.
+//! - `instance.dropped`: instances discarded rather than returned. `full`: the pool already held
+//!   `max_idle` idle instances; `abandoned`: the request was dropped between `poll_ready` and
+//!   `call`; `failed`: `poll_ready` returned an error.
+//!
+//! ## Reading the metrics
+//!
+//! - **Pool misses:** the `phase=create` count over the `phase=ready` count is the share of
+//!   requests that found no idle instance. Many misses alongside `full` drops mean `max_idle` is
+//!   too low.
+//! - **Slow service beneath:** rising `phase=ready` durations mean the service beneath, not the
+//!   pool, is holding requests back.
+//! - **Multiplied limits:** `instance.count` is how many times a per-instance limit beneath the
+//!   pool has been multiplied.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
