@@ -1,0 +1,53 @@
+{
+  "branch": "release/opal-warden",
+  "primary_crate": "apollo-opentelemetry",
+  "version": "0.13.0",
+  "releases": [
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.13.0"
+    },
+    {
+      "name": "apollo-redis-client",
+      "version": "0.6.8"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.11.0"
+    },
+    {
+      "name": "apollo-http-shared",
+      "version": "0.3.1"
+    },
+    {
+      "name": "apollo-http-server-telemetry",
+      "version": "0.4.8"
+    },
+    {
+      "name": "apollo-http-client",
+      "version": "0.7.8"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.4.8"
+    },
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.5.8"
+    },
+    {
+      "name": "apollo-cache-redis",
+      "version": "0.2.8"
+    },
+    {
+      "name": "apollo-cache-memory",
+      "version": "0.3.3"
+    },
+    {
+      "name": "apollo-blocking",
+      "version": "0.2.3"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
