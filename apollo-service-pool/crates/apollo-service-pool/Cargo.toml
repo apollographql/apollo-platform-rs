@@ -20,6 +20,13 @@ tower = { workspace = true }
 
 [dev-dependencies]
 apollo-opentelemetry-test = { workspace = true }
+criterion = { workspace = true }
 insta = { workspace = true }
+opentelemetry_sdk = { workspace = true }
 tokio = { workspace = true }
+tower = { workspace = true, features = ["buffer"] }
 tower-test = { workspace = true }
+
+[[bench]]
+name = "pool"
+harness = false
