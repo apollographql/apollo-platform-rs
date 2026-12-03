@@ -5,6 +5,216 @@ All notable changes to **apollo-qos** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0]
+
+### 💥 Breaking Changes
+
+#### try a circuit breaker on live traffic with mode measure, per circuit or per request, and report every circuit's mode ([#779](https://github.com/apollographql/apollo-platform-rs/pull/779)) by @rohan-b99
+
+A circuit breaker can now measure instead of enforce, so you can see what it would do before it
+turns any traffic away:
+
+```yaml
+mode: measure   # the default is enforce
+```
+
+A measuring circuit opens, recovers and ramps exactly when an enforcing one would, but lets every
+request through. `apollo.qos.circuit_breaker.requests` counts a request it would have rejected as
+`rejected`, and one its ramp would have held back as `throttled`, with
+`apollo.qos.circuit_breaker.mode=measure`. Those requests do not count towards opening or closing
+the circuit, just as an enforcing circuit learns nothing from the requests it rejects.
+`apollo.qos.circuit_breaker.state` shows the circuit's state, which is the state an enforcing
+circuit would be in.
+
+`CircuitBreaker::set_mode` switches the mode of a running circuit. The circuit keeps its state, and
+the new mode applies from the next request: switching an open circuit to `enforce` rejects requests
+for the rest of its cooldown. Any other setting change needs a new `CircuitBreaker`, whose circuit
+starts closed.
+
+An application can also measure single requests through an enforcing circuit, for example the
+requests a caller has marked, without changing the circuit's configuration. A layer built with
+`CircuitBreakerLayer::with_call_mode` asks for each request's mode. A request that measures is
+forwarded and counted as above, under `mode=measure`, while the circuit keeps enforcing every other
+request. Requests that measure do not change when the circuit opens or recovers. Through such a
+layer the circuit waits for the protected service to be ready before it rejects a request, rather
+than rejecting it at once.
+
+**Dashboards and alerts need updating.** `apollo.qos.circuit_breaker.requests`,
+`apollo.qos.circuit_breaker.state`, `apollo.qos.circuit_breaker.transitions` and the
+`apollo.qos.circuit_breaker` span now carry `apollo.qos.circuit_breaker.mode`, either `enforce` or
+`measure`, so every series these metrics report is new:
+
+- Queries that sum or filter by other attributes keep working. Queries that match the full set of
+  attributes need `mode` added.
+- Once a circuit measures, its forwarded requests count as `rejected` and `throttled` too. Filter
+  alerts and panels on requests actually turned away to `mode=enforce`.
+- Filter alerts on `state=open` to `mode=enforce`, so a measuring circuit does not page anyone.
+- `apollo.qos.circuit_breaker.requests` and the span carry the mode each request ran in, so a
+  circuit that measures some requests reports both `enforce` and `measure`. The state and
+  transitions metrics carry the circuit's configured mode.
+- When a circuit's mode changes, its state series under the old mode drop to `0` and the
+  series under the new mode report the current state, at the next request through each
+  layer. No transition is counted.
+
+#### remove the public `MAX_WINDOW_SIZE` constant ([#774](https://github.com/apollographql/apollo-platform-rs/pull/774)) by @rohan-b99
+
+`circuit_breaker::MAX_WINDOW_SIZE` is no longer public. The limit is unchanged: `window_size`
+still accepts values up to `1000000`, and a larger value is still rejected with an error that
+names the limit.
+
+If your code used the constant, use the value instead:
+
+```rust
+// Before
+let size = apollo_qos::circuit_breaker::MAX_WINDOW_SIZE;
+
+// After
+let size: u32 = 1_000_000;
+```
+
+
+### ✨ Features
+
+#### compare circuit breaker settings across a reload, and read a circuit's state ([#779](https://github.com/apollographql/apollo-platform-rs/pull/779)) by @rohan-b99
+
+To tell whether a reload changed a circuit's settings, compare the old and new
+`CircuitBreakerConfig`: it, `RecoveryConfig` and `RampConfig` now implement `PartialEq`.
+`recovery.failure_rate_threshold` left out is not equal to the same value written out, even though
+it falls back to the circuit's `failure_rate_threshold`. `mode` is compared too: if you switch
+modes with `set_mode`, set the old config's `mode` to the new one before comparing.
+
+`CircuitBreaker::state` returns the circuit's current state as a `CircuitState`, and
+`CircuitState::as_str` gives the value the state metric reports (`closed`, `open` or `half_open`),
+for example to log the state of a circuit you replace.
+
+#### ramp a circuit breaker's traffic back up gradually after it recovers ([#778](https://github.com/apollographql/apollo-platform-rs/pull/778)) by @rohan-b99
+
+A recovering circuit can now let traffic back in a step at a time rather than all at once. Set
+`recovery.ramp` to a list of shares and how long each one lasts:
+
+```yaml
+recovery:
+  ramp:
+    steps: [0.05, 0.15, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0]
+    step_duration: 30s   # 5% for 30 s, then 15%, ... every request after 210 s
+```
+
+The ramp starts with the first request after `open_duration`, which it always admits, and keeps
+going after the circuit closes, until it reaches the last step. Trial requests come only from the
+share it admits. If the circuit opens again, the ramp is discarded and the next recovery starts it
+from the first step. The share is exact: at `0.05`, the circuit admits one request in every 20.
+
+A request the ramp turns away gets a `503 Service Unavailable` with `Retry-After: 1`, carrying the
+new `CircuitThrottled` error, with diagnostic code `qos::circuit_throttled`. The ramp can still be
+turning requests away after the circuit has closed, so `is_circuit_open` returns `false` for these
+requests; use the new `is_circuit_throttled` to detect them. `apollo.qos.circuit_breaker.requests`
+counts them with status `throttled`. Dashboards and alerts that sum `rejected` to show all shed
+requests need to add `throttled`.
+
+Each step must be greater than `0.0` and at most `1.0`, greater than the one before, and the last
+must be `1.0`. `step_duration` must be greater than zero.
+
+#### stop counting circuit breaker outcomes older than max_sample_age ([#774](https://github.com/apollographql/apollo-platform-rs/pull/774)) by @rohan-b99
+
+A circuit breaker can now ignore old evidence. Set `max_sample_age` and an outcome stops counting
+towards opening the circuit once it is that old. This matters for a dependency called only a few
+times an hour, which until now was judged on failures from long ago:
+
+```yaml
+window_size: 100
+min_requests: 10
+consecutive_failures: 5
+max_sample_age: 60s
+```
+
+With `max_sample_age` set:
+
+- `min_requests` counts only recent outcomes. If a dependency gets fewer than `min_requests` calls
+  within `max_sample_age`, only `consecutive_failures` can open its circuit, so set `min_requests`
+  no higher than the calls you expect in that time.
+- A run of consecutive failures starts again once its latest failure is `max_sample_age` old. With
+  the settings above, a failure every 30 seconds still opens the circuit at the fifth, while four
+  failures in the morning and one in the afternoon don't.
+- Requests let through to test recovery are not affected.
+
+`max_sample_age` accepts durations from `1ms` up to `24h`. Leaving it out keeps today's
+behaviour. Setting it uses about 4 MB more memory at the largest `window_size`.
+
+#### judge a circuit breaker's recovery on several trial requests, with its own threshold ([#774](https://github.com/apollographql/apollo-platform-rs/pull/774)) by @rohan-b99
+
+A recovering circuit can now test the dependency with more than one request. After
+`open_duration`, it lets up to `recovery.trials` trial requests through at once and judges
+them against a failure-rate threshold. It reopens as soon as enough trials fail to reach the
+threshold, and closes as soon as enough succeed that the rest no longer can, without waiting for
+every trial to finish:
+
+```yaml
+failure_rate_threshold: 0.5
+recovery:
+  trials: 10   # 5 failed trials reopen the circuit; 6 successful ones close it
+```
+
+Recovery uses `failure_rate_threshold` unless you set `recovery.failure_rate_threshold`, which
+applies to trial requests only. Set it lower to ask more of a recovering dependency than of a
+healthy one:
+
+```yaml
+failure_rate_threshold: 0.5     # a healthy circuit opens at 50% failures
+recovery:
+  trials: 10
+  failure_rate_threshold: 0.2   # 2 failed trials reopen it; 9 successful ones close it
+```
+
+Each trial takes a slot and keeps it after it reports, so one recovery admits at most
+`recovery.trials` requests. A request that arrives while every trial slot is in use is rejected
+with `Retry-After: 1`. A trial still in flight `open_duration` after it was sent counts as a
+failure. A trial the caller drops, or whose response the classifier ignores, frees its slot for
+another request without counting.
+
+`recovery.trials` defaults to `1` and accepts values up to `1000000`. With the default, a single
+request decides recovery, as before, and `recovery.failure_rate_threshold` has no effect.
+
+`recovery.failure_rate_threshold` must be above `0` and at most `failure_rate_threshold`. A
+higher value would let the circuit close at failure rates that trip it again, so it would keep
+opening and closing; such a configuration is rejected with an error that names both values.
+Equal values are accepted.
+
+#### keep a circuit breaker's state across service rebuilds ([#773](https://github.com/apollographql/apollo-platform-rs/pull/773)) by @rohan-b99
+
+A `CircuitBreaker` holds one circuit that any number of layers can share. Create it once from
+its settings, when your application starts, and pass a clone to `CircuitBreakerLayer::new` each
+time you build the service stack. A circuit that opened through one layer stays open in the
+layers that replace it, so rebuilding the stack on a configuration reload no longer closes every
+circuit and sends full load back to a failing dependency.
+
+```rust
+use apollo_qos::circuit_breaker::{CircuitBreaker, CircuitBreakerLayer, classifiers};
+
+// Once, when the application starts.
+let circuit = CircuitBreaker::new(config);
+
+// Each time the service stack is built.
+let layer = CircuitBreakerLayer::new("products", circuit.clone(), classifiers::http_server_errors());
+```
+
+`CircuitBreakerLayer::new` still accepts the settings themselves, for a circuit that lasts as
+long as the layer, so existing code doesn't change.
+
+A circuit's settings are fixed when it is created. To change them, create a new
+`CircuitBreaker`, which starts closed.
+
+Each layer reports the circuit's metrics under its own name, through the meter provider that was
+installed when the layer was built. If you install a new provider, build the stack again
+afterwards so the circuit's metrics keep being exported.
+
+While an old and a rebuilt stack both exist, `apollo.qos.circuit_breaker.state` counts the
+shared circuit once for each, so it can read above 1. After a request through one stack changes
+the circuit's state, the other stack can show the old state until its next request. Once every
+service stack built on a circuit is dropped, its state reads 0, even if you keep the
+`CircuitBreaker`.
+
+
+
 ## [0.10.0]
 
 ### 💥 Breaking Changes
