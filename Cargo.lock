@@ -113,7 +113,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "apollo-blocking"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-memory"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-cache-redis"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-healthcheck"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-client"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-server-telemetry"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "apollo-configuration",
  "apollo-http-shared",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-shared"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "apollo-opentelemetry",
  "apollo-opentelemetry-test",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-http-sigv4"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.12.5"
+version = "0.13.0"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-qos"
-version = "0.10.5"
+version = "0.11.0"
 dependencies = [
  "apollo-configuration",
  "apollo-cors",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-redis-client"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "apollo-configuration",
  "apollo-opentelemetry",
