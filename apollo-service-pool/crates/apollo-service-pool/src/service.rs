@@ -6,8 +6,13 @@ use std::sync::PoisonError;
 use std::task::Context;
 use std::task::Poll;
 
+use apollo_opentelemetry::metrics::RecordDurationGuard;
+use apollo_opentelemetry::metrics::TrackGuard;
 use sync_wrapper::SyncWrapper;
 use tower::Service;
+
+use crate::instruments::DropReason;
+use crate::instruments::Instruments;
 
 /// A cloneable handle to a pool of copies of a service, built by
 /// [`PooledLayer`](crate::PooledLayer).
@@ -26,7 +31,19 @@ use tower::Service;
 /// `Poll::Ready(Ok(()))` on the same handle.
 pub struct Pooled<S> {
     pool: Arc<Pool<S>>,
-    ready: SyncWrapper<Option<S>>,
+    lent: SyncWrapper<Option<Lent<S>>>,
+}
+
+/// A copy of the service, counted in its current state until it is dropped.
+struct Counted<S> {
+    service: S,
+    count: TrackGuard<i64>,
+}
+
+/// A copy taken from the pool by a handle, until the handle calls it.
+struct Lent<S> {
+    copy: Counted<S>,
+    ready_timer: Option<RecordDurationGuard>,
 }
 
 struct Pool<S> {
@@ -35,7 +52,8 @@ struct Pool<S> {
     /// Locked only to clone a new copy, so taking and returning idle copies never waits on a
     /// clone. `S` need not be `Sync`, so even cloning through `&S` needs the lock.
     prototype: Mutex<S>,
-    idle: Mutex<Vec<S>>,
+    idle: Mutex<Vec<Counted<S>>>,
+    instruments: Instruments,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -44,15 +62,39 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<S: Clone> Pool<S> {
-    fn take(&self) -> S {
+    fn lend(&self) -> Lent<S> {
         let idle = lock(&self.idle).pop();
-        idle.unwrap_or_else(|| lock(&self.prototype).clone())
+        let copy = match idle {
+            Some(mut copy) => {
+                self.instruments.set_in_use(&mut copy.count);
+                copy
+            }
+            None => {
+                let _timer = self.instruments.time_create();
+                Counted {
+                    service: lock(&self.prototype).clone(),
+                    count: self.instruments.track_copy(),
+                }
+            }
+        };
+        Lent {
+            copy,
+            ready_timer: Some(self.instruments.time_ready()),
+        }
     }
 
-    fn put_back(&self, service: S) {
+    fn put_back(&self, mut copy: Counted<S>) {
+        // Counted as idle before taking the lock to keep metrics out of it; a copy dropped
+        // because the pool is full then leaves the idle count it briefly joined.
+        self.instruments.set_idle(&mut copy.count);
         let mut idle = lock(&self.idle);
         if idle.len() < self.max_idle {
-            idle.push(service);
+            idle.push(copy);
+        } else {
+            // Dropping a copy can be expensive, so do it after releasing the lock.
+            drop(idle);
+            drop(copy);
+            self.instruments.dropped(DropReason::Full);
         }
     }
 }
@@ -65,8 +107,9 @@ impl<S> Pooled<S> {
                 max_idle,
                 prototype: Mutex::new(service),
                 idle: Mutex::new(Vec::new()),
+                instruments: Instruments::new(name),
             }),
-            ready: SyncWrapper::new(None),
+            lent: SyncWrapper::new(None),
         }
     }
 }
@@ -75,7 +118,16 @@ impl<S> Clone for Pooled<S> {
     fn clone(&self) -> Self {
         Self {
             pool: Arc::clone(&self.pool),
-            ready: SyncWrapper::new(None),
+            lent: SyncWrapper::new(None),
+        }
+    }
+}
+
+impl<S> Drop for Pooled<S> {
+    fn drop(&mut self) {
+        if let Some(lent) = self.lent.get_mut().take() {
+            drop(lent);
+            self.pool.instruments.dropped(DropReason::Abandoned);
         }
     }
 }
@@ -98,24 +150,29 @@ where
     type Future = S::Future;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        let ready = self.ready.get_mut();
-        let service = ready.get_or_insert_with(|| self.pool.take());
-        let poll = service.poll_ready(cx);
-        if let Poll::Ready(Err(_)) = poll {
-            // A service that failed readiness may not be usable again.
-            *ready = None;
+        let slot = self.lent.get_mut();
+        let lent = slot.get_or_insert_with(|| self.pool.lend());
+        let poll = lent.copy.service.poll_ready(cx);
+        match poll {
+            Poll::Ready(Ok(())) => drop(lent.ready_timer.take()),
+            Poll::Ready(Err(_)) => {
+                // A service that failed readiness may not be usable again.
+                *slot = None;
+                self.pool.instruments.dropped(DropReason::Failed);
+            }
+            Poll::Pending => {}
         }
         poll
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        let mut service = self
-            .ready
+        let Lent { mut copy, .. } = self
+            .lent
             .get_mut()
             .take()
             .expect("poll_ready must return Ready(Ok(())) before call");
-        let future = service.call(request);
-        self.pool.put_back(service);
+        let future = copy.service.call(request);
+        self.pool.put_back(copy);
         future
     }
 }
@@ -125,6 +182,8 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
 
+    use apollo_opentelemetry_test::TelemetryContext;
+    use apollo_opentelemetry_test::assert_metric;
     use tower_test::assert_request_eq;
     use tower_test::mock::Handle;
     use tower_test::mock::Mock;
@@ -309,6 +368,101 @@ mod tests {
         assert_ready(&mut pool);
         assert_eq!(clones(&pool), 2);
         assert_eq!(idle_copies(&pool), 0);
+    }
+
+    #[tokio::test]
+    async fn copies_are_reported_as_idle_or_in_use() {
+        let ctx = TelemetryContext::new();
+        let (mut pool, mut handle) = pool(8);
+
+        assert_ready(&mut pool);
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.copy.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "idle");
+
+        call(&mut pool, &mut handle).await;
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.copy.state" = "idle");
+
+        drop(pool);
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "idle");
+    }
+
+    #[tokio::test]
+    async fn acquire_time_is_recorded_by_phase() {
+        let ctx = TelemetryContext::new();
+        let (mut pool, mut handle) = pool(8);
+
+        for _ in 0..3 {
+            assert_ready(&mut pool);
+            call(&mut pool, &mut handle).await;
+        }
+
+        // One copy was made; every request waited for its copy to become ready.
+        assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.acquire.phase" = "create");
+        assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 3, "apollo.service_pool.acquire.phase" = "ready");
+    }
+
+    #[tokio::test]
+    async fn readiness_is_timed_once_per_request() {
+        let ctx = TelemetryContext::new();
+        let (mut pool, _handle) = pool(8);
+
+        assert_ready(&mut pool);
+        assert_ready(&mut pool);
+
+        assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 1, "apollo.service_pool.acquire.phase" = "ready");
+    }
+
+    #[tokio::test]
+    async fn a_wait_cancelled_before_the_copy_is_ready_is_recorded() {
+        let ctx = TelemetryContext::new();
+        let (mut pool, mut handle) = pool(8);
+
+        handle.allow(0);
+        assert!(pool.poll_ready().is_pending());
+        drop(pool);
+
+        assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 1, "apollo.service_pool.acquire.phase" = "ready");
+    }
+
+    #[tokio::test]
+    async fn dropped_copies_are_counted_by_reason() {
+        let ctx = TelemetryContext::new();
+        let (pool, mut handle) = pool(0);
+
+        let mut full = pool.clone();
+        assert_ready(&mut full);
+        call(&mut full, &mut handle).await;
+
+        let mut abandoned = pool.clone();
+        assert_ready(&mut abandoned);
+        drop(abandoned);
+
+        handle.send_error("not ready");
+        assert!(matches!(pool.clone().poll_ready(), Poll::Ready(Err(_))));
+
+        for reason in ["full", "abandoned", "failed"] {
+            assert_metric!(ctx, "apollo.service_pool.copy.dropped", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.copy.drop_reason" = reason);
+        }
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
+    }
+
+    #[tokio::test]
+    async fn copies_dropped_as_full_leave_the_idle_count() {
+        let ctx = TelemetryContext::new();
+        let (pool, mut handle) = pool(1);
+        let mut handles: Vec<_> = (0..3).map(|_| pool.clone()).collect();
+
+        for pooled in &mut handles {
+            assert_ready(pooled);
+        }
+        for pooled in &mut handles {
+            call(pooled, &mut handle).await;
+        }
+
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.copy.state" = "idle");
+        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.copy.dropped", value: 2, "apollo.service_pool.copy.drop_reason" = "full");
     }
 
     #[test]

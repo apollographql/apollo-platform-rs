@@ -5,7 +5,8 @@ use crate::ServicePoolConfig;
 
 /// A layer that wraps a service in a [`Pooled`] handle.
 ///
-/// Each service the layer wraps gets its own pool, identified by `name`.
+/// Each service the layer wraps gets its own pool. `name` identifies the pool in its metrics;
+/// pools that share a name are reported together.
 #[derive(Clone, Debug)]
 pub struct PooledLayer {
     name: &'static str,

@@ -620,7 +620,10 @@ name = "apollo-service-pool"
 version = "0.1.0"
 dependencies = [
  "apollo-configuration",
+ "apollo-opentelemetry",
+ "apollo-opentelemetry-test",
  "insta",
+ "opentelemetry",
  "schemars 1.2.2",
  "serde",
  "sync_wrapper",

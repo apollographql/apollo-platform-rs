@@ -11,12 +11,15 @@ keywords = ["apollo-platform", "tower", "pool"]
 
 [dependencies]
 apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 sync_wrapper = { workspace = true }
 tower = { workspace = true }
 
 [dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
 insta = { workspace = true }
 tokio = { workspace = true }
 tower-test = { workspace = true }

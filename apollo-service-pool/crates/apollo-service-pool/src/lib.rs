@@ -45,11 +45,37 @@
 //!
 //! The pool cannot tell the two apart, so place per-instance limits above it. Tower's `RateLimit`
 //! isn't `Clone`, so it cannot be placed beneath the pool at all.
+//!
+//! # Observability
+//!
+//! Every metric carries `apollo.service_pool.name`, the name given to [`PooledLayer::new`].
+//! Metrics go to the meter provider installed when the layer wraps a service, so install the
+//! provider before building the stack, and build the stack again after replacing it.
+//!
+//! | Name | Instrument | Unit | Attributes |
+//! |---|---|---|---|
+//! | `apollo.service_pool.copy.count` | up-down counter | `{copy}` | `apollo.service_pool.copy.state`: `idle` or `in_use` |
+//! | `apollo.service_pool.acquire.duration` | histogram | `s` | `apollo.service_pool.acquire.phase`: `create` or `ready` |
+//! | `apollo.service_pool.copy.dropped` | counter | `{copy}` | `apollo.service_pool.copy.drop_reason`: `full`, `abandoned` or `failed` |
+//!
+//! - `copy.count` counts the copies that exist: idle in the pool, or lent to a request that has
+//!   not yet been sent. With a per-instance limit beneath the pool, it shows how many times that
+//!   limit has been multiplied.
+//! - `acquire.duration` with `phase=create` times each new copy made because none was idle;
+//!   its count over the count of `phase=ready` is the share of requests that missed the pool.
+//!   When many requests miss while copies are also dropped as `full`, `max_idle` is too low for
+//!   the load. `phase=ready` times every request's wait from getting its copy until the copy
+//!   becomes ready, or until the wait ends because the request was dropped or readiness failed;
+//!   when it rises, the service beneath is holding requests back, not the pool.
+//! - `copy.dropped` counts copies discarded rather than returned: `full` when the pool already
+//!   held `max_idle` idle copies, `abandoned` when a request was dropped between `poll_ready` and
+//!   `call`, and `failed` when the copy's `poll_ready` returned an error.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod config;
+mod instruments;
 mod layer;
 mod service;
 
