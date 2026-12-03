@@ -4,16 +4,16 @@ use apollo_configuration::configuration;
 
 const IDLE_COPIES_PER_CPU: usize = 8;
 
-/// Settings for a pool of reusable copies of a service.
+/// Settings for a pool of reusable instances of a service.
 #[non_exhaustive]
 #[configuration]
 pub struct ServicePoolConfig {
-    /// Most idle copies of the service the pool keeps for reuse.
+    /// Most idle instances of the service the pool keeps for reuse.
     ///
-    /// A copy goes back to the pool as soon as its request is sent; if the pool already holds
-    /// this many idle copies, it is discarded instead. `0` keeps none, so every request makes a
-    /// new copy. If unset, the pool keeps 8 for each CPU available to the process, counting
-    /// container CPU limits.
+    /// An instance goes back to the pool as soon as its request is sent; if the pool already
+    /// holds this many idle instances, it is discarded instead. `0` keeps none, so every request
+    /// makes a new instance. If unset, the pool keeps 8 for each CPU available to the process,
+    /// counting container CPU limits.
     pub max_idle: Option<usize>,
 }
 

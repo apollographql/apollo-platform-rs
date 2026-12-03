@@ -14,16 +14,16 @@ use tower::Service;
 use crate::instruments::DropReason;
 use crate::instruments::Instruments;
 
-/// A cloneable handle to a pool of copies of a service, built by
+/// A cloneable handle to a pool of instances of a service, built by
 /// [`PooledLayer`](crate::PooledLayer).
 ///
 /// Cloning the handle never clones the service. Each [`poll_ready`](Service::poll_ready) takes
-/// an idle copy, or clones a new one when none is idle, and polls it; the following
-/// [`call`](Service::call) sends the request to that copy and returns it to the pool.
+/// an idle instance, or clones a new one when none is idle, and polls it; the following
+/// [`call`](Service::call) sends the request to that instance and returns it to the pool.
 ///
-/// Dropping a handle after `poll_ready` and before `call` discards its copy, so any capacity the
-/// copy reserved while becoming ready is released rather than kept by an idle copy. A copy whose
-/// `poll_ready` fails is discarded too.
+/// Dropping a handle after `poll_ready` and before `call` discards its instance, so any capacity
+/// the instance reserved while becoming ready is released rather than kept by an idle instance.
+/// An instance whose `poll_ready` fails is discarded too.
 ///
 /// # Panics
 ///
@@ -34,13 +34,13 @@ pub struct Pooled<S> {
     lent: SyncWrapper<Option<Lent<S>>>,
 }
 
-/// A copy of the service, counted in its current state until it is dropped.
+/// An instance of the service, counted in its current state until it is dropped.
 struct Counted<S> {
     service: S,
     count: TrackGuard<i64>,
 }
 
-/// A copy taken from the pool by a handle, until the handle calls it.
+/// An instance taken from the pool by a handle, until the handle calls it.
 struct Lent<S> {
     copy: Counted<S>,
     ready_timer: Option<RecordDurationGuard>,
@@ -49,15 +49,15 @@ struct Lent<S> {
 struct Pool<S> {
     name: &'static str,
     max_idle: usize,
-    /// Locked only to clone a new copy, so taking and returning idle copies never waits on a
-    /// clone. `S` need not be `Sync`, so even cloning through `&S` needs the lock.
+    /// Locked only to clone a new instance, so taking and returning idle instances never waits
+    /// on a clone. `S` need not be `Sync`, so even cloning through `&S` needs the lock.
     prototype: Mutex<S>,
     idle: Mutex<Vec<Counted<S>>>,
     instruments: Instruments,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    // The pool's state is a list of whole copies, so a panic elsewhere cannot leave it torn.
+    // The pool's state is a list of whole instances, so a panic elsewhere cannot leave it torn.
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -84,14 +84,14 @@ impl<S: Clone> Pool<S> {
     }
 
     fn put_back(&self, mut copy: Counted<S>) {
-        // Counted as idle before taking the lock to keep metrics out of it; a copy dropped
+        // Counted as idle before taking the lock to keep metrics out of it; an instance dropped
         // because the pool is full then leaves the idle count it briefly joined.
         self.instruments.set_idle(&mut copy.count);
         let mut idle = lock(&self.idle);
         if idle.len() < self.max_idle {
             idle.push(copy);
         } else {
-            // Dropping a copy can be expensive, so do it after releasing the lock.
+            // Dropping an instance can be expensive, so do it after releasing the lock.
             drop(idle);
             drop(copy);
             self.instruments.dropped(DropReason::Full);
@@ -376,15 +376,15 @@ mod tests {
         let (mut pool, mut handle) = pool(8);
 
         assert_ready(&mut pool);
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.copy.state" = "in_use");
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "idle");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.instance.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 0, "apollo.service_pool.instance.state" = "idle");
 
         call(&mut pool, &mut handle).await;
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.copy.state" = "idle");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 0, "apollo.service_pool.instance.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 1, "apollo.service_pool.instance.state" = "idle");
 
         drop(pool);
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "idle");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 0, "apollo.service_pool.instance.state" = "idle");
     }
 
     #[tokio::test]
@@ -397,7 +397,7 @@ mod tests {
             call(&mut pool, &mut handle).await;
         }
 
-        // One copy was made; every request waited for its copy to become ready.
+        // One instance was made; every request waited for its instance to become ready.
         assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.acquire.phase" = "create");
         assert_metric!(ctx, "apollo.service_pool.acquire.duration", count: 3, "apollo.service_pool.acquire.phase" = "ready");
     }
@@ -442,9 +442,9 @@ mod tests {
         assert!(matches!(pool.clone().poll_ready(), Poll::Ready(Err(_))));
 
         for reason in ["full", "abandoned", "failed"] {
-            assert_metric!(ctx, "apollo.service_pool.copy.dropped", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.copy.drop_reason" = reason);
+            assert_metric!(ctx, "apollo.service_pool.instance.dropped", value: 1, "apollo.service_pool.name" = "test", "apollo.service_pool.instance.drop_reason" = reason);
         }
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 0, "apollo.service_pool.instance.state" = "in_use");
     }
 
     #[tokio::test]
@@ -460,9 +460,9 @@ mod tests {
             call(pooled, &mut handle).await;
         }
 
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 1, "apollo.service_pool.copy.state" = "idle");
-        assert_metric!(ctx, "apollo.service_pool.copy.count", value: 0, "apollo.service_pool.copy.state" = "in_use");
-        assert_metric!(ctx, "apollo.service_pool.copy.dropped", value: 2, "apollo.service_pool.copy.drop_reason" = "full");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 1, "apollo.service_pool.instance.state" = "idle");
+        assert_metric!(ctx, "apollo.service_pool.instance.count", value: 0, "apollo.service_pool.instance.state" = "in_use");
+        assert_metric!(ctx, "apollo.service_pool.instance.dropped", value: 2, "apollo.service_pool.instance.drop_reason" = "full");
     }
 
     #[test]

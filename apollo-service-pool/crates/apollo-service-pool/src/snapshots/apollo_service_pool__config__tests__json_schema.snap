@@ -5,11 +5,11 @@ expression: "apollo_configuration::export_json_schema::<ServicePoolConfig>()"
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Settings for a pool of reusable copies of a service.",
+  "description": "Settings for a pool of reusable instances of a service.",
   "properties": {
     "max_idle": {
       "default": null,
-      "description": "Most idle copies of the service the pool keeps for reuse.\n\nA copy goes back to the pool as soon as its request is sent; if the pool already holds\nthis many idle copies, it is discarded instead. `0` keeps none, so every request makes a\nnew copy. If unset, the pool keeps 8 for each CPU available to the process, counting\ncontainer CPU limits.",
+      "description": "Most idle instances of the service the pool keeps for reuse.\n\nAn instance goes back to the pool as soon as its request is sent; if the pool already\nholds this many idle instances, it is discarded instead. `0` keeps none, so every request\nmakes a new instance. If unset, the pool keeps 8 for each CPU available to the process,\ncounting container CPU limits.",
       "format": "uint",
       "minimum": 0,
       "type": [
