@@ -1,0 +1,19 @@
+---
+source: apollo-service-pool/crates/apollo-service-pool/src/config.rs
+expression: "apollo_configuration::export_json_schema::<ServicePoolConfig>()"
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Settings for a pool of reusable copies of a service.",
+  "properties": {
+    "max_idle": {
+      "description": "Most idle copies of the service the pool keeps for reuse.\n\nA copy goes back to the pool as soon as its request is sent; if the pool already holds\nthis many idle copies, it is discarded instead. `0` keeps none, so every request makes a\nnew copy. Defaults to 8 for each CPU available to the process, counting container CPU\nlimits.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "ServicePoolConfig",
+  "type": "object"
+}

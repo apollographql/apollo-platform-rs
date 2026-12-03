@@ -9,6 +9,7 @@ members = [
     "apollo-healthcheck/crates/*",
     "apollo-qos/crates/*",
     "apollo-redaction/crates/*",
+    "apollo-service-pool/crates/*",
     "apollo-http/crates/*",
     "apollo-opentelemetry/crates/*",
     "apollo-build-tools",
@@ -183,6 +184,7 @@ apollo-configuration = { path = "apollo-configuration/crates/apollo-configuratio
 apollo-blocking = { path = "apollo-blocking/crates/apollo-blocking" , version = "0.2.2"}
 apollo-cors = { path = "apollo-cors/crates/apollo-cors" , version = "0.4.7"}
 apollo-qos = { path = "apollo-qos/crates/apollo-qos" , version = "0.10.5"}
+apollo-service-pool = { path = "apollo-service-pool/crates/apollo-service-pool", version = "0.1.0"}
 
 # Internal crates - apollo-redaction
 apollo-redaction = { path = "apollo-redaction/crates/apollo-redaction" , version = "0.3.3"}

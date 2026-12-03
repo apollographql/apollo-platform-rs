@@ -1,0 +1,22 @@
+[package]
+name = "apollo-service-pool"
+version = "0.1.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Tower layer that lends each request an idle copy of a cloneable service instead of cloning it per call"
+categories = ["asynchronous", "concurrency"]
+keywords = ["apollo-platform", "tower", "pool"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+sync_wrapper = { workspace = true }
+tower = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+tokio = { workspace = true }
+tower-test = { workspace = true }

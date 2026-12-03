@@ -616,6 +616,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "apollo-service-pool"
+version = "0.1.0"
+dependencies = [
+ "apollo-configuration",
+ "insta",
+ "schemars 1.2.2",
+ "serde",
+ "sync_wrapper",
+ "tokio",
+ "tower",
+ "tower-test",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
