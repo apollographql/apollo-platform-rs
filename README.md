@@ -17,6 +17,7 @@ Libraries are available on [crates.io](https://crates.io).
 | [`apollo-opentelemetry-stdout`](https://crates.io/crates/apollo-opentelemetry-stdout) | Stdout exporters for OpenTelemetry |
 | [`apollo-cors`](https://crates.io/crates/apollo-cors) | CORS middleware |
 | [`apollo-qos`](https://crates.io/crates/apollo-qos) | Quality-of-service layers |
+| [`apollo-service-pool`](https://crates.io/crates/apollo-service-pool) | Tower layer that lends each request an idle instance of a service instead of cloning it per request |
 
 [`apollo-platform-demo`](./apollo-platform-demo) is a complete working example — an MCP gateway with JWT authorisation, CORS, and OpenTelemetry instrumentation — showing how these libraries fit together in a real service.
 
