@@ -1,0 +1,13 @@
+{
+  "branch": "release/dawn-trail",
+  "primary_crate": "apollo-service-pool",
+  "version": "0.1.1",
+  "releases": [
+    {
+      "name": "apollo-service-pool",
+      "version": "0.1.1"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
