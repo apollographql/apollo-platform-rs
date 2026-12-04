@@ -8,6 +8,8 @@
       "version": "0.1.1"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-service-pool/crates/apollo-service-pool/changesets/introduce-apollo-service-pool.md"
+  ],
   "picks": []
 }
