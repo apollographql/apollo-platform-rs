@@ -83,7 +83,7 @@ opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower-test = { workspace = true }
 tracing = { workspace = true }
 tracing-log = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util"] }
 axum = { workspace = true }
 reqwest = { workspace = true }
 opentelemetry-proto = { workspace = true, features = ["gen-tonic"] }
