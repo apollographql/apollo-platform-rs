@@ -1,0 +1,32 @@
+[package]
+name = "apollo-service-pool"
+version = "0.1.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Tower layer that lends each request an idle instance of a cloneable service instead of cloning it per call"
+categories = ["asynchronous", "concurrency"]
+keywords = ["apollo-platform", "tower", "pool"]
+
+[dependencies]
+apollo-configuration = { workspace = true }
+apollo-opentelemetry = { workspace = true }
+opentelemetry = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+sync_wrapper = { workspace = true }
+tower = { workspace = true }
+
+[dev-dependencies]
+apollo-opentelemetry-test = { workspace = true }
+criterion = { workspace = true }
+insta = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true, features = ["buffer"] }
+tower-test = { workspace = true }
+
+[[bench]]
+name = "pool"
+harness = false

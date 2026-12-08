@@ -6,7 +6,8 @@ use std::task::{Poll, ready};
 use tokio::time::Instant;
 use tower::BoxError;
 
-use super::state::{Circuit, Generation, StateChange, lock};
+use super::instruments::{Instruments, StateChange};
+use super::state::{Circuit, Origin, lock};
 use super::{ClassifyResponse, Outcome};
 
 pin_project_lite::pin_project! {
@@ -28,8 +29,9 @@ impl<C, F> ResponseFuture<C, F> {
     pub(super) fn recorded(
         fut: F,
         circuit: Arc<Mutex<Circuit>>,
+        instruments: Arc<Instruments>,
         classifier: C,
-        generation: Generation,
+        origin: Origin,
         state_change: Option<StateChange>,
     ) -> Self {
         Self {
@@ -37,10 +39,20 @@ impl<C, F> ResponseFuture<C, F> {
             state_change,
             recorder: Some(OutcomeRecorder {
                 circuit,
+                instruments,
                 classifier,
-                generation,
+                origin,
                 completed: false,
             }),
+        }
+    }
+
+    /// Complete the inner future without recording how it turns out.
+    pub(super) fn forwarded(fut: F, state_change: Option<StateChange>) -> Self {
+        Self {
+            inner: crate::response::ResponseFuture::inner(fut),
+            state_change,
+            recorder: None,
         }
     }
 
@@ -78,11 +90,13 @@ where
 /// Reports one call's outcome to the circuit, exactly once.
 struct OutcomeRecorder<C> {
     circuit: Arc<Mutex<Circuit>>,
+    /// The instruments of the layer the request came through, which report any transition
+    /// its outcome causes.
+    instruments: Arc<Instruments>,
     classifier: C,
-    /// Generation the permit was issued in. If the circuit has opened since this request started,
-    /// and a half-open probe is also underway, then completion of _this_ request should not
-    /// close the circuit.
-    generation: Generation,
+    /// Where the request was admitted. An outcome reported after the circuit has moved on
+    /// from that epoch or trial is discarded.
+    origin: Origin,
     completed: bool,
 }
 
@@ -103,11 +117,14 @@ impl<C> OutcomeRecorder<C> {
         let state_change = {
             let mut circuit = lock(&self.circuit);
             match outcome {
-                Outcome::Failure => circuit.record_failure(Instant::now(), self.generation),
-                Outcome::Success => circuit.record_success(self.generation),
-                Outcome::Ignored => circuit.release_probe(self.generation),
+                Outcome::Failure => circuit.record_failure(Instant::now(), self.origin),
+                Outcome::Success => circuit.record_success(Instant::now(), self.origin),
+                Outcome::Ignored => circuit.release(self.origin),
             }
-            circuit.take_state_change()
+            let mode = circuit.mode();
+            circuit
+                .take_transition()
+                .map(|transition| self.instruments.record_transition(transition, mode))
         };
         if let Some(state_change) = state_change {
             state_change.record_on_current_span();
@@ -123,9 +140,9 @@ impl<C> Drop for OutcomeRecorder<C> {
         }
         // A drop is not an outcome: a client disconnect says nothing about the dependency,
         // and a timeout that should count belongs inside this layer, where it completes as
-        // an error. The one effect is releasing a half-open probe this request was holding,
+        // an error. The one effect is releasing a half-open trial this request was holding,
         // which moves the circuit to no other state.
-        lock(&self.circuit).release_probe(self.generation);
+        lock(&self.circuit).release(self.origin);
     }
 }
 
@@ -137,17 +154,17 @@ mod tests {
     use std::time::Duration;
 
     /// A circuit that opened on one failure and has just admitted a probe, with that probe's
-    /// generation and the time it was admitted.
-    fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Generation, Instant) {
+    /// origin and the time it was admitted.
+    fn half_open_with_probe() -> (Arc<Mutex<Circuit>>, Origin, Instant) {
         let config = parse("consecutive_failures: 1").expect("valid config");
-        let mut circuit = Circuit::new("test", &config);
+        let mut circuit = Circuit::new(&config);
         let opened = Instant::now();
         let Permit::Allowed(closed) = circuit.try_permit(opened) else {
             panic!("a new circuit is closed");
         };
         circuit.record_failure(opened, closed);
         let admitted = opened + *config.open_duration + Duration::from_secs(1);
-        let Permit::Probe(probe) = circuit.try_permit(admitted) else {
+        let Permit::Allowed(probe @ Origin::Trial(_)) = circuit.try_permit(admitted) else {
             panic!("the open duration has elapsed");
         };
         (Arc::new(Mutex::new(circuit)), probe, admitted)
@@ -158,8 +175,13 @@ mod tests {
         let (circuit, probe, admitted) = half_open_with_probe();
         let mut recorder = OutcomeRecorder {
             circuit: Arc::clone(&circuit),
+            instruments: Arc::new(Instruments::new(
+                "test",
+                CircuitState::HalfOpen,
+                crate::circuit_breaker::Mode::Enforce,
+            )),
             classifier: |_: &()| Outcome::Ignored,
-            generation: probe,
+            origin: probe,
             completed: false,
         };
         recorder
@@ -169,17 +191,17 @@ mod tests {
 
         let mut circuit = lock(&circuit);
         assert_eq!(circuit.state(), CircuitState::HalfOpen);
-        let Permit::Probe(next) = circuit.try_permit(admitted) else {
+        let Permit::Allowed(next @ Origin::Trial(_)) = circuit.try_permit(admitted) else {
             panic!("the ignored probe released its permit to the next request");
         };
 
         // Anything reported later under the ignored probe's permit is stale.
-        circuit.record_success(probe);
+        circuit.record_success(admitted, probe);
         circuit.record_failure(admitted, probe);
         assert_eq!(circuit.state(), CircuitState::HalfOpen);
 
         // The new probe alone decides.
-        circuit.record_success(next);
+        circuit.record_success(admitted, next);
         assert_eq!(circuit.state(), CircuitState::Closed);
     }
 }

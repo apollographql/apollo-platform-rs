@@ -8,17 +8,18 @@ use http::Response;
 /// a failure and is never classified.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The dependency failed. Counts towards opening the circuit, and reopens a half-open one.
+    /// The dependency failed. Counts towards opening the circuit, and towards reopening a
+    /// half-open one.
     Failure,
-    /// The dependency handled the request. Resets the consecutive-failure count, and closes a
-    /// half-open circuit.
+    /// The dependency handled the request. Resets the consecutive-failure count, and counts
+    /// towards closing a half-open circuit.
     Success,
     /// The response carries no evidence about the dependency's health, so the circuit records
     /// nothing for it, exactly as if the request had been dropped.
     ///
     /// A closed circuit adds no sample to its failure rate and leaves its consecutive-failure
-    /// count alone. A half-open circuit stays half-open and hands the probe to the next
-    /// request.
+    /// count alone. In a half-open circuit the trial frees its slot for the next request,
+    /// without counting towards recovery.
     ///
     /// Use it only when the dependency did not decide the response, for example when the
     /// client aborted a request body part way, or a cache or local policy answered without

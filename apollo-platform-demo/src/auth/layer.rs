@@ -164,7 +164,7 @@ mod tests {
                 sub: "test".to_string(),
                 exp: u64::MAX,
             },
-            &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+            &EncodingKey::from_secret(TEST_SECRET.as_bytes()).unwrap(),
         )
         .unwrap()
     }

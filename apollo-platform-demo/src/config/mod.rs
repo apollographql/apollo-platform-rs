@@ -45,7 +45,7 @@ pub(crate) struct Config {
 #[configuration]
 pub(crate) struct AuthConfig {
     /// JWT signing secret (partially redacted in logs, showing first 4 characters)
-    #[config(required)]
+    #[config(required, length(min = 1))]
     pub jwt_secret: Redacted<String, First4Redactor>, // @readme:redacted-type
 }
 // @readme:config-structs:end
@@ -214,6 +214,21 @@ mcp_servers:
         assert!(
             msg.contains("auth") || msg.contains("required"),
             "expected error about missing auth: {msg}"
+        );
+    }
+
+    #[test]
+    fn load_rejects_empty_jwt_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, "auth:\n  jwt_secret: \"\"\n").unwrap();
+
+        let err = Config::load(&path).unwrap_err();
+        let msg = format!("{err:?}");
+
+        assert!(
+            msg.contains("jwt_secret") && msg.contains("minLength"),
+            "expected a minLength error on jwt_secret: {msg}"
         );
     }
 

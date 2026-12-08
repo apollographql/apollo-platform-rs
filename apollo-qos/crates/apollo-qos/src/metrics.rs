@@ -9,11 +9,13 @@ use std::sync::Arc;
 
 use crate::body_read_timeout::TimeoutKind;
 use crate::circuit_breaker::ATTR_NAME as CIRCUIT_BREAKER_NAME_ATTR;
-use crate::circuit_breaker::state::Permit;
+use crate::circuit_breaker::state::{Origin, Permit};
+use crate::circuit_breaker::{ATTR_MODE, Mode};
 
 const STATUS_ACCEPTED: &str = "accepted";
 const STATUS_REJECTED: &str = "rejected";
 const STATUS_PROBE: &str = "probe";
+const STATUS_THROTTLED: &str = "throttled";
 
 const CIRCUIT_BREAKER_STATUS_ATTR: &str = "apollo.qos.circuit_breaker.status";
 
@@ -140,9 +142,11 @@ where
 
 /// Counter that records how a circuit breaker handled each request.
 ///
-/// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit
-/// issued. The counter emits `apollo.qos.circuit_breaker.requests` with the circuit's name
-/// and a status of `"accepted"`, `"rejected"`, or `"probe"`.
+/// Call [`CircuitBreakerCounter::record`] once per request with the permit the circuit issued and
+/// the mode the request ran in. The counter emits `apollo.qos.circuit_breaker.requests` with the
+/// circuit's name, that mode and a status of `"accepted"`, `"rejected"`, `"probe"` or
+/// `"throttled"`. A forwarded request counts as the refusal it stands in for, under mode
+/// `"measure"`.
 #[derive(Clone, Debug)]
 pub(crate) struct CircuitBreakerCounter {
     counter: Counter<u64>,
@@ -166,27 +170,30 @@ impl CircuitBreakerCounter {
     }
 
     /// Increments the counter, recording how the circuit handled the request.
-    pub(crate) fn record(&self, permit: &Permit) {
+    pub(crate) fn record(&self, permit: &Permit, mode: Mode) {
         let status = match permit {
-            Permit::Allowed(_) => STATUS_ACCEPTED,
-            Permit::Rejected { .. } => STATUS_REJECTED,
-            Permit::Probe(_) => STATUS_PROBE,
+            Permit::Allowed(Origin::Closed(_)) => STATUS_ACCEPTED,
+            Permit::Allowed(Origin::Trial(_)) => STATUS_PROBE,
+            Permit::Rejected { .. } | Permit::WouldReject => STATUS_REJECTED,
+            Permit::Throttled | Permit::WouldThrottle => STATUS_THROTTLED,
         };
         self.counter.add(
             1,
             &[
                 KeyValue::new(CIRCUIT_BREAKER_NAME_ATTR, self.name.clone()),
+                KeyValue::new(ATTR_MODE, mode.as_str()),
                 KeyValue::new(CIRCUIT_BREAKER_STATUS_ATTR, status),
             ],
         );
     }
 
     /// Wrap `response` in a [`TracedFuture`] that lazily opens a span named `span_name`
-    /// tagged with the circuit's name, plus any caller-supplied attributes.
+    /// tagged with the circuit's name and the request's mode, plus any caller-supplied attributes.
     pub(crate) fn instrument<F, I>(
         &self,
         response: F,
         span_name: &'static str,
+        mode: Mode,
         extra_attrs: I,
     ) -> TracedFuture<F>
     where
@@ -198,7 +205,7 @@ impl CircuitBreakerCounter {
             response,
             span_name,
             CIRCUIT_BREAKER_NAME_ATTR,
-            extra_attrs,
+            std::iter::once(KeyValue::new(ATTR_MODE, mode.as_str())).chain(extra_attrs),
         )
     }
 }
