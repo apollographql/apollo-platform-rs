@@ -20,6 +20,7 @@ futures = { workspace = true }
 governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }
+moka = { workspace = true }
 pin-project-lite = "0.2"
 schemars = { workspace = true }
 serde = { workspace = true }

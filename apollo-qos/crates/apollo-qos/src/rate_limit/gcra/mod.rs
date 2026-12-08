@@ -21,8 +21,6 @@ pub(crate) mod vectors;
 ///
 /// The TAT is `whole_us + remainder / max` microseconds, for the `max` of the rate the state was
 /// produced with. A state is only meaningful with that same rate.
-// Used by tests until the local limiter stores GCRA state.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GcraState {
     /// Whole microseconds of the TAT.
@@ -72,7 +70,6 @@ pub struct QuotaSnapshot {
 }
 
 /// A GCRA input that cannot produce a decision.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum GcraError {
     /// The rate is outside the bounds the arithmetic relies on.
@@ -98,8 +95,6 @@ pub(crate) enum GcraError {
 /// Returns [`GcraError::Rate`] for a rate outside its bounds, [`GcraError::Clock`] when `now_us`
 /// exceeds 2^52-1 minus `per`, and [`GcraError::State`] when the state holds more debt than the
 /// rate allows. The state is not changed on error.
-// Used by tests until the local limiter calls it.
-#[allow(dead_code)]
 pub(crate) fn decide(
     state: Option<GcraState>,
     rate: &RateConfig,

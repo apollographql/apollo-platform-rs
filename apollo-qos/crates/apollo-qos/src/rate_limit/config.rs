@@ -341,20 +341,18 @@ pub struct LocalFallbackConfig {
 
 /// Bounds on the rate-limit state an instance retains. Each mode has its own pool with these
 /// bounds.
-// Crate-private until the local limiter that applies these bounds exists.
-#[allow(dead_code)]
 #[configuration]
 #[derive(Copy, PartialEq, Eq, Serialize)]
-pub(crate) struct StateLimits {
+pub struct StateLimits {
     /// The most budget generations (distinct limit and rate combinations) retained per mode,
     /// from 1 through 65536.
     #[config(required, range(min = 1, max = 65_536))]
-    pub(crate) max_generations: u32,
+    pub max_generations: u32,
 
     /// The most local and fallback keys reserved per mode, summed over every map's `max_keys`,
     /// from 1 through 10000000.
     #[config(required, range(min = 1, max = 10_000_000))]
-    pub(crate) max_total_keys: u32,
+    pub max_total_keys: u32,
 }
 
 #[cfg(test)]

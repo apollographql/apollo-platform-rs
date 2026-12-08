@@ -1,0 +1,274 @@
+//! A rate-limit layer that checks every local and global limit an application returns for a
+//! request.
+//!
+//! See [`RateLimitLayer`].
+
+use crate::rate_limit::Decision;
+use crate::rate_limit::config::Mode;
+use crate::rate_limit::store::LimitCheck;
+use crate::rate_limit::store::StoreError;
+use futures::future::BoxFuture;
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::Arc;
+use std::task::Context;
+use std::task::Poll;
+use tower::BoxError;
+use tower::Service;
+
+mod error;
+mod evaluate;
+mod prepare;
+mod resolved;
+mod state;
+
+pub use error::DecidedBy;
+pub use error::PolicyError;
+pub use error::RateLimitError;
+pub use error::Rejection;
+pub use error::RejectionKind;
+pub use error::RejectionReason;
+pub use error::RejectionSet;
+pub use resolved::ResolvedLimit;
+pub use state::RateLimitState;
+pub use state::StateLimitsError;
+
+/// The most limits one request may have, counting both modes.
+pub const MAX_LIMITS: usize = 64;
+
+/// A layer that admits a request only if every enforced limit that applies to it admits.
+///
+/// For each request the layer asks the application's `limits` callback which limits apply,
+/// once with [`Mode::Enforce`] and then once with [`Mode::Observe`]. It checks every returned
+/// limit before deciding: an admitting limit spends one unit of its budget even when another
+/// limit rejects the request. Local limits are checked on this instance; all global limits of a
+/// request go to the `store` in one call.
+///
+/// When any enforced limit rejects, the service returns a [`RateLimitError`] without calling the
+/// inner service. Observed limits are checked and spend their own budgets, but never reject a
+/// request or appear in the error.
+///
+/// # The limits callback
+///
+/// `limits` is called as `limits(&request, mode)` and returns a future resolving to the
+/// [`ResolvedLimit`]s for that mode. Read what you need from the request before returning the
+/// future; the future may then await an external policy lookup. Return an empty list when no
+/// limits apply, and leave a limit out to exempt the request from it.
+///
+/// An error from the enforced call is returned from the service unchanged: nothing is checked
+/// and the observed call is skipped. An error from the observed call drops the observed limits;
+/// enforced limits are still checked.
+///
+/// # Errors
+///
+/// - The limits callback's error, for the enforced list.
+/// - [`RateLimitError::InvalidPolicy`] when the enforced list is invalid: more than
+///   [`MAX_LIMITS`] limits, a repeated name, or a rate, key prefix or `max_keys` outside its
+///   bounds. An invalid observed list, or one that would exceed [`MAX_LIMITS`] or reuse an
+///   enforced name, is dropped instead.
+/// - [`RateLimitError::StateCapacityExceeded`] when the enforced list needs more local state
+///   than the [`RateLimitState`] allows.
+/// - [`RateLimitError::CallerAllowanceExceeded`], [`RateLimitError::ServiceCapacityExceeded`]
+///   or [`RateLimitError::StoreUnavailable`] when an enforced limit rejects.
+/// - The inner service's error.
+///
+/// Render these with [`apollo_errors::tower_http::ErrorLayer`], placed outside this layer.
+///
+/// # Store failures
+///
+/// When the store cannot answer a global limit, the limit's `on_unavailable` policy decides:
+/// `allow` admits, `deny` rejects with [`RateLimitError::StoreUnavailable`], and `local` checks a
+/// separate budget on this instance with the fallback's own rate. A quota rejection from the
+/// store is never a failure. Use [`NoStore`](crate::rate_limit::store::NoStore) when every
+/// limit is local.
+///
+/// # Readiness
+///
+/// The service is ready when its inner service is ready. The store's readiness is awaited only
+/// for requests with global limits.
+///
+/// # Example
+///
+/// ```rust
+/// use apollo_errors::tower_http::ErrorLayer;
+/// use apollo_qos::rate_limit::config::LimitConfig;
+/// use apollo_qos::rate_limit::config::Mode;
+/// use apollo_qos::rate_limit::config::StateLimits;
+/// use apollo_qos::rate_limit::layer::RateLimitLayer;
+/// use apollo_qos::rate_limit::layer::RateLimitState;
+/// use apollo_qos::rate_limit::layer::RejectionKind;
+/// use apollo_qos::rate_limit::layer::ResolvedLimit;
+/// use apollo_qos::rate_limit::store::ClientKey;
+/// use apollo_qos::rate_limit::store::NoStore;
+/// use apollo_qos::rate_limit::store::ScopedLimitName;
+/// use http::Request;
+/// use http::Response;
+/// use tower::BoxError;
+/// use tower::ServiceBuilder;
+///
+/// // Once at startup. Keep this state across configuration reloads.
+/// let state = RateLimitState::new(StateLimits {
+///     max_generations: 1024,
+///     max_total_keys: 1_000_000,
+/// })?;
+///
+/// let per_client: LimitConfig = apollo_configuration::parse_yaml(
+///     "local: { max: 100, per: 1s, max_keys: 100000 }",
+///     &Default::default(),
+/// )?;
+/// let name = ScopedLimitName::new("per_client")?;
+///
+/// let limits = move |request: &Request<()>, mode: Mode| {
+///     let limits = if mode == Mode::Observe {
+///         Ok(Vec::new())
+///     } else {
+///         client_key(request).map(|key| {
+///             vec![ResolvedLimit::new(
+///                 name.clone(),
+///                 key,
+///                 per_client.clone(),
+///                 RejectionKind::CallerAllowance,
+///             )]
+///         })
+///     };
+///     std::future::ready(limits)
+/// };
+///
+/// fn client_key(request: &Request<()>) -> Result<ClientKey, BoxError> {
+///     let client = request.headers().get("x-client-id").ok_or("missing client id")?;
+///     Ok(ClientKey::new(bytes::Bytes::copy_from_slice(client.as_bytes()))?)
+/// }
+///
+/// let service = ServiceBuilder::new()
+///     .layer(ErrorLayer::new())
+///     .layer(RateLimitLayer::new(state.clone(), NoStore, limits))
+///     .service(tower::service_fn(async |_request: Request<()>| {
+///         Ok::<_, BoxError>(Response::new("ok".to_string()))
+///     }));
+/// # Ok::<(), BoxError>(())
+/// ```
+pub struct RateLimitLayer<S, L> {
+    state: RateLimitState,
+    store: S,
+    limits: Arc<L>,
+}
+
+impl<S, L> RateLimitLayer<S, L> {
+    /// Create a layer that checks the limits returned by `limits` against the budgets in
+    /// `state`, sending global checks to `store`.
+    ///
+    /// `store` answers global checks, for example a
+    /// [`RedisGlobalCheck`](crate::rate_limit::store::redis::RedisGlobalCheck), usually wrapped
+    /// in a circuit breaker. Pass a clone of the same `state` to every layer that should share
+    /// local budgets, including layers rebuilt after a configuration reload.
+    pub fn new(state: RateLimitState, store: S, limits: L) -> Self {
+        Self {
+            state,
+            store,
+            limits: Arc::new(limits),
+        }
+    }
+}
+
+impl<S: Clone, L> Clone for RateLimitLayer<S, L> {
+    fn clone(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            store: self.store.clone(),
+            limits: self.limits.clone(),
+        }
+    }
+}
+
+impl<S: Clone, L, I> tower::Layer<I> for RateLimitLayer<S, L> {
+    type Service = RateLimitService<S, L, I>;
+
+    fn layer(&self, inner: I) -> Self::Service {
+        RateLimitService {
+            state: self.state.clone(),
+            store: self.store.clone(),
+            limits: self.limits.clone(),
+            inner,
+        }
+    }
+}
+
+/// Service that calls its inner service only if every enforced limit admits. See
+/// [`RateLimitLayer`].
+pub struct RateLimitService<S, L, I> {
+    state: RateLimitState,
+    store: S,
+    limits: Arc<L>,
+    inner: I,
+}
+
+impl<S: Clone, L, I: Clone> Clone for RateLimitService<S, L, I> {
+    fn clone(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            store: self.store.clone(),
+            limits: self.limits.clone(),
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Req, S, L, F, I> Service<Req> for RateLimitService<S, L, I>
+where
+    Req: Send + 'static,
+    S: Service<Vec<LimitCheck>, Response = Vec<Result<Decision, StoreError>>, Error = BoxError>
+        + Clone
+        + Send
+        + 'static,
+    S::Future: Send,
+    L: Fn(&Req, Mode) -> F + Send + Sync + 'static,
+    F: Future<Output = Result<Vec<ResolvedLimit>, BoxError>> + Send + 'static,
+    I: Service<Req> + Clone + Send + 'static,
+    I::Error: Into<BoxError>,
+    I::Future: Send,
+{
+    type Response = I::Response;
+    type Error = BoxError;
+    type Future = BoxFuture<'static, Result<I::Response, BoxError>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx).map_err(Into::into)
+    }
+
+    fn call(&mut self, request: Req) -> Self::Future {
+        // Call the instance that was polled ready, leaving a fresh clone in its place.
+        let clone = self.inner.clone();
+        let mut inner = std::mem::replace(&mut self.inner, clone);
+        let state = self.state.clone();
+        let store = self.store.clone();
+        let limits = self.limits.clone();
+
+        Box::pin(async move {
+            let mut names = HashSet::new();
+            let enforced = limits(&request, Mode::Enforce).await?;
+            let mut entries =
+                prepare::prepare(enforced, Mode::Enforce, MAX_LIMITS, &mut names, &state)
+                    .map_err(RateLimitError::from)?;
+
+            let room = MAX_LIMITS - entries.len();
+            if let Ok(observed) = limits(&request, Mode::Observe).await
+                && let Ok(observed) =
+                    prepare::prepare(observed, Mode::Observe, room, &mut names, &state)
+            {
+                entries.extend(observed);
+            }
+
+            let rejections = evaluate::evaluate(entries, &state, store)
+                .await
+                .into_iter()
+                .filter(|outcome| outcome.mode == Mode::Enforce)
+                .filter_map(evaluate::Outcome::into_rejection)
+                .collect();
+            if let Some(error) = RateLimitError::rejected(rejections) {
+                return Err(error.into());
+            }
+
+            inner.call(request).await.map_err(Into::into)
+        })
+    }
+}
