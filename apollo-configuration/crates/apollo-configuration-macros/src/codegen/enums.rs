@@ -194,6 +194,7 @@ fn generate_validate_impl<'a>(
     variants: impl Iterator<Item = &'a VariantDefinition>,
     enum_validator: Option<syn::Path>,
     rename_all_fields: Option<RenameRule>,
+    untagged: bool,
 ) -> proc_macro2::TokenStream {
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
@@ -202,17 +203,22 @@ fn generate_validate_impl<'a>(
         let cfg_attrs = &variant.cfg_attrs;
         let serde_variant_name =
             serde_name::variant_key(&variant.attrs, &variant.name, Some(VARIANT_RENAME_RULE));
+        let variant_errors = if untagged || serde_name::is_untagged(&variant.attrs) {
+            quote! { errors.inner() }
+        } else {
+            quote! { errors.nest(#serde_variant_name) }
+        };
 
         match &variant.fields {
             VariantFields::Unit => quote::quote! {
                 #( #cfg_attrs )*
                 Self::#name => {}
             },
-            // Single-element tuple means there's no nesting in the YAML representation
+            // A newtype variant has no array index in its serialized representation.
             VariantFields::Tuple(unnamed) if unnamed.unnamed.len() == 1 => {
                 quote::quote! {
                     #( #cfg_attrs )*
-                    Self::#name ( inner ) => inner.validate(errors.nest(#serde_variant_name)),
+                    Self::#name ( inner ) => inner.validate(#variant_errors),
                 }
             }
             VariantFields::Tuple(unnamed) => {
@@ -235,13 +241,12 @@ fn generate_validate_impl<'a>(
                 quote::quote! {
                     #( #cfg_attrs )*
                     Self::#name ( #( #destructure ),* ) => {
-                        let mut errors = errors.nest(#serde_variant_name);
+                        let mut errors = #variant_errors;
                         #( #validators )*
                     }
                 }
             }
             VariantFields::Struct(fields) => {
-                // These paths assume externally tagged enums.
                 let rename_all = serde_name::ContainerRenames::from_attrs(&variant.attrs)
                     .rename_all
                     .or(rename_all_fields);
@@ -271,7 +276,7 @@ fn generate_validate_impl<'a>(
                 quote::quote! {
                     #( #cfg_attrs )*
                     Self::#name { #( #destructure ),* } => {
-                        let mut errors = errors.nest(#serde_variant_name);
+                        let mut errors = #variant_errors;
                         #( #validators )*
                     }
                 }
@@ -339,6 +344,7 @@ pub(crate) fn generate_configuration_enum(ir: ConfigEnumDefinition) -> proc_macr
         variants.iter(),
         validator,
         rename_all_fields,
+        serde_name::is_untagged(&derive_helper_attrs),
     );
 
     // Generate variants and collect auxiliary functions

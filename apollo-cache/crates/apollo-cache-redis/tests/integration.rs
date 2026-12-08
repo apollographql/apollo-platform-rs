@@ -9,6 +9,7 @@ use apollo_cache_redis::{
 use apollo_configuration::{ConfigParser, expansion::MapVariables};
 use apollo_opentelemetry_test::{TelemetryContext, assert_metric};
 use indoc::indoc;
+use miette::Diagnostic as _;
 use testcontainers_modules::redis::{REDIS_PORT, Redis};
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use tower::{Service as _, ServiceBuilder, ServiceExt as _};
@@ -47,6 +48,7 @@ async fn build_svc(
             ttl: 1m
             redis:
               url: ${env.URL}
+              pool: { max_size: 1, min_idle: 1 }
         "#},
         &[("NAME", cache_name), ("URL", redis_url)],
     );
@@ -69,6 +71,72 @@ async fn build_svc(
 }
 
 // ── build tests ──────────────────────────────────────────────────────────────
+
+#[test]
+fn expanded_redis_bounds_are_validated() -> Result<(), Box<dyn std::error::Error>> {
+    for (connection_timeout, response_timeout, min_idle, message) in [
+        ("0ns", "1s", "1", Some("timeout must be greater than zero")),
+        ("1s", "0ms", "1", Some("timeout must be greater than zero")),
+        (
+            "1s",
+            "1s",
+            "2",
+            Some("min_idle must be less than or equal to max_size"),
+        ),
+        ("1ns", "1ns", "1", None),
+    ] {
+        let parser = ConfigParser::<RedisCacheConfig>::builder()
+            .add_variables(MapVariables(HashMap::from([
+                (
+                    "CONNECTION_TIMEOUT".to_owned(),
+                    connection_timeout.to_owned(),
+                ),
+                ("RESPONSE_TIMEOUT".to_owned(), response_timeout.to_owned()),
+                ("MAX_SIZE".to_owned(), "1".to_owned()),
+                ("MIN_IDLE".to_owned(), min_idle.to_owned()),
+            ])))
+            .build()?;
+        for yaml in [
+            indoc! {r#"
+                name: bounds
+                redis:
+                  url: redis://localhost:6379
+                  connection_timeout: ${env.CONNECTION_TIMEOUT}
+                  response_timeout: ${env.RESPONSE_TIMEOUT}
+                  pool:
+                    max_size: ${env.MAX_SIZE}
+                    min_idle: ${env.MIN_IDLE}
+            "#},
+            indoc! {r#"
+                name: bounds
+                redis:
+                  cluster: { urls: [redis://localhost:6379] }
+                  connection_timeout: ${env.CONNECTION_TIMEOUT}
+                  response_timeout: ${env.RESPONSE_TIMEOUT}
+                  pool:
+                    max_size: ${env.MAX_SIZE}
+                    min_idle: ${env.MIN_IDLE}
+            "#},
+        ] {
+            let result = parser.parse_yaml(yaml);
+            if let Some(message) = message {
+                let error = result
+                    .err()
+                    .ok_or("expanded invalid bounds were accepted")?;
+                let apollo_configuration::ConfigError::ValidationError(errors) = error else {
+                    return Err("expected a validation error after expansion".into());
+                };
+                let mut related = errors.related().ok_or("missing field diagnostic")?;
+                let diagnostic = related.next().ok_or("missing field diagnostic")?;
+                assert_eq!(diagnostic.to_string(), message);
+                assert!(related.next().is_none());
+            } else {
+                result?;
+            }
+        }
+    }
+    Ok(())
+}
 
 #[tokio::test]
 #[cfg_attr(

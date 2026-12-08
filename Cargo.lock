@@ -624,6 +624,7 @@ dependencies = [
  "insta",
  "opentelemetry",
  "opentelemetry-semantic-conventions",
+ "proptest",
  "quanta 0.13.0",
  "redis",
  "testcontainers-modules",

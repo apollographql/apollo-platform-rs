@@ -327,10 +327,19 @@ impl RedisClient {
     /// ```
     ///
     /// # Errors
+    /// Zero connection/response timeouts and `pool.min_idle > pool.max_size` return
+    /// [`redis::ErrorKind::InvalidClientConfig`].
+    ///
     /// This can return errors when the configuration is invalid. If the configuration is parsed
     /// through apollo-configuration, it is guaranteed to be valid, so this constructor can only
     /// fail if the configuration was created programmatically.
     pub fn new(config: RedisConfig) -> redis::RedisResult<Self> {
+        let config = apollo_configuration::validate(config).map_err(|_| {
+            redis::RedisError::from((
+                redis::ErrorKind::InvalidClientConfig,
+                "invalid Redis client configuration",
+            ))
+        })?;
         let pool_name = config.default_pool_name();
         let (client, base_config) = match config {
             config::RedisConfig::Single(single) => {
@@ -417,7 +426,121 @@ impl RedisClient {
 mod tests {
     use super::*;
     use apollo_configuration::ConfigParser;
+    use config::BaseRedisConfig;
+    use config::ClusterConnectionConfig;
+    use config::ClusterRedisConfig;
+    use config::SingleRedisConfig;
     use indoc::indoc;
+
+    #[test]
+    fn migration_invalid_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let url: apollo_redaction::Redacted<apollo_configuration::types::Url> = format!(
+            "redis://bounds-user:bounds-password@{}",
+            listener.local_addr()?
+        )
+        .parse()?;
+        for base in [
+            BaseRedisConfig {
+                connection_timeout: std::time::Duration::ZERO.into(),
+                ..Default::default()
+            },
+            BaseRedisConfig {
+                response_timeout: std::time::Duration::ZERO.into(),
+                ..Default::default()
+            },
+            BaseRedisConfig {
+                pool: PoolConfig {
+                    min_idle: Some(11),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ] {
+            for config in [
+                RedisConfig::Single(SingleRedisConfig {
+                    url: url.clone(),
+                    base: base.clone(),
+                }),
+                RedisConfig::Cluster(ClusterRedisConfig {
+                    cluster: ClusterConnectionConfig {
+                        urls: vec![url.clone()],
+                        ..Default::default()
+                    },
+                    base,
+                }),
+            ] {
+                let error = RedisClient::new(config)
+                    .err()
+                    .ok_or("invalid configuration was accepted")?;
+                assert_eq!(error.kind(), redis::ErrorKind::InvalidClientConfig);
+                let message = error.to_string();
+                assert!(message.contains("invalid Redis client configuration"));
+                assert!(!message.contains("bounds-user"));
+                assert!(!message.contains("bounds-password"));
+                let accept_error = listener
+                    .accept()
+                    .err()
+                    .ok_or("invalid configuration attempted a connection")?;
+                assert_eq!(accept_error.kind(), std::io::ErrorKind::WouldBlock);
+            }
+        }
+        // The same listener must observe a connection from an accepted configuration.
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let listener = tokio::net::TcpListener::from_std(listener)?;
+                let _client = RedisClient::new(RedisConfig::Single(SingleRedisConfig {
+                    url,
+                    base: BaseRedisConfig {
+                        pool: PoolConfig {
+                            min_idle: Some(1),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                }))?;
+                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                    .await??;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn valid_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        let parser = ConfigParser::<RedisConfig>::builder().build()?;
+        for yaml in [
+            indoc! {"{}"},
+            indoc! {"cluster: { urls: [redis://localhost:6379] }"},
+            indoc! {"
+                pool: { max_size: 1, min_idle: 1 }
+                connection_timeout: 1ns
+                response_timeout: 1ns
+            "},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: 1 }
+                connection_timeout: 1ns
+                response_timeout: 1ns
+            "},
+            indoc! {"pool: { max_size: 1, min_idle: 0 }"},
+            indoc! {"pool: { max_size: 1, min_idle: null }"},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: 0 }
+            "},
+            indoc! {"
+                cluster: { urls: [redis://localhost:6379] }
+                pool: { max_size: 1, min_idle: null }
+            "},
+        ] {
+            RedisClient::new(parser.parse_yaml(yaml)?)?;
+        }
+        Ok(())
+    }
 
     struct NoopConnection;
     /// A noop connection manager that immediately returns a mock connection object.

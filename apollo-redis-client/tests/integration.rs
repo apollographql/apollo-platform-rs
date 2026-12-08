@@ -46,6 +46,9 @@ async fn test_single_redis_server() {
         .unwrap()
         .parse_yaml(indoc! {r#"
             url: redis://${env.HOST}:${env.PORT}
+            pool:
+                max_size: 1
+                min_idle: 1
         "#})
         .expect("config should parse");
 
