@@ -25,12 +25,21 @@ use http_body_util::{BodyExt as _, Full};
 use indoc::indoc;
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
 
-/// Returns a [`TelemetryContext`] that drops `http.client.connection.duration`.
-///
-/// The metric's wall-clock `sum`/`min`/`max` are non-deterministic; dropping it
-/// from the snapshot context keeps metric snapshots stable across runs.
+/// Returns a [`TelemetryContext`] that hides the values of
+/// `http.client.request.duration` in metric snapshots, which depend on how long
+/// the request took over a real socket.
+pub fn duration_redacted_context() -> TelemetryContext {
+    TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
+        .build()
+}
+
+/// Like [`duration_redacted_context`], and also drops
+/// `http.client.connection.duration`, whose wall-clock values would make
+/// snapshots differ between runs.
 pub fn integration_context() -> TelemetryContext {
     TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
         .with_view(|instrument: &Instrument| {
             if instrument.name() == "http.client.connection.duration" {
                 Some(

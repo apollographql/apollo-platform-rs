@@ -195,8 +195,11 @@ pub mod private {
         AttributeMatcher, ExpectedAttr, MatchMetricValue, MessageMatch, assert_log_with_attrs,
         assert_metric, assert_span_with_attrs, level_to_severity,
     };
-    pub use crate::ser::metrics::Metric;
-    pub use crate::ser::{Log, ResourceMetrics, Span};
+    pub use crate::ser::{Log, Span};
+
+    pub fn snapshot_metrics(ctx: &crate::TelemetryContext) -> Vec<crate::ser::metrics::Metric> {
+        ctx.snapshot_metrics()
+    }
 
     pub use opentelemetry_sdk::trace::SpanData;
 }

@@ -36,7 +36,7 @@ fn auto_config() -> HttpClientConfig {
 /// path always records the initial version.
 #[tokio::test]
 async fn auto_connection_refused_records_error() {
-    let ctx = TelemetryContext::new();
+    let ctx = duration_redacted_context();
 
     let config = parse_config("protocol: alpn\nconnect_timeout: 1s");
     let req = http::Request::builder()
@@ -94,9 +94,9 @@ async fn auto_connection_refused_records_error() {
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -112,22 +112,7 @@ async fn auto_connection_refused_records_error() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -205,9 +190,9 @@ async fn auto_plain_http_uses_h1() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -223,22 +208,7 @@ async fn auto_plain_http_uses_h1() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -319,9 +289,9 @@ async fn auto_negotiates_h2_over_tls() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -337,22 +307,7 @@ async fn auto_negotiates_h2_over_tls() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }

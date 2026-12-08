@@ -85,7 +85,7 @@ fn h2_connections_context() -> TelemetryContext {
 /// is recorded on `http.client.request.duration`.
 #[tokio::test]
 async fn h2_connection_refused_records_error() {
-    let ctx = TelemetryContext::new();
+    let ctx = duration_redacted_context();
 
     let config = parse_config("protocol: http2\nconnect_timeout: 1s");
     let req = http::Request::builder()
@@ -123,9 +123,9 @@ async fn h2_connection_refused_records_error() {
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -141,22 +141,7 @@ async fn h2_connection_refused_records_error() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -233,9 +218,9 @@ async fn h2_server_closes_before_handshake() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -251,22 +236,7 @@ async fn h2_server_closes_before_handshake() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -369,9 +339,9 @@ async fn h2_server_closes_connection_during_request() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -387,22 +357,7 @@ async fn h2_server_closes_connection_during_request() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -525,9 +480,9 @@ async fn h2_successful_get_records_all_metrics() {
               server.port: "<port>"
               url.scheme: http
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -543,22 +498,7 @@ async fn h2_successful_get_records_all_metrics() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     - name: http.client.response.body.size
       description: Size of HTTP response bodies received by the client
@@ -672,9 +612,9 @@ async fn h2_4xx_response_records_status_and_error_type() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -690,22 +630,7 @@ async fn h2_4xx_response_records_status_and_error_type() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
