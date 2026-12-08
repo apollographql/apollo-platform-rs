@@ -40,7 +40,9 @@ const EXCEEDED_ATTR: &str = "apollo.qos.rate_limit.exceeded";
 /// Rate limiting uses a token buckets strategy. Users have a quota of requests indicated by the
 /// `limit` option. Each `period`, the quota is refilled by one request. For example, given a
 /// period of 1s and a limit of 60, users are effectively allowed 60 requests per minute.
-#[configuration]
+///
+/// The time to refill an empty bucket, `period` × `limit`, must be at most about 292 years.
+#[configuration(validate = validate_refill_time)]
 pub struct RateLimitConfig {
     /// Bucket refill period. A request will be added to the quota at this interval, until the
     /// bucket is full.
@@ -55,6 +57,22 @@ pub struct RateLimitConfig {
 fn duration_non_zero(duration: &apollo_configuration::types::Duration, mut errors: ErrorCollector) {
     if duration.is_zero() {
         errors.report_simple("Rate limit period must be non-zero");
+    }
+}
+
+/// The longest refill time, in nanoseconds, the rate limiter can track. governor keeps the bucket
+/// in u64 nanoseconds measured from when the limiter was created, and overflows (a panic in debug
+/// builds, a wrapped and wrong limit in release builds) once the refill time plus the limiter's
+/// age passes `u64::MAX`. Half the range is kept for that age.
+const MAX_REFILL_NANOS: u128 = i64::MAX as u128;
+
+fn validate_refill_time(config: &RateLimitConfig, mut errors: ErrorCollector) {
+    let refill_nanos = config.period.as_nanos() * u128::from(config.limit.get());
+    if refill_nanos > MAX_REFILL_NANOS {
+        errors.nest("period").report_simple(format!(
+            "period ({:?}) × limit ({}) must be at most about 292 years",
+            *config.period, config.limit
+        ));
     }
 }
 
@@ -1247,6 +1265,61 @@ mod tests {
 
         drop(service);
 
+        handle_task.await.unwrap();
+    }
+
+    fn parse(yaml: &str) -> Result<super::RateLimitConfig, impl std::fmt::Debug> {
+        apollo_configuration::ConfigParser::builder()
+            .build()
+            .unwrap()
+            .parse_yaml(yaml)
+    }
+
+    #[test]
+    fn a_refill_time_over_292_years_is_rejected() {
+        // 10 × 10^9 s is about 317 years.
+        let yaml = "period: 1000000000s\nlimit: 10\n";
+        let error = parse(yaml).expect_err("a refill time the limiter cannot track is invalid");
+        let message = format!("{error:?}");
+        assert!(
+            message.contains("period (1000000000s) × limit (10) must be at most about 292 years"),
+            "the error names both values: {message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_longest_trackable_refill_time_limits_without_overflowing() {
+        // 9 × 10^9 s is about 285 years, just inside the limit.
+        let config = parse("period: 1000000000s\nlimit: 9\n").expect("valid config");
+        let (mock_service, mut handle) = mock::pair::<Request<()>, Response<String>>();
+        let handle_task = tokio::spawn(async move {
+            for _ in 0..9 {
+                let (_request, send_response) =
+                    handle.next_request().await.expect("service not called");
+                send_response.send_response(ok_response());
+            }
+            assert!(handle.next_request().await.is_none());
+        });
+        let service = ServiceBuilder::new()
+            .layer(RateLimitLayer::with_key(
+                "server",
+                config,
+                |_: &Request<()>| Some("client"),
+            ))
+            .service(mock_service);
+
+        for _ in 0..9 {
+            let req = Request::get("/").body(()).unwrap();
+            service
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("within the burst");
+        }
+        let req = Request::get("/").body(()).unwrap();
+        expect_rate_limit_err(service.clone().oneshot(req).await);
+
+        drop(service);
         handle_task.await.unwrap();
     }
 }
