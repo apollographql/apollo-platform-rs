@@ -9,7 +9,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_snapshot};
 use axum::Router;
 use axum::routing::{get, post};

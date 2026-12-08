@@ -214,7 +214,6 @@ mod tests {
 
     use std::path::Path;
 
-    use apollo_opentelemetry::metrics::Clock;
     use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_snapshot};
     use axum::Router;
     use axum::routing::get;
@@ -378,8 +377,7 @@ mod tests {
     }
 
     fn make_metrics(record_url_scheme: bool) -> ConnectionMetrics {
-        let (clock, _mock) = Clock::mock();
-        HttpMetrics::new(clock, false, false, record_url_scheme).connection_metrics()
+        HttpMetrics::new(false, false, record_url_scheme).connection_metrics()
     }
 
     fn make_request(authority: &Authority) -> http::Request<HttpBody> {

@@ -17,7 +17,6 @@
 use std::net::SocketAddr;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry_test::TelemetryContext;
 use axum::Router;
 use bytes::Bytes;
@@ -232,12 +231,8 @@ pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
     addr
 }
 
-/// Creates a client using a mock clock so `request.duration` records 0 elapsed
-/// (the mock clock is never advanced). This makes duration snapshot values
-/// deterministic across all test runs.
 pub fn new_client(config: &HttpClientConfig) -> HttpClient {
-    let (clock, _mock) = Clock::mock();
-    HttpClient::with_clock(config, clock).expect("valid config")
+    HttpClient::new(config).expect("valid config")
 }
 
 pub fn parse_config(yaml: &str) -> HttpClientConfig {

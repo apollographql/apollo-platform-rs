@@ -19,8 +19,6 @@ use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use tower::BoxError;
 
-use apollo_opentelemetry::metrics::Clock;
-
 use crate::metrics::HttpMetrics;
 use crate::protocol::h1::H1Connection;
 use crate::protocol::h2::H2Connection;
@@ -36,9 +34,7 @@ fn make_origin() -> Origin {
 }
 
 fn make_metrics() -> crate::metrics::ConnectionMetrics {
-    // A mock clock ensures zero elapsed time in the OTel histograms.
-    let (clock, _mock) = Clock::mock();
-    HttpMetrics::new(clock, false, false, false).connection_metrics()
+    HttpMetrics::new(false, false, false).connection_metrics()
 }
 
 fn empty_body() -> HttpBody {

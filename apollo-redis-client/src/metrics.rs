@@ -1,5 +1,4 @@
 use apollo_opentelemetry::default_instrumentation_scope;
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::metrics::HistogramExt;
 use apollo_opentelemetry::metrics::RecordDurationGuard;
 use opentelemetry::KeyValue;
@@ -132,35 +131,29 @@ impl Metrics {
         self.db_client_connection_timeouts.add(1, &self.attributes);
     }
 
-    pub(crate) fn record_connection_wait_time_on_drop(&self, clock: Clock) -> RecordDurationGuard {
+    pub(crate) fn record_connection_wait_time_on_drop(&self) -> RecordDurationGuard {
         self.db_client_connection_wait_time
             .clone()
-            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+            .record_duration_on_drop(&self.attributes[..])
     }
 
-    pub(crate) fn record_connection_create_time_on_drop(
-        &self,
-        clock: Clock,
-    ) -> RecordDurationGuard {
+    pub(crate) fn record_connection_create_time_on_drop(&self) -> RecordDurationGuard {
         self.db_client_connection_create_time
             .clone()
-            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+            .record_duration_on_drop(&self.attributes[..])
     }
 
-    pub(crate) fn record_connection_use_time_on_drop(&self, clock: Clock) -> RecordDurationGuard {
+    pub(crate) fn record_connection_use_time_on_drop(&self) -> RecordDurationGuard {
         self.db_client_connection_use_time
             .clone()
-            .record_duration_on_drop_with_clock(clock, &self.attributes[..])
+            .record_duration_on_drop(&self.attributes[..])
     }
 
-    pub(crate) fn record_operation_duration_on_drop(
-        &self,
-        clock: Clock,
-    ) -> CancellableDurationGuard {
+    pub(crate) fn record_operation_duration_on_drop(&self) -> CancellableDurationGuard {
         CancellableDurationGuard::new(
             self.db_client_operation_duration
                 .clone()
-                .record_duration_on_drop_with_clock(clock, &self.attributes[..]),
+                .record_duration_on_drop(&self.attributes[..]),
         )
     }
 }
