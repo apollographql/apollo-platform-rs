@@ -93,29 +93,6 @@ impl ReadinessSignal {
         (ReadinessSignal { pending }, indicator)
     }
 
-    /// Creates a paired write handle and indicator with a custom TTL and clock.
-    ///
-    /// Intended for tests that need deterministic time control via [`quanta::Mock`].
-    #[cfg(test)]
-    pub(crate) fn pair_with_ttl_and_clock(
-        name: impl Into<String>,
-        ttl: Duration,
-        clock: quanta::Clock,
-    ) -> (Self, ReadinessIndicator) {
-        let pending = Arc::new(Mutex::new(Cmd::default()));
-        let indicator = ReadinessIndicator {
-            name: name.into(),
-            pending: Arc::clone(&pending),
-            state: Mutex::new(ReadinessState::with_clock(ttl, clock)),
-            metrics: IndicatorMetrics::new(),
-            telemetry: Mutex::new(ReadinessTelemetry {
-                previously_observed_unhealthy: false,
-                unhealthy_guard: None,
-            }),
-        };
-        (ReadinessSignal { pending }, indicator)
-    }
-
     /// Marks the component unhealthy, recording `reason` and resetting the recovery TTL.
     pub fn report_unhealthy(&self, reason: impl Into<String>) {
         *self.pending.lock().expect("readiness signal lock poisoned") = Cmd::SetUnhealthy {
@@ -259,18 +236,16 @@ mod tests {
         assert_eq!(indicator.name(), "backpressure");
     }
 
-    #[test]
-    fn ttl_recovery_emits_recovery_method_ttl_log() {
+    #[tokio::test(start_paused = true)]
+    async fn ttl_recovery_emits_recovery_method_ttl_log() {
         let ctx = TelemetryContext::new();
-        let (clock, mock) = quanta::Clock::mock();
         let ttl = Duration::from_millis(30);
-        let (signal, indicator) =
-            ReadinessSignal::pair_with_ttl_and_clock("backpressure", ttl, clock);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("backpressure", ttl);
 
         signal.report_unhealthy("overloaded");
         indicator.status(); // unhealthy — TTL has not yet elapsed
 
-        mock.increment(ttl + Duration::from_millis(1));
+        tokio::time::advance(ttl + Duration::from_millis(1)).await;
         indicator.status(); // healthy — TTL elapsed, recovery.method = "ttl"
 
         assert_log!(
