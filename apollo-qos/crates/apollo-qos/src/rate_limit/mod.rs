@@ -7,6 +7,7 @@
 
 use crate::error::QosError;
 use crate::metrics::LimitCounter;
+use crate::rate_limit::clock::TokioClock;
 use crate::rate_limit::key::ExtractKey;
 use crate::rate_limit::key::KeyFromExtension;
 use crate::rate_limit::key::KeyFromFn;
@@ -16,7 +17,7 @@ use apollo_configuration::configuration;
 use apollo_opentelemetry::tower::TracedFuture;
 use governor::Quota;
 use governor::RateLimiter;
-use governor::clock::DefaultClock;
+use governor::clock::Clock;
 use governor::clock::Reference;
 use governor::middleware::StateInformationMiddleware;
 use opentelemetry::KeyValue;
@@ -26,6 +27,7 @@ use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
 
+mod clock;
 pub mod key;
 
 /// Name of the span opened per request by [`RateLimitService`].
@@ -76,11 +78,11 @@ fn validate_refill_time(config: &RateLimitConfig, mut errors: ErrorCollector) {
     }
 }
 
-type Governor<K, C> = Arc<
+type Governor<K> = Arc<
     RateLimiter<
         K,
         governor::state::keyed::DefaultKeyedStateStore<K>,
-        C,
+        TokioClock,
         StateInformationMiddleware,
     >,
 >;
@@ -167,26 +169,19 @@ pub use key::RateLimitKey;
 /// [CorsLayer]: apollo_cors::CorsLayer
 /// [ErrorLayer]: apollo_errors::tower_http::ErrorLayer
 #[derive(Clone)]
-pub struct RateLimitLayer<C, K>
-where
-    C: governor::clock::Clock,
-{
-    governor: Governor<RateLimitKey, C>,
+pub struct RateLimitLayer<K> {
+    governor: Governor<RateLimitKey>,
     extractor: K,
     counter: LimitCounter,
 }
 
-impl<C, K> RateLimitLayer<C, K>
-where
-    C: governor::clock::Clock,
-{
-    /// Create a rate limiting layer with a custom clock, pub(crate) for tests.
-    pub(crate) fn with_clock(name: &str, config: RateLimitConfig, clock: C, extractor: K) -> Self {
+impl<K> RateLimitLayer<K> {
+    fn with_extractor(name: &str, config: RateLimitConfig, extractor: K) -> Self {
         let quota = Quota::with_period(*config.period)
             .expect("period guaranteed non-zero by config validation")
             .allow_burst(config.limit);
         let state = Default::default();
-        let governor = Arc::new(RateLimiter::new(quota, state, clock));
+        let governor = Arc::new(RateLimiter::new(quota, state, TokioClock));
 
         let counter = LimitCounter::new("rate", name);
 
@@ -198,7 +193,7 @@ where
     }
 }
 
-impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
+impl<F> RateLimitLayer<KeyFromFn<F>> {
     /// Create a rate limiting layer with a custom key function.
     ///
     /// **Important**: The recommended way to provide a rate limiting key is through request
@@ -218,11 +213,11 @@ impl<F> RateLimitLayer<DefaultClock, KeyFromFn<F>> {
     /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
     /// for any errors you return.
     pub fn with_key(name: &str, config: RateLimitConfig, key_fn: F) -> Self {
-        Self::with_clock(name, config, DefaultClock::default(), KeyFromFn(key_fn))
+        Self::with_extractor(name, config, KeyFromFn(key_fn))
     }
 }
 
-impl RateLimitLayer<DefaultClock, KeyFromExtension> {
+impl RateLimitLayer<KeyFromExtension> {
     /// Create a rate limiting layer. Rate limiting operates on a key, which is taken from the
     /// request extensions, and which you must populate separately. See the [RateLimitLayer]
     /// documentation.
@@ -234,16 +229,15 @@ impl RateLimitLayer<DefaultClock, KeyFromExtension> {
     /// requests from the network, the recommended name is "server". Other limit names are up
     /// to developer discretion.
     pub fn new(name: &str, config: RateLimitConfig) -> Self {
-        Self::with_clock(name, config, DefaultClock::default(), KeyFromExtension)
+        Self::with_extractor(name, config, KeyFromExtension)
     }
 }
 
-impl<C, K, S> tower::Layer<S> for RateLimitLayer<C, K>
+impl<K, S> tower::Layer<S> for RateLimitLayer<K>
 where
-    C: governor::clock::Clock,
     K: Clone,
 {
-    type Service = RateLimitService<C, K, S>;
+    type Service = RateLimitService<K, S>;
 
     fn layer(&self, inner: S) -> Self::Service {
         RateLimitService {
@@ -260,19 +254,15 @@ where
 /// The readiness of the `RateLimitService` is not affected by the state of the rate limit. The
 /// service will be considered ready but return an error when called.
 #[derive(Clone)]
-pub struct RateLimitService<C, K, S>
-where
-    C: governor::clock::Clock,
-{
-    governor: Governor<RateLimitKey, C>,
+pub struct RateLimitService<K, S> {
+    governor: Governor<RateLimitKey>,
     extractor: K,
     counter: LimitCounter,
     inner: S,
 }
 
-impl<C, K, S, Req> Service<Req> for RateLimitService<C, K, S>
+impl<K, S, Req> Service<Req> for RateLimitService<K, S>
 where
-    C: governor::clock::Clock,
     K: ExtractKey<Req>,
     S: Service<Req>,
     S::Error: Into<BoxError>,
@@ -336,7 +326,6 @@ where
 mod tests {
     use crate::error::QosError;
     use crate::rate_limit::RateLimitKey;
-    use crate::rate_limit::key::KeyFromExtension;
 
     use super::RateLimitLayer;
     use apollo_errors::Error;
@@ -344,7 +333,6 @@ mod tests {
     use apollo_opentelemetry_test::TelemetryContext;
     use apollo_opentelemetry_test::assert_metric;
     use apollo_opentelemetry_test::assert_metrics_snapshot;
-    use governor::clock::FakeRelativeClock;
     use http::HeaderName;
     use http::Request;
     use http::Response;
@@ -640,7 +628,7 @@ mod tests {
         handle_task.await.unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_rate_limit_bucket_refills() {
         let (mock_service, mut handle) = mock::pair();
 
@@ -672,15 +660,9 @@ mod tests {
             )
             .expect("valid config");
 
-        let clock = FakeRelativeClock::default();
         let service = ServiceBuilder::new()
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
-            .layer(RateLimitLayer::with_clock(
-                "server",
-                config,
-                clock.clone(),
-                KeyFromExtension,
-            ))
+            .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
 
         let req = Request::get("/")
@@ -700,7 +682,7 @@ mod tests {
         expect_rate_limit_err(service.clone().oneshot(req.clone()).await);
 
         // Waiting 2 seconds should refill by 2 tokens
-        clock.advance(Duration::from_secs(2));
+        tokio::time::advance(Duration::from_secs(2)).await;
 
         for _ in 0..2 {
             let res = service
@@ -719,7 +701,7 @@ mod tests {
         handle_task.await.unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_rate_limit_response_shape() {
         let (mock_service, mut handle) = mock::pair();
 
@@ -744,16 +726,10 @@ mod tests {
             )
             .expect("valid config");
 
-        let clock = FakeRelativeClock::default();
         let service = ServiceBuilder::new()
             .layer(ErrorLayer::new())
             .layer(RateLimitKey::provide(|_req| Ok::<_, tower::BoxError>("")))
-            .layer(RateLimitLayer::with_clock(
-                "server",
-                config,
-                clock.clone(),
-                KeyFromExtension,
-            ))
+            .layer(RateLimitLayer::new("server", config))
             .service(mock_service);
 
         let json_request = Request::get("/")
