@@ -26,7 +26,13 @@ use std::time::Duration;
 use tower::BoxError;
 use tower::Service;
 
+pub mod config;
+pub(crate) mod gcra;
 pub mod key;
+pub mod store;
+
+pub use gcra::Decision;
+pub use gcra::QuotaSnapshot;
 
 /// Name of the span opened per request by [`RateLimitService`].
 const SPAN_NAME: &str = "apollo.qos.rate_limit";

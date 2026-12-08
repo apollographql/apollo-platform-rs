@@ -12,12 +12,17 @@ keywords = ["apollo-platform", "http", "rate-limiting"]
 [dependencies]
 apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
+apollo-redis-client = { workspace = true, optional = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
+apollo-redaction = { workspace = true }
 bytes = { workspace = true }
+futures = { workspace = true }
 governor = "0.10.0"
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"
+schemars = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tokio = { workspace = true }
@@ -31,18 +36,38 @@ client-ip = { version = "0.2.0", optional = true }
 [dev-dependencies]
 apollo-errors = { workspace = true, features = ["tower"] }
 apollo-opentelemetry-test = { workspace = true }
+apollo-redis-client = { workspace = true }
 client-ip = "0.2.0"
-futures = { workspace = true }
 http-body-util = { workspace = true }
-indoc = "2"
-serde = { workspace = true }
+indoc = { workspace = true }
+insta = { workspace = true }
+miette = { workspace = true }
+mlua = { version = "0.12.1", features = ["lua51", "vendored", "send"] }
 serde_json = { workspace = true }
+testcontainers-modules = { workspace = true, features = ["redis"] }
 # `test-util` lets tests pause and advance the clock the layers read.
 tokio = { workspace = true, features = ["test-util"] }
 tower-test = { workspace = true }
 
 [features]
-__docsrs = ["dep:apollo-cors", "dep:client-ip", "apollo-errors/tower"]
+# The redis-rs script runner for the Redis check service.
+redis = ["dep:apollo-redis-client"]
+# Conformance checks for Redis script runners, for use in their tests.
+redis-conformance = []
+__docsrs = [
+    "dep:apollo-cors",
+    "dep:client-ip",
+    "apollo-errors/tower",
+    "redis",
+    "redis-conformance",
+]
+
+[[test]]
+name = "redis_store"
+required-features = ["redis", "redis-conformance"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ci)'] }
 
 [package.metadata.docs.rs]
 features = ["__docsrs"]
