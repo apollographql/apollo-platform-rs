@@ -11,7 +11,8 @@ runtime they read the system's monotonic clock.
 **Migration:** `apollo_opentelemetry::metrics::Clock`, `RecordDurationGuard::with_clock` and
 `HistogramExt::record_duration_on_drop_with_clock` are removed. Use `RecordDurationGuard::new` or
 `record_duration_on_drop`, and in tests replace `Clock::mock()` and `Mock::increment` with a
-`#[tokio::test(start_paused = true)]` test and `tokio::time::advance`:
+`#[tokio::test(start_paused = true)]` test and `tokio::time::advance`. Both need Tokio's
+`test-util` feature in your dev-dependencies:
 
 ```rust
 #[tokio::test(start_paused = true)]
