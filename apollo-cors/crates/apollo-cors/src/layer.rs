@@ -113,9 +113,8 @@ impl CorsLayer {
     /// Instantiate the CORS layer with the given configuration.
     ///
     /// # Panics
-    /// Panics if `config` fails validation, for example a policy that allows credentials with
-    /// any origin. A config read with [`ConfigParser`](apollo_configuration::ConfigParser) has
-    /// already passed it.
+    /// Panics if `config` fails validation. A config read with
+    /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn new(config: CorsConfig) -> Self {
         let config = apollo_configuration::validate(config).expect("invalid CORS config");
         Self {

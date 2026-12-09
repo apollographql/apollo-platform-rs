@@ -42,8 +42,6 @@ const EXCEEDED_ATTR: &str = "apollo.qos.rate_limit.exceeded";
 /// Rate limiting uses a token buckets strategy. Users have a quota of requests indicated by the
 /// `limit` option. Each `period`, the quota is refilled by one request. For example, given a
 /// period of 1s and a limit of 60, users are effectively allowed 60 requests per minute.
-///
-/// The time to refill an empty bucket, `period` × `limit`, must be at most about 292 years.
 #[configuration(validate = validate_refill_time)]
 pub struct RateLimitConfig {
     /// Bucket refill period. A request will be added to the quota at this interval, until the
@@ -215,7 +213,7 @@ impl<F> RateLimitLayer<KeyFromFn<F>> {
     /// for any errors you return.
     ///
     /// # Panics
-    /// Panics if `config` fails validation, for example with a zero `period`. A config read with
+    /// Panics if `config` fails validation. A config read with
     /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn with_key(name: &str, config: RateLimitConfig, key_fn: F) -> Self {
         Self::with_extractor(name, config, KeyFromFn(key_fn))
@@ -235,7 +233,7 @@ impl RateLimitLayer<KeyFromExtension> {
     /// to developer discretion.
     ///
     /// # Panics
-    /// Panics if `config` fails validation, for example with a zero `period`. A config read with
+    /// Panics if `config` fails validation. A config read with
     /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn new(name: &str, config: RateLimitConfig) -> Self {
         Self::with_extractor(name, config, KeyFromExtension)
