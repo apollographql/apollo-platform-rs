@@ -5,6 +5,18 @@ All notable changes to **apollo-http-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### 🔧 Other Changes
+
+#### http.client.request.duration is measured with Tokio time ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+The client records `http.client.request.duration` with `tokio::time::Instant`, following
+`apollo-opentelemetry`. Under paused Tokio time in a test, recorded durations follow
+`tokio::time::advance`. The hidden, test-only `HttpClient::with_clock` is removed.
+
+
+
 ## [0.7.2]
 
 ### 🔧 Other Changes

@@ -5,6 +5,53 @@ All notable changes to **apollo-qos** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0]
+
+### 💥 Breaking Changes
+
+#### the rate limiter reads Tokio time, and RateLimitLayer and RateLimitService lose their clock type parameter ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+The rate limiter now measures refill time with `tokio::time::Instant`, as the circuit breaker
+already does. A test can pause and advance Tokio time with `tokio::time::pause` and
+`tokio::time::advance` to refill a bucket, instead of waiting on the real clock. Pausing time
+needs Tokio's `test-util` feature in your dev-dependencies.
+
+**Migration:** `RateLimitLayer<C, K>` is now `RateLimitLayer<K>`, and `RateLimitService<C, K, S>`
+is now `RateLimitService<K, S>`. Code that builds a layer with `RateLimitLayer::new` or
+`RateLimitLayer::with_key` and lets the types be inferred compiles unchanged; drop the first type
+argument wherever you name either type:
+
+```rust
+// Before
+let layer: RateLimitLayer<governor::clock::DefaultClock, KeyFromExtension> =
+    RateLimitLayer::new("server", config);
+
+// After
+let layer: RateLimitLayer<KeyFromExtension> = RateLimitLayer::new("server", config);
+```
+
+
+### 🐛 Bug Fixes
+
+#### reject a rate limit whose refill time is over about 292 years instead of panicking or miscounting ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+A `RateLimitConfig` whose `period` × `limit` came near 584 years made the rate limiter panic in
+debug builds and enforce the wrong limit in release builds. Such a configuration now fails
+validation with an error on `period` that names both values. Refill times up to about 292 years
+work as before.
+
+#### rate limit and circuit breaker configs built in code are validated when the layer is created ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+`RateLimitLayer::new`, `RateLimitLayer::with_key` and `CircuitBreaker::new` now apply the same
+validation rules as `ConfigParser` and panic with the validation errors if a config breaks them.
+Before, a `RateLimitConfig` or `CircuitBreakerConfig` built or changed in code skipped those rules:
+a rate limit with a `period` × `limit` over about 292 years panicked or enforced the wrong limit
+on a later request, and a zero `period` panicked without naming the key.
+
+Configs read with `ConfigParser` have already passed validation, so they behave as before.
+
+
+
 ## [0.11.0]
 
 ### 💥 Breaking Changes
