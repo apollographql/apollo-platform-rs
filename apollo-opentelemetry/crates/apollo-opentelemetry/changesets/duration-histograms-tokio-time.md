@@ -8,6 +8,12 @@ description: duration histograms and the export rate limiter read Tokio time; me
 `tokio::time::pause` and `tokio::time::advance` control the durations these record. Outside a Tokio
 runtime they read the system's monotonic clock.
 
+A telemetry pipeline built from configuration has one export rate limiter, shared by every thread
+that emits through it. If a test pauses and advances Tokio time and emits through that pipeline,
+logs and spans emitted on threads that read the real clock can be dropped until real time catches
+up. Tests that capture telemetry with `apollo-opentelemetry-test`'s `TelemetryContext` don't go
+through the export rate limiter and aren't affected.
+
 **Migration:** `apollo_opentelemetry::metrics::Clock`, `RecordDurationGuard::with_clock` and
 `HistogramExt::record_duration_on_drop_with_clock` are removed. Use `RecordDurationGuard::new` or
 `record_duration_on_drop`, and in tests replace `Clock::mock()` and `Mock::increment` with a
