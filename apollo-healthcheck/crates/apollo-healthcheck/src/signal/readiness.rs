@@ -128,36 +128,45 @@ impl ReadinessIndicator {
     pub fn status(&self) -> IndicatorStatus {
         let cmd = mem::take(&mut *self.pending.lock().expect("readiness signal lock poisoned"));
         let was_cleared = matches!(cmd, Cmd::Clear);
+        let mut reported_reason = None;
         let mut state = self.state.lock().expect("readiness state lock poisoned");
         match cmd {
             Cmd::SetUnhealthy {
                 reason,
                 since,
                 reported_at,
-            } => state.set_unhealthy(reason, since, reported_at),
+            } => {
+                reported_reason = Some(reason.clone());
+                state.set_unhealthy(reason, since, reported_at);
+            }
             Cmd::Clear => state.clear(),
             Cmd::None => {}
         }
         let status = state.status();
         drop(state);
 
-        let is_now_unhealthy = matches!(status, IndicatorStatus::Unhealthy { .. });
         let mut tel = self
             .telemetry
             .lock()
             .expect("readiness telemetry lock poisoned");
 
-        if tel.previously_observed_unhealthy != is_now_unhealthy {
-            if is_now_unhealthy {
-                let reason = match &status {
-                    IndicatorStatus::Unhealthy { reason, .. } => reason.clone(),
-                    _ => String::new(),
-                };
-                self.observe_unhealthy(&mut tel, &reason);
-            } else {
+        match (&status, tel.previously_observed_unhealthy) {
+            (IndicatorStatus::Unhealthy { reason, .. }, false) => {
+                self.observe_unhealthy(&mut tel, reason);
+            }
+            (IndicatorStatus::Unhealthy { .. }, true) => {}
+            (_, true) => {
                 // Recovery method: a Clear command in this cycle = explicit; otherwise TTL.
                 let recovery = if was_cleared { "explicit" } else { "ttl" };
                 self.observe_recovered(&mut tel, recovery);
+            }
+            (_, false) => {
+                // The report's recovery window ended before this check, so it is already
+                // healthy. Record the episode anyway: it is the only trace operators get.
+                if let Some(reason) = reported_reason {
+                    self.observe_unhealthy(&mut tel, &reason);
+                    self.observe_recovered(&mut tel, "ttl");
+                }
             }
         }
 
@@ -188,7 +197,7 @@ impl ReadinessIndicator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apollo_opentelemetry_test::{TelemetryContext, assert_log};
+    use apollo_opentelemetry_test::{TelemetryContext, assert_log, assert_metric};
 
     #[test]
     fn starts_healthy() {
@@ -284,6 +293,49 @@ mod tests {
         tokio::time::advance(ttl).await;
 
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn report_expired_before_the_next_check_is_still_recorded() {
+        let ctx = TelemetryContext::new();
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("probe", Duration::from_secs(5));
+
+        signal.report_unhealthy("overloaded");
+        tokio::time::advance(Duration::from_secs(10)).await;
+
+        assert_eq!(indicator.status(), IndicatorStatus::Healthy);
+        for (from, to) in [("healthy", "unhealthy"), ("unhealthy", "healthy")] {
+            assert_metric!(
+                ctx,
+                "apollo.health.indicator.transitions",
+                "apollo.health.indicator.name" = "probe",
+                "apollo.health.indicator.type" = "readiness",
+                "apollo.health.indicator.state.from" = from,
+                "apollo.health.indicator.state.to" = to,
+            );
+        }
+        assert_metric!(
+            ctx,
+            "apollo.health.indicator.states",
+            value: 0_i64,
+            "apollo.health.indicator.name" = "probe",
+            "apollo.health.indicator.type" = "readiness",
+            "apollo.health.indicator.state" = "unhealthy",
+        );
+        assert_log!(
+            ctx,
+            "indicator unhealthy",
+            level = log::Level::Warn,
+            "apollo.health.indicator.name" = "probe",
+            "apollo.health.indicator.reason" = "overloaded",
+        );
+        assert_log!(
+            ctx,
+            "indicator recovered",
+            level = log::Level::Info,
+            "apollo.health.indicator.name" = "probe",
+            "apollo.health.indicator.recovery_method" = "ttl",
+        );
     }
 
     #[test]
