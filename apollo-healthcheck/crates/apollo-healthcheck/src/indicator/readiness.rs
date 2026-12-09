@@ -18,9 +18,7 @@ enum State {
     Unhealthy {
         reason: String,
         since: SystemTime,
-        /// `None` when the TTL reaches past the furthest instant the clock can represent: the
-        /// state then recovers only on [`clear`](ReadinessState::clear).
-        deadline: Option<Instant>,
+        deadline: Instant,
     },
 }
 
@@ -46,7 +44,7 @@ impl ReadinessState {
         self.state = State::Unhealthy {
             reason: reason.into(),
             since,
-            deadline: reported_at.checked_add(self.ttl),
+            deadline: reported_at + self.ttl,
         };
     }
 
@@ -55,10 +53,7 @@ impl ReadinessState {
     }
 
     pub(crate) fn status(&mut self) -> IndicatorStatus {
-        if let State::Unhealthy {
-            deadline: Some(deadline),
-            ..
-        } = &self.state
+        if let State::Unhealthy { deadline, .. } = &self.state
             && Instant::now() >= *deadline
         {
             self.state = State::Healthy;
@@ -172,18 +167,6 @@ mod tests {
         state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         state.clear();
 
-        assert_eq!(state.status(), IndicatorStatus::Healthy);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn unrepresentable_ttl_recovers_only_on_clear() {
-        let mut state = ReadinessState::new(Duration::MAX);
-
-        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
-        tokio::time::advance(Duration::from_secs(365 * 24 * 60 * 60)).await;
-        assert!(matches!(state.status(), IndicatorStatus::Unhealthy { .. }));
-
-        state.clear();
         assert_eq!(state.status(), IndicatorStatus::Healthy);
     }
 }

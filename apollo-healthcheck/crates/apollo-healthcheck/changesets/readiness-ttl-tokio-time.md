@@ -1,11 +1,7 @@
 ---
 type: fix
-description: a very large recovery_ttl no longer crashes on the first unhealthy report, and readiness recovery follows Tokio time
+description: readiness recovery starts at the report and follows Tokio time
 ---
-
-A very large `recovery_ttl`, such as `Duration::MAX`, panicked the first time a readiness indicator
-was reported unhealthy. A `recovery_ttl` that large now means the indicator never recovers on a
-timer: it stays unhealthy until the component clears it.
 
 The recovery window now starts when `report_unhealthy` is called. It used to start at the next
 readiness check, so an indicator could recover up to one probe interval late. If the window has
