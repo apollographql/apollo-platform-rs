@@ -177,8 +177,9 @@ pub struct RateLimitLayer<K> {
 
 impl<K> RateLimitLayer<K> {
     fn with_extractor(name: &str, config: RateLimitConfig, extractor: K) -> Self {
+        let config = apollo_configuration::validate(config).expect("invalid rate limit config");
         let quota = Quota::with_period(*config.period)
-            .expect("period guaranteed non-zero by config validation")
+            .expect("validation rejects a zero period")
             .allow_burst(config.limit);
         let state = Default::default();
         let governor = Arc::new(RateLimiter::new(quota, state, TokioClock));
@@ -212,6 +213,10 @@ impl<F> RateLimitLayer<KeyFromFn<F>> {
     /// not as an error _response_. Such errors can be turned into a response with
     /// [`apollo_errors::tower_http::ErrorLayer`]. It's recommended to use [`apollo_errors::Error`]
     /// for any errors you return.
+    ///
+    /// # Panics
+    /// Panics if `config` fails validation, for example with a zero `period`. A config read with
+    /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn with_key(name: &str, config: RateLimitConfig, key_fn: F) -> Self {
         Self::with_extractor(name, config, KeyFromFn(key_fn))
     }
@@ -228,6 +233,10 @@ impl RateLimitLayer<KeyFromExtension> {
     /// The `name` parameter is used to tag rate limiting metrics. For rate limiting incoming
     /// requests from the network, the recommended name is "server". Other limit names are up
     /// to developer discretion.
+    ///
+    /// # Panics
+    /// Panics if `config` fails validation, for example with a zero `period`. A config read with
+    /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn new(name: &str, config: RateLimitConfig) -> Self {
         Self::with_extractor(name, config, KeyFromExtension)
     }
@@ -1261,6 +1270,16 @@ mod tests {
             message.contains("period (1000000000s) × limit (10) must be at most about 292 years"),
             "the error names both values: {message}"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "must be at most about 292 years")]
+    fn a_config_built_in_code_is_validated() {
+        let config = super::RateLimitConfig {
+            period: Duration::from_secs(1_000_000_000).into(),
+            limit: std::num::NonZeroU32::new(10).unwrap(),
+        };
+        RateLimitLayer::new("server", config);
     }
 
     #[tokio::test]
