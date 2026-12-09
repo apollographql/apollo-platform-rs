@@ -142,7 +142,6 @@ impl ReadinessIndicator {
         drop(state);
 
         let is_now_unhealthy = matches!(status, IndicatorStatus::Unhealthy { .. });
-        let name = self.name.as_str();
         let mut tel = self
             .telemetry
             .lock()
@@ -154,25 +153,35 @@ impl ReadinessIndicator {
                     IndicatorStatus::Unhealthy { reason, .. } => reason.clone(),
                     _ => String::new(),
                 };
-                self.metrics
-                    .record_transition(name, READINESS_PROBE_TYPE, "healthy", "unhealthy");
-                tel.unhealthy_guard =
-                    Some(self.metrics.track_unhealthy(name, READINESS_PROBE_TYPE));
-                self.metrics
-                    .log_unhealthy(name, READINESS_PROBE_TYPE, reason.as_str());
+                self.observe_unhealthy(&mut tel, &reason);
             } else {
                 // Recovery method: a Clear command in this cycle = explicit; otherwise TTL.
                 let recovery = if was_cleared { "explicit" } else { "ttl" };
-                self.metrics
-                    .record_transition(name, READINESS_PROBE_TYPE, "unhealthy", "healthy");
-                tel.unhealthy_guard = None;
-                self.metrics
-                    .log_recovered(name, READINESS_PROBE_TYPE, recovery);
+                self.observe_recovered(&mut tel, recovery);
             }
-            tel.previously_observed_unhealthy = is_now_unhealthy;
         }
 
         status
+    }
+
+    fn observe_unhealthy(&self, tel: &mut ReadinessTelemetry, reason: &str) {
+        let name = self.name.as_str();
+        self.metrics
+            .record_transition(name, READINESS_PROBE_TYPE, "healthy", "unhealthy");
+        tel.unhealthy_guard = Some(self.metrics.track_unhealthy(name, READINESS_PROBE_TYPE));
+        self.metrics
+            .log_unhealthy(name, READINESS_PROBE_TYPE, reason);
+        tel.previously_observed_unhealthy = true;
+    }
+
+    fn observe_recovered(&self, tel: &mut ReadinessTelemetry, recovery: &'static str) {
+        let name = self.name.as_str();
+        self.metrics
+            .record_transition(name, READINESS_PROBE_TYPE, "unhealthy", "healthy");
+        tel.unhealthy_guard = None;
+        self.metrics
+            .log_recovered(name, READINESS_PROBE_TYPE, recovery);
+        tel.previously_observed_unhealthy = false;
     }
 }
 
