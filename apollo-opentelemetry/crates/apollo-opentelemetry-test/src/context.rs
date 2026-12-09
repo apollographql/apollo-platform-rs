@@ -1,5 +1,6 @@
 //! Test context for isolated telemetry capture.
 
+use std::collections::HashSet;
 use std::io::{self, IsTerminal, Write};
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,8 @@ use opentelemetry_sdk::metrics::{Instrument, Stream};
 use opentelemetry_sdk::trace::SpanData;
 
 use crate::providers::{BoxedView, TestProviderOptions, TestProviders, create_test_providers};
+use crate::ser::ResourceMetrics as SnapshotResourceMetrics;
+use crate::ser::metrics::Metric as SnapshotMetric;
 
 /// A buffer for capturing telemetry output.
 ///
@@ -92,6 +95,7 @@ pub struct TelemetryContextBuilder {
     output: Option<SharedWriter>,
     use_color: bool,
     views: Vec<BoxedView>,
+    redacted_metrics: HashSet<String>,
 }
 
 impl Default for TelemetryContextBuilder {
@@ -107,6 +111,7 @@ impl TelemetryContextBuilder {
             output: None,
             use_color: false,
             views: Vec::new(),
+            redacted_metrics: HashSet::new(),
         }
     }
 
@@ -152,6 +157,51 @@ impl TelemetryContextBuilder {
         self
     }
 
+    /// Hide the recorded values of the histogram `name` in metric snapshots.
+    ///
+    /// [`assert_metrics_snapshot!`](crate::assert_metrics_snapshot) then shows `[redacted]` for
+    /// its `sum`, `min`, `max` and `bucket_counts`, and still shows its `count`, bounds and
+    /// attributes. Use it for a histogram whose values depend on wall-clock time, such as a
+    /// request duration in a test that talks over real sockets. Other metric types are shown in
+    /// full.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
+    /// use opentelemetry::metrics::MeterProvider;
+    ///
+    /// let ctx = TelemetryContext::builder()
+    ///     .redact_values("request.duration")
+    ///     .build();
+    /// let meter = opentelemetry::global::meter_provider().meter("test");
+    /// let histogram = meter
+    ///     .f64_histogram("request.duration")
+    ///     .with_boundaries(vec![1.0])
+    ///     .build();
+    /// histogram.record(0.42, &[]);
+    ///
+    /// assert_metrics_snapshot!(ctx, @r#"
+    /// - name: request.duration
+    ///   data:
+    ///     type: Histogram
+    ///     data_points:
+    ///       - count: 1
+    ///         sum: "[redacted]"
+    ///         min: "[redacted]"
+    ///         max: "[redacted]"
+    ///         bounds:
+    ///           - 1
+    ///         bucket_counts: "[redacted]"
+    ///     temporality: Cumulative
+    /// "#);
+    /// ```
+    #[must_use]
+    pub fn redact_values(mut self, name: impl Into<String>) -> Self {
+        self.redacted_metrics.insert(name.into());
+        self
+    }
+
     /// Enable stdout output for debugging.
     ///
     /// Spans and logs are printed to stdout in real-time as they are captured.
@@ -187,7 +237,10 @@ impl TelemetryContextBuilder {
             use_color: self.use_color,
             views: self.views,
         });
-        TelemetryContext { providers }
+        TelemetryContext {
+            providers,
+            redacted_metrics: self.redacted_metrics,
+        }
     }
 }
 
@@ -226,6 +279,7 @@ impl TelemetryContextBuilder {
 ///   a thread.
 pub struct TelemetryContext {
     providers: Arc<TestProviders>,
+    redacted_metrics: HashSet<String>,
 }
 
 impl std::fmt::Debug for TelemetryContext {
@@ -258,7 +312,10 @@ impl TelemetryContext {
     /// Panics if a `TelemetryContext` is already active on this thread.
     pub fn new() -> Self {
         let providers = create_test_providers(TestProviderOptions::default());
-        Self { providers }
+        Self {
+            providers,
+            redacted_metrics: HashSet::new(),
+        }
     }
 
     /// Create a builder for configuring a telemetry context.
@@ -304,6 +361,22 @@ impl TelemetryContext {
     /// Returns the captured metrics.
     pub fn metrics(&self) -> Vec<ResourceMetrics> {
         self.providers.collect_metrics()
+    }
+
+    /// The captured metrics, sorted by name, with redacted values hidden.
+    pub(crate) fn snapshot_metrics(&self) -> Vec<SnapshotMetric> {
+        let mut metrics: Vec<SnapshotMetric> = self
+            .metrics()
+            .iter()
+            .flat_map(|rm| SnapshotResourceMetrics::from(rm).metrics)
+            .collect();
+        metrics.sort_by(|a, b| a.name.cmp(&b.name));
+        for metric in &mut metrics {
+            if self.redacted_metrics.contains(&metric.name) {
+                metric.redact_values();
+            }
+        }
+        metrics
     }
 
     /// Polls until a metric with the given name appears in the captured metrics, or the timeout

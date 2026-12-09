@@ -111,7 +111,12 @@ pub struct CorsLayer {
 
 impl CorsLayer {
     /// Instantiate the CORS layer with the given configuration.
+    ///
+    /// # Panics
+    /// Panics if `config` fails validation. A config read with
+    /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn new(config: CorsConfig) -> Self {
+        let config = apollo_configuration::validate(config).expect("invalid CORS config");
         Self {
             config: Arc::new(config),
         }
@@ -378,6 +383,19 @@ mod tests {
                 ..Default::default()
             }],
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "AllowCredentialsWithWildcard")]
+    fn a_config_built_in_code_is_validated() {
+        let config = CorsConfig {
+            policies: vec![PolicyConfig {
+                allow_origins: crate::types::ListOrAny::Any,
+                allow_credentials: true,
+                ..Default::default()
+            }],
+        };
+        CorsLayer::new(config);
     }
 
     fn ok_response() -> Response<&'static str> {

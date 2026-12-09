@@ -202,9 +202,7 @@ where
 
         Box::pin(
             async move {
-                let mut guard = self
-                    .metrics
-                    .record_operation_duration_on_drop(Default::default());
+                let mut guard = self.metrics.record_operation_duration_on_drop();
 
                 Context::current()
                     .span()
@@ -251,9 +249,7 @@ where
             Context::current_with_span(span!(operation_span_name(&attrs), kind: SpanKind::Client));
         Box::pin(
             async move {
-                let mut guard = self
-                    .metrics
-                    .record_operation_duration_on_drop(Default::default());
+                let mut guard = self.metrics.record_operation_duration_on_drop();
 
                 Context::current()
                     .span()

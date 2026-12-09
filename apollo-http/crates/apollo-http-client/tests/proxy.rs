@@ -6,7 +6,7 @@ mod common;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
+use apollo_opentelemetry_test::assert_metrics_snapshot;
 use axum::Router;
 use axum::routing::get;
 use bytes::Bytes;
@@ -693,9 +693,9 @@ async fn proxy_request_records_connection_state_metrics() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -711,22 +711,7 @@ async fn proxy_request_records_connection_state_metrics() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -742,7 +727,7 @@ async fn proxy_request_records_connection_state_metrics() {
 /// or target-side.
 #[tokio::test]
 async fn proxy_unreachable_records_error_and_resets_counters() {
-    let ctx = TelemetryContext::new();
+    let ctx = duration_redacted_context();
 
     let config = parse_config(indoc! {r#"
         proxy:
@@ -813,9 +798,9 @@ async fn proxy_unreachable_records_error_and_resets_counters() {
               server.address: example.com
               server.port: "80"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -831,22 +816,7 @@ async fn proxy_unreachable_records_error_and_resets_counters() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }

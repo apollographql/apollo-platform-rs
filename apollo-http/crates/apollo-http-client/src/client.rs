@@ -4,7 +4,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
-use apollo_opentelemetry::metrics::Clock;
 use bytes::Bytes;
 use http_body::Body;
 use http_body_util::BodyExt as _;
@@ -230,12 +229,6 @@ impl HttpClient {
         HttpClientBuilder::new(config.clone()).build()
     }
 
-    /// Creates a new [`HttpClient`] with a custom clock. For testing only.
-    #[doc(hidden)]
-    pub fn with_clock(config: &HttpClientConfig, clock: Clock) -> Result<Self, HttpClientError> {
-        HttpClientBuilder::new(config.clone()).build_with_clock(clock)
-    }
-
     /// Returns a builder for constructing an [`HttpClient`] with additional options.
     ///
     /// # Example
@@ -356,7 +349,9 @@ mod tests {
 
     #[tokio::test]
     async fn records_error_metric_on_failed_request() {
-        let ctx = TelemetryContext::new();
+        let ctx = TelemetryContext::builder()
+            .redact_values("http.client.request.duration")
+            .build();
 
         let config: HttpClientConfig = apollo_configuration::ConfigParser::builder()
             .build()
@@ -364,8 +359,7 @@ mod tests {
             .parse_yaml("connect_timeout: 1s")
             .expect("valid config");
 
-        let (clock, _mock) = Clock::mock();
-        let client = HttpClient::with_clock(&config, clock).expect("valid config");
+        let client = HttpClient::new(&config).expect("valid config");
         let req = http::Request::builder()
             .method(http::Method::GET)
             .uri("http://127.0.0.1:1")
@@ -405,9 +399,9 @@ mod tests {
                   server.address: 127.0.0.1
                   server.port: "1"
                 count: 1
-                sum: 0
-                min: 0
-                max: 0
+                sum: "[redacted]"
+                min: "[redacted]"
+                max: "[redacted]"
                 bounds:
                   - 0.005
                   - 0.01
@@ -423,22 +417,7 @@ mod tests {
                   - 5
                   - 7.5
                   - 10
-                bucket_counts:
-                  - 1
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
-                  - 0
+                bucket_counts: "[redacted]"
             temporality: Cumulative
         "#);
     }

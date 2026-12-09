@@ -132,11 +132,12 @@ tinystr = "0.8.2"
 moka = { version = "0.12.15", features = ["sync"] }
 
 # Rate limiting
-governor = "0.10"
+# Without default features, so governor does not pull in quanta: the rate limiters read Tokio time.
+# `dashmap` keeps the keyed rate limiter's state store.
+governor = { version = "0.10", default-features = false, features = ["std", "dashmap"] }
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-quanta = "0.13.0"
 
 # Text
 regex = "1.12.2"

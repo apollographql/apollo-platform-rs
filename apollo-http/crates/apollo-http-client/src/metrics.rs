@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use apollo_opentelemetry::default_instrumentation_scope;
 use apollo_opentelemetry::metrics::{
-    Clock, HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
+    HistogramExt, RecordDurationGuard, TrackGuard, UpDownCounterExt,
 };
 use http::{Method, StatusCode};
 use opentelemetry::KeyValue;
@@ -48,7 +48,6 @@ pub(crate) struct HttpMetrics {
     response_body_size: Histogram<f64>,
     connection_duration: Histogram<f64>,
     open_connections: UpDownCounter<i64>,
-    clock: Clock,
     record_request_body_size: bool,
     record_response_body_size: bool,
     record_url_scheme: bool,
@@ -56,7 +55,6 @@ pub(crate) struct HttpMetrics {
 
 impl HttpMetrics {
     pub(crate) fn new(
-        clock: Clock,
         record_request_body_size: bool,
         record_response_body_size: bool,
         record_url_scheme: bool,
@@ -111,7 +109,6 @@ impl HttpMetrics {
             response_body_size,
             connection_duration,
             open_connections,
-            clock,
             record_request_body_size,
             record_response_body_size,
             record_url_scheme,
@@ -163,9 +160,7 @@ impl HttpMetrics {
         }
         let req_metrics = RequestMetrics {
             _active: self.active_requests.track(active_attrs),
-            timer: self
-                .request_duration
-                .record_duration_on_drop_with_clock(self.clock.clone(), base.clone()),
+            timer: self.request_duration.record_duration_on_drop(base.clone()),
             version,
         };
         let body_size = if self.record_request_body_size {
@@ -338,7 +333,6 @@ impl RequestMetrics {
 
 #[cfg(test)]
 mod tests {
-    use apollo_opentelemetry::metrics::Clock;
     use apollo_opentelemetry_test::TelemetryContext;
     use http::uri::{Authority, Scheme};
     use opentelemetry::{KeyValue, Value};
@@ -346,8 +340,7 @@ mod tests {
     /// Creates a `ConnectionMetrics` with the given `record_url_scheme` flag.
     /// Must be called after `TelemetryContext::new()` is live in the test scope.
     fn make_conn_metrics(record_url_scheme: bool) -> super::ConnectionMetrics {
-        let (clock, _mock) = Clock::mock();
-        super::HttpMetrics::new(clock, false, false, record_url_scheme).connection_metrics()
+        super::HttpMetrics::new(false, false, record_url_scheme).connection_metrics()
     }
 
     fn find<'a>(attrs: &'a [KeyValue], key: &str) -> Option<&'a Value> {

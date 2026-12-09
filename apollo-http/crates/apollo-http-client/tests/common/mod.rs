@@ -17,7 +17,6 @@
 use std::net::SocketAddr;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry_test::TelemetryContext;
 use axum::Router;
 use bytes::Bytes;
@@ -25,12 +24,21 @@ use http_body_util::{BodyExt as _, Full};
 use indoc::indoc;
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, StreamBuilder};
 
-/// Returns a [`TelemetryContext`] that drops `http.client.connection.duration`.
-///
-/// The metric's wall-clock `sum`/`min`/`max` are non-deterministic; dropping it
-/// from the snapshot context keeps metric snapshots stable across runs.
+/// Returns a [`TelemetryContext`] that hides the values of
+/// `http.client.request.duration` in metric snapshots, which depend on how long
+/// the request took over a real socket.
+pub fn duration_redacted_context() -> TelemetryContext {
+    TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
+        .build()
+}
+
+/// Like [`duration_redacted_context`], and also drops
+/// `http.client.connection.duration`, whose wall-clock values would make
+/// snapshots differ between runs.
 pub fn integration_context() -> TelemetryContext {
     TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
         .with_view(|instrument: &Instrument| {
             if instrument.name() == "http.client.connection.duration" {
                 Some(
@@ -223,12 +231,8 @@ pub async fn spawn_tls_h2_server(router: Router) -> SocketAddr {
     addr
 }
 
-/// Creates a client using a mock clock so `request.duration` records 0 elapsed
-/// (the mock clock is never advanced). This makes duration snapshot values
-/// deterministic across all test runs.
 pub fn new_client(config: &HttpClientConfig) -> HttpClient {
-    let (clock, _mock) = Clock::mock();
-    HttpClient::with_clock(config, clock).expect("valid config")
+    HttpClient::new(config).expect("valid config")
 }
 
 pub fn parse_config(yaml: &str) -> HttpClientConfig {

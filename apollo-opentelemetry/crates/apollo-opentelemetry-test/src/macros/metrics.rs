@@ -319,32 +319,17 @@ macro_rules! assert_metric {
 macro_rules! assert_metrics_snapshot {
     // Inline snapshot
     ($ctx:expr, @$snapshot:literal) => {{
-        let mut serializable: Vec<$crate::private::Metric> = $ctx
-            .metrics()
-            .iter()
-            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
-            .collect();
-        serializable.sort_by(|a, b| a.name.cmp(&b.name));
+        let serializable = $crate::private::snapshot_metrics(&$ctx);
         $crate::insta::assert_yaml_snapshot!(serializable, @$snapshot);
     }};
     // Named file snapshot
     ($name:expr, $ctx:expr) => {{
-        let mut serializable: Vec<$crate::private::Metric> = $ctx
-            .metrics()
-            .iter()
-            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
-            .collect();
-        serializable.sort_by(|a, b| a.name.cmp(&b.name));
+        let serializable = $crate::private::snapshot_metrics(&$ctx);
         $crate::insta::assert_yaml_snapshot!($name, serializable);
     }};
     // Auto-named file snapshot (derives name from test function)
     ($ctx:expr) => {{
-        let mut serializable: Vec<$crate::private::Metric> = $ctx
-            .metrics()
-            .iter()
-            .flat_map(|rm| $crate::private::ResourceMetrics::from(rm).metrics)
-            .collect();
-        serializable.sort_by(|a, b| a.name.cmp(&b.name));
+        let serializable = $crate::private::snapshot_metrics(&$ctx);
         let name = $crate::stdext::function_name!().rsplit("::").next().unwrap();
         $crate::insta::assert_yaml_snapshot!(name, serializable);
     }};

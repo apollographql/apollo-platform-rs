@@ -1,9 +1,14 @@
-use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::Histogram;
-use quanta::Instant;
+use tokio::time::Instant;
 
 /// Records elapsed time in seconds on a [`Histogram<f64>`] on drop.
+///
+/// Time is read from [`tokio::time::Instant`], so a test can pause and advance it with
+/// [`tokio::time::pause`] and [`tokio::time::advance`].
+///
+/// [`tokio::time::pause`]: https://docs.rs/tokio/latest/tokio/time/fn.pause.html
+/// [`tokio::time::advance`]: https://docs.rs/tokio/latest/tokio/time/fn.advance.html
 ///
 /// Attributes can be added or updated at any point before drop via [`set`](Self::set).
 /// Recording can be suppressed via [`cancel`](Self::cancel).
@@ -27,29 +32,17 @@ use quanta::Instant;
 #[must_use]
 pub struct RecordDurationGuard {
     histogram: Histogram<f64>,
-    clock: Clock,
     start: Instant,
     attributes: Vec<KeyValue>,
     cancelled: bool,
 }
 
 impl RecordDurationGuard {
-    /// Create a new timer using wall-clock time.
+    /// Starts timing now.
     pub fn new(histogram: Histogram<f64>, attributes: impl Into<Vec<KeyValue>>) -> Self {
-        Self::with_clock(histogram, Clock::new(), attributes)
-    }
-
-    /// Create a new timer with a custom clock. Useful for testing.
-    pub fn with_clock(
-        histogram: Histogram<f64>,
-        clock: Clock,
-        attributes: impl Into<Vec<KeyValue>>,
-    ) -> Self {
-        let start = clock.now();
         Self {
             histogram,
-            clock,
-            start,
+            start: Instant::now(),
             attributes: attributes.into(),
             cancelled: false,
         }
@@ -98,8 +91,7 @@ impl RecordDurationGuard {
 impl Drop for RecordDurationGuard {
     fn drop(&mut self) {
         if !self.cancelled {
-            // Can't use `.elapsed()` because it will use the global clock
-            let elapsed = (self.clock.now() - self.start).as_secs_f64();
+            let elapsed = self.start.elapsed().as_secs_f64();
             self.histogram.record(elapsed, &self.attributes);
         }
     }
@@ -112,22 +104,20 @@ mod tests {
     use apollo_opentelemetry_test::{TelemetryContext, assert_metrics_snapshot};
     use opentelemetry::KeyValue;
     use opentelemetry::global;
-    use quanta::Clock;
 
     use super::RecordDurationGuard;
 
-    #[test]
-    fn records_on_drop() {
+    #[tokio::test(start_paused = true)]
+    async fn records_on_drop() {
         let ctx = TelemetryContext::new();
         let histogram = global::meter_provider()
             .meter("test")
             .f64_histogram("test.duration")
             .build();
 
-        let (clock, mock) = Clock::mock();
         {
-            let _timer = RecordDurationGuard::with_clock(histogram, clock, []);
-            mock.increment(Duration::from_millis(1500));
+            let _timer = RecordDurationGuard::new(histogram, []);
+            tokio::time::advance(Duration::from_millis(1500)).await;
         }
 
         assert_metrics_snapshot!(ctx, @r"
@@ -176,36 +166,34 @@ mod tests {
         ");
     }
 
-    #[test]
-    fn cancelled_does_not_record() {
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_does_not_record() {
         let ctx = TelemetryContext::new();
         let histogram = global::meter_provider()
             .meter("test")
             .f64_histogram("test.duration")
             .build();
 
-        let (clock, mock) = Clock::mock();
         {
-            let mut timer = RecordDurationGuard::with_clock(histogram, clock, []);
-            mock.increment(Duration::from_millis(1500));
+            let mut timer = RecordDurationGuard::new(histogram, []);
+            tokio::time::advance(Duration::from_millis(1500)).await;
             timer.cancel();
         }
 
         assert_metrics_snapshot!(ctx, @"[]");
     }
 
-    #[test]
-    fn set_deduplicates_attribute_by_key() {
+    #[tokio::test(start_paused = true)]
+    async fn set_deduplicates_attribute_by_key() {
         let ctx = TelemetryContext::new();
         let histogram = global::meter_provider()
             .meter("test")
             .f64_histogram("test.duration")
             .build();
 
-        let (clock, mock) = Clock::mock();
         {
-            let mut timer = RecordDurationGuard::with_clock(histogram, clock, []);
-            mock.increment(Duration::from_millis(1500));
+            let mut timer = RecordDurationGuard::new(histogram, []);
+            tokio::time::advance(Duration::from_millis(1500)).await;
             timer.set(KeyValue::new("http.method", "GET"));
             timer.set(KeyValue::new("http.method", "POST"));
         }

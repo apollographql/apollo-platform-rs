@@ -9,7 +9,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry_test::{TelemetryContext, assert_metric, assert_metrics_snapshot};
 use axum::Router;
 use axum::routing::{get, post};
@@ -136,9 +135,9 @@ async fn h1_successful_get_records_all_metrics() {
               server.port: "<port>"
               url.scheme: http
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -154,22 +153,7 @@ async fn h1_successful_get_records_all_metrics() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     - name: http.client.response.body.size
       description: Size of HTTP response bodies received by the client
@@ -324,9 +308,9 @@ async fn h1_post_request_body_size_recorded() {
               server.port: "<port>"
               url.scheme: http
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -342,22 +326,7 @@ async fn h1_post_request_body_size_recorded() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     - name: http.client.response.body.size
       description: Size of HTTP response bodies received by the client
@@ -510,9 +479,9 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
               server.port: "<port>"
               url.scheme: http
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -528,22 +497,7 @@ async fn h1_response_body_dropped_unread_records_zero_bytes() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     - name: http.client.response.body.size
       description: Size of HTTP response bodies received by the client
@@ -659,9 +613,9 @@ async fn h1_4xx_response_records_status_and_error_type() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -677,22 +631,7 @@ async fn h1_4xx_response_records_status_and_error_type() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -769,9 +708,9 @@ async fn h1_5xx_response_records_error_type() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -787,22 +726,7 @@ async fn h1_5xx_response_records_error_type() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -877,9 +801,9 @@ async fn h1_open_connections_tracked() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -895,22 +819,7 @@ async fn h1_open_connections_tracked() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1031,9 +940,9 @@ async fn h1_pool_reuses_connection_for_same_host() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 2
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1049,22 +958,7 @@ async fn h1_pool_reuses_connection_for_same_host() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 2
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1090,6 +984,7 @@ async fn h1_request_cancelled_guards_fire() {
     // may be dropped asynchronously from hyper's connection task after cancellation,
     // making its recording timing non-deterministic.
     let ctx = TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
         .with_view(|instrument: &Instrument| match instrument.name() {
             "http.client.connection.duration" | "http.client.request.body.size" => Some(
                 StreamBuilder::default()
@@ -1169,9 +1064,9 @@ async fn h1_request_cancelled_guards_fire() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1187,22 +1082,7 @@ async fn h1_request_cancelled_guards_fire() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1216,6 +1096,7 @@ async fn h1_request_cancelled_guards_fire() {
 #[tokio::test]
 async fn h1_server_closes_during_request_body() {
     let ctx = TelemetryContext::builder()
+        .redact_values("http.client.request.duration")
         .with_view(|instrument: &Instrument| match instrument.name() {
             "http.client.connection.duration" | "http.client.request.body.size" => Some(
                 StreamBuilder::default()
@@ -1287,9 +1168,9 @@ async fn h1_server_closes_during_request_body() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1305,22 +1186,7 @@ async fn h1_server_closes_during_request_body() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1331,7 +1197,7 @@ async fn h1_server_closes_during_request_body() {
 /// successful TCP connection and HTTP handshake.
 #[tokio::test]
 async fn h1_connection_refused_records_error() {
-    let ctx = TelemetryContext::new();
+    let ctx = duration_redacted_context();
 
     let config = parse_config("connect_timeout: 1s");
     let req = http::Request::builder()
@@ -1376,9 +1242,9 @@ async fn h1_connection_refused_records_error() {
               server.address: 127.0.0.1
               server.port: "1"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1394,22 +1260,7 @@ async fn h1_connection_refused_records_error() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1420,7 +1271,7 @@ async fn h1_connection_refused_records_error() {
 /// incremented because the connection was never established.
 #[tokio::test]
 async fn connect_timeout_fires_during_tls_handshake() {
-    let ctx = TelemetryContext::new();
+    let ctx = duration_redacted_context();
 
     let addr = spawn_stall_server().await;
     let config = parse_config("connect_timeout: 100ms\ntls:\n  danger_accept_invalid_certs: true");
@@ -1466,9 +1317,9 @@ async fn connect_timeout_fires_during_tls_handshake() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1484,22 +1335,7 @@ async fn connect_timeout_fires_during_tls_handshake() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1575,9 +1411,9 @@ async fn h1_server_closes_before_response() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1593,22 +1429,7 @@ async fn h1_server_closes_before_response() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }
@@ -1709,9 +1530,9 @@ async fn h1_server_drops_connection_after_headers() {
               server.address: 127.0.0.1
               server.port: "<port>"
             count: 1
-            sum: 0
-            min: 0
-            max: 0
+            sum: "[redacted]"
+            min: "[redacted]"
+            max: "[redacted]"
             bounds:
               - 0.005
               - 0.01
@@ -1727,22 +1548,7 @@ async fn h1_server_drops_connection_after_headers() {
               - 5
               - 7.5
               - 10
-            bucket_counts:
-              - 1
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
-              - 0
+            bucket_counts: "[redacted]"
         temporality: Cumulative
     "#);
 }

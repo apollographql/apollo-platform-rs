@@ -136,19 +136,4 @@ pub use ext::{CounterExt, GaugeExt, HistogramExt, UpDownCounterExt};
 pub use future::{FutureExt, WithGuard};
 pub use gauge::{GaugeObserver, PollGuard};
 pub use histogram::RecordValueGuard;
-/// Clock used to measure elapsed time in [`RecordDurationGuard`].
-///
-/// In tests, use [`Clock::mock`] to control time:
-///
-/// ```
-/// # use std::time::Duration;
-/// # use opentelemetry::global;
-/// # use apollo_opentelemetry::metrics::{Clock, HistogramExt};
-/// # let histogram = global::meter_provider().meter("example").f64_histogram("request.duration").build();
-/// let (clock, mock) = Clock::mock();
-/// let _guard = histogram.record_duration_on_drop_with_clock(clock, []);
-/// mock.increment(Duration::from_millis(500));
-/// // guard records 0.5s on drop
-/// ```
-pub use quanta::Clock;
 pub use up_down_counter::TrackGuard;

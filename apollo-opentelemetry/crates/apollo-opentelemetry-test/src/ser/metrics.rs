@@ -121,11 +121,29 @@ impl<T: Into<Value> + Copy> From<&HistogramDataPoint<T>> for HistogramPoint {
                 .map(|kv| (kv.key.to_string(), format!("{}", kv.value)))
                 .collect(),
             count: dp.count(),
-            sum: Some(dp.sum().into()),
-            min: dp.min().map(Into::into),
-            max: dp.max().map(Into::into),
+            sum: Some(Redactable::Shown(dp.sum().into())),
+            min: dp.min().map(|v| Redactable::Shown(v.into())),
+            max: dp.max().map(|v| Redactable::Shown(v.into())),
             bounds: dp.bounds().map(OrderedFloat::from).collect(),
-            bucket_counts: dp.bucket_counts().collect(),
+            bucket_counts: Redactable::Shown(dp.bucket_counts().collect()),
+        }
+    }
+}
+
+impl Metric {
+    /// Hides the recorded values of a histogram, keeping its count, bounds and attributes.
+    pub(crate) fn redact_values(&mut self) {
+        let MetricData::Histogram { data_points, .. } = &mut self.data else {
+            return;
+        };
+        for point in data_points {
+            for value in [&mut point.sum, &mut point.min, &mut point.max]
+                .into_iter()
+                .flatten()
+            {
+                *value = Redactable::Redacted;
+            }
+            point.bucket_counts = Redactable::Redacted;
         }
     }
 }
@@ -190,17 +208,31 @@ pub struct HistogramPoint {
     pub count: u64,
     /// The sum of all values.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sum: Option<Value>,
+    pub sum: Option<Redactable<Value>>,
     /// The minimum value.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub min: Option<Value>,
+    pub min: Option<Redactable<Value>>,
     /// The maximum value.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub max: Option<Value>,
+    pub max: Option<Redactable<Value>>,
     /// Bucket boundaries.
     pub bounds: Vec<OrderedFloat<f64>>,
     /// Bucket counts.
-    pub bucket_counts: Vec<u64>,
+    pub bucket_counts: Redactable<Vec<u64>>,
+}
+
+/// A recorded value, or `[redacted]` for a metric named in
+/// [`TelemetryContextBuilder::redact_values`](crate::TelemetryContextBuilder::redact_values).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(untagged)]
+pub enum Redactable<T> {
+    Shown(T),
+    #[serde(serialize_with = "serialize_redacted")]
+    Redacted,
+}
+
+fn serialize_redacted<S: serde::Serializer>(serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str("[redacted]")
 }
 
 /// A metric value.
@@ -262,11 +294,11 @@ mod tests {
                 data_points: vec![HistogramPoint {
                     attributes: attrs,
                     count: 10,
-                    sum: Some(Value::from(150.5f64)),
-                    min: Some(Value::from(5.0f64)),
-                    max: Some(Value::from(25.0f64)),
+                    sum: Some(Redactable::Shown(Value::from(150.5f64))),
+                    min: Some(Redactable::Shown(Value::from(5.0f64))),
+                    max: Some(Redactable::Shown(Value::from(25.0f64))),
                     bounds: vec![10.0.into(), 20.0.into()],
-                    bucket_counts: vec![3, 5, 2],
+                    bucket_counts: Redactable::Shown(vec![3, 5, 2]),
                 }],
                 temporality: "Cumulative".to_string(),
             },

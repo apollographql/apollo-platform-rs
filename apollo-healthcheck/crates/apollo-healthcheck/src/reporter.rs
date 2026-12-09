@@ -183,7 +183,6 @@ mod tests {
 
     use http::{Request, Response, StatusCode};
 
-    use quanta::Clock;
     use tower::{Service, ServiceBuilder, ServiceExt as _};
 
     use super::*;
@@ -247,11 +246,10 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn signal_auto_recovers_to_healthy_after_ttl_elapses() {
-        let (clock, mock) = Clock::mock();
         let ttl = Duration::from_secs(30);
-        let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("test", ttl);
 
         let mut svc = ServiceBuilder::new()
             .layer(HealthReporterLayer::new(signal, status_classifier))
@@ -265,17 +263,15 @@ mod tests {
             IndicatorStatus::Unhealthy { .. }
         ));
 
-        mock.increment(ttl);
+        tokio::time::advance(ttl).await;
 
         assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }
 
-    #[tokio::test]
-
+    #[tokio::test(start_paused = true)]
     async fn repeated_unhealthy_responses_reset_ttl() {
-        let (clock, mock) = Clock::mock();
         let ttl = Duration::from_secs(30);
-        let (signal, indicator) = ReadinessSignal::pair_with_ttl_and_clock("test", ttl, clock);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("test", ttl);
 
         let mut svc = ServiceBuilder::new()
             .layer(HealthReporterLayer::new(signal, status_classifier))
@@ -286,11 +282,11 @@ mod tests {
         // First 503 — arms deadline at t+30s
         call_once(&mut svc).await.unwrap();
         // Advance halfway through the window
-        mock.increment(ttl / 2); // t = 15s
+        tokio::time::advance(ttl / 2).await; // t = 15s
         // Second 503 — resets deadline to t+30s = 45s
         call_once(&mut svc).await.unwrap();
         // Advance past the original deadline (30s) but not the reset one (45s)
-        mock.increment(ttl / 2 + Duration::from_secs(1)); // t = 31s
+        tokio::time::advance(ttl / 2 + Duration::from_secs(1)).await; // t = 31s
 
         assert!(matches!(
             indicator.status(),

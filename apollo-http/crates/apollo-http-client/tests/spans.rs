@@ -7,7 +7,6 @@ mod common;
 use std::net::SocketAddr;
 
 use apollo_http_client::{HttpBody, HttpClient, HttpClientConfig};
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry_test::{TelemetryContext, assert_spans_snapshot};
 use axum::Router;
 use axum::routing::{get, post};
