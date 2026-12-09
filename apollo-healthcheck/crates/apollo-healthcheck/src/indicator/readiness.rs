@@ -36,11 +36,17 @@ impl ReadinessState {
         self.ttl = ttl;
     }
 
-    pub(crate) fn set_unhealthy(&mut self, reason: impl Into<String>, since: SystemTime) {
+    /// The recovery window runs for the TTL from `reported_at`, not from `since`.
+    pub(crate) fn set_unhealthy(
+        &mut self,
+        reason: impl Into<String>,
+        since: SystemTime,
+        reported_at: Instant,
+    ) {
         self.state = State::Unhealthy {
             reason: reason.into(),
             since,
-            deadline: Instant::now().checked_add(self.ttl),
+            deadline: reported_at.checked_add(self.ttl),
         };
     }
 
@@ -72,6 +78,8 @@ mod tests {
     use std::time::Duration;
     use std::time::SystemTime;
 
+    use tokio::time::Instant;
+
     use super::IndicatorStatus;
     use super::ReadinessState;
 
@@ -88,7 +96,7 @@ mod tests {
         let mut state = ReadinessState::new(TTL);
 
         let before = SystemTime::now();
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
 
         match state.status() {
             IndicatorStatus::Unhealthy { reason, since } => {
@@ -106,7 +114,7 @@ mod tests {
     async fn ttl_elapse_returns_to_healthy() {
         let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         tokio::time::advance(TTL).await;
 
         assert_eq!(state.status(), IndicatorStatus::Healthy);
@@ -118,7 +126,7 @@ mod tests {
     async fn ttl_not_yet_elapsed_stays_unhealthy() {
         let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         tokio::time::advance(TTL - Duration::from_millis(1)).await;
 
         assert!(matches!(state.status(), IndicatorStatus::Unhealthy { .. }));
@@ -128,9 +136,9 @@ mod tests {
     async fn repeated_set_unhealthy_resets_ttl() {
         let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         tokio::time::advance(TTL - Duration::from_millis(1)).await;
-        state.set_unhealthy("still broken", SystemTime::now());
+        state.set_unhealthy("still broken", SystemTime::now(), Instant::now());
         // Advance past the *original* deadline but not the new one.
         tokio::time::advance(Duration::from_millis(2)).await;
 
@@ -141,9 +149,9 @@ mod tests {
     fn set_unhealthy_twice_records_latest_reason_and_timestamp() {
         let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("oom", SystemTime::now());
+        state.set_unhealthy("oom", SystemTime::now(), Instant::now());
         let mid = SystemTime::now();
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
 
         match state.status() {
             IndicatorStatus::Unhealthy { reason, since } => {
@@ -161,7 +169,7 @@ mod tests {
     fn clear_recovers_immediately() {
         let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         state.clear();
 
         assert_eq!(state.status(), IndicatorStatus::Healthy);
@@ -171,7 +179,7 @@ mod tests {
     async fn unrepresentable_ttl_recovers_only_on_clear() {
         let mut state = ReadinessState::new(Duration::MAX);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         tokio::time::advance(Duration::from_secs(365 * 24 * 60 * 60)).await;
         assert!(matches!(state.status(), IndicatorStatus::Unhealthy { .. }));
 

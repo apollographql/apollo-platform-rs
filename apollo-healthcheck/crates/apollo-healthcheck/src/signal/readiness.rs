@@ -2,6 +2,8 @@ use std::mem;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use tokio::time::Instant;
+
 use crate::indicator::{IndicatorStatus, ReadinessState};
 use apollo_opentelemetry::metrics::TrackGuard;
 
@@ -17,6 +19,7 @@ enum Cmd {
     SetUnhealthy {
         reason: String,
         since: SystemTime,
+        reported_at: Instant,
     },
     Clear,
 }
@@ -98,6 +101,7 @@ impl ReadinessSignal {
         *self.pending.lock().expect("readiness signal lock poisoned") = Cmd::SetUnhealthy {
             reason: reason.into(),
             since: SystemTime::now(),
+            reported_at: Instant::now(),
         };
     }
 
@@ -126,7 +130,11 @@ impl ReadinessIndicator {
         let was_cleared = matches!(cmd, Cmd::Clear);
         let mut state = self.state.lock().expect("readiness state lock poisoned");
         match cmd {
-            Cmd::SetUnhealthy { reason, since } => state.set_unhealthy(reason, since),
+            Cmd::SetUnhealthy {
+                reason,
+                since,
+                reported_at,
+            } => state.set_unhealthy(reason, since, reported_at),
             Cmd::Clear => state.clear(),
             Cmd::None => {}
         }
@@ -256,6 +264,17 @@ mod tests {
             "apollo.health.indicator.type" = "readiness",
             "apollo.health.indicator.recovery_method" = "ttl",
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recovery_window_starts_at_the_report() {
+        let ttl = Duration::from_secs(30);
+        let (signal, indicator) = ReadinessSignal::pair_with_ttl("probe", ttl);
+
+        signal.report_unhealthy("overloaded");
+        tokio::time::advance(ttl).await;
+
+        assert_eq!(indicator.status(), IndicatorStatus::Healthy);
     }
 
     #[test]
