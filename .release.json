@@ -1,0 +1,61 @@
+{
+  "branch": "release/patient-summit",
+  "primary_crate": "apollo-opentelemetry",
+  "version": "0.14.0",
+  "releases": [
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.14.0"
+    },
+    {
+      "name": "apollo-service-pool",
+      "version": "0.1.2"
+    },
+    {
+      "name": "apollo-redis-client",
+      "version": "0.7.0"
+    },
+    {
+      "name": "apollo-http-shared",
+      "version": "0.3.2"
+    },
+    {
+      "name": "apollo-http-server-telemetry",
+      "version": "0.4.9"
+    },
+    {
+      "name": "apollo-http-client",
+      "version": "0.8.0"
+    },
+    {
+      "name": "apollo-http-sigv4",
+      "version": "0.4.9"
+    },
+    {
+      "name": "apollo-healthcheck",
+      "version": "0.6.0"
+    },
+    {
+      "name": "apollo-cors",
+      "version": "0.5.0"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.12.0"
+    },
+    {
+      "name": "apollo-cache-redis",
+      "version": "0.2.9"
+    },
+    {
+      "name": "apollo-cache-memory",
+      "version": "0.3.4"
+    },
+    {
+      "name": "apollo-blocking",
+      "version": "0.2.4"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
