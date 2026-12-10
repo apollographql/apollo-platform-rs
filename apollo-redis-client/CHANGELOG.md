@@ -5,6 +5,19 @@ All notable changes to **apollo-redis-client** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0]
+
+### 🔧 Other Changes
+
+#### Redis pool and operation durations are measured with Tokio time ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+`db.client.connection.create_time`, `db.client.connection.wait_time`,
+`db.client.connection.use_time` and `db.client.operation.duration` are recorded with
+`tokio::time::Instant`, following `apollo-opentelemetry`. Under paused Tokio time in a test,
+recorded durations follow `tokio::time::advance`.
+
+
+
 ## [0.6.2]
 
 ### 🔧 Other Changes

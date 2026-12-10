@@ -56,6 +56,15 @@
       "version": "0.2.4"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-cors/crates/apollo-cors/changesets/validate-config-built-in-code.md",
+    "apollo-healthcheck/crates/apollo-healthcheck/changesets/readiness-ttl-tokio-time.md",
+    "apollo-http/crates/apollo-http-client/changesets/request-duration-tokio-time.md",
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/duration-histograms-tokio-time.md",
+    "apollo-qos/crates/apollo-qos/changesets/rate-limit-refill-time-bound.md",
+    "apollo-qos/crates/apollo-qos/changesets/rate-limit-tokio-time.md",
+    "apollo-qos/crates/apollo-qos/changesets/validate-config-built-in-code.md",
+    "apollo-redis-client/changesets/pool-durations-tokio-time.md"
+  ],
   "picks": []
 }
