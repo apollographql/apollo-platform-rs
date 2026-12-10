@@ -252,3 +252,32 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: apollo-build-tools release ci notify
+
+  # Alert Slack when any job in the release fails, so a stuck release is noticed
+  notify-failure:
+    name: Notify Slack of Failure
+    needs:
+      - ci
+      - app-permissions
+      - push-tags
+      - cargo-publish
+      - create-releases
+      - merge-back
+      - publish-docs
+      - notify-slack
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Post failure to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          NEEDS: ${{ toJSON(needs) }}
+          RELEASE: ${{ inputs.release }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failed=$(jq -r 'to_entries | map(select(.value.result == "failure") | .key) | join(", ")' <<< "$NEEDS")
+          text=$(jq -rn --arg release "$RELEASE" --arg failed "$failed" --arg url "$RUN_URL" \
+            '":red_circle: Release ship failed for release/\($release) (\($failed)): <\($url)|view run>"')
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl --fail-with-body --silent --show-error -X POST -H 'Content-Type: application/json' -d @- "$SLACK_WEBHOOK_URL"
