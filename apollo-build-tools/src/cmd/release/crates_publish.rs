@@ -190,7 +190,13 @@ fn publish_to_crates_io(
         let is_new_crate = published_versions.is_empty();
         println!("  Publishing {} v{}...", entry.name.cyan(), entry.version);
         cargo.publish_crates_io(&entry.name, false)?;
-        if is_new_crate && let Some(o) = owner {
+        if is_new_crate
+            && let Some(o) = owner
+            && !cargo
+                .list_owners(&entry.name)?
+                .iter()
+                .any(|existing| existing == o)
+        {
             cargo.add_owner(&entry.name, o)?;
         }
         println!("    {}", "Done".green());
@@ -314,6 +320,21 @@ mod tests {
             cargo.owners_added(),
             vec![("crate-a".to_string(), "github:org:team".to_string())],
             "owner should be assigned when publishing a brand-new crate"
+        );
+    }
+
+    #[test]
+    fn test_publish_to_crates_io_skips_owner_already_present() {
+        let releases = entries(&[("crate-a", "0.1.0")]);
+        let cargo = FakeCargoOps::new().with_owners(
+            "crate-a",
+            vec!["someone".to_string(), "github:org:team".to_string()],
+        );
+        publish_to_crates_io(&releases, &cargo, Some("github:org:team")).unwrap();
+
+        assert!(
+            cargo.owners_added().is_empty(),
+            "owner already on the crate should not be added again"
         );
     }
 
