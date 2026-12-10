@@ -133,6 +133,9 @@ jobs:
     name: Publish to Registry
     needs: [push-tags]
     runs-on: rust-8c
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -144,9 +147,13 @@ jobs:
       - name: Setup build tools
         uses: ./.github/actions/setup-build-tools
 
+      - name: Authenticate to crates.io
+        id: crates_io_auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
       - name: Publish crates to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_io_auth.outputs.token }}
         run: apollo-build-tools release ci crates-publish "${{ env.RELEASE_BRANCH }}"
 
   # Create GitHub releases only after crates are published
