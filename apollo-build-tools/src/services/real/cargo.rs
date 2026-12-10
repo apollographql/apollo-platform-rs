@@ -163,6 +163,25 @@ impl CargoOps for RealCargoOps {
         ))
     }
 
+    fn list_owners(&self, crate_name: &str) -> Result<Vec<String>> {
+        let output = Command::new("cargo")
+            .args(["owner", "--list", crate_name])
+            .output()
+            .into_diagnostic()?;
+
+        if !output.status.success() {
+            bail!(
+                "Failed to list owners of '{}': {}",
+                crate_name,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        Ok(parse_cargo_owner_list(&String::from_utf8_lossy(
+            &output.stdout,
+        )))
+    }
+
     fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()> {
         let output = Command::new("cargo")
             .args(["owner", "--add", owner, crate_name])
@@ -184,6 +203,15 @@ impl CargoOps for RealCargoOps {
 
         Ok(())
     }
+}
+
+/// Each line of `cargo owner --list` is `<login> (<display name>)`.
+fn parse_cargo_owner_list(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_string)
+        .collect()
 }
 
 fn parse_cargo_search_output(stdout: &str, crate_name: &str) -> Vec<String> {

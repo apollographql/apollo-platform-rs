@@ -26,6 +26,9 @@ pub(crate) trait CargoOps {
     /// Search for a crate on crates.io, returning published version strings
     fn search_crates_io(&self, crate_name: &str) -> Result<Vec<String>>;
 
+    /// List the owners of a crate on crates.io, as `cargo owner --list` names them
+    fn list_owners(&self, crate_name: &str) -> Result<Vec<String>>;
+
     /// Add an owner to a published crate on crates.io
     fn add_owner(&self, crate_name: &str, owner: &str) -> Result<()>;
 }

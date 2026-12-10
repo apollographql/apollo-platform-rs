@@ -12,6 +12,7 @@ struct FakeCargoState {
     published: Vec<(String, String)>,
     published_crates_io: Vec<String>,
     owners_added: Vec<(String, String)>,
+    owners: HashMap<String, Vec<String>>,
     lockfile_updated: bool,
     search_results: HashMap<String, Vec<String>>,
     crates_io_search_results: HashMap<String, Vec<String>>,
@@ -56,6 +57,15 @@ impl FakeCargoOps {
             .borrow_mut()
             .crates_io_search_results
             .insert(crate_name.into(), versions);
+        self
+    }
+
+    /// Set the existing crates.io owners of a crate.
+    pub fn with_owners(self, crate_name: impl Into<String>, owners: Vec<String>) -> Self {
+        self.state
+            .borrow_mut()
+            .owners
+            .insert(crate_name.into(), owners);
         self
     }
 
@@ -130,6 +140,16 @@ impl CargoOps for FakeCargoOps {
             .state
             .borrow()
             .crates_io_search_results
+            .get(crate_name)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn list_owners(&self, crate_name: &str) -> Result<Vec<String>> {
+        Ok(self
+            .state
+            .borrow()
+            .owners
             .get(crate_name)
             .cloned()
             .unwrap_or_default())
