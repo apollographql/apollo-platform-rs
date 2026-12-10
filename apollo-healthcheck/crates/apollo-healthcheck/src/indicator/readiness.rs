@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use quanta::{Clock, Instant};
+use tokio::time::Instant;
 
 use super::IndicatorStatus;
 
@@ -11,7 +11,6 @@ use super::IndicatorStatus;
 pub(crate) struct ReadinessState {
     state: State,
     ttl: Duration,
-    clock: Clock,
 }
 
 enum State {
@@ -28,16 +27,6 @@ impl ReadinessState {
         Self {
             state: State::Healthy,
             ttl,
-            clock: Clock::new(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_clock(ttl: Duration, clock: Clock) -> Self {
-        Self {
-            state: State::Healthy,
-            ttl,
-            clock,
         }
     }
 
@@ -45,11 +34,17 @@ impl ReadinessState {
         self.ttl = ttl;
     }
 
-    pub(crate) fn set_unhealthy(&mut self, reason: impl Into<String>, since: SystemTime) {
+    /// The recovery window runs for the TTL from `reported_at`, not from `since`.
+    pub(crate) fn set_unhealthy(
+        &mut self,
+        reason: impl Into<String>,
+        since: SystemTime,
+        reported_at: Instant,
+    ) {
         self.state = State::Unhealthy {
             reason: reason.into(),
             since,
-            deadline: self.clock.now() + self.ttl,
+            deadline: reported_at + self.ttl,
         };
     }
 
@@ -59,7 +54,7 @@ impl ReadinessState {
 
     pub(crate) fn status(&mut self) -> IndicatorStatus {
         if let State::Unhealthy { deadline, .. } = &self.state
-            && self.clock.now() >= *deadline
+            && Instant::now() >= *deadline
         {
             self.state = State::Healthy;
         }
@@ -78,7 +73,7 @@ mod tests {
     use std::time::Duration;
     use std::time::SystemTime;
 
-    use quanta::Clock;
+    use tokio::time::Instant;
 
     use super::IndicatorStatus;
     use super::ReadinessState;
@@ -93,11 +88,10 @@ mod tests {
 
     #[test]
     fn set_unhealthy_records_reason_and_timestamp() {
-        let (clock, _mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+        let mut state = ReadinessState::new(TTL);
 
         let before = SystemTime::now();
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
 
         match state.status() {
             IndicatorStatus::Unhealthy { reason, since } => {
@@ -111,52 +105,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ttl_elapse_returns_to_healthy() {
-        let (clock, mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+    #[tokio::test(start_paused = true)]
+    async fn ttl_elapse_returns_to_healthy() {
+        let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
-        mock.increment(TTL);
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
+        tokio::time::advance(TTL).await;
 
         assert_eq!(state.status(), IndicatorStatus::Healthy);
         // Subsequent call still healthy — internal state was rewritten.
         assert_eq!(state.status(), IndicatorStatus::Healthy);
     }
 
-    #[test]
-    fn ttl_not_yet_elapsed_stays_unhealthy() {
-        let (clock, mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+    #[tokio::test(start_paused = true)]
+    async fn ttl_not_yet_elapsed_stays_unhealthy() {
+        let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
-        mock.increment(TTL - Duration::from_millis(1));
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
+        tokio::time::advance(TTL - Duration::from_millis(1)).await;
 
         assert!(matches!(state.status(), IndicatorStatus::Unhealthy { .. }));
     }
 
-    #[test]
-    fn repeated_set_unhealthy_resets_ttl() {
-        let (clock, mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+    #[tokio::test(start_paused = true)]
+    async fn repeated_set_unhealthy_resets_ttl() {
+        let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
-        mock.increment(TTL - Duration::from_millis(1));
-        state.set_unhealthy("still broken", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
+        tokio::time::advance(TTL - Duration::from_millis(1)).await;
+        state.set_unhealthy("still broken", SystemTime::now(), Instant::now());
         // Advance past the *original* deadline but not the new one.
-        mock.increment(Duration::from_millis(2));
+        tokio::time::advance(Duration::from_millis(2)).await;
 
         assert!(matches!(state.status(), IndicatorStatus::Unhealthy { .. }));
     }
 
     #[test]
     fn set_unhealthy_twice_records_latest_reason_and_timestamp() {
-        let (clock, _mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+        let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("oom", SystemTime::now());
+        state.set_unhealthy("oom", SystemTime::now(), Instant::now());
         let mid = SystemTime::now();
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
 
         match state.status() {
             IndicatorStatus::Unhealthy { reason, since } => {
@@ -172,10 +162,9 @@ mod tests {
 
     #[test]
     fn clear_recovers_immediately() {
-        let (clock, _mock) = Clock::mock();
-        let mut state = ReadinessState::with_clock(TTL, clock);
+        let mut state = ReadinessState::new(TTL);
 
-        state.set_unhealthy("boom", SystemTime::now());
+        state.set_unhealthy("boom", SystemTime::now(), Instant::now());
         state.clear();
 
         assert_eq!(state.status(), IndicatorStatus::Healthy);

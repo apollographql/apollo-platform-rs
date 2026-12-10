@@ -231,10 +231,8 @@ mod tests {
 
     /// Verifies that the builder applies `recovery_ttl` from config to readiness indicators,
     /// overriding any TTL set at pair creation time.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn builder_applies_config_recovery_ttl_to_readiness_indicators() {
-        let (clock, mock) = quanta::Clock::mock();
-
         let config: HealthEndpointsConfig = apollo_configuration::ConfigParser::builder()
             .build()
             .unwrap()
@@ -243,7 +241,7 @@ mod tests {
 
         // Create the pair with a very short TTL (1 s); the builder must override it to 60 s.
         let (signal, indicator) =
-            ReadinessSignal::pair_with_ttl_and_clock("backpressure", Duration::from_secs(1), clock);
+            ReadinessSignal::pair_with_ttl("backpressure", Duration::from_secs(1));
 
         let svc = super::HealthEndpoints::builder(config)
             .readiness(indicator)
@@ -256,7 +254,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // Advance 2 s — past the 1 s creation TTL but well within the 60 s config TTL.
-        mock.increment(Duration::from_secs(2));
+        tokio::time::advance(Duration::from_secs(2)).await;
         let resp = svc.clone().oneshot(req("/health/ready")).await.unwrap();
         assert_eq!(
             resp.status(),
@@ -265,7 +263,7 @@ mod tests {
         );
 
         // Advance another 59 s (61 s total) — past the 60 s config TTL.
-        mock.increment(Duration::from_secs(59));
+        tokio::time::advance(Duration::from_secs(59)).await;
         let resp = svc.oneshot(req("/health/ready")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }

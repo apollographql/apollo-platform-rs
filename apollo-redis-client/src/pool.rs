@@ -3,7 +3,6 @@
 //! Reference:
 //! - <https://opentelemetry.io/docs/specs/semconv/db/database-metrics/>
 
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::metrics::RecordDurationGuard;
 use opentelemetry::KeyValue;
 use opentelemetry_semantic_conventions::attribute;
@@ -33,7 +32,6 @@ where
 {
     pool: bb8::Pool<M>,
     metrics: Arc<Metrics>,
-    clock: Clock,
     _pool_metrics: Arc<PoolMetricsGuard>,
 }
 
@@ -42,16 +40,11 @@ where
     M: bb8::ManageConnection,
 {
     pub(crate) fn new(pool: bb8::Pool<M>, metrics: Arc<Metrics>) -> Self {
-        Self::with_clock(pool, metrics, Clock::new())
-    }
-
-    pub(crate) fn with_clock(pool: bb8::Pool<M>, metrics: Arc<Metrics>, clock: Clock) -> Self {
         let pool_metrics = metrics.pool_metrics(pool.clone());
 
         Self {
             pool,
             metrics,
-            clock,
             _pool_metrics: pool_metrics,
         }
     }
@@ -69,34 +62,26 @@ where
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get].
     pub(crate) async fn get(&self) -> Result<PooledConnection<'_, M>, bb8::RunError<M::Error>> {
-        let _guard = self
-            .metrics
-            .record_connection_wait_time_on_drop(self.clock.clone());
+        let _guard = self.metrics.record_connection_wait_time_on_drop();
 
         self.pool
             .get()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| {
-                WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone(), self.clock.clone())
-            })
+            .map(|conn| WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone()))
     }
 
     /// Obtain a connection from the pool, with telemetry. See [bb8::Pool::get_owned].
     pub(crate) async fn get_owned(
         &self,
     ) -> Result<PooledConnection<'static, M>, bb8::RunError<M::Error>> {
-        let _guard = self
-            .metrics
-            .record_connection_wait_time_on_drop(self.clock.clone());
+        let _guard = self.metrics.record_connection_wait_time_on_drop();
 
         self.pool
             .get_owned()
             .await
             .inspect_err(|err| self.emit_err_metrics(err))
-            .map(|conn| {
-                WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone(), self.clock.clone())
-            })
+            .map(|conn| WithBorrowedConnectionTelemetry::new(conn, self.metrics.clone()))
     }
 }
 
@@ -118,20 +103,11 @@ where
 pub struct WithConnectionCreateTelemetry<P> {
     inner: P,
     metrics: Arc<Metrics>,
-    clock: Clock,
 }
 
 impl<P> WithConnectionCreateTelemetry<P> {
     pub(crate) fn new(inner: P, metrics: Arc<Metrics>) -> Self {
-        Self::with_clock(inner, metrics, Clock::new())
-    }
-
-    pub(crate) fn with_clock(inner: P, metrics: Arc<Metrics>, clock: Clock) -> Self {
-        Self {
-            inner,
-            metrics,
-            clock,
-        }
+        Self { inner, metrics }
     }
 }
 
@@ -175,10 +151,8 @@ where
     type Error = P::Error;
 
     async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-        let guard = ConnectionCreateGuard::new(
-            self.metrics
-                .record_connection_create_time_on_drop(self.clock.clone()),
-        );
+        let guard =
+            ConnectionCreateGuard::new(self.metrics.record_connection_create_time_on_drop());
 
         match self.inner.connect().await {
             Ok(conn) => {
@@ -219,10 +193,10 @@ where
 }
 
 impl<T> WithBorrowedConnectionTelemetry<T> {
-    fn new(inner: T, metrics: Arc<Metrics>, clock: Clock) -> Self {
+    fn new(inner: T, metrics: Arc<Metrics>) -> Self {
         Self {
             inner,
-            _duration_guard: metrics.record_connection_use_time_on_drop(clock),
+            _duration_guard: metrics.record_connection_use_time_on_drop(),
         }
     }
 }
@@ -369,27 +343,6 @@ mod tests {
 
         async fn connect(&self) -> Result<Self::Connection, Self::Error> {
             tokio::time::sleep(self.0).await;
-            Ok(NoopConnection)
-        }
-
-        async fn is_valid(&self, _conn: &mut Self::Connection) -> Result<(), Self::Error> {
-            Ok(())
-        }
-
-        fn has_broken(&self, _conn: &mut Self::Connection) -> bool {
-            false
-        }
-    }
-
-    /// A noop connection manager that advances a mock clock the specified amount of time before returning
-    /// a mock connection object.
-    struct MockDelayNoopManager(Arc<quanta::Mock>, Duration);
-    impl bb8::ManageConnection for MockDelayNoopManager {
-        type Connection = NoopConnection;
-        type Error = std::convert::Infallible;
-
-        async fn connect(&self) -> Result<Self::Connection, Self::Error> {
-            self.0.increment(self.1);
             Ok(NoopConnection)
         }
 
@@ -560,7 +513,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn db_client_connection_pool_create_time_metric() {
         let cx = TelemetryContext::new();
 
@@ -568,9 +521,8 @@ mod tests {
             vec![KeyValue::new("db.client.connection.pool.name", "test_pool")].into(),
         ));
 
-        let (clock, mock) = Clock::mock();
-        let manager = MockDelayNoopManager(mock, Duration::from_millis(161));
-        let manager = WithConnectionCreateTelemetry::with_clock(manager, metrics.clone(), clock);
+        let manager = DelayNoopManager(Duration::from_millis(161));
+        let manager = WithConnectionCreateTelemetry::new(manager, metrics.clone());
 
         let pool = bb8::Pool::builder().build_unchecked(manager);
         _ = pool.get().await.expect("should have a connection");
@@ -589,7 +541,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn db_client_connection_pool_wait_time_metric() {
         let cx = TelemetryContext::new();
 
@@ -601,12 +553,9 @@ mod tests {
             .into(),
         ));
 
-        let (clock, mock) = Clock::mock();
-        let pool = WithPoolTelemetry::with_clock(
-            bb8::Pool::builder()
-                .build_unchecked(MockDelayNoopManager(mock, Duration::from_millis(500))),
+        let pool = WithPoolTelemetry::new(
+            bb8::Pool::builder().build_unchecked(DelayNoopManager(Duration::from_millis(500))),
             metrics,
-            clock,
         );
 
         // First time will be a new connection, recording 500ms wait time
@@ -626,8 +575,7 @@ mod tests {
             "db.client.connection.pool.name" = "test_pool",
         );
 
-        // Second time will reuse the connection, recording 0ms wait time because the mock clock
-        // doesn't advance
+        // Second time will reuse the connection, recording 0ms wait time
         let connection = pool.get().await.expect("should have a connection");
         drop(connection);
 
@@ -645,7 +593,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn db_client_connection_pool_use_time_metric() {
         let cx = TelemetryContext::new();
 
@@ -657,15 +605,11 @@ mod tests {
             .into(),
         ));
 
-        let (clock, mock) = Clock::mock();
-        let pool = WithPoolTelemetry::with_clock(
-            bb8::Pool::builder().build_unchecked(NoopManager),
-            metrics,
-            clock,
-        );
+        let pool =
+            WithPoolTelemetry::new(bb8::Pool::builder().build_unchecked(NoopManager), metrics);
 
         let connection = pool.get().await.expect("should have a connection");
-        mock.increment(Duration::from_millis(750));
+        tokio::time::advance(Duration::from_millis(750)).await;
         drop(connection);
 
         assert_metric!(

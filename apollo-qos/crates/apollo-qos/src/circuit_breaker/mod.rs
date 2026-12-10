@@ -597,6 +597,14 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "failure_rate_threshold must be greater than 0.0")]
+    fn a_config_changed_in_code_is_validated() {
+        let mut config = parse("{}").unwrap();
+        config.failure_rate_threshold = 0.0;
+        super::CircuitBreaker::new(config);
+    }
+
+    #[test]
     fn an_unknown_mode_is_rejected() {
         parse("mode: observe").expect_err("only enforce and measure are modes");
     }

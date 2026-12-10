@@ -14,7 +14,7 @@ apollo-configuration = { workspace = true }
 apollo-errors = { workspace = true }
 apollo-opentelemetry = { workspace = true, features = ["tower"] }
 bytes = { workspace = true }
-governor = "0.10.0"
+governor = { workspace = true }
 http = { workspace = true }
 http-body = { workspace = true }
 pin-project-lite = "0.2"

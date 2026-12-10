@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use apollo_opentelemetry::metrics::Clock;
 use apollo_opentelemetry::tower::ServiceBuilderExt as _;
 use hyper_util::client::legacy::connect::HttpConnector;
 use rustls::ClientConfig;
@@ -50,10 +49,6 @@ impl HttpClientBuilder {
     ///
     /// Returns an error if the TLS connector cannot be constructed.
     pub fn build(self) -> Result<HttpClient, HttpClientError> {
-        self.build_with_clock(Clock::new())
-    }
-
-    pub(crate) fn build_with_clock(self, clock: Clock) -> Result<HttpClient, HttpClientError> {
         let HttpClientBuilder {
             config,
             tls_override,
@@ -88,7 +83,6 @@ impl HttpClientBuilder {
             Protocol::Http1 | Protocol::Alpn => http::Version::HTTP_11,
         };
         let metrics = HttpMetrics::new(
-            clock,
             config.telemetry.metrics.request_body_size,
             config.telemetry.metrics.response_body_size,
             config.telemetry.metrics.url_scheme,

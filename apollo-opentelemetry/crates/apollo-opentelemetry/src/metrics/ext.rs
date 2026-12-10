@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use super::Clock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, UpDownCounter};
 
@@ -22,15 +21,6 @@ pub trait HistogramExt<T> {
     fn record_duration_on_drop(&self, attributes: impl Into<Vec<KeyValue>>) -> RecordDurationGuard
     where
         Histogram<T>: Into<Histogram<f64>>;
-
-    /// Records elapsed time in seconds on drop using a custom clock. Useful for testing.
-    fn record_duration_on_drop_with_clock(
-        &self,
-        clock: Clock,
-        attributes: impl Into<Vec<KeyValue>>,
-    ) -> RecordDurationGuard
-    where
-        Histogram<T>: Into<Histogram<f64>>;
 }
 
 impl<T> HistogramExt<T> for Histogram<T>
@@ -50,17 +40,6 @@ where
         Histogram<T>: Into<Histogram<f64>>,
     {
         RecordDurationGuard::new(self.clone().into(), attributes)
-    }
-
-    fn record_duration_on_drop_with_clock(
-        &self,
-        clock: Clock,
-        attributes: impl Into<Vec<KeyValue>>,
-    ) -> RecordDurationGuard
-    where
-        Histogram<T>: Into<Histogram<f64>>,
-    {
-        RecordDurationGuard::with_clock(self.clone().into(), clock, attributes)
     }
 }
 
@@ -278,18 +257,17 @@ mod tests {
         ");
     }
 
-    #[test]
-    fn histogram_record_duration_on_drop() {
+    #[tokio::test(start_paused = true)]
+    async fn histogram_record_duration_on_drop() {
         let ctx = TelemetryContext::new();
         let histogram = global::meter_provider()
             .meter("test")
             .f64_histogram("test.duration")
             .build();
 
-        let (clock, mock) = quanta::Clock::mock();
-        let guard = histogram.record_duration_on_drop_with_clock(clock, []);
+        let guard = histogram.record_duration_on_drop([]);
         histogram.record(0.0, &[]);
-        mock.increment(Duration::from_millis(500));
+        tokio::time::advance(Duration::from_millis(500)).await;
         drop(guard);
 
         assert_metrics_snapshot!(ctx, @r"

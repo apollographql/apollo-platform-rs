@@ -59,7 +59,13 @@ impl CircuitBreaker {
     ///
     /// The circuit reports nothing itself. Each layer built on it reports the circuit's
     /// metrics and spans under that layer's name.
+    ///
+    /// # Panics
+    /// Panics if `config` fails validation. A config read with
+    /// [`ConfigParser`](apollo_configuration::ConfigParser) has already passed it.
     pub fn new(config: CircuitBreakerConfig) -> Self {
+        let config =
+            apollo_configuration::validate(config).expect("invalid circuit breaker config");
         Self {
             circuit: Arc::new(Mutex::new(Circuit::new(&config))),
         }

@@ -83,7 +83,7 @@ opentelemetry-otlp = { version = "0.33.0", features = ["grpc-tonic", "tls-aws-lc
 opentelemetry-stdout = { version = "0.33.0", default-features = false }
 opentelemetry-appender-log = { version = "0.33.0", default-features = false }
 opentelemetry-appender-tracing = { version = "0.33.0", default-features = false }
-opentelemetry-aws = { version = "0.21.0", default-features = false }
+opentelemetry-aws = { version = "0.22.0", default-features = false }
 opentelemetry-http = { version = "0.33.0", default-features = false }
 opentelemetry-proto = { version = "0.33.0", features = [
     "trace",
@@ -102,8 +102,8 @@ log = "0.4.29"
 
 # JSON Schema
 schemars = "1"
-jsonschema = { version = "0.63", default-features = false }
-referencing = "0.63"
+jsonschema = { version = "0.64", default-features = false }
+referencing = "0.64"
 
 # Proc macro
 syn = { version = "3.0.3", features = ["full", "extra-traits"] }
@@ -132,11 +132,12 @@ tinystr = "0.8.2"
 moka = { version = "0.12.15", features = ["sync"] }
 
 # Rate limiting
-governor = "0.10"
+# Without default features, so governor does not pull in quanta: the rate limiters read Tokio time.
+# `dashmap` keeps the keyed rate limiter's state store.
+governor = { version = "0.10", default-features = false, features = ["std", "dashmap"] }
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-quanta = "0.13.0"
 
 # Text
 regex = "1.12.2"
