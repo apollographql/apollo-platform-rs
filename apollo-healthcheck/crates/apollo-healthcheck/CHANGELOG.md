@@ -5,6 +5,23 @@ All notable changes to **apollo-healthcheck** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### 🐛 Bug Fixes
+
+#### readiness recovery starts at the report and follows Tokio time ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+The recovery window now starts when `report_unhealthy` is called. It used to start at the next
+readiness check, so an indicator could recover up to one probe interval late. If the window has
+already ended by the next check, that check answers ready, and the unhealthy and recovered
+transitions and logs are still recorded.
+
+Recovery measures `recovery_ttl` with `tokio::time::Instant`, so a test can pause and advance Tokio
+time to make an indicator recover. Pausing time needs Tokio's `test-util` feature in your
+dev-dependencies.
+
+
+
 ## [0.5.2]
 
 ### 🔧 Other Changes
