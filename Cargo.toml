@@ -80,7 +80,6 @@ opentelemetry = { version = "0.33.0", default-features = false }
 opentelemetry_sdk = { version = "0.33.0", features = ["rt-tokio", "spec_unstable_metrics_views"] }
 opentelemetry-semantic-conventions = { version = "0.33.0", features = ["semconv_experimental"] }
 opentelemetry-otlp = { version = "0.33.0", features = ["grpc-tonic", "tls-aws-lc"] }
-opentelemetry-stdout = { version = "0.33.0", default-features = false }
 opentelemetry-appender-log = { version = "0.33.0", default-features = false }
 opentelemetry-appender-tracing = { version = "0.33.0", default-features = false }
 opentelemetry-aws = { version = "0.22.0", default-features = false }
@@ -94,7 +93,6 @@ opentelemetry-proto = { version = "0.33.0", features = [
 ] }
 tracing = "0.1"
 tracing-log = "0.2"
-tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
 
 # Logging
