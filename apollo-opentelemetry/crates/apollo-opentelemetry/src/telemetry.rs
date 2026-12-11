@@ -30,13 +30,14 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::{LoggerProviderBuilder, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{Instrument, MeterProviderBuilder, SdkMeterProvider, Stream};
 use opentelemetry_sdk::trace::{
-    SdkTracerProvider, SpanExporter, SpanProcessor, TracerProviderBuilder,
+    BatchSpanProcessor, SdkTracerProvider, SimpleSpanProcessor, SpanExporter, SpanProcessor,
 };
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::OpenTelemetryConfig;
 use crate::exporters::instrumented::EXPORT_FAILURE_LOG_TARGET;
+use crate::providers::traces::CodeProcessor;
 use crate::{InitError, providers};
 use tokio::runtime::RuntimeFlavor;
 
@@ -74,7 +75,9 @@ pub struct TelemetryBuilder {
     enable_log_bridge: bool,
     enable_tracing_bridge: bool,
     resource_builder: Option<opentelemetry_sdk::resource::ResourceBuilder>,
-    tracer_builder: Option<TracerProviderBuilder>,
+    /// Span processors added in code. They are attached when the tracer provider is built, so
+    /// they get the same Datadog filtering as configured processors.
+    span_processors: Vec<CodeProcessor>,
     meter_builder: Option<MeterProviderBuilder>,
     logger_builder: Option<LoggerProviderBuilder>,
 }
@@ -93,16 +96,10 @@ impl TelemetryBuilder {
             enable_log_bridge: false,
             enable_tracing_bridge: false,
             resource_builder: None,
-            tracer_builder: None,
+            span_processors: Vec::new(),
             meter_builder: None,
             logger_builder: None,
         }
-    }
-
-    fn tracer_builder(&mut self) -> TracerProviderBuilder {
-        self.tracer_builder
-            .take()
-            .unwrap_or_else(SdkTracerProvider::builder)
     }
 
     fn meter_builder(&mut self) -> MeterProviderBuilder {
@@ -317,7 +314,7 @@ impl TelemetryBuilder {
     /// This is added in addition to any processors configured via the
     /// configuration file.
     pub fn with_span_processor<T: SpanProcessor + 'static>(mut self, processor: T) -> Self {
-        self.tracer_builder = Some(self.tracer_builder().with_span_processor(processor));
+        self.span_processors.push(CodeProcessor::new(processor));
         self
     }
 
@@ -347,9 +344,8 @@ impl TelemetryBuilder {
     ///     .build()
     ///     .unwrap();
     /// ```
-    pub fn with_batch_span_exporter<T: SpanExporter + 'static>(mut self, exporter: T) -> Self {
-        self.tracer_builder = Some(self.tracer_builder().with_batch_exporter(exporter));
-        self
+    pub fn with_batch_span_exporter<T: SpanExporter + 'static>(self, exporter: T) -> Self {
+        self.with_span_processor(BatchSpanProcessor::builder(exporter).build())
     }
 
     /// Add a span exporter with simple (synchronous) processing.
@@ -360,9 +356,8 @@ impl TelemetryBuilder {
     ///
     /// This is added in addition to any exporters configured via the
     /// configuration file.
-    pub fn with_simple_span_exporter<T: SpanExporter + 'static>(mut self, exporter: T) -> Self {
-        self.tracer_builder = Some(self.tracer_builder().with_simple_exporter(exporter));
-        self
+    pub fn with_simple_span_exporter<T: SpanExporter + 'static>(self, exporter: T) -> Self {
+        self.with_span_processor(SimpleSpanProcessor::new(exporter))
     }
 
     // --- Meter configuration ---
@@ -519,11 +514,11 @@ impl TelemetryBuilder {
         };
 
         // Build tracer provider
-        let builder = self
-            .tracer_builder
-            .unwrap_or_else(SdkTracerProvider::builder);
-        let tracer_provider =
-            providers::traces::build_tracer_provider(&self.config, resource.clone(), builder)?;
+        let tracer_provider = providers::traces::build_tracer_provider(
+            &self.config,
+            resource.clone(),
+            self.span_processors,
+        )?;
 
         // Build meter provider
         let builder = self.meter_builder.unwrap_or_else(SdkMeterProvider::builder);
