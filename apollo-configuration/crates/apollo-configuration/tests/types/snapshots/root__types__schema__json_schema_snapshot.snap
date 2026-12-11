@@ -8,11 +8,48 @@ expression: schema
   "description": "A configuration struct containing all supported types for schema snapshot testing.",
   "type": "object",
   "properties": {
+    "arc_field": {
+      "type": "string"
+    },
     "bool_field": {
       "type": "boolean"
     },
+    "boxed_slice_field": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Url"
+      }
+    },
+    "btreemap_field": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "byte_size_field": {
+      "$ref": "#/$defs/ByteSize"
+    },
+    "deque_field": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "duration_field": {
       "$ref": "#/$defs/Duration"
+    },
+    "hashmap_field": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "header_map_field": {
+      "$ref": "#/$defs/HeaderMap"
     },
     "header_name_field": {
       "$ref": "#/$defs/HeaderName"
@@ -27,6 +64,13 @@ expression: schema
     "i64_field": {
       "type": "integer",
       "format": "int64"
+    },
+    "index_set_field": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
     },
     "ip_addr_field": {
       "$ref": "#/$defs/IpAddr"
@@ -46,6 +90,9 @@ expression: schema
         "null"
       ],
       "default": null
+    },
+    "path_buf_field": {
+      "type": "string"
     },
     "redacted_field": {
       "type": "string",
@@ -106,6 +153,7 @@ expression: schema
     "u64_field",
     "usize_field",
     "string_field",
+    "path_buf_field",
     "url_field",
     "ip_addr_field",
     "ipv4_addr_field",
@@ -117,15 +165,58 @@ expression: schema
     "uri_field",
     "header_name_field",
     "header_value_field",
+    "header_map_field",
     "duration_field",
     "regex_field",
+    "byte_size_field",
     "vec_field",
+    "deque_field",
+    "hashmap_field",
+    "btreemap_field",
+    "arc_field",
+    "boxed_slice_field",
     "redacted_field",
-    "redacted_url_field"
+    "redacted_url_field",
+    "index_set_field"
   ],
   "$defs": {
+    "ByteSize": {
+      "description": "A size in bytes, as an integer byte count or a string with a unit.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "examples": [
+        "512KiB",
+        "10 MiB",
+        "1.5GB"
+      ]
+    },
     "Duration": {
       "type": "string"
+    },
+    "HeaderMap": {
+      "description": "A map of HTTP headers: each key is a header name, and the value can be a single value or a list of values.",
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        ]
+      }
     },
     "HeaderName": {
       "type": "string"

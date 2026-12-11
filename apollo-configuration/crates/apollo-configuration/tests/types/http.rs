@@ -1,6 +1,7 @@
 use apollo_configuration::ConfigParser;
 use apollo_configuration::configuration;
-use apollo_configuration::types::{HeaderName, HeaderValue, Method, Uri};
+use apollo_configuration::types::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
+use indoc::indoc;
 use serde::{Deserialize, Serialize};
 
 #[configuration]
@@ -151,5 +152,102 @@ fn http_types_serialize() {
     uri: /api/v1/data
     header_name: content-type
     header_value: application/json
+    ");
+}
+
+#[configuration]
+struct HeaderMapConfig {
+    #[config(required)]
+    headers: HeaderMap,
+}
+
+fn parse_headers(yaml: &str) -> Result<HeaderMapConfig, apollo_configuration::ConfigError> {
+    ConfigParser::<HeaderMapConfig>::builder()
+        .build()
+        .unwrap()
+        .parse_yaml(yaml)
+}
+
+#[test]
+fn header_map_parses_single_and_multiple_values() {
+    let config = parse_headers(indoc! {r#"
+        headers:
+          content-type: application/json
+          accept: [text/html, application/json]
+    "#})
+    .unwrap();
+
+    assert_eq!(config.headers["content-type"], "application/json");
+    let accept: Vec<_> = config.headers.get_all("accept").iter().collect();
+    assert_eq!(accept, ["text/html", "application/json"]);
+}
+
+#[test]
+fn header_map_serializes_back_to_the_configured_shape() {
+    let config = parse_headers(indoc! {r#"
+        headers:
+          content-type: application/json
+          accept: [text/html, application/json]
+    "#})
+    .unwrap();
+
+    let value = serde_json::to_value(&config.headers).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "content-type": "application/json",
+            "accept": ["text/html", "application/json"],
+        })
+    );
+}
+
+#[test]
+fn header_map_name_error_message() {
+    let err = parse_headers(indoc! {r#"
+        headers:
+          "bad name": value
+    "#})
+    .expect_err("invalid name");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: invalid HTTP header name"
+    );
+}
+
+#[test]
+fn header_map_value_error_message() {
+    let err = parse_headers(indoc! {r#"
+        headers:
+          x-test: ["ok", "bad\nvalue"]
+    "#})
+    .expect_err("invalid value");
+    assert_eq!(
+        format!("{err}"),
+        "failed to parse value: failed to parse header value"
+    );
+}
+
+#[test]
+fn header_map_empty_list_error_message() {
+    let err = parse_headers(indoc! {r#"
+        headers:
+          x-test: []
+    "#})
+    .expect_err("invalid value");
+    insta::assert_snapshot!(crate::common::print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × [] is not valid under any of the schemas listed in the 'anyOf' keyword
+       ╭─[2:11]
+     1 │ headers:
+     2 │   x-test: []
+       ·           ┬
+       ·           ╰── [] is not valid under any of the schemas listed in the 'anyOf' keyword
+       ╰────
     ");
 }

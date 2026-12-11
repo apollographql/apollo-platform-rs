@@ -179,3 +179,136 @@ impl JsonSchema for Uri {
 }
 
 impl Validate for Uri {}
+
+// =============================================================================
+// HeaderMap
+// =============================================================================
+
+/// A set of HTTP headers parsed from configuration.
+///
+/// Each header name maps to a single value or a list of values.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deref, From)]
+pub struct HeaderMap(http::HeaderMap);
+
+/// One header's values: a single string or a list of strings.
+struct HeaderValues(Vec<http::HeaderValue>);
+
+impl<'de> Deserialize<'de> for HeaderValues {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = HeaderValues;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a header value or a list of header values")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                let value: HeaderValue = value.parse().map_err(E::custom)?;
+                Ok(HeaderValues(vec![value.0]))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut values = Vec::new();
+                while let Some(value) = seq.next_element::<HeaderValue>()? {
+                    values.push(value.0);
+                }
+                Ok(HeaderValues(values))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for HeaderMap {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = HeaderMap;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a mapping of header names to values")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut headers = http::HeaderMap::new();
+                while let Some((name, values)) = map.next_entry::<HeaderName, HeaderValues>()? {
+                    for value in values.0 {
+                        headers.append(name.0.clone(), value);
+                    }
+                }
+                Ok(HeaderMap(headers))
+            }
+        }
+
+        deserializer.deserialize_map(Visitor)
+    }
+}
+
+impl Serialize for HeaderMap {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+
+        fn to_str<E: serde::ser::Error>(value: &http::HeaderValue) -> Result<&str, E> {
+            value.to_str().map_err(E::custom)
+        }
+
+        let mut map = serializer.serialize_map(Some(self.0.keys_len()))?;
+        for name in self.0.keys() {
+            let values = self
+                .0
+                .get_all(name)
+                .iter()
+                .map(to_str)
+                .collect::<Result<Vec<_>, _>>()?;
+            match values.as_slice() {
+                [single] => map.serialize_entry(name.as_str(), single)?,
+                _ => map.serialize_entry(name.as_str(), &values)?,
+            }
+        }
+        map.end()
+    }
+}
+
+impl JsonSchema for HeaderMap {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("HeaderMap")
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A map of HTTP headers: each key is a header name, and the value can be a single value or a list of values.",
+            "type": "object",
+            "additionalProperties": {
+                "anyOf": [
+                    { "type": "string" },
+                    {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                    }
+                ]
+            }
+        })
+    }
+}
+
+impl Validate for HeaderMap {}

@@ -139,6 +139,12 @@ governor = { version = "0.10", default-features = false, features = ["std", "das
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
 
+# Collections
+indexmap = "2.14.2"
+
+# Units
+bytesize = "2.7.0"
+
 # Text
 regex = "1.12.2"
 shellexpand = "3.1.1"
