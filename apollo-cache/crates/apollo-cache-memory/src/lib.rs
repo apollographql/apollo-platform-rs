@@ -45,6 +45,52 @@
 //! environment, configuration not in the request), the cache may return a stale response.
 //! Your `Hash` and `Eq` implementations must cover all fields the inner service reads;
 //! deriving both with `#[derive(Hash, PartialEq, Eq)]` satisfies this automatically.
+//!
+//! # Error handling
+//!
+//! When the inner service returns an error, that result does **not** enter the cache. Any
+//! subsequent call with the same request will go to the inner service.
+//! If the inner service responds with errors that are deterministic based on the input, this can be
+//! a waste, as it would end up recomputing the same error each time.
+//! Sometimes, only _some_ errors are deterministic.
+//!
+//! A way to deal with this is to use a Result-of-Result. The outer Result is for errors that must
+//! not be cached. The inner Result is for errors that can be cached, and its error branch must
+//! implement `Clone`.
+//!
+//! ```rust,no_run
+//! use apollo_cache_memory::InMemoryConfig;
+//! use apollo_cache_memory::ServiceBuilderExt as _;
+//! use tower::ServiceBuilder;
+//! use tower::util::BoxCloneService;
+//!
+//! enum InnerError {
+//!     // Errors that should be cached, the error type must be clone:
+//!     Cacheable(String),
+//!     // Errors that should not be cached, the error type can be anything:
+//!     Uncacheable(tower::BoxError),
+//! }
+//!
+//! // A service of String -> String that can return an error.
+//! let service: BoxCloneService<String, String, InnerError> = unimplemented!();
+//!
+//! // You might have to specify the types in several places to help inference!
+//! let service = ServiceBuilder::new()
+//!     .map_result(|result: Result<_, tower::BoxError>| -> Result<String, InnerError> {
+//!         match result {
+//!             Ok(Ok(value)) => Ok(value),
+//!             Ok(Err(err)) => Err(InnerError::Cacheable(err)),
+//!             Err(err) => Err(InnerError::Uncacheable(err)),
+//!         }
+//!     })
+//!     .cache_in_memory::<String, String, _>("my_cache", InMemoryConfig::<512>::default())
+//!     .map_result(|result: Result<String, InnerError>| match result {
+//!         Ok(value) => Ok(Ok(value)),
+//!         Err(InnerError::Cacheable(err)) => Ok(Err(err)),
+//!         Err(InnerError::Uncacheable(err)) => Err(err),
+//!     })
+//!     .service(service);
+//! ```
 
 mod builder;
 mod config;
