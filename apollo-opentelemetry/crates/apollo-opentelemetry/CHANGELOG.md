@@ -5,6 +5,26 @@ All notable changes to **apollo-opentelemetry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1]
+
+### 🐛 Bug Fixes
+
+#### depend on opentelemetry-aws 0.21 so applications can use OpenTelemetry 0.33.0 ([#813](https://github.com/apollographql/apollo-platform-rs/pull/813)) by @BrynCooke
+
+`opentelemetry-aws` 0.22 requires OpenTelemetry 0.33.1, which loses trace IDs read from
+request headers (see the pin to 0.33.0 in this release). The X-Ray propagator behaves the same on
+0.21.
+
+#### pin OpenTelemetry to 0.33.0 so trace IDs read from request headers are kept ([#813](https://github.com/apollographql/apollo-platform-rs/pull/813)) by @BrynCooke
+
+`opentelemetry_sdk` 0.33.1 gives a span a new random trace ID when its parent has a trace ID but
+no span ID, which is what a propagator builds from a trace ID in a request header. This release
+requires `opentelemetry` and `opentelemetry_sdk` `=0.33.0`, so your application must use 0.33.0
+as well. The pin will be relaxed once an OpenTelemetry release includes the upstream fix
+([open-telemetry/opentelemetry-rust#3789](https://github.com/open-telemetry/opentelemetry-rust/issues/3789)).
+
+
+
 ## [0.14.0]
 
 ### 💥 Breaking Changes
