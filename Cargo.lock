@@ -3790,9 +3790,9 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry-aws"
-version = "0.22.0"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "042a8411adc876670fd2034e722d784ddd88b87b972e2e541867da00527a640f"
+checksum = "9b209f400fc7add8c3990203990f401a9fb0d2388b3c905609e1fab1faf875e0"
 dependencies = [
  "http 1.5.0",
  "opentelemetry",
