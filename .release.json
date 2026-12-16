@@ -12,6 +12,9 @@
       "version": "0.12.1"
     }
   ],
-  "consumed_changesets": [],
+  "consumed_changesets": [
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/opentelemetry-aws-0-21.md",
+    "apollo-opentelemetry/crates/apollo-opentelemetry/changesets/pin-opentelemetry-0-33-0.md"
+  ],
   "picks": []
 }
