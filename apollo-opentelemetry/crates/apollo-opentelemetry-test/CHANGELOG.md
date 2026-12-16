@@ -5,6 +5,20 @@ All notable changes to **apollo-opentelemetry-test** will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### ✨ Features
+
+#### hide a histogram's recorded values in metric snapshots with TelemetryContextBuilder::redact_values ([#799](https://github.com/apollographql/apollo-platform-rs/pull/799)) by @BrynCooke
+
+`TelemetryContext::builder().redact_values("http.client.request.duration")` makes
+`assert_metrics_snapshot!` show `"[redacted]"` for that histogram's `sum`, `min`, `max` and
+`bucket_counts`, while still showing its `count`, bounds and attributes. Use it for a histogram
+whose values depend on wall-clock time, such as a request duration in a test that talks over a
+real socket.
+
+
+
 ## [0.7.0]
 
 ### 💥 Breaking Changes

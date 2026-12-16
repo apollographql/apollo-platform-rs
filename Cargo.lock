@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "apollo-configuration",
  "apollo-errors",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "apollo-opentelemetry-test"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "apollo-opentelemetry-stdout",
  "ctor",
