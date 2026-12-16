@@ -204,6 +204,6 @@ apollo-opentelemetry-macros = { path = "apollo-opentelemetry/crates/apollo-opent
 apollo-platform-demo = { path = "apollo-platform-demo", version = "0.1.0"}
 apollo-healthcheck = { path = "apollo-healthcheck/crates/apollo-healthcheck", version = "0.6.0"}
 
-testcontainers-modules = { version = "0.15.0", default-features = false, features = ["aws-lc-rs"] }
+testcontainers-modules = { version = "0.16.0", default-features = false, features = ["aws-lc-rs"] }
 apollo-cache-memory = { path = "apollo-cache/crates/apollo-cache-memory", version = "0.3.4"}
 apollo-cache-redis = { path = "apollo-cache/crates/apollo-cache-redis", version = "0.2.9"}
