@@ -1,0 +1,17 @@
+{
+  "branch": "release/cloudy-torrent",
+  "primary_crate": "apollo-opentelemetry-test",
+  "version": "0.8.0",
+  "releases": [
+    {
+      "name": "apollo-opentelemetry-test",
+      "version": "0.8.0"
+    },
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.14.1"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
