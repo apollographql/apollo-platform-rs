@@ -1,0 +1,17 @@
+{
+  "branch": "release/rustic-sapling",
+  "primary_crate": "apollo-opentelemetry",
+  "version": "0.14.1",
+  "releases": [
+    {
+      "name": "apollo-opentelemetry",
+      "version": "0.14.1"
+    },
+    {
+      "name": "apollo-qos",
+      "version": "0.12.1"
+    }
+  ],
+  "consumed_changesets": [],
+  "picks": []
+}
