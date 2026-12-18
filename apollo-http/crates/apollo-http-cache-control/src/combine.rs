@@ -305,6 +305,20 @@ mod tests {
     }
 
     #[test]
+    fn a_default_put_in_place_of_a_missing_header_is_combined() {
+        let now = Instant::now();
+        let fallback = CacheControl::from_headers(&HeaderMap::new(), now)
+            .unwrap_or_default()
+            .with_default_max_age(Duration::from_secs(30), now);
+        let combined: Combined = [parse_at(now, "max-age=300"), Some(fallback)]
+            .into_iter()
+            .collect();
+        let value = combined.finish();
+        assert_eq!(value.max_age(now), Some(Duration::from_secs(30)));
+        assert!(!value.no_store());
+    }
+
+    #[test]
     fn nothing_added_finishes_to_no_store() {
         assert_eq!(Combined::new().finish(), CacheControl::NO_STORE);
     }

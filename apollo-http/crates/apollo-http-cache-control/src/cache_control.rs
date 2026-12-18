@@ -154,4 +154,98 @@ impl CacheControl {
     pub fn stale_if_error(&self) -> Option<Duration> {
         self.stale_if_error
     }
+
+    /// Sets `max-age` to `max_age` from `now` when the value has none and is not `no-store`.
+    ///
+    /// Use it to give a response a default lifetime before combining, including one with no
+    /// `Cache-Control` header:
+    ///
+    /// ```
+    /// use std::time::{Duration, Instant};
+    ///
+    /// use apollo_http_cache_control::CacheControl;
+    /// use http::HeaderMap;
+    ///
+    /// let now = Instant::now();
+    /// let value = CacheControl::from_headers(&HeaderMap::new(), now)
+    ///     .unwrap_or_default()
+    ///     .with_default_max_age(Duration::from_secs(30), now);
+    /// assert_eq!(value.max_age(now), Some(Duration::from_secs(30)));
+    /// ```
+    #[must_use]
+    pub fn with_default_max_age(mut self, max_age: Duration, now: Instant) -> CacheControl {
+        if !self.no_store && self.max_age.is_none() {
+            self.max_age = Some(Expiry::after(now, max_age, Duration::ZERO));
+        }
+        self
+    }
+
+    /// The value for a response that only a cache for a single user may keep: `private`, without
+    /// `public` or `s-maxage`, keeping `max-age`. A `no-store` value is unchanged.
+    #[must_use]
+    pub fn into_private(mut self) -> CacheControl {
+        if !self.no_store {
+            self.private = true;
+            self.public = false;
+            self.s_maxage = None;
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use http::HeaderMap;
+    use http::header::CACHE_CONTROL;
+
+    use crate::CacheControl;
+
+    fn parse_at(now: Instant, header: &str) -> CacheControl {
+        let mut headers = HeaderMap::new();
+        headers.insert(CACHE_CONTROL, header.parse().unwrap());
+        CacheControl::from_headers(&headers, now).unwrap()
+    }
+
+    #[test]
+    fn into_private_drops_shared_caching_and_keeps_max_age() {
+        let now = Instant::now();
+        let value = parse_at(now, "public, max-age=60, s-maxage=600").into_private();
+        assert!(value.private());
+        assert!(!value.public());
+        assert_eq!(value.s_maxage(now), None);
+        assert_eq!(value.max_age(now), Some(Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn into_private_leaves_no_store_unchanged() {
+        assert_eq!(
+            CacheControl::NO_STORE.into_private(),
+            CacheControl::NO_STORE
+        );
+    }
+
+    #[test]
+    fn a_default_max_age_never_replaces_one_already_set() {
+        let now = Instant::now();
+        let value = parse_at(now, "max-age=5").with_default_max_age(Duration::from_secs(60), now);
+        assert_eq!(value.max_age(now), Some(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_default_max_age_is_added_to_a_value_without_one() {
+        let now = Instant::now();
+        let value = parse_at(now, "public").with_default_max_age(Duration::from_secs(60), now);
+        assert_eq!(value.max_age(now), Some(Duration::from_secs(60)));
+        assert!(value.public());
+    }
+
+    #[test]
+    fn a_default_max_age_leaves_no_store_unchanged() {
+        let value =
+            CacheControl::NO_STORE.with_default_max_age(Duration::from_secs(60), Instant::now());
+        assert_eq!(value, CacheControl::NO_STORE);
+    }
 }
