@@ -1,36 +1,19 @@
-//! Datadog exporter configuration.
+//! Datadog native agent exporter configuration.
 
 use apollo_configuration::configuration;
 use apollo_configuration::types::Url;
-use apollo_redaction::Redacted;
 
-/// Datadog exporter configuration.
+/// Datadog native agent exporter configuration.
+///
+/// Reserved for the native exporter to the local Datadog agent, which is not implemented yet:
+/// selecting it fails at startup.
 #[configuration]
-pub(crate) struct DatadogNativeExporterConfig {
-    /// Datadog API key.
-    #[config(required)]
-    pub(crate) api_key: Redacted<String>,
-
-    /// Datadog OTLP endpoint URL.
+pub(crate) struct DatadogNativeConfig {
+    /// Datadog agent endpoint.
     ///
-    /// See relevant Datadog documentation
-    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/metrics
-    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/logs
-    /// https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent
-    #[config(required)]
+    /// Default: `http://localhost:8126`
+    #[config(default = "http://localhost:8126".parse::<url::Url>().unwrap().into())]
     pub(crate) endpoint: Url,
-
-    /// Service name override.
-    pub(crate) service: Option<String>,
-
-    /// Environment name.
-    pub(crate) env: Option<String>,
-
-    /// Version string.
-    pub(crate) version: Option<String>,
-
-    /// Custom tags to add to all spans.
-    pub(crate) tags: Vec<String>,
 }
 
 #[cfg(test)]
@@ -38,9 +21,11 @@ mod tests {
     use apollo_configuration::ConfigParser;
 
     use crate::config::OpenTelemetryConfig;
+    use crate::config::SpanExporter;
+    use crate::config::traces::SpanProcessor;
 
     #[test]
-    fn parse_datadog_exporter() {
+    fn parse_datadog_native_defaults() {
         let config: OpenTelemetryConfig = ConfigParser::builder()
             .build()
             .unwrap()
@@ -49,12 +34,16 @@ mod tests {
                   processors:
                     - batch:
                         exporter:
-                          datadog:
-                            api_key: test-api-key
-                            endpoint: https://trace-otlp.intake.datadoghq.eu/api/v0.2/traces
+                          datadog_native: {}
             "})
             .unwrap();
 
-        assert!(!config.tracer_provider.processors.is_empty());
+        let SpanProcessor::Batch(batch) = &config.tracer_provider.processors[0] else {
+            panic!("expected Batch processor");
+        };
+        let SpanExporter::DatadogNative(dd) = &batch.exporter else {
+            panic!("expected DatadogNative exporter");
+        };
+        assert_eq!(dd.endpoint.as_str(), "http://localhost:8126/");
     }
 }

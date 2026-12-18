@@ -1,0 +1,14 @@
+/* Mermaid diagram styling */
+.mermaid {
+    text-align: center;
+    margin: 1.5em 0;
+    padding: 1em;
+    background: var(--bg);
+    border-radius: 4px;
+}
+
+/* Ensure diagrams are responsive */
+.mermaid svg {
+    max-width: 100%;
+    height: auto;
+}

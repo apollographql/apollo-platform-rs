@@ -19,9 +19,9 @@ mod otlp;
 
 pub(crate) use console::ConsoleExporterConfig;
 #[cfg(feature = "datadog")]
-pub(crate) use datadog::DatadogNativeExporterConfig;
+pub(crate) use datadog::DatadogNativeConfig;
 #[cfg(feature = "datadog-otlp")]
-pub(crate) use datadog_otlp::{DatadogGrpcExporterConfig, DatadogHttpExporterConfig};
+pub(crate) use datadog_otlp::{DatadogOtlpGrpcConfig, DatadogOtlpHttpConfig};
 #[cfg(feature = "grafana-cloud")]
 pub(crate) use grafana_cloud::GrafanaCloudHttpExporterConfig;
 #[cfg(feature = "honeycomb")]
@@ -46,15 +46,15 @@ pub(crate) enum SpanExporter {
     /// OTLP over gRPC (default port 4317).
     #[cfg(feature = "otlp")]
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog exporter.
+    /// Datadog native agent exporter. Not implemented yet: selecting it fails at startup.
     #[cfg(feature = "datadog")]
-    Datadog(DatadogNativeExporterConfig),
-    /// Datadog OTLP direct intake over HTTP (agentless).
+    DatadogNative(DatadogNativeConfig),
+    /// Datadog OTLP over HTTP.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
-    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpConfig),
+    /// Datadog OTLP over gRPC.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogOtlpGrpcConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),
@@ -83,12 +83,12 @@ pub(crate) enum MetricExporter {
     /// OTLP over gRPC (default port 4317).
     #[cfg(feature = "otlp")]
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog OTLP direct intake over HTTP (agentless).
+    /// Datadog OTLP over HTTP.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
-    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpConfig),
+    /// Datadog OTLP over gRPC.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogOtlpGrpcConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),
@@ -117,12 +117,12 @@ pub(crate) enum LogExporter {
     /// OTLP over gRPC (default port 4317).
     #[cfg(feature = "otlp")]
     OtlpGrpc(OtlpGrpcExporterConfig),
-    /// Datadog OTLP direct intake over HTTP (agentless).
+    /// Datadog OTLP over HTTP.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpHttp(DatadogHttpExporterConfig),
-    /// Datadog OTLP direct intake over gRPC (agentless).
+    DatadogOtlpHttp(DatadogOtlpHttpConfig),
+    /// Datadog OTLP over gRPC.
     #[cfg(feature = "datadog-otlp")]
-    DatadogOtlpGrpc(DatadogGrpcExporterConfig),
+    DatadogOtlpGrpc(DatadogOtlpGrpcConfig),
     /// New Relic over HTTP.
     #[cfg(feature = "new-relic")]
     NewRelicHttp(NewRelicHttpExporterConfig),

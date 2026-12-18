@@ -56,7 +56,7 @@
 //! - `honeycomb` - Enable [Honeycomb](https://honeycomb.io) exporter
 //! - `new-relic` - Enable [New Relic](https://newrelic.com) exporter
 //! - `grafana-cloud` - Enable [Grafana Cloud](https://grafana.com/products/cloud/) exporter
-//! - `datadog-otlp` - Enable [Datadog OTLP intake](https://docs.datadoghq.com/opentelemetry/) exporter
+//! - `datadog-otlp` - Enable the [Datadog](https://docs.datadoghq.com/opentelemetry/) OTLP exporters, to a local agent or Datadog's cloud intake
 
 // Re-export crate as `apollo_opentelemetry` for proc macro generated code.
 // This allows `::apollo_opentelemetry::` paths to work both within this crate
@@ -64,6 +64,8 @@
 extern crate self as apollo_opentelemetry;
 
 mod config;
+#[cfg(any(feature = "datadog", feature = "datadog-otlp"))]
+mod datadog_tags;
 mod error;
 mod exporters;
 mod processors;
