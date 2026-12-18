@@ -13,6 +13,7 @@ Libraries are available on [crates.io](https://crates.io).
 | [`apollo-redaction`](https://crates.io/crates/apollo-redaction) | Sensitive-data wrapping that redacts on display and serialisation |
 | [`apollo-http-client`](https://crates.io/crates/apollo-http-client) | Tower HTTP client over TCP and Unix sockets |
 | [`apollo-http-server-telemetry`](https://crates.io/crates/apollo-http-server-telemetry) | HTTP server instrumentation following OpenTelemetry semantic conventions |
+| [`apollo-http-cache-control`](https://crates.io/crates/apollo-http-cache-control) | `Cache-Control` parsing, and combining across upstream responses |
 | [`apollo-opentelemetry`](https://crates.io/crates/apollo-opentelemetry) | Standard OpenTelemetry configuration |
 | [`apollo-opentelemetry-stdout`](https://crates.io/crates/apollo-opentelemetry-stdout) | Stdout exporters for OpenTelemetry |
 | [`apollo-cors`](https://crates.io/crates/apollo-cors) | CORS middleware |
