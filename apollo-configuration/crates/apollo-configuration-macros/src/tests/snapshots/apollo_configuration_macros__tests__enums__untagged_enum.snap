@@ -1,0 +1,37 @@
+---
+source: apollo-configuration/crates/apollo-configuration-macros/src/tests/enums.rs
+expression: pretty_print(output)
+---
+#[derive(
+    ::std::fmt::Debug,
+    ::std::clone::Clone,
+    ::apollo_configuration::private::schemars::JsonSchema,
+    ::apollo_configuration::private::serde::Deserialize,
+)]
+#[serde(crate = "::apollo_configuration::private::serde")]
+#[schemars(crate = "::apollo_configuration::private::schemars")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(untagged)]
+enum Source {
+    Inline(InlineConfig),
+    Pair(usize, InlineConfig),
+    Remote { #[serde(default)] url: String },
+}
+#[automatically_derived]
+impl ::apollo_configuration::Validate for Source {
+    fn validate(&self, mut errors: ::apollo_configuration::ErrorCollector<'_>) {
+        match self {
+            Self::Inline(inner) => inner.validate(errors.inner()),
+            Self::Pair(f0, f1) => {
+                let mut errors = errors.inner();
+                f0.validate(errors.nest(0usize));
+                f1.validate(errors.nest(1usize));
+            }
+            Self::Remote { url } => {
+                let mut errors = errors.inner();
+                url.validate(errors.nest("url"));
+            }
+        }
+    }
+}
+impl ::apollo_configuration::Configuration for Source {}

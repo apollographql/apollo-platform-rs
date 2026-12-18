@@ -1205,6 +1205,111 @@ fn flattened_field_reports_the_parent_key() {
 }
 
 #[test]
+fn untagged_variants_report_their_value_location() {
+    #[configuration]
+    struct Inner {
+        #[config(validate = always_errors)]
+        erroring_field: usize,
+    }
+
+    #[configuration]
+    #[serde(untagged)]
+    enum Untagged {
+        Newtype(Inner),
+        Tuple(usize, Inner),
+        Named {
+            #[config(validate = always_errors)]
+            named_field: usize,
+        },
+    }
+
+    #[configuration]
+    enum Config {
+        Tagged(Inner),
+        #[serde(untagged)]
+        Untagged(Untagged),
+    }
+
+    let parser = ConfigParser::<Config>::builder().build().unwrap();
+
+    let err = parser
+        .parse_yaml("tagged: { erroring_field: 17 }")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ tagged: { erroring_field: 17 }
+       ·                           ─┬
+       ·                            ╰── you're cooked
+       ╰────
+    ");
+
+    let err = parser
+        .parse_yaml("{ erroring_field: 17 }")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ { erroring_field: 17 }
+       ·                   ─┬
+       ·                    ╰── you're cooked
+       ╰────
+    ");
+
+    let err = parser
+        .parse_yaml("[1, { erroring_field: 17 }]")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ [1, { erroring_field: 17 }]
+       ·                       ─┬
+       ·                        ╰── you're cooked
+       ╰────
+    ");
+
+    let err = parser
+        .parse_yaml("{ named_field: 17 }")
+        .expect_err("should report a validation error");
+    insta::assert_snapshot!(print_miette(&err), @"
+    apollo::configuration::schema
+
+      × schema validation error
+      ╰─▶ schema validation error
+
+    Error: apollo::configuration::validation
+
+      × you're cooked
+       ╭────
+     1 │ { named_field: 17 }
+       ·                ─┬
+       ·                 ╰── you're cooked
+       ╰────
+    ");
+}
+
+#[test]
 fn flattened_variant_field_reports_the_variant_key() {
     #[configuration]
     struct Inner {
