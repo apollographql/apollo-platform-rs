@@ -1,7 +1,10 @@
-//! Reads HTTP `Cache-Control` headers following RFC 9111.
+//! Reads HTTP `Cache-Control` headers following RFC 9111 and combines those of several upstream
+//! responses into one.
 //!
 //! [`CacheControl::from_headers`] reads a response's `Cache-Control` and `Age` headers into a
 //! [`CacheControl`], whose readers tell a cache whether and for how long it may keep the response.
+//! [`Combined`] combines the values of several responses into one that is no more permissive than
+//! any of them.
 //!
 //! ```
 //! use std::time::{Duration, Instant};
@@ -21,6 +24,8 @@
 //! ```
 
 mod cache_control;
+mod combine;
 mod parse;
 
 pub use cache_control::CacheControl;
+pub use combine::Combined;

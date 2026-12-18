@@ -11,3 +11,6 @@ keywords = ["apollo-platform", "http", "cache-control", "caching"]
 
 [dependencies]
 http = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
