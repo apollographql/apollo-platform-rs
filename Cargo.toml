@@ -176,6 +176,7 @@ apollo-http-shared = { path = "apollo-http/crates/apollo-http-shared" , version 
 apollo-http-server-telemetry = { path = "apollo-http/crates/apollo-http-server-telemetry" , version = "0.4.9"}
 apollo-http-client = { path = "apollo-http/crates/apollo-http-client" , version = "0.8.0"}
 apollo-http-sigv4 = { path = "apollo-http/crates/apollo-http-sigv4" , version = "0.4.9"}
+apollo-http-cache-control = { path = "apollo-http/crates/apollo-http-cache-control", version = "0.1.0"}
 
 apollo-redis-client = { path = "apollo-redis-client" , version = "0.7.0"}
 

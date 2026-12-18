@@ -1,0 +1,13 @@
+[package]
+name = "apollo-http-cache-control"
+version = "0.1.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Parse HTTP Cache-Control headers and combine them across upstream responses"
+categories = ["web-programming::http-server", "caching"]
+keywords = ["apollo-platform", "http", "cache-control", "caching"]
+
+[dependencies]
+http = { workspace = true }
