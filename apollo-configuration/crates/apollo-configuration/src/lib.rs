@@ -207,8 +207,30 @@
 //! assert_eq!(config.concurrency, 512);
 //! ```
 //!
+//! # Secrets
+//!
 //! If your configuration structure contains secrets, API keys, passwords, or sensitive URLs,
 //! remember to use a redaction helper such as [`apollo-redaction`].
+//!
+//! ```rust
+//! use apollo_configuration::configuration;
+//! use apollo_redaction::Redacted;
+//!
+//! #[configuration]
+//! struct ApiConfig {
+//!     #[config(required)]
+//!     api_key: Redacted<String>,
+//! }
+//!
+//! let parser = apollo_configuration::ConfigParser::<ApiConfig>::builder()
+//!     .build()
+//!     .unwrap();
+//! let config = parser.parse_yaml("api_key: secret-key-123").unwrap();
+//!
+//! // The value is accessible but protected from accidental logging
+//! assert_eq!(config.api_key.unredact(), "secret-key-123");
+//! assert_eq!(config.api_key.to_string(), "[REDACTED]");
+//! ```
 //!
 //! [`apollo-redaction`]: https://docs.rs/apollo-redaction
 //!
@@ -239,34 +261,6 @@
 //!
 //! To enable these types add the appropriate feature to the apollo-configuration dependency:
 //! `duration`, `grpc`, `http`, `regex`, `url`
-//!
-//! All newtypes support wrapping with [`apollo_redaction::Redacted`] for sensitive values
-//! like API keys or passwords:
-//!
-//! ```rust
-//! use apollo_configuration::configuration;
-//! use apollo_redaction::Redacted;
-//!
-//! #[configuration]
-//! struct ApiConfig {
-//!     #[config(required)]
-//!     api_key: Redacted<String>,
-//! }
-//!
-//! let parser = apollo_configuration::ConfigParser::<ApiConfig>::builder()
-//!     .build()
-//!     .unwrap();
-//! let config = parser.parse_yaml("api_key: secret-key-123").unwrap();
-//!
-//! // The value is accessible but protected from accidental logging
-//! assert_eq!(config.api_key.unredact(), "secret-key-123");
-//! assert_eq!(config.api_key.to_string(), "[REDACTED]");
-//! ```
-//!
-//! See the [`apollo-redaction`] crate for details.
-//!
-//! A secret supplied through a YAML alias is also redacted at its anchor. Public fields
-//! beside a secret inside an anchored object remain visible in diagnostic snippets.
 //!
 //! ## Other types
 //!
